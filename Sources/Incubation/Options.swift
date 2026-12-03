@@ -13,13 +13,15 @@ struct Options {
         case snapshot(image: String, output: String)
         /// Decode every shipped sound and music file and report problems.
         case checkAudio
+        /// Print the units of one mission map as a table.
+        case units(map: String)
     }
 
     var dataRoot: URL
     var mode: Mode
 
     static let usage = """
-    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio]
+    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio | --units <map.lev>]
 
     The game folder defaults to $INCUBATION_DATA, then \(GameData.defaultRoot.path).
     """
@@ -39,6 +41,7 @@ struct Options {
             case "--data": dataRoot = URL(fileURLWithPath: try next(argument), isDirectory: true)
             case "--snapshot": mode = .snapshot(image: try next(argument), output: try next(argument))
             case "--check-audio": mode = .checkAudio
+            case "--units": mode = .units(map: try next(argument))
             case "-h", "--help": throw UsageError(description: usage)
             default: throw UsageError(description: "unknown argument \(argument)\n\n\(usage)")
             }

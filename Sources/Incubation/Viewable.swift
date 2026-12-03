@@ -18,7 +18,8 @@ struct Viewable {
     static func load(_ path: String, from data: GameData) throws -> Viewable {
         if isLevelMap(path) {
             let map = try data.loadLevelMap(path)
-            let detail = "\(map.width)×\(map.height), \(map.units.count) units, \(map.worldSet) \(map.levelName)"
+            let computer = map.units.filter { $0.owner == .computer }.count
+            let detail = "\(map.width)×\(map.height), \(map.units.count) units (\(computer) computer), \(map.worldSet) \(map.levelName)"
             return Viewable(image: map.debugImage(), detail: detail)
         }
         guard isLibrary(path) else { return Viewable(image: try data.loadImage(path), detail: nil) }

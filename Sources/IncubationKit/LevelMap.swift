@@ -47,8 +47,9 @@ public struct LevelMap: Sendable, Equatable {
     /// One grid cell. Fields marked *unknown* are decoded structurally but their meaning is not yet
     /// understood; they are kept so nothing is lost.
     public struct Cell: Sendable, Equatable {
-        /// Terrain class, 0...4 in the shipped maps. *Meaning of each value unknown.* Forms coherent
-        /// regions (open ground, corridors, enclosed areas) when plotted.
+        /// Terrain class, an id of `GameRules.terrainClasses`: 0 Undefined, 1 Free Place, 2 Wall,
+        /// 3 Hole, 4 Deep Hole, 5 Debris, 6 Poison, 7 Enormous Obstacle, 8 Ladder, 9 Teleporter Entry,
+        /// 10 Teleporter Exit. Only 0...4 occur in the shipped maps.
         public let terrainClass: UInt8
         /// Index into `LevelMap.units` of the unit standing here, if any. Holds for about three
         /// quarters of the unit positions; the rest are recorded here as nil.
@@ -61,13 +62,55 @@ public struct LevelMap: Sendable, Equatable {
         public let marker: UInt8
     }
 
+    /// Who controls a unit (`Info.lcl`: "Player").
+    public enum Owner: Sendable, Equatable {
+        /// Human player 1...4 (stored as 0...3).
+        case human(player: Int)
+        /// Destroyable scenery such as barrels and cases (252).
+        case equipment
+        /// The computer opponent (255).
+        case computer
+        /// 254, or any other value.
+        case other(UInt8)
+
+        init(rawValue: UInt8) {
+            switch rawValue {
+            case 0...3: self = .human(player: Int(rawValue) + 1)
+            case 252: self = .equipment
+            case 255: self = .computer
+            default: self = .other(rawValue)
+            }
+        }
+    }
+
     /// A unit placed on the map at the start of the mission.
+    ///
+    /// Decoded from the 91-byte record, and cross-checked against the unit definitions in
+    /// `DATA/Info.lcl` (see `GameRules`): the stat bytes are per-unit copies of the type's stats, so
+    /// they equal the type's values for most units and differ where a mission tweaks them.
     public struct Unit: Sendable, Equatable {
-        /// The instance name, e.g. "Human Soldier (1)" or "Ray'Ther".
+        /// The instance name. Usually the type's name, but named characters ("Chainsaw Steele",
+        /// "John Rambo") reuse a generic type, so use `typeID` to identify the kind of unit.
         public let name: String
+        /// Position in the unit list, stored in the record itself at +68.
+        public let index: Int
+        /// The unit type, an id of `GameRules.unitTypes` (+76).
+        public let typeID: Int
+        public let owner: Owner
         public let x: Int
         public let y: Int
-        /// The full 91-byte record. Only the name and position are decoded so far.
+        /// Movement points (+21).
+        public let movementPoints: Int
+        /// Hit points (+22). Zero in about a fifth of records, mostly human units; meaning unclear.
+        public let hitPoints: Int
+        /// Fire points (+25).
+        public let firePoints: Int
+        /// Armour (+54, +55).
+        public let frontArmour: Int
+        public let rearArmour: Int
+        /// The weapon the unit carries, an id of `GameRules.weaponNames` (+63).
+        public let weapon: Int
+        /// The full 91-byte record. The rest (inventory, orders, scripts) is not decoded yet.
         public let record: [UInt8]
     }
 
@@ -147,7 +190,14 @@ public struct LevelMap: Sendable, Equatable {
             guard x < width, y < height else {
                 throw LevelMapError.badUnit(index: units.count, reason: "position (\(x), \(y)) is outside the \(width)x\(height) map")
             }
-            units.append(Unit(name: String(decoding: name, as: UTF8.self), x: x, y: y, record: record))
+            guard Int(record[68]) == units.count else {
+                throw LevelMapError.badUnit(index: units.count, reason: "record numbered \(record[68])")
+            }
+            units.append(Unit(
+                name: String(decoding: name, as: UTF8.self), index: units.count, typeID: Int(record[76]),
+                owner: Owner(rawValue: record[69]), x: x, y: y,
+                movementPoints: Int(record[21]), hitPoints: Int(record[22]), firePoints: Int(record[25]),
+                frontArmour: Int(record[54]), rearArmour: Int(record[55]), weapon: Int(record[63]), record: record))
             offset += Self.unitSize
         }
 
@@ -162,16 +212,19 @@ public struct LevelMap: Sendable, Equatable {
 }
 
 extension LevelMap {
-    /// A diagnostic picture of the map: one square per cell coloured by terrain class, with a bright
-    /// dot for each cell holding a unit and a dim one for scenery. Not the game's own look.
+    /// A diagnostic picture of the map: one square per cell coloured by terrain class, with a dot for
+    /// each unit (white human, red computer, tan destroyable scenery) and a dim one for scenery objects.
+    /// Not the game's own look.
     public func debugImage(cellSize: Int = 12) -> IndexedImage {
-        // Palette: 0 grid, 1...5 terrain classes 0...4 (and beyond, clamped), 6 unit, 7 object, 8 marker
+        // Palette: 0 grid, 1...5 terrain classes 0...4 (and beyond, clamped), 6 human unit, 7 object,
+        // 8 marker, 9 computer unit, 10 destroyable equipment
         var colors: [RGBA8] = [RGBA8(r: 20, g: 20, b: 24)]
         colors += [
             RGBA8(r: 150, g: 70, b: 60), RGBA8(r: 60, g: 140, b: 80), RGBA8(r: 200, g: 180, b: 60),
             RGBA8(r: 70, g: 100, b: 170), RGBA8(r: 200, g: 120, b: 50),
         ]
         colors += [RGBA8(r: 255, g: 255, b: 255), RGBA8(r: 40, g: 40, b: 40), RGBA8(r: 120, g: 220, b: 230)]
+        colors += [RGBA8(r: 235, g: 30, b: 40), RGBA8(r: 215, g: 190, b: 140)]
 
         let side = cellSize
         let pixelWidth = width * side
@@ -195,8 +248,41 @@ extension LevelMap {
             }
         }
         for unit in units {
-            fill(cellX: unit.x, cellY: unit.y, inset: side / 4, index: 6)
+            let color: UInt8 = switch unit.owner {
+            case .human: 6
+            case .computer: 9
+            case .equipment: 10
+            case .other: 6
+            }
+            fill(cellX: unit.x, cellY: unit.y, inset: side / 4, index: color)
         }
         return IndexedImage(width: pixelWidth, height: pixelHeight, pixels: pixels, palette: Palette(colors: colors))
+    }
+}
+
+extension LevelMap {
+    /// A plain-text table of the units, with type, weapon and terrain names resolved through `rules`.
+    public func unitReport(rules: GameRules) -> String {
+        func pad(_ text: String, _ width: Int) -> String { text.count >= width ? text : text + String(repeating: " ", count: width - text.count) }
+        func owner(_ unit: Unit) -> String {
+            switch unit.owner {
+            case .human(let player): "human \(player)"
+            case .computer: "computer"
+            case .equipment: "scenery"
+            case .other(let raw): "other \(raw)"
+            }
+        }
+
+        var lines = ["\(id)  \(levelName)  \(worldSet)  \(width)x\(height)  \(units.count) units",
+                     pad("  #", 5) + pad("name", 20) + pad("type", 20) + pad("owner", 10) + pad("at", 9)
+                         + pad("MP", 4) + pad("HP", 4) + pad("FP", 5) + pad("armour", 8) + "weapon"]
+        for unit in units {
+            let type = rules.unitTypes[unit.typeID]?.name ?? "type \(unit.typeID)"
+            let weapon = unit.weapon == 0 && unit.owner == .equipment ? "-" : (rules.weaponNames[unit.weapon] ?? "#\(unit.weapon)")
+            lines.append(pad("  \(unit.index)", 5) + pad(unit.name, 20) + pad(type, 20) + pad(owner(unit), 10)
+                         + pad("(\(unit.x),\(unit.y))", 9) + pad("\(unit.movementPoints)", 4) + pad("\(unit.hitPoints)", 4)
+                         + pad("\(unit.firePoints)", 5) + pad("\(unit.frontArmour)/\(unit.rearArmour)", 8) + weapon)
+        }
+        return lines.joined(separator: "\n")
     }
 }

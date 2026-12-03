@@ -2,6 +2,26 @@ import Foundation
 import Testing
 @testable import IncubationKit
 
+/// A unit to place in a synthetic map. Stats default to a plain human soldier.
+private struct TestUnit {
+    var name: String
+    var x: Int
+    var y: Int
+    var owner: UInt8 = 0
+    var type: UInt8 = 0
+    var movement: UInt8 = 3
+    var hitPoints: UInt8 = 5
+    var firePoints: UInt8 = 3
+    var weapon: UInt8 = 2
+    var armour: (front: UInt8, rear: UInt8) = (4, 2)
+
+    init(_ name: String, _ x: Int, _ y: Int) {
+        self.name = name
+        self.x = x
+        self.y = y
+    }
+}
+
 /// Builds a map file in the original layout. Cells default to empty ground; `edit` can change them.
 private func makeLevel(
     width: Int, height: Int,
@@ -9,7 +29,7 @@ private func makeLevel(
     terrain: (Int) -> UInt8 = { _ in 0 },
     occupant: (Int) -> Int? = { _ in nil },
     objectWord: (Int) -> UInt32 = { _ in 0 },
-    units: [(name: String, x: Int, y: Int)] = [],
+    units: [TestUnit] = [],
     corruptCell: Int? = nil
 ) -> Data {
     var bytes = [UInt8](repeating: 0, count: LevelMap.cellsOffset)
@@ -36,10 +56,13 @@ private func makeLevel(
         cell[11] = 0; cell[12] = 0; cell[13] = terrain(index); cell[14] = 0
         bytes += cell
     }
-    for unit in units {
+    for (index, unit) in units.enumerated() {
         var record = [UInt8](repeating: 0, count: LevelMap.unitSize)
         for (i, c) in unit.name.utf8.enumerated() { record[i] = c }
-        record[66] = UInt8(unit.x); record[67] = UInt8(unit.y)
+        record[21] = unit.movement; record[22] = unit.hitPoints; record[25] = unit.firePoints
+        record[54] = unit.armour.front; record[55] = unit.armour.rear; record[63] = unit.weapon
+        record[66] = UInt8(unit.x); record[67] = UInt8(unit.y); record[68] = UInt8(index)
+        record[69] = unit.owner; record[76] = unit.type
         bytes += record
     }
     bytes += [UInt8](repeating: 0, count: LevelMap.unitSize * 2)  // the zero terminator slot, plus spare capacity
@@ -89,12 +112,61 @@ private func makeLevel(
     @Test func readsUnitsUntilTheZeroTerminator() throws {
         let map = try LevelMap(data: makeLevel(
             width: 4, height: 4,
-            units: [("Human Soldier (1)", 1, 2), ("Ray'Ther", 3, 0)]))
+            units: [TestUnit("Human Soldier (1)", 1, 2), TestUnit("Ray'Ther", 3, 0)]))
 
         #expect(map.units.map(\.name) == ["Human Soldier (1)", "Ray'Ther"])
         #expect(map.units.map(\.x) == [1, 3])
         #expect(map.units.map(\.y) == [2, 0])
         #expect(map.units[0].record.count == 91)
+    }
+
+    @Test func decodesUnitStatsOwnerAndType() throws {
+        var ray = TestUnit("Ray'Ther", 1, 1)
+        ray.owner = 255; ray.type = 50; ray.movement = 6; ray.hitPoints = 2; ray.firePoints = 255
+        ray.weapon = 20; ray.armour = (0, 0)
+        var barrel = TestUnit("Barrel", 0, 0)
+        barrel.owner = 252; barrel.type = 30
+        let map = try LevelMap(data: makeLevel(width: 3, height: 3, units: [TestUnit("Human Soldier (1)", 2, 2), ray, barrel]))
+
+        let soldier = map.units[0]
+        #expect(soldier.owner == .human(player: 1))
+        #expect(soldier.typeID == 0 && soldier.index == 0)
+        #expect(soldier.movementPoints == 3 && soldier.hitPoints == 5 && soldier.firePoints == 3)
+        #expect(soldier.frontArmour == 4 && soldier.rearArmour == 2 && soldier.weapon == 2)
+
+        let alien = map.units[1]
+        #expect(alien.owner == .computer && alien.typeID == 50 && alien.index == 1)
+        #expect(alien.movementPoints == 6 && alien.weapon == 20 && alien.firePoints == 255)
+        #expect(map.units[2].owner == .equipment)
+    }
+
+    @Test func ownerCodesFollowInfoLcl() {
+        #expect(LevelMap.Owner(rawValue: 0) == .human(player: 1))
+        #expect(LevelMap.Owner(rawValue: 3) == .human(player: 4))
+        #expect(LevelMap.Owner(rawValue: 252) == .equipment)
+        #expect(LevelMap.Owner(rawValue: 255) == .computer)
+        #expect(LevelMap.Owner(rawValue: 254) == .other(254))
+    }
+
+    @Test func rejectsAUnitWhoseOwnIndexDisagrees() {
+        var data = makeLevel(width: 3, height: 3, units: [TestUnit("A", 0, 0), TestUnit("B", 1, 1)])
+        data[LevelMap.cellsOffset + 9 * LevelMap.cellSize + LevelMap.unitSize + 68] = 7  // second record claims to be #7
+        #expect(throws: LevelMapError.self) { try LevelMap(data: data) }
+    }
+
+    @Test func unitReportResolvesNamesThroughTheRules() throws {
+        var ray = TestUnit("Ray'Ther", 1, 1)
+        ray.owner = 255; ray.type = 50; ray.weapon = 20
+        let map = try LevelMap(data: makeLevel(width: 3, height: 3, units: [ray]))
+        let rules = GameRules(script: """
+            SetUnitInfo (50, "Ray'Ther", "A_MK_0B.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+            SetWeaponInfo (20, "Claws", 1,1, 100,2, 0,0, 0,0,0, 1, 0, 0, 255, 255, 0, 0, 0);
+            """)
+        let report = map.unitReport(rules: rules)
+
+        #expect(report.contains("computer"))
+        #expect(report.contains("Claws"))
+        #expect(report.contains("(1,1)"))
     }
 
     @Test func aMapWithNoUnitsIsFine() throws {
@@ -117,12 +189,12 @@ private func makeLevel(
     }
 
     @Test func rejectsUnitsOutsideTheMap() {
-        let data = makeLevel(width: 3, height: 3, units: [("Stray", 9, 9)])
+        let data = makeLevel(width: 3, height: 3, units: [TestUnit("Stray", 9, 9)])
         #expect(throws: LevelMapError.self) { try LevelMap(data: data) }
     }
 
     @Test func debugImageHasOneSquarePerCellAndMarksUnits() throws {
-        let map = try LevelMap(data: makeLevel(width: 3, height: 2, units: [("Soldier", 2, 1)]))
+        let map = try LevelMap(data: makeLevel(width: 3, height: 2, units: [TestUnit("Soldier", 2, 1)]))
         let image = map.debugImage(cellSize: 12)
 
         #expect(image.width == 36)

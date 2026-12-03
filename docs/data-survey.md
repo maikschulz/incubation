@@ -10,7 +10,7 @@ Engine DLLs shipped with the game: `Eng3d.dll`, `ENG3DFX.DLL` (3dfx/Glide path),
 | ogg | 32 | music/ | standard Ogg Vorbis |
 | bmp | 108 | Graphics/ | standard 8-bit BMP |
 | pal | 24 | Graphics/ | actually BMP files, used for their palette |
-| txt | 123 | DATA/TXT, WorldDesc | plain text (localised strings, unit data — to check) |
+| txt | 123 | DATA/TXT | mostly inverted text like `.lcl` (briefings, campaign text); a few plain readmes |
 | dir | 42 | */Textures/ | text, starts `3DI [DIRECTORY]`, lists texture names |
 | din | 42 | */Textures/ | binary, magic `DBIN`, texture blobs |
 | 3dw | 42 | WorldSet/*/Worlds/ | text, starts `3DW [COORD_SYSTEM]`, scene description |
@@ -20,8 +20,8 @@ Engine DLLs shipped with the game: `Eng3d.dll`, `ENG3DFX.DLL` (3dfx/Glide path),
 | img | 42 | Video/*/IMG | binary, `TRIG.IMG` looks like a trig lookup table |
 | bin | 21 | Video/*/Objects | binary, unknown |
 | lev | 155 | Missions/ | **decoded** (grid and units) — mission maps, see below. 153 in `Missions/`, 2 editor backups |
-| lcl | 176 | Missions/ | obfuscated mission scripts/settings. Not a plain XOR key; per-offset scheme |
-| gcl | 2 | DATA/ | plain text `[LCL]` settings |
+| lcl | 176 | Missions/, DATA/, WorldDesc/ | **decoded** — inverted text, see below. `DATA/Info.lcl` holds the game's data tables |
+| gcl | 2 | DATA/ | plain text `[LCL]` settings (the same syntax, not inverted) |
 
 Missions: 150 `_C_` (campaign), 50 `_M_`, 50 `_O_`, 20 `_S_`, 30 `upgrade`.
 
@@ -89,8 +89,20 @@ runtime's `0xCD` uninitialised-heap fill (so ignore anything that is `cd cd cd .
     +13 u8   terrain class, 0...4
     other bytes: constant 0, 0xFF or 0xCD padding
 
-**Unit** (91 bytes): name in the first 21 bytes (NUL-terminated), x at +66, y at +67 (repeated at
-+81/+82). The map size always bounds them.
+**Unit** (91 bytes), decoded against the unit definitions in `DATA/Info.lcl`:
+
+    +0..20  name (NUL-terminated); an instance name: "Chainsaw Steele" uses the Scout type
+    +21 movement points   +22 hit points   +25 fire points
+    +54 front armour      +55 rear armour  +63 weapon id (an id of the weapon table)
+    +66 x  +67 y          (+81/+82 repeat the position)
+    +68 the unit's own index in the list (2434 of 2434)
+    +69 owner: 0...3 human players 1...4, 252 destroyable scenery, 254 invalid, 255 computer
+    +76 unit type id (an id of the SetUnitInfo table; the name matches the type for 98%)
+
+The stat bytes are per-unit copies of the type's stats: for aliens they equal the type's values
+(Gore'Ther 100/0 armour, Cy'Coo 100/100), and a mission may tweak them (Pyr'Coo appears as 6/4
+armour against the type's 5/3). Evidence: +69 equals the type's player for 100% of the 2,018 computer
+and scenery units, +63 the type's default weapon for 98%, +21 the type's movement points for 85%.
 
 How this was established, and how much to trust it:
 * Sizes: file size = fixed + 23 * width * height exactly (verified on 40x40, 40x34 and 20x20 maps).
@@ -104,14 +116,47 @@ How this was established, and how much to trust it:
 * 26 maps have no units at all (22 are `_M_` multiplayer maps; also the `_C_XXX`/`_C_YYY` templates).
 
 **Open questions**
-* Meaning of the five terrain classes. Plotted, they form clear regions (open ground, corridors,
-  enclosures, blocked areas) but nothing names them yet. Probably in `DATA/` or the `.lcl` files.
 * The object word. Non-zero in ~20% of cells forming wall/equipment shapes; byte 0 looks like a
   rotation (0x40/0x80/0xA0/0xD0), byte 1 like an object number. It does **not** match the numbers
   in `WorldDesc/*.lcl` (131 of 153 maps use numbers absent from their world's catalogue), so the
   numbering is something else.
-* The marker byte, the other 70+ bytes of each unit record (type, owner, stats, orders), the byte
-  at 0x222/0x223 (a small count; not the unit count) and the 0x20A...0x21E block (four 1500s).
+* The cell marker byte, and in the unit record: the zero hit-point byte (a fifth of records, mostly
+  human units, e.g. +22 = 0 while the type says 5), bytes +23/+24, the 0/1 flag row +31..+52
+  (probably an inventory), +61 and +70..+90 (orders, scripts, group ids?).
+* The byte at 0x222/0x223 (a small count; not the unit count) and the 0x20A...0x21E block (four 1500s).
 * The ~200 KB after the units: fixed-capacity tables with unused slots, including a 900-entry array
   of 70-byte records at the end. Not yet examined.
 * Terrain height and geometry are not in `.lev`; they belong to the `.3DW` scene.
+
+Terrain classes (from `Info.lcl` `SetCtrlMapInfo`): 0 Undefined, 1 Free Place, 2 Wall, 3 Hole, 4 Deep
+Hole, 5 Debris, 6 Poison, 7 Enormous Obstacle, 8 Ladder, 9 Teleporter Entry, 10 Teleporter Exit. Only
+0...4 occur; plotted, the big blocks in the campaign maps are Deep Holes and the thin outlines Walls.
+
+## Decoded: `.lcl` scripts and `DATA/Info.lcl`
+
+`.lcl` (and most `.txt`) files are plain text with **every byte inverted** (`~byte`); decoding is a
+bitwise NOT. Detection: a file whose first bytes are mostly >= 0x80 is inverted. The first
+decoded bytes are `\x01[LCL]`. (An earlier note here said the format was "not a plain XOR key"; it is
+a NOT, not a XOR with a single byte.) Implemented in `LCLScript`.
+
+Syntax: a line starting with `*` is a comment, a statement is `Name ( arg, arg, ... );` with integer
+or "quoted" arguments and a comment allowed after the `;`. Multi-line statements are not handled yet
+(none occur in `Info.lcl`).
+
+`DATA/Info.lcl` is the game's own data-definition script, with documentation in its comments:
+
+| Statement | Count | Content |
+|-----------|-------|---------|
+| `SetCtrlMapInfo` | 11 | terrain classes: index, type, delay, cover %, name |
+| `SetUnitInfo` | 36 | unit types: id, name, model, player, MP, HP, FP, front/rear armour, default weapon, special, species, experience, size, height, key |
+| `SetWeaponInfo` / `SetWeaponInfo2` | 41 / 42 | weapons (names read; the combat numbers are not interpreted yet) / their sounds |
+| `SetEquipInfo` | 19 | equipment: id, name, cost, ... (name read) |
+| `SetVolumeCtrl` | 103 | per-sound volumes |
+
+Implemented in `GameRules`. The header comment of `SetUnitInfo` documents the specials (2 = refreshes
+all hit points, 14 = no movement, 12 = explodes and hits neighbours, ...), species (0 human, 1 alien,
+2 unorganic, 3 mech) and players. The manual agrees with it (Ee'Ther regenerates; Gore'Ther armoured
+in front and weak behind).
+
+The mission `.lcl` scripts (events, objectives) and `DATA/TXT` briefings use the same encoding but
+have not been read yet.

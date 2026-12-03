@@ -14,6 +14,8 @@ do {
     switch options.mode {
     case .snapshot(let image, let output):
         try Snapshot.write(imageAt: image, to: output, data: data)
+    case .units(let map):
+        print(try data.loadLevelMap(map).unitReport(rules: try data.loadRules()))
     case .checkAudio:
         exit(try AudioCheck.run(data: data) ? 0 : 1)
     case .viewer:
