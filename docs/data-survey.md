@@ -92,12 +92,29 @@ runtime's `0xCD` uninitialised-heap fill (so ignore anything that is `cd cd cd .
 **Unit** (91 bytes), decoded against the unit definitions in `DATA/Info.lcl`:
 
     +0..20  name (NUL-terminated); an instance name: "Chainsaw Steele" uses the Scout type
-    +21 movement points   +22 hit points   +25 fire points
-    +54 front armour      +55 rear armour  +63 weapon id (an id of the weapon table)
+    +21 movement points   +22 hit points   +25 fire points (3 for every human: "fighting strength")
+    +26..+31 skill levels: condition, light weapon, heavy weapon, technical, medical, leadership
+    +33..+52 equipment flags, 0/1, one per equipment id 0...19 (flag for id e at +33+e)
+    +54 front armour      +55 rear armour  (determined by the armour item carried, see below)
+    +61 ammunition (255 = unlimited)       +63 weapon id (an id of the weapon table)
     +66 x  +67 y          (+81/+82 repeat the position)
     +68 the unit's own index in the list (2434 of 2434)
     +69 owner: 0...3 human players 1...4, 252 destroyable scenery, 254 invalid, 255 computer
     +76 unit type id (an id of the SetUnitInfo table; the name matches the type for 98%)
+
+**Inventory** (worked out from the manual's unit/upgrade-menu chapter and the tables in `Info.lcl`):
+* A unit has six skill levels, and every weapon and equipment item requires minimum levels. The
+  record's six bytes at +26 have the same order as `SetEquipInfo`'s columns (CON, LW, HW, TS, MS, LS).
+  `SetWeaponInfo` lists its requirement as LW, HW, TS, CON instead, so `GameRules` reorders it.
+* Equipment: the flag offset formula is confirmed three independent ways. No flag is ever set for
+  equipment id 2, the one id `Info.lcl` skips (offset +35). Units with the Ammo Pack (id 6, flag +39)
+  have exactly double the ammunition (36 of 38), and the armour items give fixed armour values.
+* Ammunition at +61 equals the weapon's ammunition for 642 of 672 units without an Ammo Pack.
+* Armour values: no armour item 0/0 (190 of 202 human units), Light Armor 3/2 (26 of 26),
+  Standard Armor 4/2 (169 of 170), Attack Armor 5/0 (18 of 18, "no back protection" in the manual),
+  Heavy Armor 6/4 (11 of 11).
+* Human skills cover the requirements of carried equipment for 91% of units and of the weapon for
+  95%; the rest are scripted units that were handed better gear than their skills allow.
 
 The stat bytes are per-unit copies of the type's stats: for aliens they equal the type's values
 (Gore'Ther 100/0 armour, Cy'Coo 100/100), and a mission may tweak them (Pyr'Coo appears as 6/4
@@ -121,8 +138,11 @@ How this was established, and how much to trust it:
   in `WorldDesc/*.lcl` (131 of 153 maps use numbers absent from their world's catalogue), so the
   numbering is something else.
 * The cell marker byte, and in the unit record: the zero hit-point byte (a fifth of records, mostly
-  human units, e.g. +22 = 0 while the type says 5), bytes +23/+24, the 0/1 flag row +31..+52
-  (probably an inventory), +61 and +70..+90 (orders, scripts, group ids?).
+  human units, e.g. +22 = 0 while the type says 5), bytes +23/+24, +60 and +62, +64..+65 and +70..+90
+  (orders, scripts, group ids?). The manual says a unit also has experience points, commendations
+  (up to three), current and maximum hit points and weapon heat; none of those is identified yet.
+  Byte +24 on human units follows (256 - 10 x total skill) mod 256 for 63% of them (e.g. -70, -90),
+  but not reliably, so it is left undecoded.
 * The byte at 0x222/0x223 (a small count; not the unit count) and the 0x20A...0x21E block (four 1500s).
 * The ~200 KB after the units: fixed-capacity tables with unused slots, including a 900-entry array
   of 70-byte records at the end. Not yet examined.
@@ -149,8 +169,8 @@ or "quoted" arguments and a comment allowed after the `;`. Multi-line statements
 |-----------|-------|---------|
 | `SetCtrlMapInfo` | 11 | terrain classes: index, type, delay, cover %, name |
 | `SetUnitInfo` | 36 | unit types: id, name, model, player, MP, HP, FP, front/rear armour, default weapon, special, species, experience, size, height, key |
-| `SetWeaponInfo` / `SetWeaponInfo2` | 41 / 42 | weapons (names read; the combat numbers are not interpreted yet) / their sounds |
-| `SetEquipInfo` | 19 | equipment: id, name, cost, ... (name read) |
+| `SetWeaponInfo` / `SetWeaponInfo2` | 41 / 42 | weapons: id, name, range min/max, accuracy, damage, defence modifier, skill requirement (LW, HW, TS, CON), action points, type, tech level, ammunition, heat, cost, special, parameter / their sounds |
+| `SetEquipInfo` | 19 | equipment: id, name, cost, skill requirement (CON, LW, HW, TS, MS, LS), tech level, key, icon |
 | `SetVolumeCtrl` | 103 | per-sound volumes |
 
 Implemented in `GameRules`. The header comment of `SetUnitInfo` documents the specials (2 = refreshes
@@ -160,3 +180,13 @@ in front and weak behind).
 
 The mission `.lcl` scripts (events, objectives) and `DATA/TXT` briefings use the same encoding but
 have not been read yet.
+
+## Manuals
+
+`~/Downloads/manuals/` holds three PDFs: the main *Battle Isle 4 / Incubation* manual (39 pages, the
+rules and screens), and two that are byte-identical to the installed `Manual.pdf` (the weapons and
+opponents handbook) and `WM_Manual.pdf`. The main manual's unit and upgrade chapters describe what a
+unit has (six skills, skill and experience points, commendations, hit points, ammunition, heat,
+equipment) and were used to find the inventory in the unit record. The handbook prints each weapon's
+cost, range, accuracy, damage, action points and ammunition, which pins the `SetWeaponInfo` columns
+(`OriginalRulesTests.weaponsAndEquipmentMatchTheHandbooks`). Text was extracted with PDFKit.

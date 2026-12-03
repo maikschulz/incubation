@@ -14,6 +14,9 @@ private struct TestUnit {
     var firePoints: UInt8 = 3
     var weapon: UInt8 = 2
     var armour: (front: UInt8, rear: UInt8) = (4, 2)
+    var ammunition: UInt8 = 15
+    var skills: [UInt8] = [0, 0, 0, 0, 0, 0]
+    var equipment: [Int] = []
 
     init(_ name: String, _ x: Int, _ y: Int) {
         self.name = name
@@ -63,6 +66,9 @@ private func makeLevel(
         record[54] = unit.armour.front; record[55] = unit.armour.rear; record[63] = unit.weapon
         record[66] = UInt8(unit.x); record[67] = UInt8(unit.y); record[68] = UInt8(index)
         record[69] = unit.owner; record[76] = unit.type
+        record[61] = unit.ammunition
+        for (i, level) in unit.skills.enumerated() { record[26 + i] = level }
+        for id in unit.equipment { record[33 + id] = 1 }
         bytes += record
     }
     bytes += [UInt8](repeating: 0, count: LevelMap.unitSize * 2)  // the zero terminator slot, plus spare capacity
@@ -140,6 +146,27 @@ private func makeLevel(
         #expect(map.units[2].owner == .equipment)
     }
 
+    @Test func decodesSkillsEquipmentAndAmmunition() throws {
+        var trooper = TestUnit("Human Soldier (1)", 1, 1)
+        trooper.skills = [2, 4, 0, 2, 1, 0]
+        trooper.equipment = [11, 14, 6]
+        trooper.ammunition = 30
+        let map = try LevelMap(data: makeLevel(width: 3, height: 3, units: [trooper, TestUnit("Plain", 0, 0)]))
+
+        #expect(map.units[0].skills == Skills(condition: 2, lightWeapon: 4, heavyWeapon: 0, technical: 2, medical: 1, leadership: 0))
+        #expect(map.units[0].equipment == [6, 11, 14])
+        #expect(map.units[0].ammunition == 30)
+        #expect(map.units[1].equipment.isEmpty)
+        #expect(map.units[1].skills.total == 0)
+    }
+
+    @Test func equipmentFlagsCoverExactlyTheTwentySlots() throws {
+        var unit = TestUnit("Edge", 0, 0)
+        unit.equipment = [0, 19]
+        let map = try LevelMap(data: makeLevel(width: 2, height: 2, units: [unit]))
+        #expect(map.units[0].equipment == [0, 19])
+    }
+
     @Test func ownerCodesFollowInfoLcl() {
         #expect(LevelMap.Owner(rawValue: 0) == .human(player: 1))
         #expect(LevelMap.Owner(rawValue: 3) == .human(player: 4))
@@ -160,7 +187,7 @@ private func makeLevel(
         let map = try LevelMap(data: makeLevel(width: 3, height: 3, units: [ray]))
         let rules = GameRules(script: """
             SetUnitInfo (50, "Ray'Ther", "A_MK_0B.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
-            SetWeaponInfo (20, "Claws", 1,1, 100,2, 0,0, 0,0,0, 1, 0, 0, 255, 255, 0, 0, 0);
+            SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255, 0, 0, 0);
             """)
         let report = map.unitReport(rules: rules)
 

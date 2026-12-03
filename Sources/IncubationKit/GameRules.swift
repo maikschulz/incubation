@@ -1,5 +1,40 @@
 import Foundation
 
+/// The six skill categories of a unit, in the game's order. Units have a level in each, and every
+/// weapon and piece of equipment requires a minimum level in some of them.
+public struct Skills: Sendable, Equatable {
+    /// "Battle fitness" (`CON`, condition in the source).
+    public var condition: Int
+    /// Light weapon proficiency (`LW`).
+    public var lightWeapon: Int
+    /// Heavy weapon proficiency (`HW`).
+    public var heavyWeapon: Int
+    /// Technical ability (`TS`).
+    public var technical: Int
+    /// Medical skills (`MS`).
+    public var medical: Int
+    /// Leadership skills (`LS`).
+    public var leadership: Int
+
+    public init(condition: Int = 0, lightWeapon: Int = 0, heavyWeapon: Int = 0, technical: Int = 0, medical: Int = 0, leadership: Int = 0) {
+        self.condition = condition
+        self.lightWeapon = lightWeapon
+        self.heavyWeapon = heavyWeapon
+        self.technical = technical
+        self.medical = medical
+        self.leadership = leadership
+    }
+
+    /// Sum of all six levels, which is the "Skills" number the manual prints next to each item.
+    public var total: Int { condition + lightWeapon + heavyWeapon + technical + medical + leadership }
+
+    /// True when every level here is at least the matching level in `requirement`.
+    public func satisfies(_ requirement: Skills) -> Bool {
+        condition >= requirement.condition && lightWeapon >= requirement.lightWeapon && heavyWeapon >= requirement.heavyWeapon
+            && technical >= requirement.technical && medical >= requirement.medical && leadership >= requirement.leadership
+    }
+}
+
 /// The game's data tables, read from `DATA/Info.lcl`: terrain classes, unit types, weapons, equipment.
 /// This is the game's own definition file, so names and numbers here are authoritative.
 public struct GameRules: Sendable, Equatable {
@@ -27,7 +62,7 @@ public struct GameRules: Sendable, Equatable {
         public let firePoints: Int
         public let frontArmour: Int
         public let rearArmour: Int
-        /// An id of `GameRules.weaponNames`.
+        /// An id of `GameRules.weapons`.
         public let defaultWeapon: Int
         /// Special behaviour; the codes are listed in `Info.lcl` (2 = regenerates, 14 = cannot move, ...).
         public let special: Int
@@ -41,16 +76,56 @@ public struct GameRules: Sendable, Equatable {
         public let key: String
     }
 
+    /// A weapon (`SetWeaponInfo`). The columns are positional in the file; the order here was worked
+    /// out from the file's header comment and checked against the weapons handbook (cost, range,
+    /// accuracy, damage, action points and ammunition all agree for the weapons it lists).
+    public struct Weapon: Sendable, Equatable {
+        public let id: Int
+        public let name: String
+        public let rangeMin: Int
+        public let rangeMax: Int
+        /// Accuracy in percent as printed in the handbook.
+        public let accuracy: Int
+        public let damage: Int
+        public let defenseModifier: Int
+        /// Skill levels needed to carry it (`LW.HW.TS.CON` in the file).
+        public let requirement: Skills
+        public let actionPoints: Int
+        /// 0 nature, 1 projectile, 2 explosive, 3 energy, 4 steel.
+        public let type: Int
+        public let techLevel: Int
+        public let ammunition: Int
+        public let heat: Int
+        /// Cost in equipment points.
+        public let cost: Int
+        public let special: Int
+        /// For special 1: the weapon this turns into in close combat.
+        public let parameter: Int
+    }
+
+    /// A piece of equipment (`SetEquipInfo`), including armour, stimulants and medic kits.
+    /// Cost and skill requirements agree with the manual's "Costs 50 Skills 2" lines.
+    public struct Equipment: Sendable, Equatable {
+        public let id: Int
+        public let name: String
+        /// Cost in equipment points.
+        public let cost: Int
+        public let requirement: Skills
+        public let techLevel: Int
+        public let key: String
+        public let icon: Int
+    }
+
     public let terrainClasses: [Int: TerrainClass]
     public let unitTypes: [Int: UnitType]
-    public let weaponNames: [Int: String]
-    public let equipmentNames: [Int: String]
+    public let weapons: [Int: Weapon]
+    public let equipment: [Int: Equipment]
 
     public init(script: String) {
         var terrain: [Int: TerrainClass] = [:]
         var units: [Int: UnitType] = [:]
-        var weapons: [Int: String] = [:]
-        var equipment: [Int: String] = [:]
+        var weapons: [Int: Weapon] = [:]
+        var equipment: [Int: Equipment] = [:]
 
         for statement in LCLScript.statements(in: script) {
             switch statement.name {
@@ -72,17 +147,37 @@ public struct GameRules: Sendable, Equatable {
                         species: n[8], experience: n[9], size: n[10], height: n[11], key: statement.text(at: 15) ?? "")
                 }
             case "SetWeaponInfo":
-                if let id = statement.number(at: 0), let name = statement.text(at: 1) { weapons[id] = name }
+                // id, name, range min, range max, accuracy, damage, defense modifier, LW, HW, TS, CON,
+                // action points, type, tech level, ammunition, heat, cost, special, parameter
+                let n = statement.arguments.dropFirst(2).compactMap { argument -> Int? in
+                    if case .number(let value) = argument { value } else { nil }
+                }
+                if let id = statement.number(at: 0), let name = statement.text(at: 1), n.count == 17 {
+                    weapons[id] = Weapon(
+                        id: id, name: name, rangeMin: n[0], rangeMax: n[1], accuracy: n[2], damage: n[3], defenseModifier: n[4],
+                        requirement: Skills(condition: n[8], lightWeapon: n[5], heavyWeapon: n[6], technical: n[7]),
+                        actionPoints: n[9], type: n[10], techLevel: n[11], ammunition: n[12], heat: n[13], cost: n[14],
+                        special: n[15], parameter: n[16])
+                }
             case "SetEquipInfo":
-                if let id = statement.number(at: 0), let name = statement.text(at: 1) { equipment[id] = name }
+                // id, name, cost, CON, LW, HW, TS, MS, LS, tech level, key, icon
+                let n = statement.arguments.dropFirst(2).compactMap { argument -> Int? in
+                    if case .number(let value) = argument { value } else { nil }
+                }
+                if let id = statement.number(at: 0), let name = statement.text(at: 1), n.count == 9 {
+                    equipment[id] = Equipment(
+                        id: id, name: name, cost: n[0],
+                        requirement: Skills(condition: n[1], lightWeapon: n[2], heavyWeapon: n[3], technical: n[4], medical: n[5], leadership: n[6]),
+                        techLevel: n[7], key: statement.text(at: 10) ?? "", icon: n[8])
+                }
             default:
                 break
             }
         }
         terrainClasses = terrain
         unitTypes = units
-        weaponNames = weapons
-        equipmentNames = equipment
+        self.weapons = weapons
+        self.equipment = equipment
     }
 }
 

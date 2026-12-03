@@ -43,6 +43,8 @@ public struct LevelMap: Sendable, Equatable {
     static let cellSize = 23
     static let unitSize = 91
     static let maxDimension = 255
+    static let equipmentFlagsOffset = 33
+    static let equipmentSlots = 20
 
     /// One grid cell. Fields marked *unknown* are decoded structurally but their meaning is not yet
     /// understood; they are kept so nothing is lost.
@@ -108,9 +110,18 @@ public struct LevelMap: Sendable, Equatable {
         /// Armour (+54, +55).
         public let frontArmour: Int
         public let rearArmour: Int
-        /// The weapon the unit carries, an id of `GameRules.weaponNames` (+63).
+        /// The weapon the unit carries, an id of `GameRules.weapons` (+63).
         public let weapon: Int
-        /// The full 91-byte record. The rest (inventory, orders, scripts) is not decoded yet.
+        /// Rounds left in the weapon (+61); 255 for natural weapons such as claws. Equals the weapon's
+        /// ammunition for 95% of units and exactly double it when the unit carries an Ammo Pack.
+        public let ammunition: Int
+        /// The unit's skill levels (+26...+31), in the order condition, light weapon, heavy weapon,
+        /// technical, medical, leadership. Alien units have none.
+        public let skills: Skills
+        /// Ids of `GameRules.equipment` the unit carries, ascending: 20 flags at +33...+52, flag for
+        /// equipment `e` at +33+e. Confirmed by the Ammo Pack (id 6) doubling ammunition.
+        public let equipment: [Int]
+        /// The full 91-byte record. Orders and scripts, and a few more bytes, are not decoded yet.
         public let record: [UInt8]
     }
 
@@ -197,7 +208,12 @@ public struct LevelMap: Sendable, Equatable {
                 name: String(decoding: name, as: UTF8.self), index: units.count, typeID: Int(record[76]),
                 owner: Owner(rawValue: record[69]), x: x, y: y,
                 movementPoints: Int(record[21]), hitPoints: Int(record[22]), firePoints: Int(record[25]),
-                frontArmour: Int(record[54]), rearArmour: Int(record[55]), weapon: Int(record[63]), record: record))
+                frontArmour: Int(record[54]), rearArmour: Int(record[55]), weapon: Int(record[63]),
+                ammunition: Int(record[61]),
+                skills: Skills(condition: Int(record[26]), lightWeapon: Int(record[27]), heavyWeapon: Int(record[28]),
+                               technical: Int(record[29]), medical: Int(record[30]), leadership: Int(record[31])),
+                equipment: (0..<Self.equipmentSlots).filter { record[Self.equipmentFlagsOffset + $0] != 0 },
+                record: record))
             offset += Self.unitSize
         }
 
@@ -261,7 +277,7 @@ extension LevelMap {
 }
 
 extension LevelMap {
-    /// A plain-text table of the units, with type, weapon and terrain names resolved through `rules`.
+    /// A plain-text table of the units, with type, weapon, skill and equipment names resolved through `rules`.
     public func unitReport(rules: GameRules) -> String {
         func pad(_ text: String, _ width: Int) -> String { text.count >= width ? text : text + String(repeating: " ", count: width - text.count) }
         func owner(_ unit: Unit) -> String {
@@ -275,13 +291,19 @@ extension LevelMap {
 
         var lines = ["\(id)  \(levelName)  \(worldSet)  \(width)x\(height)  \(units.count) units",
                      pad("  #", 5) + pad("name", 20) + pad("type", 20) + pad("owner", 10) + pad("at", 9)
-                         + pad("MP", 4) + pad("HP", 4) + pad("FP", 5) + pad("armour", 8) + "weapon"]
+                         + pad("MP", 4) + pad("HP", 4) + pad("FP", 5) + pad("armour", 8) + pad("weapon", 24) + pad("ammo", 6)
+                         + pad("skills", 14) + "equipment"]
         for unit in units {
             let type = rules.unitTypes[unit.typeID]?.name ?? "type \(unit.typeID)"
-            let weapon = unit.weapon == 0 && unit.owner == .equipment ? "-" : (rules.weaponNames[unit.weapon] ?? "#\(unit.weapon)")
+            let weapon = unit.weapon == 0 && unit.owner == .equipment ? "-" : (rules.weapons[unit.weapon]?.name ?? "#\(unit.weapon)")
+            let skills = unit.skills
+            let skillText = skills.total == 0 ? "-" : [skills.condition, skills.lightWeapon, skills.heavyWeapon, skills.technical, skills.medical, skills.leadership]
+                .map(String.init).joined(separator: "/")
+            let equipment = unit.equipment.map { rules.equipment[$0]?.name ?? "#\($0)" }.joined(separator: ", ")
             lines.append(pad("  \(unit.index)", 5) + pad(unit.name, 20) + pad(type, 20) + pad(owner(unit), 10)
                          + pad("(\(unit.x),\(unit.y))", 9) + pad("\(unit.movementPoints)", 4) + pad("\(unit.hitPoints)", 4)
-                         + pad("\(unit.firePoints)", 5) + pad("\(unit.frontArmour)/\(unit.rearArmour)", 8) + weapon)
+                         + pad("\(unit.firePoints)", 5) + pad("\(unit.frontArmour)/\(unit.rearArmour)", 8) + pad(weapon, 24)
+                         + pad(unit.ammunition == 255 ? "inf" : "\(unit.ammunition)", 6) + pad(skillText, 14) + equipment)
         }
         return lines.joined(separator: "\n")
     }
