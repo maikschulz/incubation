@@ -162,7 +162,7 @@ enum Snapshot {
     /// Renders one bitmap from the game data to a PNG at its native size.
     @MainActor
     static func write(imageAt path: String, to output: String, data: GameData) throws {
-        let image = try data.loadImage(path)
+        let image = try Viewable.load(path, from: data).image
         let renderer = try PaletteRenderer()
         let bytes = try renderer.renderToBytes(try renderer.upload(image), width: image.width, height: image.height)
         try writePNG(bgra: bytes, width: image.width, height: image.height, to: URL(fileURLWithPath: output))

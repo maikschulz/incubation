@@ -15,7 +15,8 @@ final class ViewerView: MTKView {
 
 /// The first milestone: a window that shows the game's bitmaps and plays its sounds and music.
 ///
-///     ← →   previous / next bitmap
+///     ← →   previous / next item
+///     Tab   switch between bitmaps (Graphics/) and sprite libraries (Libs/)
 ///     S     play a random sound effect
 ///     M     play the next music track
 ///     .     stop all audio
@@ -27,10 +28,15 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let view: ViewerView
     let window: NSWindow
 
-    private let imagePaths: [String]
+    private enum Section { case bitmaps, libraries }
+
+    private let bitmapPaths: [String]
+    private let libraryPaths: [String]
+    private var section = Section.bitmaps
+    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0]
     private let soundPaths: [String]
     private let musicPaths: [String]
-    private var imageIndex = 0
+    private var detail: String?
     private var musicIndex = 0
     private var current: GPUImage?
     private var status = ""
@@ -48,10 +54,11 @@ final class ViewerController: NSObject, MTKViewDelegate {
             audio = nil
         }
 
-        imagePaths = try data.files(under: "Graphics", extensions: ["bmp"])
+        bitmapPaths = try data.files(under: "Graphics", extensions: ["bmp"])
+        libraryPaths = try data.spriteLibraryPaths()
         soundPaths = try data.files(under: ".", extensions: ["wav"])
         musicPaths = try data.files(under: "music", extensions: ["ogg"])
-        guard !imagePaths.isEmpty else { throw GameDataError.fileNotFound("Graphics/*.bmp") }
+        guard !bitmapPaths.isEmpty, !libraryPaths.isEmpty else { throw GameDataError.fileNotFound("Graphics/*.bmp or Libs/*.LIB") }
 
         view = ViewerView(frame: NSRect(x: 0, y: 0, width: 960, height: 720), device: renderer.device)
         window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -68,7 +75,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         window.center()
         window.makeFirstResponder(view)
 
-        imageIndex = imagePaths.firstIndex { $0.lowercased() == "graphics/title.bmp" } ?? 0
+        positions[.bitmaps] = bitmapPaths.firstIndex { $0.lowercased() == "graphics/title.bmp" } ?? 0
         showImage()
     }
 
@@ -78,6 +85,9 @@ final class ViewerController: NSObject, MTKViewDelegate {
         switch event.keyCode {
         case 123: step(by: -1)   // left arrow
         case 124: step(by: 1)    // right arrow
+        case 48:                 // tab
+            section = section == .bitmaps ? .libraries : .bitmaps
+            showImage()
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "s": playRandomSound()
@@ -88,18 +98,27 @@ final class ViewerController: NSObject, MTKViewDelegate {
         }
     }
 
+    private var paths: [String] { section == .bitmaps ? bitmapPaths : libraryPaths }
+    private var position: Int {
+        get { positions[section] ?? 0 }
+        set { positions[section] = newValue }
+    }
+
     private func step(by delta: Int) {
-        imageIndex = (imageIndex + delta + imagePaths.count) % imagePaths.count
+        position = (position + delta + paths.count) % paths.count
         showImage()
     }
 
     private func showImage() {
-        let path = imagePaths[imageIndex]
+        let path = paths[position]
         do {
-            current = try renderer.upload(try data.loadImage(path))
+            let viewable = try Viewable.load(path, from: data)
+            current = try renderer.upload(viewable.image)
+            detail = viewable.detail
             status = ""
         } catch {
             current = nil
+            detail = nil
             status = "cannot load: \(error)"
         }
         updateTitle()
@@ -131,10 +150,10 @@ final class ViewerController: NSObject, MTKViewDelegate {
     }
 
     private func updateTitle() {
-        let path = imagePaths[imageIndex]
-        var title = "Incubation – \(path)"
+        var title = "Incubation – \(paths[position])"
         if let current { title += " (\(current.width)×\(current.height))" }
-        title += "  [\(imageIndex + 1)/\(imagePaths.count)]"
+        if let detail { title += ", \(detail)" }
+        title += "  [\(position + 1)/\(paths.count)]"
         if !status.isEmpty { title += "  ♪ \(status)" }
         window.title = title
     }
