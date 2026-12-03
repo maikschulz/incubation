@@ -1,0 +1,28 @@
+import AppKit
+import Foundation
+import IncubationKit
+
+func fail(_ error: Error) -> Never {
+    FileHandle.standardError.write(Data("incubation: \(error)\n".utf8))
+    exit(2)
+}
+
+do {
+    let options = try Options.parse(CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
+    let data = try GameData(root: options.dataRoot)
+
+    switch options.mode {
+    case .snapshot(let image, let output):
+        try Snapshot.write(imageAt: image, to: output, data: data)
+    case .checkAudio:
+        exit(try AudioCheck.run(data: data) ? 0 : 1)
+    case .viewer:
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let delegate = AppDelegate(data: data)
+        app.delegate = delegate
+        app.run()
+    }
+} catch {
+    fail(error)
+}

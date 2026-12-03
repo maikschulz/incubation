@@ -1,0 +1,8 @@
+# Original game data is copyrighted — never commit it.
+original-data/
+*.exe
+*.dll
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+.DS_Store

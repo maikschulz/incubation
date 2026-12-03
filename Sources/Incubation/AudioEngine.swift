@@ -1,0 +1,106 @@
+import AVFoundation
+import Foundation
+
+/// Plays the game's sound effects and music through one AVAudioEngine.
+///
+/// Everything is mixed at 44.1 kHz stereo float. The originals are mostly 8-bit 22 kHz mono, so
+/// sound effects are converted once when they are loaded; music is Ogg Vorbis at 44.1 kHz stereo
+/// and streams from disk.
+@MainActor
+final class AudioEngine {
+    enum Failure: Error, CustomStringConvertible {
+        case unsupportedMusicFormat(String)
+        case conversion(String)
+
+        var description: String {
+            switch self {
+            case .unsupportedMusicFormat(let detail): "unsupported music format: \(detail)"
+            case .conversion(let detail): "audio conversion failed: \(detail)"
+            }
+        }
+    }
+
+    /// Immutable, so safe to read from any thread (decoding runs off the main actor).
+    nonisolated static let mixFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+
+    private let engine = AVAudioEngine()
+    private let musicNode = AVAudioPlayerNode()
+    private var voices: [AVAudioPlayerNode] = []
+    private var nextVoice = 0
+
+    init(voiceCount: Int = 8) {
+        engine.attach(musicNode)
+        engine.connect(musicNode, to: engine.mainMixerNode, format: Self.mixFormat)
+        for _ in 0..<voiceCount {
+            let voice = AVAudioPlayerNode()
+            engine.attach(voice)
+            engine.connect(voice, to: engine.mainMixerNode, format: Self.mixFormat)
+            voices.append(voice)
+        }
+    }
+
+    func start() throws {
+        try engine.start()
+    }
+
+    /// Plays a sound effect on the next free voice, cutting off the oldest one if all are busy.
+    func playSound(at url: URL) throws {
+        let buffer = try Self.decode(url)
+        let voice = voices[nextVoice]
+        nextVoice = (nextVoice + 1) % voices.count
+        voice.stop()
+        voice.scheduleBuffer(buffer, completionHandler: nil)
+        voice.play()
+    }
+
+    func playMusic(at url: URL) throws {
+        let file = try AVAudioFile(forReading: url)
+        let format = file.processingFormat
+        guard format.sampleRate == Self.mixFormat.sampleRate, format.channelCount == Self.mixFormat.channelCount else {
+            throw Failure.unsupportedMusicFormat("\(url.lastPathComponent): \(format)")
+        }
+        musicNode.stop()
+        musicNode.scheduleFile(file, at: nil, completionHandler: nil)
+        musicNode.play()
+    }
+
+    func stopAll() {
+        musicNode.stop()
+        voices.forEach { $0.stop() }
+    }
+
+    /// Reads a whole file and converts it to the mix format.
+    nonisolated static func decode(_ url: URL) throws -> AVAudioPCMBuffer {
+        let file = try AVAudioFile(forReading: url)
+        let inputFormat = file.processingFormat
+        guard let input = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
+            throw Failure.conversion("cannot allocate \(file.length) frames")
+        }
+        try file.read(into: input)
+        if inputFormat == mixFormat { return input }
+
+        guard let converter = AVAudioConverter(from: inputFormat, to: mixFormat) else {
+            throw Failure.conversion("no converter from \(inputFormat)")
+        }
+        let ratio = mixFormat.sampleRate / inputFormat.sampleRate
+        let capacity = AVAudioFrameCount((Double(input.frameLength) * ratio).rounded(.up)) + 1024
+        guard let output = AVAudioPCMBuffer(pcmFormat: mixFormat, frameCapacity: capacity) else {
+            throw Failure.conversion("cannot allocate output buffer")
+        }
+
+        nonisolated(unsafe) var supplied = false
+        nonisolated(unsafe) let source = input
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, inputStatus in
+            if supplied {
+                inputStatus.pointee = .endOfStream
+                return nil
+            }
+            supplied = true
+            inputStatus.pointee = .haveData
+            return source
+        }
+        if status == .error { throw Failure.conversion(error?.localizedDescription ?? "unknown error") }
+        return output
+    }
+}

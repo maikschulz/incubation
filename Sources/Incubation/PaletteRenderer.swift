@@ -1,0 +1,185 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import IncubationKit
+import Metal
+import UniformTypeIdentifiers
+
+/// An image uploaded to the GPU: palette indices in one texture, the palette in another.
+/// Keeping them apart means a palette change (fades, cycling) never touches the pixels.
+struct GPUImage {
+    let indices: MTLTexture
+    let palette: MTLTexture
+    let width: Int
+    let height: Int
+}
+
+/// Draws paletted images with Metal, scaled to fit the target with the aspect ratio kept and
+/// nearest-neighbour sampling, so the original pixels stay crisp.
+@MainActor
+final class PaletteRenderer {
+    enum Failure: Error, CustomStringConvertible {
+        case noDevice
+        case setup(String)
+
+        var description: String {
+            switch self {
+            case .noDevice: "no Metal device available"
+            case .setup(let reason): "Metal setup failed: \(reason)"
+            }
+        }
+    }
+
+    static let pixelFormat = MTLPixelFormat.bgra8Unorm
+    static let letterboxColor = MTLClearColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
+
+    let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+
+    init() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw Failure.noDevice }
+        guard let queue = device.makeCommandQueue() else { throw Failure.setup("no command queue") }
+        // Compiled at launch from source: the offline `metal` compiler ships with Xcode, which a
+        // Swift-package build does not require.
+        let library = try device.makeLibrary(source: Self.shaderSource, options: nil)
+
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "vertex_main")
+        descriptor.fragmentFunction = library.makeFunction(name: "fragment_main")
+        descriptor.colorAttachments[0].pixelFormat = Self.pixelFormat
+
+        self.device = device
+        self.queue = queue
+        self.pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    }
+
+    func upload(_ image: IndexedImage) throws -> GPUImage {
+        let indexDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Uint, width: image.width, height: image.height, mipmapped: false)
+        indexDescriptor.usage = .shaderRead
+        let paletteDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm, width: Palette.size, height: 1, mipmapped: false)
+        paletteDescriptor.usage = .shaderRead
+
+        guard let indices = device.makeTexture(descriptor: indexDescriptor),
+              let palette = device.makeTexture(descriptor: paletteDescriptor)
+        else { throw Failure.setup("could not allocate textures") }
+
+        image.pixels.withUnsafeBytes { bytes in
+            indices.replace(region: MTLRegionMake2D(0, 0, image.width, image.height),
+                            mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: image.width)
+        }
+        let colors = image.palette.colors.flatMap { [$0.r, $0.g, $0.b, $0.a] }
+        colors.withUnsafeBytes { bytes in
+            palette.replace(region: MTLRegionMake2D(0, 0, Palette.size, 1),
+                            mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: Palette.size * 4)
+        }
+        return GPUImage(indices: indices, palette: palette, width: image.width, height: image.height)
+    }
+
+    /// Draws `image` into `target` and presents `drawable` if given. Returns the command buffer so
+    /// off-screen callers can wait on it.
+    @discardableResult
+    func draw(_ image: GPUImage, into target: MTLTexture, presenting drawable: MTLDrawable? = nil) -> MTLCommandBuffer? {
+        guard let commandBuffer = queue.makeCommandBuffer() else { return nil }
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = Self.letterboxColor
+        pass.colorAttachments[0].storeAction = .store
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+
+        let fit = min(Double(target.width) / Double(image.width), Double(target.height) / Double(image.height))
+        var scale = SIMD2<Float>(Float(Double(image.width) * fit / Double(target.width)),
+                                 Float(Double(image.height) * fit / Double(target.height)))
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.size, index: 0)
+        encoder.setFragmentTexture(image.indices, index: 0)
+        encoder.setFragmentTexture(image.palette, index: 1)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        encoder.endEncoding()
+
+        if let drawable { commandBuffer.present(drawable) }
+        commandBuffer.commit()
+        return commandBuffer
+    }
+
+    /// Renders `image` at `width` x `height` off-screen and returns it as BGRA bytes.
+    func renderToBytes(_ image: GPUImage, width: Int, height: Int) throws -> [UInt8] {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.pixelFormat, width: width, height: height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        guard let target = device.makeTexture(descriptor: descriptor),
+              let commandBuffer = draw(image, into: target)
+        else { throw Failure.setup("off-screen render failed") }
+
+        commandBuffer.waitUntilCompleted()
+        if let error = commandBuffer.error { throw Failure.setup("\(error)") }
+
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        bytes.withUnsafeMutableBytes {
+            target.getBytes($0.baseAddress!, bytesPerRow: width * 4,
+                            from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+        return bytes
+    }
+
+    private static let shaderSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct VertexOut {
+        float4 position [[position]];
+        float2 uv;
+    };
+
+    // A triangle strip of four vertices covering the image rectangle. `scale` is the rectangle's
+    // half-extent in normalised device coordinates, which centres it and letterboxes the rest.
+    vertex VertexOut vertex_main(uint vertexID [[vertex_id]], constant float2& scale [[buffer(0)]]) {
+        float2 corner = float2((vertexID & 1) ? 1.0 : -1.0, (vertexID & 2) ? 1.0 : -1.0);
+        VertexOut out;
+        out.position = float4(corner * scale, 0.0, 1.0);
+        out.uv = float2((corner.x + 1.0) * 0.5, (1.0 - corner.y) * 0.5);
+        return out;
+    }
+
+    fragment float4 fragment_main(VertexOut in [[stage_in]],
+                                  texture2d<uint, access::read> indices [[texture(0)]],
+                                  texture2d<float, access::read> palette [[texture(1)]]) {
+        uint2 size = uint2(indices.get_width(), indices.get_height());
+        uint2 pixel = min(uint2(in.uv * float2(size)), size - 1);
+        uint index = indices.read(pixel).r;
+        return float4(palette.read(uint2(index, 0)).rgb, 1.0);
+    }
+    """
+}
+
+enum Snapshot {
+    /// Renders one bitmap from the game data to a PNG at its native size.
+    @MainActor
+    static func write(imageAt path: String, to output: String, data: GameData) throws {
+        let image = try data.loadImage(path)
+        let renderer = try PaletteRenderer()
+        let bytes = try renderer.renderToBytes(try renderer.upload(image), width: image.width, height: image.height)
+        try writePNG(bgra: bytes, width: image.width, height: image.height, to: URL(fileURLWithPath: output))
+        print("\(path) (\(image.width)x\(image.height)) -> \(output)")
+    }
+
+    static func writePNG(bgra: [UInt8], width: Int, height: Int, to url: URL) throws {
+        let bitmapInfo = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(bgra) as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: width * 4, space: colorSpace, bitmapInfo: bitmapInfo,
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else { throw PaletteRenderer.Failure.setup("could not create PNG") }
+
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw PaletteRenderer.Failure.setup("could not write \(url.path)") }
+    }
+}

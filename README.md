@@ -1,0 +1,38 @@
+# incubation
+
+A native macOS (Apple Silicon) port of *Battle Isle 4: Incubation* (Blue Byte, 1997),
+written in Swift with Metal. It is a clean-room reimplementation: no original code or
+data is in this repository. The app reads the user's own copy of the game data at runtime.
+
+## Original data
+
+The GOG installer (`setup_battle_isle_incubation_*.exe`) is an Inno Setup archive.
+Unpack it outside the repo:
+
+    brew install innoextract
+    innoextract --silent -d ~/Games/incubation-original ~/Downloads/setup_battle_isle_incubation_2.2.0.20.exe
+
+The game lives in `~/Games/incubation-original/app`. See [docs/data-survey.md](docs/data-survey.md).
+
+## Build and run
+
+Needs a Swift 6 toolchain on Apple Silicon (the Command Line Tools are enough; Xcode is not required).
+
+    swift build
+    swift run incubation              # asset viewer window
+    swift test
+
+The game folder is `--data <path>`, else `$INCUBATION_DATA`, else `~/Games/incubation-original/app`.
+
+Asset viewer keys: `←` `→` previous/next bitmap, `S` random sound effect, `M` next music track, `.` stop audio.
+
+Headless checks (no window needed):
+
+    swift run incubation --snapshot Graphics/Title.bmp /tmp/title.png   # render one bitmap through Metal to a PNG
+    swift run incubation --check-audio                                   # decode every shipped WAV/Ogg file
+
+## Layout
+
+- `Sources/IncubationKit`: the data layer. Original file formats in, plain Swift values out; no UI, GPU or audio.
+- `Sources/Incubation`: the app. Metal rendering (palette lookup in the fragment shader), AVAudioEngine playback, the viewer window.
+- `Tests/IncubationKitTests`: unit tests on synthetic data. One suite also runs against the real install when it exists and is skipped otherwise.

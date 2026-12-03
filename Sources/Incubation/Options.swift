@@ -1,0 +1,52 @@
+import Foundation
+import IncubationKit
+
+struct UsageError: Error, CustomStringConvertible {
+    let description: String
+}
+
+struct Options {
+    enum Mode: Equatable {
+        /// Open the asset viewer window.
+        case viewer
+        /// Render one bitmap off-screen to a PNG, 1:1. Used to verify the renderer without a display.
+        case snapshot(image: String, output: String)
+        /// Decode every shipped sound and music file and report problems.
+        case checkAudio
+    }
+
+    var dataRoot: URL
+    var mode: Mode
+
+    static let usage = """
+    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio]
+
+    The game folder defaults to $INCUBATION_DATA, then \(GameData.defaultRoot.path).
+    """
+
+    static func parse(_ arguments: [String], environment: [String: String]) throws -> Options {
+        var dataRoot: URL?
+        var mode = Mode.viewer
+        var remaining = arguments.dropFirst()
+
+        func next(_ flag: String) throws -> String {
+            guard let value = remaining.popFirst() else { throw UsageError(description: "\(flag) needs a value\n\n\(usage)") }
+            return value
+        }
+
+        while let argument = remaining.popFirst() {
+            switch argument {
+            case "--data": dataRoot = URL(fileURLWithPath: try next(argument), isDirectory: true)
+            case "--snapshot": mode = .snapshot(image: try next(argument), output: try next(argument))
+            case "--check-audio": mode = .checkAudio
+            case "-h", "--help": throw UsageError(description: usage)
+            default: throw UsageError(description: "unknown argument \(argument)\n\n\(usage)")
+            }
+        }
+
+        let root = dataRoot
+            ?? environment["INCUBATION_DATA"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? GameData.defaultRoot
+        return Options(dataRoot: root, mode: mode)
+    }
+}
