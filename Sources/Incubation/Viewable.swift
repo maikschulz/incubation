@@ -11,7 +11,16 @@ struct Viewable {
         path.lowercased().hasSuffix(".lib")
     }
 
+    static func isLevelMap(_ path: String) -> Bool {
+        path.lowercased().hasSuffix(".lev")
+    }
+
     static func load(_ path: String, from data: GameData) throws -> Viewable {
+        if isLevelMap(path) {
+            let map = try data.loadLevelMap(path)
+            let detail = "\(map.width)×\(map.height), \(map.units.count) units, \(map.worldSet) \(map.levelName)"
+            return Viewable(image: map.debugImage(), detail: detail)
+        }
         guard isLibrary(path) else { return Viewable(image: try data.loadImage(path), detail: nil) }
 
         let library = try data.loadSpriteLibrary(path)

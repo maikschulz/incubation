@@ -24,11 +24,11 @@ Needs a Swift 6 toolchain on Apple Silicon (the Command Line Tools are enough; X
 
 The game folder is `--data <path>`, else `$INCUBATION_DATA`, else `~/Games/incubation-original/app`.
 
-Asset viewer keys: `←` `→` previous/next item, `Tab` switch between bitmaps and sprite libraries, `S` random sound effect, `M` next music track, `.` stop audio.
+Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps, `S` random sound effect, `M` next music track, `.` stop audio.
 
 Headless checks (no window needed):
 
-    swift run incubation --snapshot Graphics/Title.bmp /tmp/title.png   # render one bitmap, or a .LIB as a contact sheet, to a PNG
+    swift run incubation --snapshot Graphics/Title.bmp /tmp/title.png   # render a bitmap, a .LIB contact sheet or a .lev map overview to a PNG
     swift run incubation --check-audio                                   # decode every shipped WAV/Ogg file
 
 ## Layout

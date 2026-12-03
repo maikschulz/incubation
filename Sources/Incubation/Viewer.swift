@@ -16,7 +16,7 @@ final class ViewerView: MTKView {
 /// The first milestone: a window that shows the game's bitmaps and plays its sounds and music.
 ///
 ///     ← →   previous / next item
-///     Tab   switch between bitmaps (Graphics/) and sprite libraries (Libs/)
+///     Tab   cycle through bitmaps (Graphics/), sprite libraries (Libs/) and mission maps (Missions/)
 ///     S     play a random sound effect
 ///     M     play the next music track
 ///     .     stop all audio
@@ -28,12 +28,13 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let view: ViewerView
     let window: NSWindow
 
-    private enum Section { case bitmaps, libraries }
+    private enum Section: CaseIterable { case bitmaps, libraries, maps }
 
     private let bitmapPaths: [String]
     private let libraryPaths: [String]
+    private let mapPaths: [String]
     private var section = Section.bitmaps
-    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0]
+    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0]
     private let soundPaths: [String]
     private let musicPaths: [String]
     private var detail: String?
@@ -56,9 +57,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
 
         bitmapPaths = try data.files(under: "Graphics", extensions: ["bmp"])
         libraryPaths = try data.spriteLibraryPaths()
+        mapPaths = try data.missionPaths()
         soundPaths = try data.files(under: ".", extensions: ["wav"])
         musicPaths = try data.files(under: "music", extensions: ["ogg"])
-        guard !bitmapPaths.isEmpty, !libraryPaths.isEmpty else { throw GameDataError.fileNotFound("Graphics/*.bmp or Libs/*.LIB") }
+        guard !bitmapPaths.isEmpty, !libraryPaths.isEmpty, !mapPaths.isEmpty else {
+            throw GameDataError.fileNotFound("Graphics/*.bmp, Libs/*.LIB or Missions/*.lev")
+        }
 
         view = ViewerView(frame: NSRect(x: 0, y: 0, width: 960, height: 720), device: renderer.device)
         window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -86,7 +90,8 @@ final class ViewerController: NSObject, MTKViewDelegate {
         case 123: step(by: -1)   // left arrow
         case 124: step(by: 1)    // right arrow
         case 48:                 // tab
-            section = section == .bitmaps ? .libraries : .bitmaps
+            let all = Section.allCases
+            section = all[(all.firstIndex(of: section)! + 1) % all.count]
             showImage()
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
@@ -98,7 +103,13 @@ final class ViewerController: NSObject, MTKViewDelegate {
         }
     }
 
-    private var paths: [String] { section == .bitmaps ? bitmapPaths : libraryPaths }
+    private var paths: [String] {
+        switch section {
+        case .bitmaps: bitmapPaths
+        case .libraries: libraryPaths
+        case .maps: mapPaths
+        }
+    }
     private var position: Int {
         get { positions[section] ?? 0 }
         set { positions[section] = newValue }

@@ -1,0 +1,180 @@
+import Foundation
+import Testing
+@testable import IncubationKit
+
+/// Builds a map file in the original layout. Cells default to empty ground; `edit` can change them.
+private func makeLevel(
+    width: Int, height: Int,
+    id: String = "_T_001", followUp: String = "", levelName: String = "Level01a", worldSet: String = "A00",
+    terrain: (Int) -> UInt8 = { _ in 0 },
+    occupant: (Int) -> Int? = { _ in nil },
+    objectWord: (Int) -> UInt32 = { _ in 0 },
+    units: [(name: String, x: Int, y: Int)] = [],
+    corruptCell: Int? = nil
+) -> Data {
+    var bytes = [UInt8](repeating: 0, count: LevelMap.cellsOffset)
+    func put(_ text: String, at offset: Int) { for (i, c) in text.utf8.enumerated() { bytes[offset + i] = c } }
+    func put32(_ value: Int, at offset: Int) { for i in 0..<4 { bytes[offset + i] = UInt8((value >> (8 * i)) & 0xFF) } }
+
+    put(followUp, at: LevelMap.followUpOffset)
+    put(id, at: LevelMap.idOffset)
+    put(levelName, at: LevelMap.levelNameOffset)
+    put(worldSet, at: LevelMap.worldSetOffset)
+    put32(height, at: LevelMap.heightOffset)
+    put32(width, at: LevelMap.widthOffset)
+
+    for index in 0..<(width * height) {
+        var cell = [UInt8](repeating: 0xCD, count: LevelMap.cellSize)
+        cell[0] = 1
+        let object = objectWord(index)
+        for i in 0..<4 { cell[1 + i] = UInt8((object >> UInt32(8 * i)) & 0xFF) }
+        let stored = index == corruptCell ? index + 1 : index
+        cell[5] = UInt8(stored & 0xFF); cell[6] = UInt8(stored >> 8)
+        let occ = occupant(index) ?? 0xFFFF
+        cell[7] = UInt8(occ & 0xFF); cell[8] = UInt8(occ >> 8)
+        cell[9] = UInt8(index % width); cell[10] = UInt8(index / width)
+        cell[11] = 0; cell[12] = 0; cell[13] = terrain(index); cell[14] = 0
+        bytes += cell
+    }
+    for unit in units {
+        var record = [UInt8](repeating: 0, count: LevelMap.unitSize)
+        for (i, c) in unit.name.utf8.enumerated() { record[i] = c }
+        record[66] = UInt8(unit.x); record[67] = UInt8(unit.y)
+        bytes += record
+    }
+    bytes += [UInt8](repeating: 0, count: LevelMap.unitSize * 2)  // the zero terminator slot, plus spare capacity
+    return Data(bytes)
+}
+
+@Suite struct LevelMapTests {
+    @Test func readsHeaderStringsAndDimensions() throws {
+        let map = try LevelMap(data: makeLevel(width: 4, height: 3, id: "_C_104", followUp: "_C_105", levelName: "Level05b", worldSet: "E00"))
+
+        #expect(map.id == "_C_104")
+        #expect(map.followUpMission == "_C_105")
+        #expect(map.levelName == "Level05b")
+        #expect(map.worldSet == "E00")
+        #expect(map.width == 4)
+        #expect(map.height == 3)
+        #expect(map.cells.count == 12)
+        #expect(map.scenePath == "WorldSet/World_E00/Worlds/LEVEL05B.3DW")
+    }
+
+    @Test func aMapWithoutAFollowUpHasNone() throws {
+        #expect(try LevelMap(data: makeLevel(width: 2, height: 2)).followUpMission == nil)
+    }
+
+    @Test func cellsAreRowMajorWithHeightAndWidthNotSwapped() throws {
+        // Non-square on purpose: the header stores height before width, which is easy to get backwards.
+        let map = try LevelMap(data: makeLevel(width: 5, height: 2, terrain: { UInt8($0) }))
+
+        #expect(map.cells.count == 10)
+        #expect(map.cell(x: 0, y: 0).terrainClass == 0)
+        #expect(map.cell(x: 4, y: 0).terrainClass == 4)
+        #expect(map.cell(x: 0, y: 1).terrainClass == 5)
+        #expect(map.cell(x: 4, y: 1).terrainClass == 9)
+    }
+
+    @Test func readsOccupantsAndObjectWords() throws {
+        let map = try LevelMap(data: makeLevel(
+            width: 3, height: 2,
+            occupant: { $0 == 4 ? 7 : nil },
+            objectWord: { $0 == 2 ? 0x0000_0C80 : 0 }))
+
+        #expect(map.cells[4].unitIndex == 7)
+        #expect(map.cells[0].unitIndex == nil)
+        #expect(map.cells[2].objectWord == 0x0C80)
+    }
+
+    @Test func readsUnitsUntilTheZeroTerminator() throws {
+        let map = try LevelMap(data: makeLevel(
+            width: 4, height: 4,
+            units: [("Human Soldier (1)", 1, 2), ("Ray'Ther", 3, 0)]))
+
+        #expect(map.units.map(\.name) == ["Human Soldier (1)", "Ray'Ther"])
+        #expect(map.units.map(\.x) == [1, 3])
+        #expect(map.units.map(\.y) == [2, 0])
+        #expect(map.units[0].record.count == 91)
+    }
+
+    @Test func aMapWithNoUnitsIsFine() throws {
+        #expect(try LevelMap(data: makeLevel(width: 2, height: 2)).units.isEmpty)
+    }
+
+    @Test func rejectsTruncatedFiles() {
+        #expect(throws: LevelMapError.truncated) { try LevelMap(data: Data(count: 100)) }
+        let data = makeLevel(width: 4, height: 4)
+        #expect(throws: LevelMapError.truncated) { try LevelMap(data: data.prefix(LevelMap.cellsOffset + 100)) }
+    }
+
+    @Test func rejectsImplausibleDimensions() {
+        #expect(throws: LevelMapError.badDimensions(width: 0, height: 0)) { try LevelMap(data: Data(count: LevelMap.cellsOffset + 10)) }
+    }
+
+    @Test func rejectsCellsOutOfOrder() {
+        let data = makeLevel(width: 3, height: 3, corruptCell: 4)
+        #expect(throws: LevelMapError.self) { try LevelMap(data: data) }
+    }
+
+    @Test func rejectsUnitsOutsideTheMap() {
+        let data = makeLevel(width: 3, height: 3, units: [("Stray", 9, 9)])
+        #expect(throws: LevelMapError.self) { try LevelMap(data: data) }
+    }
+
+    @Test func debugImageHasOneSquarePerCellAndMarksUnits() throws {
+        let map = try LevelMap(data: makeLevel(width: 3, height: 2, units: [("Soldier", 2, 1)]))
+        let image = map.debugImage(cellSize: 12)
+
+        #expect(image.width == 36)
+        #expect(image.height == 24)
+        // The unit's cell centre uses palette index 6; an empty cell's centre uses its terrain colour.
+        #expect(image.pixels[(1 * 12 + 5) * 36 + 2 * 12 + 5] == 6)
+        #expect(image.pixels[5 * 36 + 5] == 1)
+    }
+}
+
+/// Runs against the real install when it is present, and is skipped everywhere else.
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct OriginalLevelMapTests {
+    @Test func everyShippedMapParsesAndIsInternallyConsistent() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let paths = try data.missionPaths()
+
+        #expect(paths.count == 153)
+        var totalUnits = 0
+        for path in paths {
+            let map = try data.loadLevelMap(path)
+            let fileName = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            #expect(map.id.caseInsensitiveCompare(fileName) == .orderedSame, "\(path): id \(map.id)")
+            totalUnits += map.units.count
+            for unit in map.units { #expect(unit.x < map.width && unit.y < map.height, "\(path)") }
+        }
+        // 26 maps (mostly multiplayer `_M_`, plus templates) legitimately start with no placed units.
+        #expect(totalUnits == 2434)
+    }
+
+    @Test func everyMapNamesARealSceneExceptTheLogoScreen() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var missing: [String] = []
+        for path in try data.missionPaths() {
+            let map = try data.loadLevelMap(path)
+            if (try? data.url(for: map.scenePath)) == nil { missing.append("\(map.id) -> \(map.scenePath)") }
+        }
+        // _I_001 is the logo wall; its world set "Z00" is not shipped.
+        #expect(missing == ["_I_001 -> WorldSet/World_Z00/Worlds/LOGOWALL.3DW"])
+    }
+
+    @Test func mostUnitCellsPointBackAtTheirUnit() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var matching = 0, total = 0
+        for path in try data.missionPaths() {
+            let map = try data.loadLevelMap(path)
+            for (index, unit) in map.units.enumerated() {
+                total += 1
+                if map.cell(x: unit.x, y: unit.y).unitIndex == index { matching += 1 }
+            }
+        }
+        // Measured at 1826 of 2434 (75%); a regression in the field offsets would collapse this.
+        #expect(Double(matching) / Double(total) > 0.7, "\(matching) of \(total)")
+    }
+}
