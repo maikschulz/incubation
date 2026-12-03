@@ -1,0 +1,19 @@
+#!/bin/bash
+# Runs `swift test`, retrying only when the Command Line Tools' Swift Testing macro plugin fails to
+# load. That failure is intermittent on a fresh compile ("plugin for module 'TestingMacros' not
+# found") and says nothing about the code; any other failure, including a failing test, is
+# reported immediately and never retried.
+set -u
+attempts=5
+for attempt in $(seq 1 "$attempts"); do
+    output=$(swift test "$@" 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ] || ! grep -q "plugin for module 'TestingMacros' not found" <<<"$output"; then
+        grep -E 'Test run with|✘|error:' <<<"$output" | cut -c1-240 | head -40
+        exit "$status"
+    fi
+    echo "toolchain flake (macro plugin not loaded), retry $attempt/$attempts after a pause" >&2
+    sleep 6
+done
+echo "swift test kept hitting the macro plugin failure after $attempts attempts" >&2
+exit 1

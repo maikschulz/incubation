@@ -20,7 +20,7 @@ Needs a Swift 6 toolchain on Apple Silicon (the Command Line Tools are enough; X
 
     swift build
     swift run incubation              # asset viewer window
-    swift test
+    scripts/test                      # swift test, retrying a known toolchain flake (see the script)
 
 The game folder is `--data <path>`, else `$INCUBATION_DATA`, else `~/Games/incubation-original/app`.
 
