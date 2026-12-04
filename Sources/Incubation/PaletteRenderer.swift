@@ -315,12 +315,11 @@ enum Snapshot {
         let state = session.state
         for y in 0..<state.height {
             for x in 0..<state.width {
-                let world = SIMD4<Float>(Float(x) * Battlefield.cellSize, 0, Float(y) * Battlefield.cellSize, 1)
+                // The centre of the cell's floor, a little above it so that the ray meets this floor first.
+                let world = SIMD4<Float>(Float(x) * Battlefield.cellSize, session.floorHeight(at: GridPoint(x, y)) + 5, Float(y) * Battlefield.cellSize, 1)
                 let clip = camera.viewProjection(aspect: aspect, sceneRadius: session.field.radius) * world
                 let ndc = SIMD2(clip.x / clip.w, clip.y / clip.w)
-                guard let ground = camera.groundPoint(ndc: ndc, aspect: aspect, sceneRadius: session.field.radius) else { wrong += 1; continue }
-                let picked = GridPoint(Int((ground.x / Battlefield.cellSize).rounded()), Int((ground.z / Battlefield.cellSize).rounded()))
-                if picked != GridPoint(x, y) { wrong += 1 }
+                if session.pickCell(camera: camera, ndc: ndc, aspect: aspect) != GridPoint(x, y) { wrong += 1 }
             }
         }
         print("picking: \(state.width * state.height - wrong) of \(state.width * state.height) cells round-trip")

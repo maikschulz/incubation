@@ -66,16 +66,22 @@ struct OrbitCamera {
     /// The world-space point where the ray through a normalised screen position (-1...1, y up) meets the
     /// horizontal plane at `height`, nil when it points away from it.
     func groundPoint(ndc: SIMD2<Float>, aspect: Float, sceneRadius: Float, height: Float = 0) -> SIMD3<Float>? {
+        let (origin, direction) = ray(ndc: ndc, aspect: aspect, sceneRadius: sceneRadius)
+        guard abs(direction.y) > 1e-6 else { return nil }
+        let t = (height - origin.y) / direction.y
+        return t > 0 ? origin + direction * t : nil
+    }
+
+    /// The ray through a normalised screen position (-1...1, y up): where it starts (the near plane) and which way it goes
+    /// (towards the far plane, not normalised).
+    func ray(ndc: SIMD2<Float>, aspect: Float, sceneRadius: Float) -> (origin: SIMD3<Float>, direction: SIMD3<Float>) {
         let inverse = viewProjection(aspect: aspect, sceneRadius: sceneRadius).inverse
         func unproject(_ z: Float) -> SIMD3<Float> {
             let p = inverse * SIMD4(ndc.x, ndc.y, z, 1)
             return SIMD3(p.x, p.y, p.z) / p.w
         }
         let near = unproject(0), far = unproject(1)
-        let direction = far - near
-        guard abs(direction.y) > 1e-6 else { return nil }
-        let t = (height - near.y) / direction.y
-        return t > 0 ? near + direction * t : nil
+        return (near, far - near)
     }
 
     mutating func orbit(dx: Float, dy: Float) {

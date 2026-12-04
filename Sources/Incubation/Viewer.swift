@@ -335,11 +335,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         guard section == .play, let session, view.bounds.width > 0, view.bounds.height > 0 else { return }
         let ndc = SIMD2(Float(point.x / view.bounds.width) * 2 - 1, Float(point.y / view.bounds.height) * 2 - 1)
         let aspect = Float(view.bounds.width / view.bounds.height)
-        var cell: GridPoint?
-        if let ground = camera.groundPoint(ndc: ndc, aspect: aspect, sceneRadius: session.field.radius) {
-            cell = GridPoint(Int((ground.x / Battlefield.cellSize).rounded()), Int((ground.z / Battlefield.cellSize).rounded()))
-        }
-        session.click(cell: cell)
+        session.click(cell: session.pickCell(camera: camera, ndc: ndc, aspect: aspect))
         refreshPlay()
     }
 

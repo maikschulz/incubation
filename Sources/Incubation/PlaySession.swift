@@ -124,6 +124,38 @@ final class PlaySession {
         return true
     }
 
+    // MARK: Picking
+
+    /// The height of the floor under a cell, in renderer units.
+    func floorHeight(at cell: GridPoint) -> Float {
+        guard let groundHeights, cell.x >= 0, cell.y >= 0, cell.x < state.width, cell.y < state.height else { return 0 }
+        return groundHeights[cell.y * state.width + cell.x] ?? 0
+    }
+
+    /// The cell under a click: where the ray through the screen position first meets the floor, which on maps with floors at
+    /// several heights (platforms, ramps) is not where it meets the flat plane at height 0.
+    func pickCell(camera: OrbitCamera, ndc: SIMD2<Float>, aspect: Float) -> GridPoint? {
+        let (origin, direction) = camera.ray(ndc: ndc, aspect: aspect, sceneRadius: field.radius)
+        func cell(at point: SIMD3<Float>) -> GridPoint {
+            GridPoint(Int((point.x / Battlefield.cellSize).rounded()), Int((point.z / Battlefield.cellSize).rounded()))
+        }
+        if let groundHeights, abs(direction.y) > 1e-6 {
+            let heights = groundHeights.compactMap { $0 }
+            let (low, high) = (min(heights.min() ?? 0, 0), max(heights.max() ?? 0, 0))
+            // March from the top of the highest floor down to the lowest, in steps of a fifth of a cell along the ray.
+            let (t0, t1) = ((high - origin.y) / direction.y, (low - origin.y) / direction.y)
+            let (start, end) = (max(min(t0, t1), 0), max(t0, t1))
+            let length = simd_length(direction)
+            let steps = max(Int((end - start) * length / (Battlefield.cellSize / 5)), 1)
+            for i in 0...steps {
+                let point = origin + direction * (start + (end - start) * Float(i) / Float(steps))
+                let candidate = cell(at: point)
+                if state.contains(candidate), point.y <= floorHeight(at: candidate) { return candidate }
+            }
+        }
+        return camera.groundPoint(ndc: ndc, aspect: aspect, sceneRadius: field.radius).map(cell(at:))
+    }
+
     // MARK: Text
 
     var headline: String {
