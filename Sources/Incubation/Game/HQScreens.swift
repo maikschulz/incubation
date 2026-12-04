@@ -256,12 +256,12 @@ final class UnitMenuScreen: MenuScreen {
             // The star marks the squad's lead, Bratt (the hero type), as the user reads the real menu.
             let lead = roster.types[slot] == GameState.heroTypeID
             canvas.draw(text: roster.name(of: slot, rules: rules) + (lead ? " *" : ""), font: small, x: Self.left, y: y + 5, style: slot == hovered ? Self.white : Self.green)
-            // What he carries, by its picture (`uequip.LIB`): in the screenshot West's medic kit stands at about x = 321.
-            if let (library, palette) = assets.library("uequip") {
-                for (index, item) in roster.loadouts[slot].equipment.enumerated() {
-                    guard let icon = rules.equipment[item]?.icon, icon < library.sprites.count else { continue }
-                    let image = library.sprites[icon]
-                    canvas.draw(image, palette: palette, centerX: 321 + index * 30, centerY: y + Self.pitch / 2 - 3, scale: 0.58)   // the real picture is about 0.58 of the library's (a screenshot)
+            // What he carries (`0x475a60` called with x = 300, y = the text line less 18 and mode 1): small pictures from `Inv.LIB`, each item in its own place of a grid 19 across and 15 down (a screenshot has the small medic kit at (319, 93) of its row).
+            // *Only the medic kits' places (and the table below, read from the function's stack variables) are checked; the scanners and stimulants have places this reading did not find.*
+            if let (inventory, palette) = assets.library("inv") {
+                for item in roster.loadouts[slot].equipment {
+                    guard let place = Self.inventoryPlaces[item], place.sprite < inventory.sprites.count else { continue }
+                    canvas.draw(inventory.sprites[place.sprite], palette: palette, x: 300 + 19 * place.across, y: y + 8 + 15 * place.down, anchored: true)
                 }
             }
             canvas.draw(text: "Skills \(roster.skillPoints[slot])", font: small, x: Self.left, y: y + 17, style: .normal)
@@ -271,6 +271,12 @@ final class UnitMenuScreen: MenuScreen {
 
     /// The soldiers' slots by experience, the most first (the order of the real list; equal figures keep the squad's order).
     private var ordered: [Int] { roster.types.indices.sorted { (-roster.experience(of: $0), $0) < (-roster.experience(of: $1), $1) } }
+
+    /// The picture of each piece of equipment (`Inv.LIB`) and its place in the grid: by the unit record's flag bytes `0x475a60` tests (+0x26 target system, +0x2f servo system, +0x32 crowbar, +0x28 jet pack, +0x2a explosion pack, +0x30 and +0x31 the medic kits).
+    private static let inventoryPlaces: [Int: (sprite: Int, across: Int, down: Int)] = [
+        Loadout.Item.smallMedicKit: (8, 1, 1), Loadout.Item.largeMedicKit: (9, 1, 1),
+        Loadout.Item.targetSystem: (2, 1, 0), Loadout.Item.servoSystem: (4, 1, 0), Loadout.Item.crowbar: (5, 2, 0), Loadout.Item.jetPack: (10, 0, 1), Loadout.Item.explosionPack: (11, 2, 1),
+    ]
 
     private func row(atX x: Int, y: Int) -> Int? {
         guard x >= Self.left, x < Self.left + Self.width, y >= Self.top, y < Self.top + Self.rows * Self.pitch else { return nil }
