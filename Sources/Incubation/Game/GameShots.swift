@@ -9,9 +9,15 @@ enum GameShots {
         switch name.split(separator: ":").first.map(String.init) ?? name {
         case "protoinfo":
             let library = try data.loadObjectLibrary(worldSet: "A00")
-            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_LASERG.3DI", "A_BLASER.3DI", "A_PLSMA1.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI"] {
+            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_MK_0A.3DI", "A_MK_0B.3DI", "A_MK_1A.3DI", "A_MK_1B.3DI", "A_MK_4A.3DI", "A_BOX.3DI", "A_BLIP.3DI", "A_BLIB.3DI", "A_ARROW.3DI", "A_SKULL.3DI", "A_SHILD.3DI", "A_LASERG.3DI", "A_BLASER.3DI", "A_PLSMA1.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI"] {
                 if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax); if name == "A_CROSS.3DI" { print(p.vertices) } } else { print(name, "missing") }
             }
+        case "objnames":
+            // objnames:<world>[:<regex>] lists the names in a world's object library.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts.count > 1 ? parts[1] : "A00")
+            let pattern = parts.count > 2 ? parts[2] : "."
+            for n in library.names where n.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil { print(n) }
         case "fxtex":
             // The effect pictures: the textures named fx_* and anim of a world's texture library, side by side.
             let library = try data.loadTextureLibrary(worldSet: "A00")
@@ -27,6 +33,58 @@ enum GameShots {
                 if y + texture.height <= 480 { canvas.draw(bgra: bytes, width: texture.width, height: texture.height, x: x, y: y) }
                 x += texture.width + 2; rowHeight = max(rowHeight, texture.height)
             }
+        case "visinfo":
+            // visinfo:<mission>: how the height table and the walls line up, and what the squad sees at the start.
+            let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
+            let map = try data.loadLevelMap("Missions/\(id).lev")
+            var state = GameState(map: map, rules: try data.loadRules(), script: try? data.loadMissionScript(forMap: "Missions/\(id).lev"))
+            for (index, soldier) in state.squad.enumerated() where index < state.deploymentCells.count { try? state.place(soldier.id, at: state.deploymentCells[index]) }
+            try? state.startMission()
+            let walls = map.cells.indices.filter { map.cells[$0].terrainClass == 2 }
+            let withHeight = walls.filter { (map.objectHeights.indices.contains($0) ? map.objectHeights[$0] : 0) > 0 }
+            let objects = map.cells.indices.filter { map.cells[$0].objectNumber != 0 }
+            let objectsWithHeight = objects.filter { (map.objectHeights.indices.contains($0) ? map.objectHeights[$0] : 0) > 0 }
+            let aliens = state.units.filter { !$0.isHuman && $0.position != nil }
+            print(id, "size", map.width, "x", map.height, "heights", map.objectHeights.count, "walls", walls.count, "walls with height", withHeight.count, "object cells", objects.count, "with height", objectsWithHeight.count,
+                  "aliens", aliens.count, "unseen", state.unseenUnits.count)
+            var same = 0, differ = 0, wordOnly = 0, tableOnly = 0
+            for i in map.cells.indices {
+                let word = Int(map.cells[i].objectWord), table = map.objectHeights.indices.contains(i) ? map.objectHeights[i] : 0
+                if word == table { same += 1 } else { differ += 1 }
+                if word != 0 && table == 0 { wordOnly += 1 }
+                if word == 0 && table != 0 { tableOnly += 1 }
+            }
+            let sample = map.cells.indices.filter { map.cells[$0].objectWord != 0 }.prefix(6).map { "(\($0 % map.width),\($0 / map.width)) word \(map.cells[$0].objectWord) table \(map.objectHeights.indices.contains($0) ? map.objectHeights[$0] : -1) terrain \(map.cells[$0].terrainClass)" }
+            print("  all units of the map:", state.units.map { "\($0.name)#\($0.typeID)/\($0.owner)@\($0.position.map { "\($0.x),\($0.y)" } ?? "-")/hp\($0.hitPoints)" }.joined(separator: " "))
+            var numbers: [Int: [String]] = [:]
+            for i in map.cells.indices where map.cells[i].objectNumber != 0 { numbers[map.cells[i].objectNumber, default: []].append("\(i % map.width),\(i / map.width)") }
+            print("  object numbers:", numbers.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value.count)\($0.value.count < 4 ? $0.value.description : "")" }.joined(separator: " "))
+            if let catalogue = try? data.loadCatalogue(worldSet: map.worldSet) {
+                for n in [25, 29] where n < catalogue.entries.count {
+                    let e = catalogue.entries[n]
+                    var info = ""
+                    if let library = try? data.loadObjectLibrary(worldSet: map.worldSet), let p = try? library.prototype(named: e.fileName) { info = "polys \(p.polygons.count) verts \(p.vertices.count) min \(p.boundsMin) max \(p.boundsMax)" }
+                    print("  catalogue \(n): \(e.fileName) / \(e.type) / \(e.description) \(info)")
+                }
+            }
+            for number in [25, 29, 12, 11, 15] {
+                let cells = map.cells.indices.filter { map.cells[$0].objectNumber == number }
+                print("  object \(number): (x,y) word byte0 /", cells.prefix(20).map { "(\($0 % map.width),\($0 / map.width)) \(map.cells[$0].objectWord & 0xff)" }.joined(separator: " "))
+            }
+            let others = state.units.filter { !$0.isHuman && $0.owner != .computer && $0.position != nil }
+            print("  non-computer, non-human units:", others.count, Dictionary(grouping: others, by: { "\($0.name)/type \($0.typeID)/\($0.owner)" }).mapValues(\.count))
+            print("  those at:", others.prefix(12).map { "\($0.position!.x),\($0.position!.y)" })
+            print("  soldiers' equipment:", state.units.filter { $0.isHuman }.map { "\($0.name): \($0.equipment.sorted())" }.joined(separator: "; "))
+            let lineSeen = Set(aliens.filter { a in state.units.contains { $0.isHuman && $0.position != nil && state.canSee($0.id, a.id) } }.map(\.id))
+            print("  visible by scan only:", aliens.filter { !state.unseenUnits.contains($0.id) && !lineSeen.contains($0.id) }.map { "\($0.name)@\($0.position!.x),\($0.position!.y)" })
+            for alien in aliens where !state.unseenUnits.contains(alien.id) {
+                for soldier in state.units where soldier.isHuman && soldier.position != nil && state.canSee(soldier.id, alien.id) {
+                    let a = soldier.position!, b = alien.position!
+                    let crossed = state.debugCellsBetween(a, b).map { c in "(\(c.x),\(c.y)) t\(map.cells[c.y * map.width + c.x].terrainClass) h\(map.objectHeights.indices.contains(c.y * map.width + c.x) ? map.objectHeights[c.y * map.width + c.x] : -1)" }
+                    print("  \(soldier.name)@\(a.x),\(a.y) sees \(alien.name)@\(b.x),\(b.y) through", crossed.joined(separator: " "))
+                }
+            }
+            print("  same", same, "differ", differ, "word only", wordOnly, "table only", tableOnly, sample)
         case "seqinfo":
             for folder in ["Seq_1", "Seq_3", "Seq_4", "Seq_5", "Dialog_02", "Dialog_03", "Dialog_07", "Dialog_09", "Dialog_14", "Dialog_15", "Dialog_16", "Extro"] {
                 if let scene = try? data.loadCutScene(folder) { for (i, shot) in scene.shots.enumerated() { for event in shot.animation.events where event.name.contains("Switch") || event.name.contains("Sound") || event.name.contains("Fade") || !event.name.hasPrefix("Focus") { print("  ", folder, "shot", i + 1, "frame", event.frame, "of", Int(shot.duration), event.name.replacingOccurrences(of: "\r\n", with: " | ")) } }

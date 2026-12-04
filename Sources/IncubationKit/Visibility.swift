@@ -44,6 +44,9 @@ extension GameState {
         return true
     }
 
+    /// The cells a line passes (for diagnostics).
+    public func debugCellsBetween(_ a: GridPoint, _ b: GridPoint) -> [GridPoint] { cellsBetween(a, b) }
+
     /// The truncated Euclidean distance the original uses for its ranges (`0x44ae10`).
     static func truncatedDistance(_ a: GridPoint, _ b: GridPoint) -> Int {
         let d = a &- b
@@ -53,17 +56,18 @@ extension GameState {
     /// Where the player's eyes and scanners are: the living soldiers, and while the squad is being placed the deployment cells
     /// (the markers show on the deployment screen before anyone stands there; *assumed* to carry the Long Range Scan, as the
     /// first mission's 8 markers of 13 need a range of 7).
-    private func watchers() -> [(cell: GridPoint, eye: Float, scan: Int?)] {
-        var result: [(cell: GridPoint, eye: Float, scan: Int?)] = units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in
+    private func watchers() -> [(cell: GridPoint, eye: Float, scan: Int?, soldier: Bool)] {
+        var result: [(cell: GridPoint, eye: Float, scan: Int?, soldier: Bool)] = units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in
             guard let cell = unit.position else { return nil }
             let scan = unit.equipment.contains(Loadout.Item.longRangeScan) ? 7 : (unit.equipment.contains(Loadout.Item.scanModule) ? 5 : nil)
-            return (cell, eyeHeight(of: unit), scan)
+            return (cell, eyeHeight(of: unit), scan, true)
         }
-        if phase == .deployment { result += deploymentCells.map { ($0, 1440, 7) } }
+        // The placement cells only mark aliens (within 7) before anyone stands there; they never show one outright.
+        if phase == .deployment { result += deploymentCells.map { ($0, 1440, 7, false) } }
         return result
     }
 
-    private func isSeenByLine(_ target: Combatant, from watchers: [(cell: GridPoint, eye: Float, scan: Int?)]) -> Bool {
+    private func isSeenByLine(_ target: Combatant, from watchers: [(cell: GridPoint, eye: Float, scan: Int?, soldier: Bool)]) -> Bool {
         guard let to = target.position else { return false }
         return watchers.contains { watcher in
             aimHeights(of: target).contains { lineIsClear(from: watcher.cell, eye: watcher.eye, to: to, aim: $0) }
@@ -88,7 +92,7 @@ extension GameState {
         return Set(units.filter { $0.isAlive && $0.owner == .computer && $0.position != nil }.filter { target in
             if isSeenByLine(target, from: onField) { return false }
             // A Long Range Scan shows a unit within 5 cells outright.
-            return !eyes.contains { $0.scan == 7 && Self.truncatedDistance($0.cell, target.position!) <= 5 }
+            return !eyes.contains { $0.soldier && $0.scan == 7 && Self.truncatedDistance($0.cell, target.position!) <= 5 }
         }.map(\.id))
     }
 
@@ -111,7 +115,7 @@ extension GameState {
         probe.position = cell
         let eyes = watchers()
         if isSeenByLine(probe, from: eyes) { return true }
-        return eyes.contains { $0.scan == 7 && Self.truncatedDistance($0.cell, cell) <= 5 }
+        return eyes.contains { $0.soldier && $0.scan == 7 && Self.truncatedDistance($0.cell, cell) <= 5 }
     }
 
     /// Wakes the aliens that wait to be seen: when a soldier has a clear line to one, its whole group (the computer units with

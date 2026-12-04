@@ -117,7 +117,7 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
         game.units[ray].position = GridPoint(7, 0)
         #expect(game.markedUnits == [ray], "seven cells is within the range")
         game.units[ray].position = GridPoint(4, 0)
-        #expect(game.unseenUnits.isEmpty, "within 5 cells the scan shows the alien outright")
+        #expect(game.unseenUnits == [ray] && game.markedUnits == [ray], "the placement cells only mark: not even within 5 cells do they show the alien outright (it may stand behind a wall)")
     }
 
     @Test func anAlienThatWaitsWakesWithItsGroupWhenASoldierSeesIt() throws {
@@ -143,15 +143,15 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
 struct OriginalVisibilityTests {
     /// The deployment screen of the first mission shows green markers for 8 of its 13 aliens: the ones within 7 cells (the range
-    /// of the Long Range Scan, truncated Euclidean distance) of a deployment cell.
+    /// of the Long Range Scan, truncated Euclidean distance) of a deployment cell; the placement cells never show an alien outright.
     @Test func theFirstMissionsDeploymentScreenMarksEightOfThirteenAliens() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules())
         let aliens = game.units.filter { $0.owner == .computer }
         #expect(aliens.count == 13)
         #expect(aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 7 } }.count == 8)
-        #expect(game.unseenUnits.count + aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 5 } }.count == 13)
-        #expect(game.markedUnits.count + aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 5 } }.count == 8)
+        #expect(game.unseenUnits.count == 13, "nobody stands on the field yet: nothing is shown outright")
+        #expect(game.markedUnits.count == 8)
     }
 }
 
