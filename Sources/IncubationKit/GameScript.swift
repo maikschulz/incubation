@@ -194,8 +194,19 @@ extension GameState {
         case "OpenTube", "OpenPlantTube", "OpenDoor", "OpenFrontDoor", "CrushWall":
             // The animation is skipped; what matters to play is that the cell can be entered afterwards.
             let point = GridPoint(number(command, 0), number(command, 1))
-            if contains(point), !isPassableTerrain(point) { setTerrain(at: point, to: 1) }
+            if contains(point), !isPassableTerrain(point) {
+                setTerrain(at: point, to: 1)
+                // An opened door or wall no longer blocks the line of sight (*assumed*: the original's open sequences do not show where they do it).
+                if objectHeights.indices.contains(point.y * width + point.x) { objectHeights[point.y * width + point.x] = 0 }
+            }
 
+        case "SetHeight":
+            // SetHeight(x, y, h) stores h * 160 in the cell (0x4428b0).
+            let point = GridPoint(number(command, 0), number(command, 1))
+            if contains(point), objectHeights.indices.contains(point.y * width + point.x) { objectHeights[point.y * width + point.x] = number(command, 2) * 160 }
+        case "GetHeight":
+            let point = GridPoint(number(command, 1), number(command, 2))
+            set(target, contains(point) && objectHeights.indices.contains(point.y * width + point.x) ? objectHeights[point.y * width + point.x] / 160 : 0)
         case "Platform":
             movePlatform(centre: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), distance: number(command, 3))
 
@@ -210,7 +221,7 @@ extension GameState {
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "LinkChrWithGroup", "Spores", "FallingSpores",
              "ParaBombs", "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Elevator", "FootBridge",
-             "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "SetHeight", "GetHeight", "GetTurn", "SetAmmoForUnit":
+             "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "GetTurn", "SetAmmoForUnit":
             runtime.skipped[command.name, default: 0] += 1
         default:
             runtime.unknownCommands.insert(command.name)

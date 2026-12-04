@@ -166,8 +166,10 @@ terrain class numbers do not carry meaning by themselves: this map uses class 0 
   (the check that finds it), holds its world x and y at +16 and +20 (3,200 a cell) and, at +24 (s32), a height of what
   stands in the cell: 3,280 for a tube wall, 4,080 with its post, 19,840 for the hall's solid corner blocks (object numbers
   77 and 78 of `_C_101`), 0 for open floor; cells the game flags specially hold negative or huge values. It matches the
-  object's real height for walls, ramps and posts but rises with the object number in general (see "Worlds E and F"), so it is
-  an approximate obstacle height, used for sight. The rest of the block (units capacity of zero bytes, 0xCD fill) is not examined.
+  object's real height for walls, ramps and posts. **It is the cell's object word** (`+1`, u32) again: the executable's line-of-sight
+  test (`0x46c720`) reads `[cell + 1]` as the cell's height and compares it with the ray, and `SetHeight(x, y, h)` writes `h * 160`
+  there; the 'object number' (byte 1 of the word) is simply the word divided by 256, which is why the word and the number rise
+  together everywhere. It is the engine's obstacle height; it is not always the object's drawn height (A's "Dead" bodies read 7,489). The rest of the block (units capacity of zero bytes, 0xCD fill) is not examined.
 * Terrain height and geometry are not in `.lev`; they belong to the `.3DW` scene.
 
 Terrain classes (from `Info.lcl` `SetCtrlMapInfo`): 0 Undefined, 1 Free Place, 2 Wall, 3 Hole, 4 Deep
@@ -361,11 +363,7 @@ of editor parts (`PART_A` ...; 24 m floors, facades) and only 9 "Equipment" entr
 these maps. The cells of 12 form one-cell-wide lines with terrain class 2, which is how 2 m walls look elsewhere, so
 the cell objects of E and F are probably only the collision data and the visible scenery is baked into the level scene.
 `Battlefield.usesHeightCodes` (20 or more `PART` entries in the catalogue) therefore draws such a cell as a plain block, as
-high as the per-cell height table says, and no catalogue piece. (That table's value tracks the object number in every
-world, about 260 per step, for example 12 -> 3,280 and 31 -> 8,000 in A, 12 -> 3,200 and 37 -> 9,600 in E. Where the
-object is a wall, a ramp or a post it equals the object's real height (D's "Short ramp", number 25: 6,400 against a 6,401
-high object; tube walls 3,280 against 3,281), but for other things it does not (A's "Dead" bodies read 7,489 against 1,000),
-so what the table field is exactly is not settled.) What the cells carry in E and F: over the 49 maps, class 2 (wall) cells hold mostly 12 (2 m), and walkable cells (classes 0 and 1) hold,
+high as the per-cell height table says, and no catalogue piece. (The word is the cell's height for the engine's sight test, so 12 -> 3,200 and 37 -> 9,600 in E are real obstacle heights.) What the cells carry in E and F: over the 49 maps, class 2 (wall) cells hold mostly 12 (2 m), and walkable cells (classes 0 and 1) hold,
 in thousands, 18, 37 and 74 (heights of about 3 m, 6 m and 12 m), which reads as the elevation of platforms the player walks
 on at several levels, so those cells are drawn raised too (and units, figures and plates stand on them). The ground blocks of such cells are textured from the world's own
 parts: walkable tops with the picture of its first "Floor" part (each floor part is a 3 x 3 patch of 12,800-unit tiles
@@ -562,32 +560,28 @@ the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtu
   roll is not known, a shot here hits when `random(1...100) <= chance`.
 * **Soldiers' armour is 0 here:** their type says 255 ("none"); armour comes from equipment (not in the slice).
 
-* **Exploding barrels (a guess):** `Info.lcl` says special 12 "will be killed by the first attack and attacks the neighbour
-  fields" (16: "when dying"), but gives barrels no weapon (weapon 0 is a placeholder). A destroyed barrel here hits the
-  eight cells around it for 3...6 (armour counts), and barrels and cases there go off or break in turn
-  (`GameState.detonate`). The `Parabomb` unit has a real weapon (`ParaBomb`, explosive, damage 100, range 1) that is not used.
-* **Sight and markers (`Visibility.swift`, guesses in the numbers):** a soldier sees an alien within 14 cells when the straight
-  line over the cells between, from eyes at 0.9 of the unit type's height to 0.6 of the target's, clears every wall cell's height
-  from the per-cell table. The original draws an alien nobody sees as a green spike in a ring on the floor (a screenshot of
-  `_C_101`), but not all of them: its deployment screen of `_C_100` marks 8 of the 13 aliens. Measured from the three deployment
-  cells the eight nearest are within 8.5 cells and the other five at 8.6 or more, so `GameState.markedUnits` marks unseen aliens
-  within 8.5 cells of a soldier (of a deployment cell while the squad is placed, when nobody sees anything: 13 unseen, 8 marked,
-  as on the screen: `OriginalVisibilityTests`); `unseenUnits` are not drawn as themselves; the rest are not shown at all.
+* **Exploding barrels** (`ExecuteBomb` 0x4702c0): a destroyed special 12 unit marks the eight cells around it, and every unit on
+  a marked cell takes the damage function `0x46c960` with raw damage 30 (so 15...30 before armour; a barrel or case there goes
+  off or breaks in turn). Implemented as `GameState.detonate`.
+
+* **Sight and markers (`Visibility.swift`), from the executable:** see "Read in the executable" below. There is no sight range; a
+  soldier sees a unit when a 3D line from his eyes to 0.4 or 0.6 of its height clears every cell's height (the cell's object
+  word); a Scan Module detects within 5 cells, a Long Range Scan within 7 (and sees outright within 5) when the line is blocked.
+  A unit that is detected is drawn as a green ring and spike, one that is hidden not at all. The 8 markers of the first
+  mission's deployment screen are the aliens within 7 cells of the deployment cells (`OriginalVisibilityTests`).
   Combat's own cover and blocked-line test still use the terrain classes.
 
 ## Mission scripts run (`GameScript.swift`) and the computer's turn (`ComputerTurn.swift`)
 
 Every shipped mission script (160 of them) runs through three turns in a test with no unknown command.
 
-* **Not run (counts over all scripts):** `Barrier(x, y, d, 90, 91, 90|91)` 157 (laser barriers: a tower id 90 or 91 at a cell),
-  `Platform(x, y, d, n)` 122, `GroundUnit` 98, `Elevator(x, y, state, id)` 58, `RoofUnit` 49, `FootBridge2` 31, `SetHeight` 31,
-  `FootBridge` 7: they move scenery and change what can be crossed, so missions that need a platform or a barrier to be
-  moved (`_C_105`, `_C_107`, `_C_115`, `_C_155` ... `_C_160`) probably cannot be finished here (not tried). For `Platform` the fourth number is a length
-  and the third a direction: of the 24 ways to name north, south, east and west by 0...3, the best fit (81% of the cells
-  from (x, y) along the direction for n cells are holes or deep holes) is 0 north (-y), 1 west (-x), 2 south (+y), 3 east
-  (+x). The calls come in pairs that alternate between two layouts (`_C_105`'s terminals at (16, 5), (20, 21), (19, 21),
-  (15, 28) toggle the pairs with their action points 34 and 35), which fits bridges and lifts across the shafts of that map, but
-  which cells each one makes passable, and when, is not settled.
+* **Run now that were skipped:** `Platform(x, y, d, n)` (`0x412a00`: the 3 x 3 block of cells around (x, y) slides n cells, d = 0
+  north (-y), 1 west, 2 south, 3 east; each cell hands its terrain class to the cell it lands on and becomes a deep hole; units on
+  it are carried) and `SetHeight(x, y, h)` / `GetHeight` (`0x4428b0`: the cell's object word becomes h * 160).
+* **Not run (counts over all scripts):** `Barrier(x, y, d, 90, 91, 90|91)` 157 (laser barriers: toggles the tower cell's action points
+  between 90 and 91 and traces the beam along d until a wall; `0x413560`), `GroundUnit` 98, `Elevator(x, y, state, id)` 58,
+  `RoofUnit` 49, `FootBridge2` 31, `FootBridge` 7: they move scenery and change what can be crossed, so missions that need a
+  barrier or footbridge to be moved probably cannot be finished here (not tried).
 * **Registers.** Variables are fifteen registers `A`...`O` and the environment another fifteen; only the letter
   after the first underscore counts (`_E_com` and `_E_computer` are the same register, the rest is a comment).
   Conditions combine left to right with their `&`/`|` connectors (the natural reading, unverified).
@@ -732,3 +726,34 @@ part's bounds.
 
 Input during a playback ends it and the figures jump to where the state has them. The frame rate (30 a second in
 play) and the turn and fall speeds are guesses; the files carry no timing.
+
+## Read in the executable (`tools/reverse/exe.py`)
+
+`Incubation.exe` (MSVC, no symbols) names its functions in the strings of its failed-assertion calls: `push name; push line; push file;
+call 0x453e00` after a call that returned 0. `exe.py callee <name>` finds the call before each such assertion, so the address of
+`aBuildVisibleMapForUnit` (0x4794b0), `aAISystemControl` (0x409940), `aExecuteBomb` (0x4702c0), `aExecuteUse` (0x46dc60),
+`aPlayPlatformSequence` (0x412a00) and about 400 more is known; `exe.py dis`, `str` and `xs` read the rest. Unit records are 0x5b
+bytes, 200 of them (+0x16 hit points, +0x15 action points, +0x45 owner, +0x42/+0x43 position, +0x47 order, +0x4e group, +0x4f
+visible state 0 visible / 1 detected / 3 hidden); cells are 0x17 bytes (+1 height word, +5 own index, +9/+10 x and y, +0xb action
+points, +0xd terrain class).
+
+* **Sight and detection** (`BuildVisibleMap` 0x4798c0, `BuildVisibleMapForUnit` 0x4794b0, `CheckLineOfSightEx` 0x46c460): own units and
+  the types 0x3d-0x3f are visible; every other unit is set hidden, then each soldier is run: a clear 3D line (rays aimed at 0.4 and
+  0.6 of the target's height, no distance limit; a cell whose height word is above the ray gives cover 255) makes it visible;
+  with the line blocked a Scan Module (equipment 0) detects within 5 cells, a Long Range Scan (1) within 7 and sees outright within
+  5 (distance `0x44ae10`: Euclidean, truncated). A computer unit with order 8, 5 or 6 that becomes visible wakes its group
+  (`0x47a810` copies +0x49/+0x4a over +0x47/+0x48 of every unit with that group number).
+* **AI orders** (`0x409940`, a jump table on +0x47 with 11 entries): the editor lists them as Disturb, Clever (small units),
+  Visibility (Wait), Defend, Range (Wait), Turn (Wait), Attack (Group), Move (Group), Attack (ActPt), Move (ActPt), Berserk. The data
+  has 0 (hunt) on 477 aliens, 8 (waiting) on 274, then 7, 9, 6, 10, 5. Only the waiting and waking is implemented.
+* **Cell codes** (the editor's list in the executable, also the action-points byte): 1-4 placement fields of players 0-3; 10-18 supply
+  boxes (10 random of 11-13, 11 nothing, 12 full ammunition, 13 +50 equipment points, 14 light and heavy weapon skill +1, 15 condition
+  +1, 16 technical +1, 17 +20 points, 18 +10); 30 standard door open, 31 closed, 32 jammed open, 33 jammed closed; 34/35 button a/b;
+  36 lever up, 37 lever down (using one toggles them and runs the script's Use handler); 38-42 equipment (absorber, crowbar, cooler,
+  explosion pack); 70 entry point (the alien tubes of `OpenTube`), 71 destroyed; 80-89 victory points (multiplayer). In `_C_101`: boxes
+  at (7,15), entry points at (13,9) and (11,15), doors (31) at (6,10), (7,11), (12,12).
+* **Audit of my earlier guesses against it:** a sight range of 14 (wrong: none), markers within 8.5 cells (wrong: scanners, 5 and 7; the
+  8-of-13 count holds for 7), barrel blast of 3-6 (wrong: 30), alien alert distance 12 (still a stand-in; the real rule is the waiting
+  orders), the object word as the number only (it is the height), eye height 0.9 of the unit's (unknown), aim at 0.6 only (it is
+  0.4 and 0.6), `Platform`'s direction numbers (confirmed from the code). Not checked: how a cell number becomes an object (the
+  executable parses the world's `OBJ` lines, so the catalogue order is probably right), turns of objects, the AI's hunting rules.

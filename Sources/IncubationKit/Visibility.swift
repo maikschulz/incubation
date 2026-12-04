@@ -13,11 +13,12 @@ import Foundation
 ///
 /// A computer unit that waits (order 5, 6 or 8) wakes, with its whole group, when it becomes visible by line of sight.
 extension GameState {
-    /// The height of the obstacle in a cell, in object units: the cell's height (`LevelMap.objectHeights`) where the cell is (still)
-    /// a wall, so a door or wall the script has opened no longer blocks. Flag values (negative, or beyond any real object) count as none.
+    /// The height of the obstacle in a cell, in object units: the cell's object word, which the original's line-of-sight test
+    /// compares with the height of the ray at every cell (`0x46c720`); `SetHeight` rewrites it. Flag values (negative, or beyond
+    /// any real object) count as none.
     func obstacleHeight(at point: GridPoint) -> Int {
         let index = point.y * width + point.x
-        guard objectHeights.indices.contains(index), terrain[index] == 2 else { return 0 }
+        guard objectHeights.indices.contains(index) else { return 0 }
         let height = objectHeights[index]
         return (1...100_000).contains(height) ? height : 0
     }

@@ -126,14 +126,16 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
         game.units[ray].awake = false
         game.wakeSeenAliens()
         #expect(!game.units[ray].awake, "behind the wall nobody sees it")
-        game.terrain[12 + 6] = 1   // the wall is opened
+        game.objectHeights[12 + 6] = 0   // the script's SetHeight
         game.wakeSeenAliens()
         #expect(game.units[ray].awake)
     }
 
-    @Test func aWallTheScriptHasOpenedNoLongerHidesAnything() throws {
+    @Test func aWallWhoseHeightTheScriptHasSetToZeroNoLongerHidesAnything() throws {
         var game = try started(map(wallAt: 6))
         game.terrain[12 + 6] = 1
+        #expect(!game.unseenUnits.isEmpty, "opening the cell alone does not lower the wall: the height is what blocks the line")
+        game.objectHeights[12 + 6] = 0
         #expect(game.unseenUnits.isEmpty)
     }
 }

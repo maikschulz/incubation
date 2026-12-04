@@ -135,7 +135,8 @@ public struct GameState: Sendable {
     /// cells can be used.
     public internal(set) var cellPoints: [UInt8]
     /// The height table of the map (`LevelMap.objectHeights`), empty when it has none.
-    let objectHeights: [Int]
+    /// The height of the obstacle in each cell (the cell's object word; `SetHeight` changes it). Empty when the map has no table.
+    var objectHeights: [Int]
     public internal(set) var units: [Combatant]
     public internal(set) var phase: Phase = .deployment
     public internal(set) var side: Side = .human
