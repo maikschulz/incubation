@@ -65,6 +65,20 @@ public enum Battlefield {
         return candidates.first { objects?.contains($0) ?? true }
     }
 
+    /// The top of each cell's schematic block: by terrain class, except in worlds E and F, whose catalogues are lists of editor
+    /// parts (24 m floors, facades) rather than of things standing on cells, so that a cell with an object is a plain block as
+    /// high as the height table says (terraces and walls; the level's real scenery is not in the cells).
+    public static func cellTops(map: LevelMap, catalogue: WorldCatalogue?) -> [Float] {
+        var tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
+        if usesHeightCodes(catalogue) {
+            for (index, cell) in map.cells.enumerated() where cell.objectNumber != 0 && cell.objectNumber < 200 {
+                let height = map.objectHeights.indices.contains(index) ? map.objectHeights[index] : cell.objectNumber * 267
+                if height > 0 { tops[index] = Float(height) }
+            }
+        }
+        return tops
+    }
+
     /// Whether a world's catalogue is a list of editor parts (`PART_A` ...) for building the level's scene, as the one of worlds
     /// E and F, rather than of things standing on cells: its cell objects are then drawn as plain blocks, not as catalogue pieces.
     public static func usesHeightCodes(_ catalogue: WorldCatalogue?) -> Bool {
@@ -145,16 +159,8 @@ public enum Battlefield {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
-        // The catalogues of worlds E and F are lists of editor parts (24 m floors, facades), not of things standing on cells, and
-        // the level's real scenery is not in the cells. Such a cell is drawn as a plain block as high as the height table says.
         let heightCoded = usesHeightCodes(catalogue)
-        var tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
-        if heightCoded {
-            for (index, cell) in map.cells.enumerated() where cell.objectNumber != 0 && cell.objectNumber < 200 {
-                let height = map.objectHeights.indices.contains(index) ? map.objectHeights[index] : cell.objectNumber * 267
-                if height > 0 { tops[index] = Float(height) }
-            }
-        }
+        let tops = cellTops(map: map, catalogue: catalogue)
         let floorLevel = (tops.min() ?? 0) - 800
 
         func top(_ x: Int, _ y: Int) -> Float? { (0..<map.width).contains(x) && (0..<map.height).contains(y) ? tops[y * map.width + x] : nil }
