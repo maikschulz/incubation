@@ -16,6 +16,11 @@ final class Canvas {
         pixels[index * 4] = c.b; pixels[index * 4 + 1] = c.g; pixels[index * 4 + 2] = c.r; pixels[index * 4 + 3] = 255
     }
 
+    func setPixel(x: Int, y: Int, _ color: RGBA8) {
+        guard (0..<Self.width).contains(x), (0..<Self.height).contains(y) else { return }
+        set(index: y * Self.width + x, color)
+    }
+
     func fill(x: Int, y: Int, width w: Int, height h: Int, _ color: RGBA8) {
         for yy in max(y, 0)..<min(y + h, Self.height) { for xx in max(x, 0)..<min(x + w, Self.width) { set(index: yy * Self.width + xx, color) } }
     }

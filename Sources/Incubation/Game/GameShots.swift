@@ -13,7 +13,17 @@ enum GameShots {
             let parts = name.split(separator: ":").map(String.init)
             let page: ScreenPainter.BriefingPage = parts.count > 2 ? (parts[2] == "tips" ? .tips : .short) : .full
             painter.briefing(on: canvas, mission: parts.count > 1 ? parts[1] : "_C_100", page: page)
-        default: throw UsageError(description: "unknown screen \(name): title, menu, briefing:<mission>[:short|tips]")
+        case "battle":
+            let parts = name.split(separator: ":").map(String.init)
+            let mission = parts.count > 1 ? parts[1] : "_C_100"
+            let renderer = try PaletteRenderer()
+            let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+            let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene)
+            // Deploy the squad and start, as a player would.
+            for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
+            screen.session.confirm()
+            screen.draw(on: canvas, now: 0)
+        default: throw UsageError(description: "unknown screen \(name): title, menu, briefing:<mission>[:short|tips], battle:<mission>")
         }
         try Snapshot.writePNG(bgra: canvas.pixels, width: Canvas.width, height: Canvas.height, to: URL(fileURLWithPath: output))
         print("\(name) -> \(output)")
