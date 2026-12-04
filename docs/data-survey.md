@@ -430,7 +430,8 @@ has it as the last Tab section. In `_C_117` it shows the plateau, the central pi
 around it and both squads; `_C_104` shows the base on its island in the void with its causeway.
 
 **Objects stand on the scene's floor.** With a scene as the ground, `Battlefield.groundHeights` takes the height of the
-highest upward-facing surface under each cell centre; objects, units and the play view's plates and figures stand on it.
+highest upward-facing surface of at least two cells' area under each cell centre (so the tops of girders do not count; the fallen
+girders of `_C_101` would lift its aliens 6 m); objects, units and the play view's plates and figures stand on it.
 (Before, an object on a wall cell stood on the schematic block of its terrain class, 2,400 up, which floated every wall of
 `_C_101` above the floor and put the posts of `_C_118`, a hall with floors at several heights, in the air.)
 

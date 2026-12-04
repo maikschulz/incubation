@@ -425,8 +425,11 @@ extension SceneLoader {
             scene = nil   // a set of props, not this map's ground: draw the cells instead
         }
         // With the scene as ground, things stand on the scene's floor, not on the schematic block of their cell's class.
-        let heights: [Float?] = scene.map { Battlefield.groundHeights(of: $0.mesh, map: map).map { $0 ?? 0 } }
+        let heights: [Float?] = scene.map { Battlefield.groundHeights(of: $0.mesh, map: map, minimumArea: Float(ProcessInfo.processInfo.environment["INCUBATION_MINAREA"] ?? "") ?? Battlefield.floorMinimumArea).map { $0 ?? 0 } }
             ?? Battlefield.cellTops(map: map, catalogue: catalogue).map { Optional($0) }
+        if ProcessInfo.processInfo.environment["INCUBATION_HEIGHTS"] != nil, let heights = heights as [Float?]? {
+            for y in stride(from: map.height - 1, through: 0, by: -1) { print((0..<map.width).map { String(format: "%4.0f", (heights[y * map.width + $0] ?? -1) / 100) }.joined(separator: " ")) }
+        }
         var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil, includeUnits: !staticOnly, includeDoors: !staticOnly,
                                      groundHeights: heights)
         if let scene { built.mesh.append(scene.mesh) }
