@@ -205,6 +205,9 @@ final class PlaySession {
     var isAnimating: Bool { stage?.isBusy ?? false }
     /// True while hidden aliens' markers are on the field: they turn, so the picture is redrawn every frame.
     var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) }
+    /// True after an `advance` that drew a new frame of the standing figures' idle animation (about 20 times a second): the screen has to be drawn again.
+    private(set) var idleRedrawn = false
+    private var lastIdleDraw = -1
 
     /// Units with a character model are drawn as that character; the rest (scenery, models that did not
     /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
@@ -236,9 +239,15 @@ final class PlaySession {
 
     /// Plays the animations on to `now`. Returns true while something is still moving.
     func advance(now: Double) -> Bool {
+        idleRedrawn = false
         guard let stage else { return false }
         guard stage.isBusy else {
             if !stage.hiddenMarkers.isEmpty { redrawFigures(now: now) }   // the markers turn
+            else if stage.hasIdleFigures {
+                // The standing figures play their stand animation: a new picture with each of the frame function's draws.
+                let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
+                if draw != lastIdleDraw { lastIdleDraw = draw; redrawFigures(now: now); idleRedrawn = true }
+            }
             return false
         }
         if stage.advance(now: now) {

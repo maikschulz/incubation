@@ -358,7 +358,7 @@ final class BattleScreen {
     }
 
     /// True while something moves and the screen must be redrawn every frame.
-    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || lit != nil || hoveredSpot != nil || cameraTurn != nil || compassTurn != nil || hoveredCell != nil }
+    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || session.idleRedrawn || lit != nil || hoveredSpot != nil || cameraTurn != nil || compassTurn != nil || hoveredCell != nil }
 
     func advance(now: Double) {
         syncPhase()

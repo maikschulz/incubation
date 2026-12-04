@@ -58,6 +58,11 @@ public final class FigureStage {
     /// *Assumed:* that the waiting battle keeps drawing at the frame function's rate and that all figures start together.
     public static let idleFramesPerSecond: Double = 2 * drawsPerSecond
 
+    /// Whether some figure stands in an animation that moves (so the picture has to be redrawn while the battle waits).
+    public var hasIdleFigures: Bool {
+        figures.values.contains { figure in figure.clip == nil && (actors[figure.modelName]?.standing?.duration ?? 0) > 0 }
+    }
+
     /// The frame of a stand animation `duration` frames long at `now` seconds.
     public static func idleFrame(at now: Double, duration: Float) -> Float {
         duration > 0 ? Float((now * idleFramesPerSecond).truncatingRemainder(dividingBy: Double(duration))) : 0
