@@ -43,6 +43,8 @@ final class BattleScreen {
     let session: PlaySession
     let assets: GameAssets
     private let renderer: SceneRenderer
+    /// The picture's exposure in the battle: 1.0 matches a real screenshot of the first mission (the viewer's 1.6 was 1.55 times too bright, which also made the windows that keep one colour channel of the picture too see-through).
+    static let exposure: Float = 1.0
     var camera: OrbitCamera
     private(set) var buttons: [Button] = []
     var showGrid = false
@@ -560,6 +562,8 @@ final class BattleScreen {
     // MARK: Drawing
 
     func draw(on canvas: Canvas, now: Double) {
+        renderer.exposure = Self.exposure
+        defer { renderer.exposure = SceneRenderer.defaultExposure }
         syncPhase()
         let v = Self.viewport
         if let won = verdict { drawVerdict(won: won, on: canvas); return }

@@ -948,6 +948,10 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   as a red burst card plus 20 pieces (gibs and blood cards) thrown in all directions on arcs under gravity until they reach the floor, over 1.5 s, while the alien falls and vanishes. Colours,
   speeds, counts and times are guesses; the real cards carry animated pictures that are not drawn.
 
+### The brightness of the battle picture (measured against a screenshot)
+
+* The scene shader multiplied every textured colour by a fixed exposure of 1.6 ("the pictures are dark by design"). Measured against a real screenshot of the first mission's deployment (same level, same camera type; the interface frame, an identical asset, agreed within 10 %), the picture was **1.55 times too bright** (mean RGB 27 43 43 against 17 27 29, the 90th percentile 48 74 80 against 33 47 53). With exposure 1.0 the battle matches (17 27 27, 30 46 50). The battle now draws with 1.0 (`BattleScreen.exposure`); the viewer, the main map, the briefing backdrops and the cut-scenes keep 1.6 (not compared yet). The windows that keep one colour channel of the picture (box messages, the magnifier's pane) looked too see-through before this because the picture behind them was that much brighter.
+
 ### Frame rates (the executable)
 
 * The frame limiter is `0x47f2e0 (a, b)`: it keeps `GetTickCount` of the last frame; a frame at least 1000 / a ms late (100 ms for `a` = 10) is not waited for, otherwise it waits until 1000 / b ms have passed. Its callers: **`(10, 20)` in the battle's frame function `0x40b6f0`** (`0x40b831`; it runs every animation, effect and camera sequence: attacks, the box, the alert, skill-up and heal cameras, the blobs and the blips) = **20 frames a second**; `(10, 25)` in the main map's loop (`0x454596`, `0x454edc`) = 25; `(10, 30)` in the interface loop `0x41a980` and at `0x454d12` = 30. Holding the right button in the frame function (when the interface is not in mode 3) skips the wait and draws every tenth frame: a fast forward.

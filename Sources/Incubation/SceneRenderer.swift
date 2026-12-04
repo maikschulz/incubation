@@ -137,6 +137,10 @@ struct OrbitCamera {
 /// Draws flat-shaded triangle meshes with a depth buffer.
 @MainActor
 final class SceneRenderer {
+    /// The scene's fixed exposure (the original's pictures are dark by design; the viewer and the menus' backdrops use 1.6 to keep detail readable, the battle 1.0: measured against a real screenshot of the same mission, 1.6 was 1.55 times too bright).
+    static let defaultExposure: Float = 1.6
+    var exposure: Float = SceneRenderer.defaultExposure
+
     static let depthFormat = MTLPixelFormat.depth32Float
 
     private let device: MTLDevice
@@ -278,6 +282,8 @@ final class SceneRenderer {
         encoder.setDepthStencilState(depthState)
         encoder.setCullMode(.none)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
+        var exposureValue = exposure
+        encoder.setFragmentBytes(&exposureValue, length: MemoryLayout<Float>.size, index: 0)
         encoder.setFragmentSamplerState(sampler, index: 0)
         encoder.setFragmentSamplerState(clampedSampler, index: 1)
         // `firstDrawn` skips the leading meshes: they only give the clipping range (the figures' mask is rendered without the scene).
@@ -356,7 +362,8 @@ final class SceneRenderer {
     fragment float4 scene_fragment(VertexOut in [[stage_in]],
                                    texture2d_array<float> pictures [[texture(0)]],
                                    sampler pictureSampler [[sampler(0)]],
-                                   sampler clampedSampler [[sampler(1)]]) {
+                                   sampler clampedSampler [[sampler(1)]],
+                                   constant float& exposure [[buffer(0)]]) {
         float3 light = normalize(float3(-0.4, 0.8, -0.5));
         float shade = 0.4 + 0.6 * abs(dot(normalize(in.normal), light));
         float3 base = saturate(in.color * 1.7);
@@ -366,13 +373,13 @@ final class SceneRenderer {
             float3 picture = (in.clampEdges != 0 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
-            base = saturate(picture * saturate(in.color * 2.0) * 1.6);
+            base = saturate(picture * saturate(in.color * 2.0) * exposure);
             // A picture drawn on black (the effect sheets) is added to what lies behind it: black is see-through, bright parts show.
             if (in.clampEdges == 2) {
                 float lum = max(picture.r, max(picture.g, picture.b));
                 if (lum < 0.04) { discard_fragment(); }
                 alpha = saturate(lum * 3.0);
-                base = saturate(picture * 1.6);
+                base = saturate(picture * exposure);
             }
         }
         if (in.clampEdges != 0) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
