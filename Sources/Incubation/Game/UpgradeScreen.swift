@@ -18,7 +18,7 @@ final class UpgradeScreen {
     /// The highest tech level of what is on offer.
     private let techLevel: Int
     private var figure: FigureView?
-    private var figureSlot = -1
+    private var figureKey = ""
     private let renderer: SceneRenderer?
 
     /// Another window the player asked for ("Select Unit" opens the recruit window, the info icon the item list).
@@ -74,9 +74,13 @@ final class UpgradeScreen {
         let rules = self.rules
 
         // The soldier turning in the left window.
-        if let renderer, figureSlot != slot || figure == nil, let data = data ?? Optional(assets.data) {
-            figure = FigureView(weapon: roster.weapon(of: slot, rules: rules), data: data, renderer: renderer)
-            figureSlot = slot
+        let weapon = roster.weapon(of: slot, rules: rules)
+        let family = roster.types.indices.contains(slot) && roster.types[slot] == GameState.heroTypeID ? CharacterCatalogue.heroFamily : "P0"
+        let banner = roster.loadouts.indices.contains(slot) && roster.loadouts[slot].equipment.contains(Loadout.Item.banner)
+        let key = "\(slot) \(weapon) \(family) \(banner)"
+        if let renderer, figureKey != key || figure == nil, let data = data ?? Optional(assets.data) {
+            figure = FigureView(weapon: weapon, family: family, banner: banner, data: data, renderer: renderer)
+            figureKey = key
         }
         if let bytes = figure?.render(now: now, width: 250, height: 127) { canvas.draw(bgra: bytes, width: 250, height: 127, x: 62, y: 132) }
 

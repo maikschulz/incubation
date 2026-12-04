@@ -3,12 +3,15 @@ import Foundation
 /// Which character model and animation stands for a unit. The engine keeps this table in its executable
 /// (`SetCharismaInfo`); the rules here are read off the file names and shapes:
 ///
-///   * human players 1...4 are `P0`...`P3`, and the number is the weapon the figure holds (`P0_001` carries the
-///     Advanced Combat Gun); a missing weapon falls back to `_000`;
+///   * human players 1...4 are `P0`...`P3` (red, silver, blue, gold), and the number is the weapon the figure holds (`P0_001` carries the
+///     Advanced Combat Gun); a missing weapon falls back to `_000`; Sergeant Bratt (unit type 23) is silver whatever the player;
 ///   * the computer's aliens are `PC_<n>`, n the unit type's key letter in `Info.lcl` (A = 0);
 ///   * animations are `<family>_<category>_<model number>` (`S0` stand, `M0` move, `F0` fight); all human players
 ///     share the `P0` animations, and a missing number falls back to `000`.
 public struct CharacterCatalogue: Sendable {
+    /// The family of models Bratt uses: the silver soldier.
+    public static let heroFamily = "P1"
+
     public let models: Set<String>
     public let animations: Set<String>
 
@@ -26,7 +29,8 @@ public struct CharacterCatalogue: Sendable {
     public func modelName(for unit: GameState.Combatant, rules: GameRules) -> String? {
         switch unit.owner {
         case .human(let player):
-            let family = "P\(max(0, min(3, player - 1)))"
+            // Sergeant Bratt, the squad leader, wears the silver armour (`P1`, which has the same bodies and weapons in another picture); the other soldiers are red (`P0`).
+            let family = unit.typeID == GameState.heroTypeID ? Self.heroFamily : "P\(max(0, min(3, player - 1)))"
             for candidate in ["\(family)_\(number(unit.weaponID))", "\(family)_000"] where models.contains(candidate) { return candidate }
             return nil
         case .computer:

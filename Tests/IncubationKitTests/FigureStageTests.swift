@@ -27,7 +27,7 @@ private func alien(x: Int, y: Int) -> LevelMap.Unit {
                   frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
 }
 
-private let catalogue = CharacterCatalogue(models: ["P0_000", "PC_000"], animations: [])
+private let catalogue = CharacterCatalogue(models: ["P0_000", "P1_000", "PC_000"], animations: [])
 
 private func stage() throws -> FigureStage {
     let model = try CharacterModel(data: syntheticModel())
@@ -35,7 +35,7 @@ private func stage() throws -> FigureStage {
     let actor = FigureStage.Actor(model: model, standing: animation, walking: animation, fighting: animation, striking: nil)
     let library = makeLibrary([])
     let objects = try ObjectLibrary(directory: library.directory, payload: library.payload)
-    return FigureStage(actors: ["P0_000": actor, "PC_000": actor], objects: objects)
+    return FigureStage(actors: ["P0_000": actor, "P1_000": actor, "PC_000": actor], objects: objects)
 }
 
 /// Runs the stage at 30 frames a second until it has nothing left to play; the time it took, in seconds.

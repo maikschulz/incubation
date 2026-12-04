@@ -3,7 +3,7 @@ import IncubationKit
 import Metal
 import simd
 
-/// A soldier turning slowly on the spot, for the left window of the upgrade menu: the character model of his weapon (`P0_<weapon>`) in its standing animation,
+/// A soldier turning slowly on the spot, for the left window of the upgrade menu: the character model of his weapon (`P0_<weapon>`, Bratt's `P1_<weapon>`) in its standing animation,
 /// drawn from the objects and pictures of a world set (the figure's meshes are the same in every world that has them).
 @MainActor
 final class FigureView {
@@ -15,17 +15,20 @@ final class FigureView {
     private var camera = OrbitCamera()
     private var ready = false
     private let name: String
+    /// The pennant every model carries is only visible once the Banner has been bought (`Loadout.Item.banner`).
+    private let showsBanner: Bool
 
-    init?(weapon: Int, data: GameData, renderer: SceneRenderer, worldSet: String = "A00") {
-        let candidates = [String(format: "P0_%03d", weapon), "P0_000"]
+    init?(weapon: Int, family: String = "P0", banner: Bool = false, data: GameData, renderer: SceneRenderer, worldSet: String = "A00") {
+        let candidates = [String(format: "\(family)_%03d", weapon), "\(family)_000"]
         guard let objects = try? data.loadObjectLibrary(worldSet: worldSet),
               let found = candidates.first(where: { (try? data.loadCharacterModel($0)) != nil }), let model = try? data.loadCharacterModel(found) else { return nil }
         self.renderer = renderer
         self.objects = objects
         self.model = model
         self.name = found
+        showsBanner = banner
         animation = ["P0_S0_\(found.dropFirst(3))", "P0_S0_000"].lazy.compactMap { try? data.loadCharacterAnimation($0) }.first
-        let bind = model.mesh(objects: objects, animation: animation, frame: 0)
+        let bind = model.mesh(objects: objects, animation: animation, frame: 0, showsBanner: banner)
         guard !bind.vertices.isEmpty else { return nil }
         textures = renderer.makeTextures(SceneLoader.textures(worldSet: worldSet, from: data, using: bind))
         let low = bind.boundsMin, high = bind.boundsMax
@@ -43,7 +46,7 @@ final class FigureView {
         let turn = Float(now * 0.9)
         let around = CharacterModel.placement(x: 0, z: 0, yaw: turn)
         // Turn about the figure's own axis: place it around its centre.
-        let mesh = model.mesh(objects: objects, animation: animation, frame: 0, placement: around)
+        let mesh = model.mesh(objects: objects, animation: animation, frame: 0, placement: around, showsBanner: showsBanner)
         guard !mesh.vertices.isEmpty, let gpu = try? renderer.upload(mesh, sharing: textures) else { return nil }
         var view = camera
         view.fitClipping(center: gpu.center, radius: gpu.radius)

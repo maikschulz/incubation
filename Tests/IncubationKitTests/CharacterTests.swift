@@ -222,6 +222,16 @@ struct OriginalCharacterTests {
         #expect(names.count == 102)
     }
 
+    @Test func theBannerIsInEveryHumanModelButOnlyShowsOnceBought() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let objects = try data.loadObjectLibrary(worldSet: "A00")
+        for name in ["P0_000", "P1_000", "P2_001", "P3_005"] {
+            let model = try data.loadCharacterModel(name)
+            let without = model.mesh(objects: objects).vertices.count, with = model.mesh(objects: objects, showsBanner: true).vertices.count
+            #expect(with > without, "\(name) has a pennant that stays out of the picture until the banner is bought")
+        }
+    }
+
     @Test func everyChosenAnimationFitsItsModelAndTheBrokenStandsAreSkipped() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let catalogue = try data.loadCharacterCatalogue()
@@ -264,7 +274,7 @@ struct OriginalCharacterTests {
         SetUnitInfo (52, "Dec'Ther", "A.3DI", 255, 7, 1, 255, 0, 0, 22, 0, 1, 1, 0, 10, "C");
         SetUnitInfo (30, "Barrel", "A_BARAL1.3DI", 252, 0, 1, 255, 0, 0, 0, 12, 2, 0, 0, 20, "#");
         """)
-    private let catalogue = CharacterCatalogue(models: ["P0_000", "P0_001", "P2_000", "P2_001", "PC_000", "PC_002"],
+    private let catalogue = CharacterCatalogue(models: ["P0_000", "P0_001", "P1_000", "P1_001", "P2_000", "P2_001", "PC_000", "PC_002"],
                                                animations: ["P0_S0_000", "P0_S0_001", "P0_M0_000", "PC_S0_002", "PC_M0_000"])
 
     private func unit(type: Int, owner: LevelMap.Owner, weapon: Int = 0) -> GameState.Combatant {
@@ -277,6 +287,12 @@ struct OriginalCharacterTests {
         #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 1), weapon: 1), rules: rules) == "P0_001")
         #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 3), weapon: 1), rules: rules) == "P2_001")
         #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 3), weapon: 9), rules: rules) == "P2_000", "no such weapon model: the plain one")
+    }
+
+    @Test func sergeantBrattIsTheSilverSoldier() {
+        #expect(catalogue.modelName(for: unit(type: GameState.heroTypeID, owner: .human(player: 1), weapon: 1), rules: rules) == "P1_001")
+        #expect(catalogue.modelName(for: unit(type: GameState.heroTypeID, owner: .human(player: 1), weapon: 9), rules: rules) == "P1_000")
+        #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 1), weapon: 1), rules: rules) == "P0_001", "the other soldiers stay red")
     }
 
     @Test func aliensUseTheirKeyLetter() {
