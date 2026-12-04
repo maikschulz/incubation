@@ -39,10 +39,13 @@ public struct CharacterCatalogue: Sendable {
     }
 
     /// The animation of a category (`S0`, `M0`, `F0`...) for a model, nil if its family has none.
-    public func animationName(model: String, category: String) -> String? {
+    ///
+    /// With `exact`, only the model's own animation counts (no fallback to `000` or another model's).
+    public func animationName(model: String, category: String, exact: Bool = false) -> String? {
         let parts = model.split(separator: "_")
         guard parts.count == 2 else { return nil }
         let family = parts[0] == "P1" || parts[0] == "P2" || parts[0] == "P3" ? "P0" : String(parts[0])
+        if exact { return animations.contains("\(family)_\(category)_\(parts[1])") ? "\(family)_\(category)_\(parts[1])" : nil }
         for candidate in ["\(family)_\(category)_\(parts[1])", "\(family)_\(category)_000"] where animations.contains(candidate) { return candidate }
         return animations.sorted().first { $0.hasPrefix("\(family)_\(category)_") }
     }

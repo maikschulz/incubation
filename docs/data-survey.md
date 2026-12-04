@@ -594,5 +594,19 @@ game parses (a test pins 237 models, 245 animations and 7,246 tracks). Viewable 
 **Characters in the viewer and the game.** The viewer's last section animates a model through any animation of its
 family (20 frames a second is a guess; a walk cycle is one cell). In play mode a unit with a model is drawn as its
 character, standing on the first frame of its stand animation and turned to its facing; the default squad's
-weapons choose their models, aliens use `PC_<key letter>`. Animations on moving and shooting are not played yet
-(units still move instantly); the `BREAK` event frame of fight animations marks where a hit would land.
+weapons choose their models, aliens use `PC_<key letter>`.
+
+**Playback.** `GameState` changes at once; `FigureStage` plays the change back. The state records `happenings`
+(a walk's path, a shot with its outcome) and the stage shows them one after the other:
+
+* a *walk* moves the figure cell by cell with the move animation (`M0`) looping. The root bone carries the whole
+  stride (one cell per cycle, 20 frames for soldiers, 31 for aliens), so the animation is played *in place*
+  (the root's horizontal travel dropped, its bobbing kept) and the stage supplies the movement at one cycle a
+  cell, which also makes diagonal steps take longer;
+* a *shot* turns the shooter to the target (eight directions, as the rules do), plays its fight animation (`F0`;
+  `F1` when it is a blow and the model has one) and lets the hit land on the `BREAK` event (halfway if a file has
+  none);
+* a *kill* tips the target over backwards (there is no death animation in the data) and removes it.
+
+Input during a playback ends it and the figures jump to where the state has them. The frame rate (30 a second in
+play) and the turn and fall speeds are guesses; the files carry no timing.

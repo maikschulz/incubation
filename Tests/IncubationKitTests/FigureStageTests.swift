@@ -1,0 +1,179 @@
+import Foundation
+import Testing
+import simd
+@testable import IncubationKit
+
+private let rules = GameRules(script: """
+    SetCtrlMapInfo (0, 0, 0, 0, "Undefined");
+    SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
+    SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
+    SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
+    SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (1, "Human Soldier (2)", "A.3DI", 1, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (2, "Human Soldier (3)", "A.3DI", 2, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (23, "Sgt. Bratt", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    """)
+
+private func field(units: [LevelMap.Unit]) -> LevelMap {
+    let cells = (0..<(12 * 3)).map { index in
+        LevelMap.Cell(terrainClass: 0, unitIndex: nil, objectWord: 0, actionPoints: index < 3 ? 1 : 0)
+    }
+    return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: 12, height: 3, cells: cells, units: units)
+}
+
+private func alien(x: Int, y: Int) -> LevelMap.Unit {
+    LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 2, firePoints: 255,
+                  frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
+}
+
+private let catalogue = CharacterCatalogue(models: ["P0_000", "PC_000"], animations: [])
+
+private func stage() throws -> FigureStage {
+    let model = try CharacterModel(data: syntheticModel())
+    let animation = try CharacterAnimation(data: syntheticAnimation())
+    let actor = FigureStage.Actor(model: model, standing: animation, walking: animation, fighting: animation, striking: nil)
+    let library = makeLibrary([])
+    let objects = try ObjectLibrary(directory: library.directory, payload: library.payload)
+    return FigureStage(actors: ["P0_000": actor, "PC_000": actor], objects: objects)
+}
+
+/// Runs the stage at 30 frames a second until it has nothing left to play; the time it took, in seconds.
+@discardableResult
+private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 3000, each: (() -> Void)? = nil) -> Double {
+    var now = start
+    var frames = 0
+    while stage.advance(now: now) && frames < limit {
+        each?()
+        now += 1.0 / 30
+        frames += 1
+    }
+    return now - start
+}
+
+@Suite struct FigureStageTests {
+    private func started(units: [LevelMap.Unit] = [alien(x: 8, y: 0)]) throws -> GameState {
+        var game = GameState(map: field(units: units), rules: rules)
+        for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        return game
+    }
+
+    @Test func movesAndShotsAreRecordedInOrder() throws {
+        var game = try started()
+        let soldier = game.squad[2].id
+        let start = game.units[soldier].position!
+        let target = GridPoint(start.x + 2, start.y)
+        try game.move(soldier, to: target)
+        #expect(game.happenings == [.moved(unit: soldier, path: [GridPoint(start.x + 1, start.y), target])])
+    }
+
+    @Test func aShotIsRecordedWithItsOutcome() throws {
+        var game = try started(units: [alien(x: 4, y: 0)])
+        game.units[game.squad[2].id].weaponID = 0
+        game.units[game.squad[2].id].ammunition = 5
+        let shooter = game.squad[2].id
+        // A seeded generator is not needed: whatever happens is recorded, and the log agrees with the result.
+        var generator = SystemRandomNumberGenerator()
+        let result = try game.attack(shooter, target: 0 + game.units.firstIndex { !$0.isHuman }!, using: &generator)
+        guard case .shot(let attacker, _, let hit, let killed, let melee)? = game.happenings.last else { Issue.record("no shot recorded"); return }
+        #expect(attacker == shooter && hit == result.hit && killed == result.defenderKilled)
+        #expect(melee == false || game.units[shooter].weaponID != 0)
+    }
+
+    @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
+        var game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[2].id
+        let start = game.units[soldier].position!
+        #expect(stage.figures[soldier]?.x == Float(start.x) * Battlefield.cellSize)
+
+        let mark = game.happenings.count
+        try game.move(soldier, to: GridPoint(start.x + 3, start.y))
+        stage.enqueue(Array(game.happenings[mark...]))
+        #expect(stage.isBusy)
+        #expect(stage.figures[soldier]?.x == Float(start.x) * Battlefield.cellSize, "the picture still shows the old place")
+
+        var midway: Float?
+        let seconds = play(stage) { if midway == nil, let x = stage.figures[soldier]?.x, x > Float(start.x) * Battlefield.cellSize + 1000 { midway = x } }
+        #expect(midway != nil && midway! < Float(start.x + 3) * Battlefield.cellSize, "it passed through the cells in between")
+        #expect(!stage.isBusy)
+        #expect(stage.figures[soldier]?.x == Float(start.x + 3) * Battlefield.cellSize)
+        #expect(abs((stage.figures[soldier]?.yaw ?? 0) - .pi / 2) < 1e-4, "walking east it faces east")
+        #expect(stage.figures[soldier]?.clip == nil)
+        // The synthetic walk cycle is ten frames: three cells at 30 frames a second take a second.
+        #expect(abs(seconds - 1.0) < 0.2)
+    }
+
+    @Test func aKilledTargetFallsAndIsGone() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        #expect(stage.figures[target] != nil)
+
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: true, melee: false)])
+        var fallen: Float = 0
+        var shooterYaw: Float = 0
+        play(stage) {
+            fallen = max(fallen, stage.figures[target]?.fall ?? 0)
+            shooterYaw = stage.figures[shooter]?.yaw ?? 0
+        }
+        #expect(fallen > 0.9, "it tipped over before disappearing")
+        #expect(abs(shooterYaw - .pi / 2) < 1e-3, "the shooter turned to face it (east)")
+        #expect(stage.figures[target] == nil && stage.figures[shooter] != nil)
+    }
+
+    @Test func aMissLeavesTheTargetStanding() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: false, killed: false, melee: false)])
+        play(stage)
+        #expect(stage.figures[target]?.fall == 0 && stage.figures[shooter]?.clip == nil)
+    }
+
+    @Test func skippingJumpsToTheStatesPlaces() throws {
+        var game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[2].id
+        let start = game.units[soldier].position!
+        try game.move(soldier, to: GridPoint(start.x + 2, start.y))
+        stage.enqueue(game.happenings)
+        _ = stage.advance(now: 0)
+        stage.skip()
+        #expect(!stage.isBusy)
+        stage.reconcile(game, catalogue: catalogue)
+        #expect(stage.figures[soldier]?.x == Float(start.x + 2) * Battlefield.cellSize)
+    }
+
+    @Test func reconcileDropsTheDeadAndDoesNotDisturbAPlayback() throws {
+        var game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[2].id
+        let alienID = game.units.firstIndex { !$0.isHuman }!
+        #expect(stage.figures.count == game.units.filter(\.isAlive).count, "\(game.units.map(\.name))")
+        game.units[alienID].hitPoints = 0
+        stage.reconcile(game, catalogue: catalogue)
+        #expect(stage.figures[alienID] == nil, "idle: figures follow the state")
+
+        let start = game.units[soldier].position!
+        try game.move(soldier, to: GridPoint(start.x + 2, start.y))
+        stage.enqueue(game.happenings)
+        game.units[game.squad[0].id].hitPoints = 0
+        stage.reconcile(game, catalogue: catalogue)
+        #expect(stage.figures[game.squad[0].id] != nil, "while a playback runs, nobody is removed or moved")
+        #expect(stage.figures[soldier]?.x == Float(start.x) * Battlefield.cellSize)
+    }
+
+    @Test func anglesTurnTheShortWay() {
+        #expect(abs(FigureStage.difference(0.1, 2 * .pi - 0.1) - -0.2) < 1e-5)
+        #expect(FigureStage.turn(0, toward: .pi / 2, by: 0.3) == 0.3)
+        #expect(FigureStage.turn(0, toward: .pi / 2, by: 9) == .pi / 2)
+        #expect(FigureStage.turn(0.1, toward: 2 * .pi - 0.1, by: 0.1) == 0.0)
+    }
+}

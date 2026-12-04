@@ -4,7 +4,7 @@ import simd
 @testable import IncubationKit
 
 /// Builds the engine's serialised character files.
-private struct Writer {
+struct Writer {
     var bytes: [UInt8] = []
     mutating func u16(_ v: Int) { bytes += [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)] }
     mutating func u32(_ v: Int) { bytes += (0..<4).map { UInt8(v >> (8 * $0) & 0xFF) } }
@@ -13,7 +13,7 @@ private struct Writer {
 }
 
 /// A model with a root at height 100 and a child 10 units along its x axis, carrying the mesh "T_BLOCK".
-private func syntheticModel() -> Data {
+func syntheticModel() -> Data {
     var w = Writer()
     w.u32(1); w.string("V100ModelDesc"); w.u32(0); w.u32(2)
     for (mesh, name) in [("", "Root"), ("T_BLOCK", "Block")] {
@@ -30,7 +30,7 @@ private func syntheticModel() -> Data {
     return Data(w.bytes)
 }
 
-private func syntheticAnimation(version: Int = 1) -> Data {
+func syntheticAnimation(version: Int = 1, travel: Bool = false) -> Data {
     var w = Writer()
     w.u32(1); w.string("KeyFramedAnimationDesc"); w.u16(version)
     if version == 0 { w.u16(1) } else { w.u32(1) }
@@ -48,7 +48,7 @@ private func syntheticAnimation(version: Int = 1) -> Data {
         w.string(kind + "Movement"); w.string("\(bone).\(property)"); w.u32(3); w.u16(0)
     }
     // The root rises by 40 over ten frames; the child turns a quarter about z (quaternion x y z w).
-    track(kind: "LinearVector", key: "LinearVectorKey", property: "Position", bone: "Root", keys: [(0, [0, 0, 0]), (10, [0, 0, 40])])
+    track(kind: "LinearVector", key: "LinearVectorKey", property: "Position", bone: "Root", keys: [(0, [0, 0, 0]), (10, [travel ? 30 : 0, travel ? 20 : 0, 40])])
     let h = Float(0.5).squareRoot()
     track(kind: "LinearRotation", key: "LinearRotationKey", property: "Rotation matrix", bone: "Block", keys: [(0, [0, 0, 0, 1]), (10, [0, 0, h, h])])
     w.string("SkeletonDesc")   // what follows is not read
@@ -88,6 +88,26 @@ private func syntheticAnimation(version: Int = 1) -> Data {
         #expect(model.localTransforms(animation: animation, frame: 0)[0].columns.3.z == 100)
         #expect(model.localTransforms(animation: animation, frame: 5)[0].columns.3.z == 120, "halfway: 100 + 20")
         #expect(model.localTransforms(animation: animation, frame: 99)[0].columns.3.z == 140, "past the end the last key holds")
+    }
+
+    @Test func inPlaceDropsTheRootsTravelButKeepsItsBobbing() throws {
+        let model = try CharacterModel(data: syntheticModel())
+        let animation = try CharacterAnimation(data: syntheticAnimation(travel: true))
+        let walking = model.localTransforms(animation: animation, frame: 10)[0].columns.3
+        #expect(walking == SIMD4(30, 20, 140, 1), "a walk cycle carries the root forward")
+        let inPlace = model.localTransforms(animation: animation, frame: 10, inPlace: true)
+        #expect(inPlace[0].columns.3 == SIMD4(0, 0, 140, 1), "in place only the height changes")
+        #expect(inPlace[1].columns.3 == SIMD4(10, 0, 0, 1), "children are not roots")
+    }
+
+    @Test func fallenFiguresLieOnTheirBack() {
+        let upright = CharacterModel.placement(x: 100, z: 200, yaw: 0)
+        let head = SIMD4<Float>(0, 1000, 0, 1)
+        #expect(upright * head == SIMD4(100, 1000, 200, 1))
+        let fallen = CharacterModel.placement(x: 100, z: 200, yaw: 0, fall: 1) * head
+        #expect(abs(fallen.x - 100) < 1e-3 && abs(fallen.y) < 1e-3 && abs(fallen.z - -800) < 1e-3, "the head ends up behind the feet")
+        let turned = CharacterModel.placement(x: 0, z: 0, yaw: .pi / 2, fall: 1) * head
+        #expect(abs(turned.x - -1000) < 1e-3, "facing east, the head ends up to the west")
     }
 
     @Test func rotationKeysUseTheTransposedMatrix() throws {

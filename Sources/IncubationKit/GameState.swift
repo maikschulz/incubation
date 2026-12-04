@@ -141,6 +141,16 @@ public struct GameState: Sendable {
     var runtime = ScriptRuntime()
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
     public internal(set) var eventLog: [String] = []
+    /// What happened to the units, in order, for an interface to play back: it sees the state after the fact
+    /// and from here learns the way there.
+    public internal(set) var happenings: [Happening] = []
+
+    public enum Happening: Sendable, Equatable {
+        /// A unit walked along `path`: the cells it entered, in order, ending at its destination.
+        case moved(unit: Int, path: [GridPoint])
+        /// A shot (or a blow, when `melee`); `hit` and `killed` tell how it ended.
+        case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool)
+    }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).
     public static let heroTypeID = 23
@@ -312,6 +322,7 @@ public struct GameState: Sendable {
         units[id].position = target
         units[id].actionPoints -= price
         units[id].facing = facing ?? Facing(delta: target &- last) ?? units[id].facing
+        happenings.append(.moved(unit: id, path: path))
         fire(.moveUnit(x: target.x, y: target.y, actionPoints: units[id].actionPoints, unit: id))
     }
 

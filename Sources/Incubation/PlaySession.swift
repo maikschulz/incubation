@@ -1,5 +1,6 @@
 import IncubationKit
 import Metal
+import QuartzCore
 import simd
 
 /// One mission being played in the viewer: the game state, the static battlefield, and what the player has
@@ -15,8 +16,8 @@ final class PlaySession {
     private let objects: ObjectLibrary?
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue
-    /// Characters by model name, with the standing animation whose first frame is shown.
-    private var characters: [String: (model: CharacterModel, standing: CharacterAnimation?)] = [:]
+    private var stage: FigureStage?
+    private var figures: GPUMesh?
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
@@ -25,45 +26,80 @@ final class PlaySession {
         self.renderer = renderer
         self.objects = objects
         self.state = state
-        self.catalogue = try data.loadCharacterCatalogue()
+        let catalogue = try data.loadCharacterCatalogue()
+        self.catalogue = catalogue
 
         // Load the character of every unit type in play and pool their meshes with the battlefield's, so one
         // texture array holds every picture the battlefield and the figures use.
         var pooled = built.mesh
+        var actors: [String: FigureStage.Actor] = [:]
         if let objects {
-            for unit in state.units {
-                guard let name = catalogue.modelName(for: unit, rules: state.rules), characters[name] == nil,
-                      let model = try? data.loadCharacterModel(name) else { continue }
-                let standing = catalogue.animationName(model: name, category: "S0").flatMap { try? data.loadCharacterAnimation($0) }
-                characters[name] = (model, standing)
-                pooled.append(model.mesh(objects: objects, animation: standing, frame: 0))
+            func load(_ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
+                catalogue.animationName(model: name, category: category, exact: exact).flatMap { try? data.loadCharacterAnimation($0) }
             }
+            for unit in state.units {
+                guard let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] == nil,
+                      let model = try? data.loadCharacterModel(name) else { continue }
+                let actor = FigureStage.Actor(model: model, standing: load(name, "S0"), walking: load(name, "M0"),
+                                              fighting: load(name, "F0"), striking: load(name, "F1", exact: true))
+                actors[name] = actor
+                pooled.append(model.mesh(objects: objects, animation: actor.standing, frame: 0))
+            }
+            stage = FigureStage(actors: actors, objects: objects)
         }
         self.field = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
         selected = state.squad.first?.id
         refresh()
     }
 
-    var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) }
+    var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (figures.map { [$0] } ?? []) }
 
-    /// Units with a character model are drawn as that character, standing, turned to their facing; the rest
-    /// (scenery, models that did not load) as the overlay's objects and pillars.
+    /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.
+    var isAnimating: Bool { stage?.isBusy ?? false }
+
+    /// Units with a character model are drawn as that character; the rest (scenery, models that did not
+    /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
     private func refresh() {
         var drawn: Set<Int> = []
-        var figures = RenderMesh()
-        if let objects {
-            for unit in state.units where unit.isAlive {
-                guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules),
-                      let character = characters[name] else { continue }
-                let banner = unit.equipment.contains(Loadout.Item.banner)
-                figures.append(character.model.mesh(objects: objects, animation: character.standing, frame: 0,
-                                                    placement: CharacterModel.placement(at: position, facing: unit.facing), showsBanner: banner))
-                drawn.insert(unit.id)
-            }
+        if let stage {
+            stage.reconcile(state, catalogue: catalogue)
+            drawn = Set(stage.figures.keys)
         }
-        var mesh = Battlefield.overlay(state: state, selected: selected, objects: objects, skippingUnits: drawn)
-        mesh.append(figures)
+        // While figures are still walking, the plates would describe a place they have not reached.
+        let mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn)
         overlay = try? renderer.upload(mesh, sharing: field.textures)
+        redrawFigures(now: CACurrentMediaTime())
+    }
+
+    private func redrawFigures(now: Double) {
+        guard let stage else { return }
+        let mesh = stage.mesh(now: now)
+        figures = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
+    }
+
+    /// Plays the animations on to `now`. Returns true while something is still moving.
+    func advance(now: Double) -> Bool {
+        guard let stage, stage.isBusy else { return false }
+        if stage.advance(now: now) {
+            redrawFigures(now: now)
+            return true
+        }
+        refresh()
+        return false
+    }
+
+    /// Queues what the state just did for the stage to play.
+    private func play(from mark: Int) {
+        guard let stage else { return }
+        stage.enqueue(Array(state.happenings[mark...]))
+    }
+
+    /// A key or click while units are moving ends the animation instead of acting.
+    private func interruptsAnimation() -> Bool {
+        guard let stage, stage.isBusy else { return false }
+        stage.skip()
+        refresh()
+        return true
     }
 
     // MARK: Text
@@ -103,8 +139,10 @@ final class PlaySession {
 
     /// A click on a map cell (nil: outside the map).
     func click(cell: GridPoint?) {
+        if interruptsAnimation() { return }
         message = ""
-        defer { refresh() }
+        let mark = state.happenings.count
+        defer { play(from: mark); refresh() }
         guard let cell, state.contains(cell) else { selected = nil; return }
 
         if let unit = state.unit(at: cell), unit.isHuman {
@@ -140,7 +178,7 @@ final class PlaySession {
 
     /// D, R, P, H: defense mode, rest, take a stimulant, first aid.
     func act(_ action: (inout GameState, Int) throws -> Void, done: String) {
-        guard let selected else { return }
+        guard !interruptsAnimation(), let selected else { return }
         do {
             try action(&state, selected)
             message = done
@@ -157,18 +195,20 @@ final class PlaySession {
 
     /// U: use the object in front of the selected unit.
     func use() {
-        guard let selected else { return }
+        guard !interruptsAnimation(), let selected else { return }
         message = ""
+        let mark = state.happenings.count
+        defer { play(from: mark); refresh() }
         do {
             try state.use(selected)
             message = "used"
         } catch {
             message = "\(error)"
         }
-        refresh()
     }
 
     func nextUnit() {
+        guard !interruptsAnimation() else { return }
         let squad = state.squad.map(\.id)
         guard !squad.isEmpty else { return }
         let index = selected.flatMap { squad.firstIndex(of: $0) }.map { ($0 + 1) % squad.count } ?? 0
@@ -178,7 +218,7 @@ final class PlaySession {
     }
 
     func rotate(by steps: Int) {
-        guard let selected else { return }
+        guard !interruptsAnimation(), let selected else { return }
         message = ""
         try? state.turn(selected, to: state.units[selected].facing.turned(by: steps))
         refresh()
@@ -186,7 +226,10 @@ final class PlaySession {
 
     /// Return: begin the mission once the squad is placed, otherwise end the turn.
     func confirm() {
+        if interruptsAnimation() { return }
         message = ""
+        let mark = state.happenings.count
+        defer { play(from: mark); refresh() }
         do {
             let logged = state.eventLog.count
             switch state.phase {
@@ -199,6 +242,5 @@ final class PlaySession {
         } catch {
             message = "\(error)"
         }
-        refresh()
     }
 }

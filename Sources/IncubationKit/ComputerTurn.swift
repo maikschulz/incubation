@@ -31,6 +31,7 @@ extension GameState {
                     units[index].position = destination
                     units[index].actionPoints -= price
                     units[index].facing = Facing(delta: destination &- last) ?? units[index].facing
+                    happenings.append(.moved(unit: index, path: path))
                 }
             }
             defendAgainst(index, using: &generator)

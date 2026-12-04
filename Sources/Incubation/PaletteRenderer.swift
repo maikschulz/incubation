@@ -291,8 +291,22 @@ enum Snapshot {
         session.confirm()
         guard let soldier = session.state.squad.first, let start = soldier.position else { throw PaletteRenderer.Failure.setup("no soldier") }
         session.click(cell: start)
-        if let step = session.state.reachableCells(for: soldier.id).filter({ $0.value == 1 }).keys.min(by: { ($0.x, $0.y) < ($1.x, $1.y) }) {
-            session.click(cell: step)
+        // Walk as far as possible and show the figure part-way (the animation runs on a made-up clock).
+        if let far = session.state.reachableCells(for: soldier.id).max(by: { ($0.value, $0.key.x, $0.key.y) < ($1.value, $1.key.x, $1.key.y) })?.key {
+            session.click(cell: far)
+            var clock = 100.0
+            _ = session.advance(now: clock)
+            for _ in 0..<12 { clock += 1.0 / 30; _ = session.advance(now: clock) }
+            let walking = output.replacingOccurrences(of: ".png", with: "-walk.png")
+            var close = camera   // from the side, close to the walker
+            close.target = SIMD3(Float(far.x + start.x) / 2 * Battlefield.cellSize, 1500, Float(far.y + start.y) / 2 * Battlefield.cellSize)
+            close.distance = 9000
+            close.pitch = 1.15
+            close.yaw = 0.3
+            try writePNG(bgra: try scene.renderToBytes(session.meshes, camera: close, width: width, height: height), width: width, height: height, to: URL(fileURLWithPath: walking))
+            var frames = 0
+            while session.advance(now: clock), frames < 3000 { clock += 1.0 / 30; frames += 1 }
+            print("walked to (\(far.x), \(far.y)) in \(frames) frames; mid-walk picture in \(walking)")
         }
         print(session.headline)
         // Fire at the first alien in range, if any.

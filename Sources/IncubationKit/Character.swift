@@ -283,14 +283,18 @@ public struct CharacterAnimation: Sendable, Equatable {
 extension CharacterModel {
     /// The local transforms of every node (in `nodes` order) at an animation frame: the bind matrices, with
     /// position keys added to the translation and rotation keys replacing the rotation.
-    public func localTransforms(animation: CharacterAnimation?, frame: Float) -> [simd_float4x4] {
+    ///
+    /// With `inPlace`, the root's horizontal travel is dropped (a walk cycle carries the figure one cell
+    /// forward in its root bone) so the caller can move the figure itself; the root's bobbing stays.
+    public func localTransforms(animation: CharacterAnimation?, frame: Float, inPlace: Bool = false) -> [simd_float4x4] {
         var locals = nodes.map(\.local)
         guard let animation else { return locals }
         for track in animation.tracks {
             guard let index = nodeIndex(named: track.bone), let value = CharacterAnimation.value(of: track, at: frame) else { continue }
             switch track.property {
             case .position where value.count >= 3:
-                locals[index].columns.3 += SIMD4(value[0], value[1], value[2], 0)
+                let isRoot = nodes[index].parent.flatMap { nodeIndex(named: $0) } == nil
+                locals[index].columns.3 += inPlace && isRoot ? SIMD4(0, 0, value[2], 0) : SIMD4(value[0], value[1], value[2], 0)
             case .rotation where value.count == 4:
                 let rotation = simd_float3x3(simd_quatf(ix: value[0], iy: value[1], iz: value[2], r: value[3])).transpose
                 locals[index].columns.0 = SIMD4(rotation.columns.0, 0)
@@ -303,8 +307,8 @@ extension CharacterModel {
     }
 
     /// The model-space transform of every node (parents before children, as stored).
-    public func globalTransforms(animation: CharacterAnimation?, frame: Float) -> [simd_float4x4] {
-        let locals = localTransforms(animation: animation, frame: frame)
+    public func globalTransforms(animation: CharacterAnimation?, frame: Float, inPlace: Bool = false) -> [simd_float4x4] {
+        let locals = localTransforms(animation: animation, frame: frame, inPlace: inPlace)
         var globals = locals
         for (index, node) in nodes.enumerated() {
             if let parent = node.parent, let parentIndex = nodeIndex(named: parent), parentIndex < index {
@@ -328,8 +332,9 @@ extension CharacterModel {
     /// Skeleton space is the biped's: z up, the figure facing -y; the engine's object space is x right, y
     /// forward, z up, so skeleton (x, y, z) becomes (-x, -y, z).
     public func mesh(objects: ObjectLibrary, animation: CharacterAnimation? = nil, frame: Float = 0,
-                     placement: simd_float4x4 = matrix_identity_float4x4, showsBanner: Bool = false) -> RenderMesh {
-        let globals = globalTransforms(animation: animation, frame: frame)
+                     placement: simd_float4x4 = matrix_identity_float4x4, showsBanner: Bool = false,
+                     inPlace: Bool = false) -> RenderMesh {
+        let globals = globalTransforms(animation: animation, frame: frame, inPlace: inPlace)
         var mesh = RenderMesh()
         for part in parts where !part.mesh.isEmpty {
             guard showsBanner || !part.name.uppercased().contains("WIMPEL"),
@@ -349,12 +354,21 @@ extension CharacterModel {
     /// Where a unit's character stands: the centre of a map cell on the floor, turned to its facing (renderer
     /// space; the model faces +z, north, and a turn clockwise seen from above takes it east).
     public static func placement(at cell: GridPoint, facing: Facing) -> simd_float4x4 {
-        let angle = Float(facing.rawValue) * .pi / 4
+        placement(x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: Float(facing.rawValue) * .pi / 4)
+    }
+
+    /// The same for a figure between cells: at renderer (x, z), turned `yaw` radians clockwise seen from above
+    /// (0 faces north), and fallen back by `fall` (0 upright, 1 flat on the ground).
+    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0) -> simd_float4x4 {
         let (s, c) = (sin(angle), cos(angle))
         let yaw = simd_float4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(0, 0, 0, 1)))
         var move = matrix_identity_float4x4
-        move.columns.3 = SIMD4(Float(cell.x) * Battlefield.cellSize, 0, Float(cell.y) * Battlefield.cellSize, 1)
-        return move * yaw
+        move.columns.3 = SIMD4(x, 0, z, 1)
+        let tilt = -fall * .pi / 2
+        let (ts, tc) = (sin(tilt), cos(tilt))
+        // About the x axis: y turns toward z by `tilt`, so a negative tilt lays the head down behind the figure.
+        let lean = simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, tc, ts, 0), SIMD4(0, -ts, tc, 0), SIMD4(0, 0, 0, 1)))
+        return move * yaw * lean
     }
 
     /// Skeleton space to engine object space: a half turn about z.

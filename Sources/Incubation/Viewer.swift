@@ -312,13 +312,14 @@ final class ViewerController: NSObject, MTKViewDelegate {
 
     /// Characters animate, so that section redraws continuously; the others draw on demand.
     private func updateRunLoop() {
-        let animating = section == .characters
+        let animating = section == .characters || (section == .play && session?.isAnimating == true)
         view.isPaused = !animating
         view.enableSetNeedsDisplay = !animating
         view.preferredFramesPerSecond = 30
     }
 
     private func refreshPlay() {
+        updateRunLoop()
         updateTitle()
         view.setNeedsDisplay(view.bounds)
     }
@@ -388,6 +389,10 @@ final class ViewerController: NSObject, MTKViewDelegate {
         guard let drawable = view.currentDrawable else { return }
         if is3D {
             guard let mesh = sceneMesh else { return }
+            if section == .play, let session, session.isAnimating, !session.advance(now: CACurrentMediaTime()) {
+                updateRunLoop()   // the animation just ended: back to drawing on demand
+                updateTitle()
+            }
             let meshes = section == .play ? (session?.meshes ?? [mesh]) : [characterMesh() ?? mesh]
             let texture = drawable.texture
             if depthTexture?.width != texture.width || depthTexture?.height != texture.height {

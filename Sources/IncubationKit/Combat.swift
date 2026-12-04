@@ -142,7 +142,9 @@ extension GameState {
         if usesAmmunition, units[id].ammunition != 255 { units[id].ammunition -= 1 }
 
         // The game's own roll is not known; a shot hits when a roll of 1...100 is within the chance.
+        let melee = weapon.id != units[id].weaponID
         guard Int.random(in: 1...100, using: &generator) <= preview.hitChance else {
+            happenings.append(.shot(attacker: id, target: targetID, hit: false, killed: false, melee: melee))
             if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
             return AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
         }
@@ -159,6 +161,7 @@ extension GameState {
         } else {
             units[targetID].hitPoints -= dealt.damage
         }
+        happenings.append(.shot(attacker: id, target: targetID, hit: true, killed: killed, melee: melee))
         if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
         return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
     }
