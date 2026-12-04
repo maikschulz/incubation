@@ -246,6 +246,12 @@ enum GameShots {
                     screen.session.showTracers(from: at, to: GridPoint(at.x + 4, at.y), later: part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.1)
                 }
             }
+            // battle:<mission>:view=unit|user|free picks one of the three views.
+            if let v = parts.first(where: { $0.hasPrefix("view=") })?.dropFirst(5) {
+                screen.advance(now: 0)   // the battle begins: the user view takes over
+                switch v { case "unit": screen.viewMode = .firstPerson; case "user": screen.enterFollowView(); default: screen.enterFreeView() }
+                screen.advance(now: 0)
+            }
             // battle:<mission>:look=<x>,<y>[,<distance>] points the camera at a cell.
             if let look = parts.first(where: { $0.hasPrefix("look=") })?.dropFirst(5).split(separator: ",").compactMap({ Float($0) }), look.count >= 2 {
                 screen.viewMode = .free
