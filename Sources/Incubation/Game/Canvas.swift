@@ -28,16 +28,26 @@ final class Canvas {
         for yy in max(y, 0)..<min(y + h, Self.height) { for xx in max(x, 0)..<min(x + w, Self.width) { set(index: yy * Self.width + xx, color) } }
     }
 
-    /// Lays `color` over the pixels already there, `alpha` of it (a glass pane).
-    func blend(x: Int, y: Int, width w: Int, height h: Int, _ color: RGBA8, alpha: Double) {
-        for yy in max(y, 0)..<min(y + h, Self.height) {
+    /// Keeps one colour channel of the pixels already there and clears the others, as the executable's window pane does (`0x43f2b0` ANDs each 16-bit pixel with 0xf800 or 0x001f): the channel loses its low three bits.
+    func keep(channel: Channel, x: Int, y: Int, width w: Int, height h: Int) {
+        for yy in max(y, 0)..<max(min(y + h, Self.height), 0) {
             for xx in max(x, 0)..<min(x + w, Self.width) {
                 let i = (yy * Self.width + xx) * 4
-                pixels[i] = UInt8(Double(pixels[i]) * (1 - alpha) + Double(color.b) * alpha)
-                pixels[i + 1] = UInt8(Double(pixels[i + 1]) * (1 - alpha) + Double(color.g) * alpha)
-                pixels[i + 2] = UInt8(Double(pixels[i + 2]) * (1 - alpha) + Double(color.r) * alpha)
+                let blue = pixels[i] & 0xf8, red = pixels[i + 2] & 0xf8
+                pixels[i] = channel == .blue ? blue : 0
+                pixels[i + 1] = 0
+                pixels[i + 2] = channel == .red ? red : 0
             }
         }
+    }
+    enum Channel { case red, blue }
+
+    /// A one pixel rectangle outline from (x, y) to (x + w, y + h) inclusive (`0x43f4c0`).
+    func outline(x: Int, y: Int, width w: Int, height h: Int, _ color: RGBA8) {
+        fill(x: x, y: y, width: w + 1, height: 1, color)
+        fill(x: x, y: y + h, width: w + 1, height: 1, color)
+        fill(x: x, y: y, width: 1, height: h + 1, color)
+        fill(x: x + w, y: y, width: 1, height: h + 1, color)
     }
 
     /// Draws an indexed bitmap (index `transparent`, when given, is left out) with its top left corner at (x, y).

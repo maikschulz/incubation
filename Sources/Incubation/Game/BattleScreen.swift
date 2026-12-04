@@ -567,27 +567,19 @@ final class BattleScreen {
         canvas.draw(text: line, font: font, x: 80, y: 45, style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
     }
 
-    /// The window of an opened box (`0x43e740` with the text file `Events`, the text area 180 wide from x = 230, and `Events.txt`'s section): a dark glass pane with a red edge over the picture, the heading lines (`{§1}`) in the second
-    /// font in white and the others in the first in grey. The lines are laid down as the file's breaks fall: a heading line is 15 high, any other (and each empty one) 11 (measured from a screenshot of the real window, whose text
-    /// begins at y = 204 and whose frame reaches 6 above and 5 below it). Not read: the window's own drawing code, so the glass and its edge are approximated.
+    /// The window of an opened box, as the executable draws it (`0x43e740` opens the text window with the file `Events`, x = 230, y = 200, 180 wide, and the section `E<n>`; kind 0 of `0x43ed15`, case `0x43ee2b`): a band 186 x 20 from
+    /// (224, 197) keeps only the red of the picture behind it, the pane under it (from y = 216, as tall as the text less 20) only its blue (`0x43f2b0` ANDs the 16-bit pixels with 0xf800 and 0x001f), and a one pixel outline in 0xc800 runs from
+    /// (224, 196) to (410, 196 + height + 1). The text (`0x43e0a0`) starts at x = 230; every line is 12 high in both fonts (`0x439440` registers `font_0` and `font_1` with line height 12) and its baseline is 12 below the one before, the first 12
+    /// below y = 200; the height of the window is 12 x (the number of lines + 1) (`0x43dd1c`: the count it keeps starts after the section's own header). `{§1}` is the second font in white (0xffff on 0x632c), the rest the first in the same colours.
     private func drawEventWindow(on canvas: Canvas) {
         guard !overview, let message = session.eventMessage, let lines = assets.eventMessages[message], let small = assets.font(0), let heading = assets.font(1) else { return }
-        let top = 204
-        let height = lines.reduce(0) { $0 + ($1.heading ? 15 : 11) }
-        let frame = (x: 223, y: top - 6, width: 188, height: height + 11)
-        canvas.blend(x: frame.x, y: frame.y, width: frame.width, height: frame.height, RGBA8(r: 0, g: 0, b: 10), alpha: 0.82)
-        let edge = RGBA8(r: 125, g: 6, b: 12)
-        canvas.fill(x: frame.x, y: frame.y, width: frame.width, height: 2, edge)
-        canvas.fill(x: frame.x, y: frame.y + frame.height - 2, width: frame.width, height: 2, edge)
-        canvas.fill(x: frame.x, y: frame.y, width: 2, height: frame.height, edge)
-        canvas.fill(x: frame.x + frame.width - 2, y: frame.y, width: 2, height: frame.height, edge)
-        var y = top
-        for line in lines {
-            if !line.text.isEmpty {
-                canvas.draw(text: line.text, font: line.heading ? heading : small, x: 230, y: y,
-                            style: line.heading ? .bright : TextStyle(main: RGBA8(r: 184, g: 184, b: 188), edge: RGBA8(r: 40, g: 40, b: 44)))
-            }
-            y += line.heading ? 15 : 11
+        let height = 12 * (lines.count + 1)
+        canvas.keep(channel: .red, x: 224, y: 197, width: 186, height: 20)
+        canvas.keep(channel: .blue, x: 224, y: 216, width: 186, height: height - 20)
+        canvas.outline(x: 224, y: 196, width: 186, height: height + 1, RGBA8(r: 200, g: 0, b: 0))
+        for (index, line) in lines.enumerated() where !line.text.isEmpty {
+            canvas.draw(text: line.text, font: line.heading ? heading : small, x: 230, y: 202 + 12 * index,
+                        style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
         }
     }
 
