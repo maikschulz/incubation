@@ -365,7 +365,9 @@ high as the per-cell height table says, and no catalogue piece. (That table's va
 world, about 260 per step, for example 12 -> 3,280 and 31 -> 8,000 in A, 12 -> 3,200 and 37 -> 9,600 in E. Where the
 object is a wall, a ramp or a post it equals the object's real height (D's "Short ramp", number 25: 6,400 against a 6,401
 high object; tube walls 3,280 against 3,281), but for other things it does not (A's "Dead" bodies read 7,489 against 1,000),
-so what the table field is exactly is not settled.) The ground blocks of such cells are textured from the world's own
+so what the table field is exactly is not settled.) What the cells carry in E and F: over the 49 maps, class 2 (wall) cells hold mostly 12 (2 m), and walkable cells (classes 0 and 1) hold,
+in thousands, 18, 37 and 74 (heights of about 3 m, 6 m and 12 m), which reads as the elevation of platforms the player walks
+on at several levels, so those cells are drawn raised too (and units, figures and plates stand on them). The ground blocks of such cells are textured from the world's own
 parts: walkable tops with the picture of its first "Floor" part (each floor part is a 3 x 3 patch of 12,800-unit tiles
 using quarter regions of one picture; here a cell takes 4,032 of its 16,128 texture units), wall tops and all block sides
 with the picture of the first "Wall" part. That the game builds the ground of these levels from such floor and wall
