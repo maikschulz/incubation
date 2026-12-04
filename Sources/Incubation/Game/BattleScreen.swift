@@ -40,10 +40,10 @@ final class BattleScreen {
     private(set) var lit: String?
     private var litUntil = 0.0
 
-    init(mapPath: String, assets: GameAssets, renderer: SceneRenderer) throws {
+    init(mapPath: String, assets: GameAssets, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil) throws {
         self.assets = assets
         self.renderer = renderer
-        session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer)
+        session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer, squad: squad, loadouts: loadouts)
         camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
         camera.yaw = 0.35
         camera.pitch = 0.75

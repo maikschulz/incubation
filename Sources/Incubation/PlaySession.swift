@@ -24,10 +24,10 @@ final class PlaySession {
     private var stage: FigureStage?
     private var figures: GPUMesh?
 
-    init(mapPath: String, data: GameData, renderer: SceneRenderer) throws {
+    init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-        let state = GameState(map: built.map, rules: try data.loadRules(), script: try? data.loadMissionScript(forMap: mapPath))
+        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, script: try? data.loadMissionScript(forMap: mapPath))
         self.renderer = renderer
         self.objects = objects
         self.state = state

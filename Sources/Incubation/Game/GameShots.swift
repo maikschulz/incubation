@@ -17,6 +17,14 @@ enum GameShots {
             let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             let map = try data.loadLevelMap("Missions/\(mission).lev")
             painter.missionControl(on: canvas, mission: mission, placeFields: map.deploymentCells.count, squad: min(map.deploymentCells.count, 4), equipmentPoints: 0)
+        case "upgrade":
+            let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
+            let rules = try data.loadRules()
+            let map = try data.loadLevelMap("Missions/\(mission).lev")
+            let screen = UpgradeScreen(roster: Roster(squad: GameState.defaultSquad(for: map, rules: rules)), rules: rules, assets: assets)
+            // upgrade:<mission>:equipment shows the equipment list
+            if name.hasSuffix("equipment") { _ = screen.click(x: 240, y: 416) }
+            screen.draw(on: canvas, now: 0.2, painter: painter)
         case "loading": painter.loading(on: canvas, progress: 0.6)
         case "prepare": painter.prepare(on: canvas, mission: "_C_100")
         case "end": painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"))

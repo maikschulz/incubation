@@ -49,6 +49,7 @@ final class GameFlow {
         case menu
         case briefing(mission: String, page: ScreenPainter.BriefingPage)
         case control(mission: String, notice: String)
+        case upgrade(UpgradeScreen, mission: String)
         case loading(mission: String, step: Int)
         case prepare(mission: String)
         case battle(BattleScreen, mission: String)
@@ -76,6 +77,8 @@ final class GameFlow {
     var dirty = true
     private var notice = ""
     private var battleFinished = false
+    /// The squad and its equipment points, carried from mission to mission.
+    private var roster: Roster?
 
     init(data: GameData, sound: Bool = true) throws {
         self.data = data
@@ -129,9 +132,11 @@ final class GameFlow {
             if !battleFinished, case .finished(let outcome) = screen.session.state.phase, !screen.session.isAnimating {
                 battleFinished = true
                 sounds.stopMusic()
+                if outcome == .won { roster?.points += screen.session.state.equipmentPoints }
                 phase = .end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission)
                 dirty = true
             }
+        case .upgrade: dirty = true
         case .sequence(let player, let started, let after):
             if now - started >= player.duration { finishSequence(after) } else { dirty = true }
         default: break
@@ -154,8 +159,9 @@ final class GameFlow {
         case .control(let mission, let note):
             let map = try? data.loadLevelMap("Missions/\(mission).lev")
             painter.missionControl(on: canvas, mission: mission, placeFields: map?.deploymentCells.count ?? 0,
-                                   squad: min(map?.deploymentCells.count ?? 0, 4), equipmentPoints: 0)
+                                   squad: min(map?.deploymentCells.count ?? 0, 4), equipmentPoints: roster?.points ?? Roster.startingPoints)
             if let font = assets.font(0), !note.isEmpty { canvas.draw(text: note, font: font, x: 320, y: 340, align: .center, style: .amber) }
+        case .upgrade(let screen, _): screen.draw(on: canvas, now: now, painter: painter)
         case .loading: painter.loading(on: canvas, progress: 0.4)
         case .prepare(let mission): painter.prepare(on: canvas, mission: mission)
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
@@ -184,7 +190,10 @@ final class GameFlow {
 
     private func loadBattle(_ mission: String) {
         do {
-            let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer)
+            // The roster follows the campaign; a map with fewer grid positions takes the first soldiers.
+            let places = (try? data.loadLevelMap("Missions/\(mission).lev"))?.deploymentCells.count ?? 4
+            let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer,
+                                          squad: roster.map { Array($0.types.prefix(places)) }, loadouts: roster.map { Array($0.loadouts.prefix(places)) })
             screen.session.onSound = { [weak self] name in self?.sounds.play(name) }
             screen.onGiveUp = { [weak self] in
                 guard let self else { return }
@@ -247,9 +256,12 @@ final class GameFlow {
             sounds.play("click_2")
             switch id {
             case 2: sounds.stopAll(); phase = .loading(mission: mission, step: 0)
+            case 0: openUpgrade(mission)
             case 4: sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu
             default: phase = .control(mission: mission, notice: "Not available in this version.")
             }
+        case .upgrade(let screen, let mission):
+            if screen.click(x: x, y: y) { roster = screen.roster; phase = .control(mission: mission, notice: "") } else { sounds.play("click_1") }
         case .prepare:
             if let screen = pendingBattle, case .prepare(let mission) = phase { phase = .battle(screen, mission: mission); pendingBattle = nil }
         case .battle(let screen, _):
@@ -265,6 +277,14 @@ final class GameFlow {
         case .loading: break
         case .sequence(_, _, let after): finishSequence(after)
         }
+    }
+
+    /// The squad of a mission (made on first use from the map's default squad) and the screen to change what it carries.
+    private func openUpgrade(_ mission: String) {
+        guard let rules = try? data.loadRules(), let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return }
+        if roster == nil { roster = Roster(squad: GameState.defaultSquad(for: map, rules: rules)) }
+        guard let roster, !roster.types.isEmpty else { phase = .control(mission: mission, notice: "No soldiers to equip in this mission."); return }
+        phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets), mission: mission)
     }
 
     private func startBriefing(_ mission: String) {
