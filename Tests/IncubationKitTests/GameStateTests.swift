@@ -442,3 +442,22 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
         #expect(!Facing.north.isWithinOneStep(of: .east) && !Facing.north.isWithinOneStep(of: .south))
     }
 }
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct ItemInfoTextTests {
+    /// The upgrade menu's info button shows the data base's text (`Info/Data.txt`): weapons `A2`... in the order of the buyable list, equipment by its key letter and `1`.
+    @Test func everyBuyableItemHasItsDataBaseText() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules(), texts = try data.loadDataTexts()
+        let weapons = Roster.weaponIDs(rules, techLevel: 98)
+        for (index, id) in weapons.enumerated() {
+            let tag = String(UnicodeScalar(UInt8(65 + index))) + "2"
+            #expect(texts[tag: tag] != nil, "weapon \(rules.weapons[id]?.name ?? "?") \(tag)")
+        }
+        #expect(texts[tag: "A2"]?.map(\.text) == ["-Simple weapon", "-Short range", "Low impact and firepower."], "the Light Combat Gun, as the real screen shows it")
+        for id in Roster.equipmentIDs(rules, techLevel: 98) {
+            let key = try #require(rules.equipment[id]?.key)
+            #expect(texts[tag: key.uppercased() + "1"] != nil, "equipment \(rules.equipment[id]?.name ?? "?")")
+        }
+    }
+}

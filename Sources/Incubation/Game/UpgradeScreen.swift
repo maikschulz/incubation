@@ -21,10 +21,14 @@ final class UpgradeScreen {
     private var figureKey = ""
     private let renderer: SceneRenderer?
 
-    /// Another window the player asked for ("Select Unit" opens the recruit window, the info icon the item list).
+    /// Another window the player asked for ("Select Unit" opens the recruit window; the item list is not behind the info button, which shows the item's text, but opens with the key L).
     enum Request { case recruit, itemList }
     private var request: Request?
     func takeRequest() -> Request? { defer { request = nil }; return request }
+    func requestItemList() { request = .itemList }
+
+    /// The info button (`UpGrade` icon 16): the right window shows the item's text from the data base instead of the turning item, and for a weapon its range, accuracy, damage and action points (a screenshot of the real one).
+    private(set) var showsText = false
 
     init(roster: Roster, rules: GameRules, assets: GameAssets, renderer: SceneRenderer? = nil, techLevel: Int = 98) {
         self.roster = roster
@@ -65,10 +69,15 @@ final class UpgradeScreen {
         var hiding: Set<Int> = [5]
         if !canBuy { hiding.insert(0) }
         if !(owned && mode == .equipment) { hiding.insert(18) }
-        let overrides: [Int: String] = [
+        var overrides: [Int: String] = [
             1: String(roster.points), 3: String(roster.record.commendations), 8: "", 20: roster.name(of: slot, rules: rules), 9: assets.textModule("b")[121] ?? "",
-            11: "", 12: "", 13: "", 14: "", 16: "", 17: "", 18: "", 19: "", 2: assets.textModule("b")[108] ?? "",
+            16: "", 17: "", 18: "", 19: "", 2: assets.textModule("b")[108] ?? "",
         ]
+        // The statistics (texts 11-14 and 16-19 of the script) belong to the info view of a weapon.
+        let shownWeapon = mode == .weapons ? selected.flatMap { rules.weapons[$0] } : nil
+        let stats: [Int: String] = showsText && shownWeapon != nil
+            ? [12: "\(shownWeapon!.rangeMin)-\(shownWeapon!.rangeMax)", 14: "\(shownWeapon!.accuracy)%", 17: String(shownWeapon!.damage), 19: String(shownWeapon!.actionPoints)] : [:]
+        for id in [11, 12, 13, 14, 16, 17, 18, 19] { overrides[id] = stats.isEmpty ? "" : stats[id] ?? assets.textModule("b")[[11: 123, 13: 125, 16: 127, 18: 129][id] ?? 0] ?? "" }
         painter.draw(screen: "UpGrade", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiding.union([3000 + 3]))
         guard let small = assets.font(0), let large = assets.font(1) else { return }
         let rules = self.rules
@@ -133,7 +142,15 @@ final class UpgradeScreen {
         if let item = selected {
             let name = (mode == .weapons ? rules.weapons[item]?.name : rules.equipment[item]?.name) ?? ""
             canvas.draw(text: name, font: large, x: 500, y: 110, align: .center, style: canBuy || owned ? .bright : .red)
-            if let (library, palette) = assets.library(mode == .weapons ? "Items/item_w\(item)" : "Items/item_e\(item)"), !library.sprites.isEmpty {
+            if showsText {
+                // The data base's text (`Info/Data.txt`: weapons `A2`... in the order of the list, equipment by the key letter and `1`): a line each, `@` ending the short ones.
+                let tag = mode == .weapons ? (Roster.weaponIDs(rules, techLevel: 98).firstIndex(of: item).map { String(UnicodeScalar(UInt8(65 + $0))) + "2" } ?? "*2")
+                                           : ((rules.equipment[item]?.key.uppercased()).map { $0 + "1" } ?? "*1")
+                var y = 148
+                for line in assets.dataTexts[tag: tag] ?? assets.dataTexts[tag: String(tag.suffix(1)) == "2" ? "*2" : "*1"] ?? [] {
+                    y += canvas.draw(paragraph: line.text.trimmingCharacters(in: .whitespaces), font: small, x: 406, y: y, width: 175, lineHeight: 12, style: .bright)
+                }
+            } else if let (library, palette) = assets.library(mode == .weapons ? "Items/item_w\(item)" : "Items/item_e\(item)"), !library.sprites.isEmpty {
                 let frame = library.sprites[Int(now * 12) % library.sprites.count]
                 canvas.draw(frame, palette: palette, x: 403 + (181 - frame.width) / 2, y: 134 + (125 - frame.height) / 2)
             }
@@ -184,7 +201,7 @@ final class UpgradeScreen {
         if inside(575, 227) { step(-1); return false }
         if inside(575, 240) { step(1); return false }
         if inside(68, 237, 16, 16) { changeUnit(1); return false }
-        if inside(570, 350, 24, 24) { request = .itemList; return false }
+        if inside(570, 350, 24, 24) { showsText.toggle(); return false }
         for element in assets.script("b")["UpGrade"] {
             guard case .button(let id, _, _, _, let bx, let by, let width) = element else { continue }
             let size = ScreenPainter.buttonSize(width: width)

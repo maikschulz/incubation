@@ -330,6 +330,19 @@ final class GameFlow {
     /// A battle read from a save, put back once the mission's files are loaded (`loadBattle`).
     private var savedBattle: GameState.Snapshot?
 
+    /// The window the upgrade menu asked for (the recruit window, the item list).
+    private func answerUpgradeRequest(of screen: UpgradeScreen, mission: String) {
+        switch screen.takeRequest() {
+        case .recruit: roster = screen.roster; openRecruit(mission)
+        case .itemList:
+            roster = screen.roster
+            if let rules = try? data.loadRules() {
+                phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
+            }
+        case nil: break
+        }
+    }
+
     private func loadBattle(_ mission: String) {
         do {
             // The roster follows the campaign; a map with fewer grid positions takes the first soldiers, and a map that places its own soldiers takes none.
@@ -442,15 +455,7 @@ final class GameFlow {
                 roster = screen.roster
                 if mission.isEmpty { openMainMap() } else { phase = .control(mission: mission, notice: "") }
             }
-            switch screen.takeRequest() {
-            case .recruit: roster = screen.roster; openRecruit(mission)
-            case .itemList:
-                roster = screen.roster
-                if let rules = try? data.loadRules() {
-                    phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
-                }
-            case nil: break
-            }
+            answerUpgradeRequest(of: screen, mission: mission)
         case .screen(let screen, let role, let back):
             handle(screen.click(x: x, y: y), screen: screen, role: role, back: back)
         case .prepare:
@@ -698,6 +703,8 @@ final class GameFlow {
         switch phase {
         case .title: phase = .menu
         case .prepare, .sequence: click(x: 0, y: 0)
+        case .upgrade(let screen, let mission):
+            if characters.lowercased() == "l" { screen.requestItemList(); answerUpgradeRequest(of: screen, mission: mission) }
         case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
         case .battle(let screen, _):
             if code == 53 { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
