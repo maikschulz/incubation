@@ -75,11 +75,13 @@ public struct PEResources {
 public struct ThreeDfxSplash {
     public let frames: Int
     public let framesPerSecond: Int
+    /// The animation itself, drawn as the DLL draws it (`SplashAnimation`); nil if the resource is not what was expected.
+    public let animation: SplashAnimation?
     /// The logo as top-down RGBA bytes.
     public let logo: (rgba: [UInt8], width: Int, height: Int)?
 
     /// How long the splash runs.
-    public var duration: Double { framesPerSecond > 0 ? Double(frames) / Double(framesPerSecond) : 3 }
+    public var duration: Double { animation?.duration ?? (framesPerSecond > 0 ? Double(frames) / Double(framesPerSecond) : 3) }
 
     public init?(dll: Data) {
         let resources = PEResources(data: dll)
@@ -88,6 +90,7 @@ public struct ThreeDfxSplash {
         let header = "3Dfx Splash Version 1.2\n".utf8.count
         frames = u32(animation, header)
         framesPerSecond = u32(animation, header + 4)
+        self.animation = SplashAnimation(data: animation)
         if let plug = resources.resource(type: "PLUG"), plug.count >= 44 + 180 * 90 * 3 {
             let (width, height) = (180, 90)
             var rgba = [UInt8](repeating: 255, count: width * height * 4)

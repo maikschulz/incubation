@@ -166,6 +166,8 @@ class Splash:
             return 0
         if n == "grSstQueryHardware":
             return 1
+        if n == "grDrawTriangle":
+            self.calls[-1] = (name, a, [struct.unpack("<20f", self.read(ptr, 80)) for ptr in a], self.constant)
         if n == "grTexSource":
             self.calls[-1] = (name, a, self.read(a[3], 20) if a[3] else None)
         if n == "grConstantColorValue":

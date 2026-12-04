@@ -1145,9 +1145,14 @@ The shot animation is one large function (`0x40c3a0`...`0x40e0aa`) with two swit
 
 ### The opening screens (the executable)
 
-* The first screen is the Glide driver's **3dfx splash** (the game's `ENG3DFX.DLL` imports `grSplash`; Glide loads `3DfxSpl.dll`, `3DfxSpl2.dll` or `3DfxSpl3.dll` for the card). Their resources: `ANIM` (978,550 bytes: "3Dfx Splash
-  Version 1.2", **90 frames at 30 a second, so 3.0 s**, then an opcode stream the DLL replays as Glide 3D calls: not played here) and `PLUG` (the 3dfx logo, 44-byte header, 180 x 90 x 24 bit, bottom row first, BGR). The
-  game shows the logo still, 3.0 s.
+* The first screen is the Glide driver's **3dfx splash** (the game's `ENG3DFX.DLL` imports `grSplash`; Glide loads `3DfxSpl.dll`, `3DfxSpl2.dll` or `3DfxSpl3.dll` for the card), **an animation**: a 3D scene of the logo that the DLL
+  renders itself (a lit, extruded "3dfx" with an environment-mapped metal look and an orange swoosh) and hands to Glide as polygons and anti-aliased lines. Its resources: `ANIM` (978,550 bytes: two pictures, 74 meshes, a command
+  stream of 90 frames at 30 a second) and `PLUG` (the 3dfx logo still, 44-byte header, 180 x 90 x 24 bit, bottom row first, BGR; it is not on the screen in the animation). **`SplashAnimation`** draws it: the file, the stream and the
+  whole pipeline are written out in that file's comment, and checked against the DLL itself, which `tools/reverse/splash_emulator.py` runs in an x86 emulator with a recording Glide (`splash_port.py` is the Python
+  form of the port): for all 90 frames every polygon, edge, shade and picture coordinate agrees, in the DLL's order. It plays 92 frames at 30 a second (the 90 of the stream and the last one twice), the first 32 under a black quad that
+  fades out, then fades to black in 60 steps (`grBufferSwap(2)`: 30 a second): **5.07 s** in all. *Not read:* how the Voodoo would round the 16-bit colour (it dithers 4 x 4), how it mip-maps (these pictures are single level) and how wide
+  its anti-aliased lines are (here one pixel); the screen is 640 x 480 with the origin at the lower left, as the DLL sets it. *Assumed:* the picture coordinates are in units of a 256-wide picture for the 128-wide picture too, and the swap
+  interval of the fade-out is two vertical syncs at 60 Hz.
 * Then **`Bluebyte.bmp`**, which the executable draws and then sleeps over (`Sleep(0x5dc)` = **1500 ms**, `0x44bcf1`), then `title.bmp` (`0x44bd06`). The mouse cursor calls around them (`0x45f270`) only switch the cursor shape.
   Nothing in the code shows a fade or a "press any key" text; the title waits for the player.
 

@@ -358,6 +358,15 @@ enum GameShots {
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
             if parts.contains("hover"), let spot = screen.session.state.deploymentCells.last, let p = screen.spotPosition(spot) { screen.hover(x: p.x, y: p.y) }
             screen.draw(on: canvas, now: 0)
+        case "splash":
+            // splash:<step>  (a step is 1/30 s: 0...91 the animation, 92...151 the fade-out)
+            let parts = name.split(separator: ":").map(String.init)
+            let step = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+            guard let dll = ["3DfxSpl.dll", "3DfxSpl2.dll", "3DfxSpl3.dll"].lazy.compactMap({ try? data.data(for: $0) }).first,
+                  let splash = ThreeDfxSplash(dll: dll), let animation = splash.animation,
+                  let bytes = SplashPlayer(animation: animation).picture(at: (Double(step) + 0.5) / Double(animation.framesPerSecond))
+            else { throw UsageError(description: "no splash picture at step \(step)") }
+            canvas.draw(bgra: bytes, width: SplashAnimation.width, height: SplashAnimation.height, x: 0, y: 0)
         case "seq":
             // seq:<folder>:<shot>:<frame>, e.g. seq:Seq_1:1:0
             let parts = name.split(separator: ":").map(String.init)

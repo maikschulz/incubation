@@ -140,6 +140,7 @@ final class GameFlow {
     private(set) var phase = Phase.title
     /// What the 3dfx splash of the Glide driver shows (read from `3DfxSpl.dll`), for the first screen.
     private var splash3dfx: ThreeDfxSplash?
+    private var splashPlayer: SplashPlayer?
     var dirty = true
     private var notice = ""
     private var battleFinished = false
@@ -172,6 +173,7 @@ final class GameFlow {
             // The Glide driver's own splash comes first (3dfx logo), then the game's Blue Byte picture.
             let dll = ["3DfxSpl.dll", "3DfxSpl2.dll", "3DfxSpl3.dll"].lazy.compactMap { try? data.data(for: $0) }.first
             splash3dfx = dll.flatMap { ThreeDfxSplash(dll: $0) }
+            splashPlayer = splash3dfx?.animation.map { SplashPlayer(animation: $0) }
             phase = .splash(.threeDfx, started: CACurrentMediaTime())
         } else {
             sounds.playMusic(program: Self.menuProgram)
@@ -262,12 +264,15 @@ final class GameFlow {
 
     private func render(now: Double) {
         switch phase {
-        case .splash(let kind, _):
+        case .splash(let kind, let started):
             canvas.clear()
             if kind == .blueByte {
                 if let image = assets.image("Graphics/Bluebyte.bmp") { canvas.draw(image) }
+            } else if let player = splashPlayer {
+                // the Glide driver's own animation, drawn the way its DLL draws it
+                if let bytes = player.picture(at: now - started) { canvas.draw(bgra: bytes, width: SplashAnimation.width, height: SplashAnimation.height, x: 0, y: 0) }
             } else if let logo = splash3dfx?.logo {
-                // the logo, doubled, in the middle (the driver's own animation is a recorded 3D scene that is not played here)
+                // the logo, doubled, in the middle (when the animation cannot be read)
                 var bytes = [UInt8](repeating: 0, count: logo.width * 2 * logo.height * 2 * 4)
                 for y in 0..<(logo.height * 2) { for x in 0..<(logo.width * 2) {
                     let source = ((y / 2) * logo.width + x / 2) * 4, target = (y * logo.width * 2 + x) * 4
