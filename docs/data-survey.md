@@ -415,7 +415,10 @@ that lies best over cells of the cell's own class. Before this, objects were cen
 turned, so wall ends overhung into open cells and the ending's decorated end faced inward on one side; walls that
 run north-south were drawn as stacks of east-west bars. `INCUBATION_MARK=1` (terrain frames) and
 `INCUBATION_ROW=<y>` (object bounds of a row) help check this in `--battlefield`; `INCUBATION_VIEW` takes
-`yaw,pitch,zoom,cellX,cellY`.
+`yaw,pitch,zoom,cellX,cellY`. Further switches for `--battlefield`: `INCUBATION_SKIP=<number>` leaves one object number out
+(to find what a stray piece is), `INCUBATION_STANDINS=1` prints every object number drawn as a stand-in or not drawn, with
+the reason, `INCUBATION_SCENEINFO=1` prints how far the scene reaches beyond the grid, `INCUBATION_FORCE_SCENE=1` uses the
+scene as ground even where `sceneCovers` refuses it, and `INCUBATION_SCENE_SCALE=<n>` changes the scene position scale (16).
 and the real scene is not used. On the first mission its pipes, deployment plates and the squad's surroundings
 line up with the game's own screen. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures
