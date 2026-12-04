@@ -53,6 +53,16 @@ public struct Prototype: Sendable, Equatable {
     public let boundsMax: SIMD3<Int32>
     public let vertices: [SIMD3<Int32>]
     public let polygons: [Polygon]
+    /// For a door: the vertices with its leaves raised into the closed position. The file stores them retracted, below the floor
+    /// (the leaves of `L100EA00` span z -3,164 ... 473, and raised by 3,200 they span 36 ... 3,673, exactly the object's box).
+    /// `vertices` is then the open door. Nil for everything else.
+    public var closedVertices: [SIMD3<Int32>]? = nil
+
+    /// The same object with its door closed (itself when it has no door).
+    public func closed() -> Prototype {
+        guard let closedVertices else { return self }
+        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: closedVertices, polygons: polygons)
+    }
 }
 
 /// The objects of one world: `WorldSet/World_<X>/Objects/prototyp.{din,bin}`.
@@ -158,6 +168,7 @@ public struct ObjectLibrary: Sendable {
         }
         guard var vertices = found else { throw ObjectLibraryError.unsupportedLayout(name) }
         var vertexEnd = vertexStart + 12 * vertices.count
+        var blocks = [0..<vertices.count]
         if vertexStart != 0x54 {
             // Such an object keeps its parts' vertices in blocks one after another, each behind a small plane table
             // (u16 k, k planes, u16 count); the polygons number the vertices across all of them. A moving part (a door leaf) may
@@ -167,6 +178,7 @@ public struct ObjectLibrary: Sendable {
                 let countAt = vertexEnd + 2 + 6 * planes
                 guard (1...16).contains(planes), countAt + 2 <= bytes.count,
                       let block = vertexBlock(at: countAt + 2, count: u16(countAt), margin: (high &- low) &* 2) else { break }
+                blocks.append(vertices.count..<vertices.count + block.count)
                 vertices += block
                 vertexEnd = countAt + 2 + 12 * block.count
             }
@@ -195,7 +207,18 @@ public struct ObjectLibrary: Sendable {
             }
             o += 1
         }
-        return Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: vertices, polygons: polygons)
+        var prototype = Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: vertices, polygons: polygons)
+        // A block that hangs below the object's own bottom and ends well under its top is a door leaf stored retracted.
+        var closed = vertices
+        var retracted = false
+        for block in blocks where block.count > 0 {
+            let zs = vertices[block].map(\.z)
+            guard let top = zs.max(), let bottom = zs.min(), top < high.z - 200, bottom < low.z - 200 else { continue }
+            for index in block { closed[index].z += high.z - top }
+            retracted = true
+        }
+        if retracted { prototype.closedVertices = closed }
+        return prototype
     }
 }
 

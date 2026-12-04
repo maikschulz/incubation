@@ -303,8 +303,12 @@ column is the object's bounding radius (not a size; summing it gives 13 MB for a
   vertices follow. Further vertex blocks follow one after another, each behind `u16 k, k * 6 bytes of planes,
   u16 count`, and the polygons number the vertices across all blocks (the door: 12 + 8 + 8 vertices, 16 polygons; the
   jambs first, then the leaves). The leaves are stored in a swung pose, partly outside the object's bounding box, so
-  these blocks are accepted up to two box sizes outside it. The pose shown is the stored one; the game opens and
-  closes the leaves (double doors that swing open).
+  these blocks are accepted up to two box sizes outside it. The stored pose is the *open* door: a block that hangs
+  below the object's bottom and ends well under its top is a leaf retracted into the floor, and raised until its top meets
+  the box's top (by 3,200 for `L100EA00`, 3,680 for `L100EX00`) it fills the box exactly, which is the closed door
+  (`Prototype.closedVertices`). The static field draws doors closed; the play view draws them itself, shut while their
+  cell is still blocked terrain and open once a script has cleared it. (The player sees double doors that swing open; the data
+  only gives these two poses.)
 * A little under 1% of objects (fire, panels, some equipment) are billboards with another layout and are rejected.
 * The vertex count and vertices are checked against the bounding box (99.3% of objects pass, standard layout).
 * **Object axes: x right, y forward, z up** (a Z-up convention). Scene *positions* are x right, y down, z
@@ -416,6 +420,11 @@ and the real scene is not used. On the first mission its pipes, deployment plate
 line up with the game's own screen. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures
 around it and both squads; `_C_104` shows the base on its island in the void with its causeway.
+
+**Objects stand on the scene's floor.** With a scene as the ground, `Battlefield.groundHeights` takes the height of the
+highest upward-facing surface under each cell centre; objects, units and the play view's plates and figures stand on it.
+(Before, an object on a wall cell stood on the schematic block of its terrain class, 2,400 up, which floated every wall of
+`_C_101` above the floor and put the posts of `_C_118`, a hall with floors at several heights, in the air.)
 
 **Big objects cover many cells with their number.** A ramp (`L027ED00`, 5 x 3 cells), a crate tower (3 x 3) or a hangar
 (15 x 12) has its number on every cell under it, so placing one copy per cell smears it (and made the 755 "Short ramp"

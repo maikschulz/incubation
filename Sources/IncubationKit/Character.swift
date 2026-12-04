@@ -366,11 +366,11 @@ extension CharacterModel {
 
     /// The same for a figure between cells: at renderer (x, z), turned `yaw` radians clockwise seen from above
     /// (0 faces north), and fallen back by `fall` (0 upright, 1 flat on the ground).
-    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0) -> simd_float4x4 {
+    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0, height: Float = 0) -> simd_float4x4 {
         let (s, c) = (sin(angle), cos(angle))
         let yaw = simd_float4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(0, 0, 0, 1)))
         var move = matrix_identity_float4x4
-        move.columns.3 = SIMD4(x, 0, z, 1)
+        move.columns.3 = SIMD4(x, height, z, 1)
         let tilt = -fall * .pi / 2
         let (ts, tc) = (sin(tilt), cos(tilt))
         // About the x axis: y turns toward z by `tilt`, so a negative tilt lays the head down behind the figure.

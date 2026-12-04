@@ -257,6 +257,19 @@ struct OriginalObjectTests {
         }
     }
 
+    @Test func doorsHaveAClosedPoseWhoseLeavesFillTheBoundingBox() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        for (world, name) in [("A00", "L100EA00.3DI"), ("A00", "L100EX00.3DI"), ("D00", "L108EX00.3DI")] {
+            let prototype = try data.loadObjectLibrary(worldSet: world).prototype(named: name)
+            let closed = try #require(prototype.closedVertices, "\(name)")
+            #expect(closed.map(\.z).max()! <= prototype.boundsMax.z + 1, "\(name): the raised leaves end at the top of the box")
+            #expect(closed.map(\.z).min()! >= prototype.boundsMin.z - 1, "\(name): nothing hangs below the floor when closed")
+            #expect(prototype.vertices.map(\.z).min()! < prototype.boundsMin.z - 200, "\(name): the stored pose has the leaves retracted")
+        }
+        let wall = try data.loadObjectLibrary(worldSet: "A00").prototype(named: "L040EA00.3DI")
+        #expect(wall.closedVertices == nil)
+    }
+
     /// Pins the object axes: with y forward and z up, the first mission's level hall (`Level01e`) is a
     /// closed box whose floor, roof and walls span the 20 x 20 cell grid (cell 0 centred on the origin)
     /// exactly; read the other way round it is a jumble of slabs.

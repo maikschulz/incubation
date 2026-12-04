@@ -406,7 +406,7 @@ extension SceneLoader {
     static let battlefieldCeiling: Float = 9600
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
-    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture]) {
+    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
@@ -424,9 +424,12 @@ extension SceneLoader {
             || !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
             scene = nil   // a set of props, not this map's ground: draw the cells instead
         }
-        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil, includeUnits: !staticOnly)
+        // With the scene as ground, things stand on the scene's floor, not on the schematic block of their cell's class.
+        let heights = scene.map { Battlefield.groundHeights(of: $0.mesh, map: map).map { $0 ?? 0 } as [Float?] }
+        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil, includeUnits: !staticOnly, includeDoors: !staticOnly,
+                                     groundHeights: heights)
         if let scene { built.mesh.append(scene.mesh) }
         built.statistics.groundFromScene = scene != nil
-        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh))
+        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights, catalogue)
     }
 }

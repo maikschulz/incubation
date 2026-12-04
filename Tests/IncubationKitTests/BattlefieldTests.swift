@@ -229,6 +229,36 @@ private let noRules = GameRules(script: "")
 }
 
 extension BattlefieldTests {
+    @Test func theScenesFloorGivesEachCellItsHeightAndThingsStandOnIt() throws {
+        // A floor at height 1,500 under cells 0 and 1 of a row of three, none under cell 2.
+        var scene = RenderMesh()
+        let top: Float = 1500
+        scene.appendQuad(SIMD3(-1600, top, -1600), SIMD3(-1600, top, 1600), SIMD3(4800, top, 1600), SIMD3(4800, top, -1600), color: SIMD3(1, 1, 1))
+        let field = map(width: 3, height: 1, terrain: { _, _ in 2 }, objectNumber: { x, _ in x == 1 ? 1 : 0 })
+        let heights = Battlefield.groundHeights(of: scene, map: field)
+        // Cells 0 and 1 (x = 0, 3,200) are under the quad; it ends at x = 4,800, so cell 2 (x = 6,400) is not.
+        #expect(heights == [1500, 1500, nil])
+
+        let catalogue = WorldCatalogue(text: "OBJ (\"A\", \"Equipment\", \"a\");\nOBJ (\"BOX\", \"Equipment\", \"Box\");")
+        let box = makeObject(vertices: [SIMD3(-400, -400, 0), SIMD3(400, -400, 0), SIMD3(400, 400, 800), SIMD3(-400, 400, 800)], polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let (directory, payload) = makeLibrary([("A", box), ("BOX", box)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        let built = Battlefield.mesh(map: field, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false, groundHeights: heights)
+        #expect(built.mesh.boundsMin.y == 1500, "on the scene's floor, not on the wall cell's schematic block of 2,400")
+    }
+
+    @Test func aDoorIsStoredRetractedAndDrawnClosedUnlessTheGameHasItOpen() throws {
+        let open = Prototype(name: "DOOR", radius: 1, boundsMin: SIMD3(-1500, -100, 0), boundsMax: SIMD3(1500, 100, 3600),
+                             vertices: [SIMD3(-1500, 0, -3200), SIMD3(1500, 0, -3200), SIMD3(1500, 0, 400), SIMD3(-1500, 0, 400)],
+                             polygons: [Polygon(planeID: 0, planeDistance: 0, kind: 16, color: 0x3186, material: 0, vertexIndices: [0, 1, 2, 3],
+                                                textureCoordinates: [TextureCoordinate](repeating: TextureCoordinate(u: 0, v: 0), count: 4))],
+                             closedVertices: [SIMD3(-1500, 0, 0), SIMD3(1500, 0, 0), SIMD3(1500, 0, 3600), SIMD3(-1500, 0, 3600)])
+        #expect(open.closed().vertices.map(\.z) == [0, 0, 3600, 3600])
+        #expect(open.vertices.map(\.z) == [-3200, -3200, 400, 400])
+        let plain = Prototype(name: "WALL", radius: 1, boundsMin: .zero, boundsMax: .zero, vertices: open.vertices, polygons: open.polygons)
+        #expect(plain.closed() == plain, "only doors have a closed pose")
+    }
+
     @Test func aRampThatCoversManyCellsIsPlacedOnceForTheWholeCluster() throws {
         // A 5 x 3 cell ramp (origin on the middle row's first cell) whose fifteen cells all carry its number.
         let catalogue = WorldCatalogue(text: "OBJ (\"BEAM\", \"Equipment\", \"a\");\nOBJ (\"RAMP\", \"Equipment\", \"Ramp\");")

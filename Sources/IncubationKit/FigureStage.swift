@@ -253,6 +253,9 @@ public final class FigureStage {
     // MARK: Drawing
 
     /// Every figure posed at `now`: playing clips, otherwise standing.
+    /// The height of the floor at renderer (x, z), for maps whose floors are not all level (`Battlefield.groundHeights`).
+    public var ground: (Float, Float) -> Float = { _, _ in 0 }
+
     public func mesh(now: Double) -> RenderMesh {
         var mesh = RenderMesh()
         for figure in figures.values {
@@ -266,7 +269,7 @@ public final class FigureStage {
                     frame = clip.loops ? frame.truncatingRemainder(dividingBy: clip.animation.duration) : min(frame, clip.animation.duration)
                 }
             }
-            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall)
+            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, height: ground(figure.x, figure.z))
             mesh.append(actor.model.mesh(objects: objects, animation: animation, frame: frame, placement: placement,
                                          showsBanner: figure.banner, inPlace: true))
         }

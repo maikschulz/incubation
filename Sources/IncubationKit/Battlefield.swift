@@ -75,6 +75,41 @@ public enum Battlefield {
     /// cannot simply be stood on one cell (the Elevator, object 3, is 11 cells long).
     static let largestPlacedObject: Float = 4 * cellSize
 
+    /// The height of the highest upward-facing surface of `scene` under the centre of each cell (nil where there is none): the
+    /// floor the cell's object stands on. The roof is not in the mesh (`skippingAbove`), so what is highest is what the
+    /// camera sees. Multi-level halls (`_C_118`) have floors at several heights that the terrain classes cannot tell.
+    public static func groundHeights(of scene: RenderMesh, map: LevelMap) -> [Float?] {
+        var heights = [Float?](repeating: nil, count: map.cells.count)
+        let v = scene.vertices, size = cellSize
+        var t = 0
+        while t + 2 < scene.indices.count {
+            defer { t += 3 }
+            let a = v[Int(scene.indices[t])].position, b = v[Int(scene.indices[t + 1])].position, c = v[Int(scene.indices[t + 2])].position
+            let normal = simd_cross(b - a, c - a)
+            guard normal.y > 0.5 * simd_length(normal) else { continue }   // floors and ramps, not walls or undersides
+            let (minX, maxX) = (min(a.x, b.x, c.x), max(a.x, b.x, c.x)), (minZ, maxZ) = (min(a.z, b.z, c.z), max(a.z, b.z, c.z))
+            let (i0, i1) = (max(0, Int((minX / size).rounded(.up))), min(map.width - 1, Int((maxX / size).rounded(.down))))
+            let (j0, j1) = (max(0, Int((minZ / size).rounded(.up))), min(map.height - 1, Int((maxZ / size).rounded(.down))))
+            guard i0 <= i1, j0 <= j1 else { continue }
+            // The plane's height at (x, z): y = a.y - (n.x (x - a.x) + n.z (z - a.z)) / n.y.
+            for j in j0...j1 {
+                for i in i0...i1 {
+                    let p = SIMD2(Float(i) * size, Float(j) * size)
+                    // Barycentric test in the xz plane.
+                    let d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+                    guard abs(d) > 1e-6 else { continue }
+                    let l1 = ((b.z - c.z) * (p.x - c.x) + (c.x - b.x) * (p.y - c.z)) / d
+                    let l2 = ((c.z - a.z) * (p.x - c.x) + (a.x - c.x) * (p.y - c.z)) / d
+                    guard l1 >= -1e-4, l2 >= -1e-4, 1 - l1 - l2 >= -1e-4 else { continue }
+                    let y = l1 * a.y + l2 * b.y + (1 - l1 - l2) * c.y
+                    let index = j * map.width + i
+                    if heights[index] == nil || y > heights[index]! { heights[index] = y }
+                }
+            }
+        }
+        return heights
+    }
+
     /// Whether a level scene whose polygons span `low` ... `high` (x and z, scene units) can be the ground of `map`: the
     /// scene of a battlefield covers its grid, cell (cx, cy) centred at (3,200 cx, 3,200 cy), and reaches no more than a few
     /// grids beyond it (the surroundings: sky, other halls). The scenes of world E and F's levels are not like that: they
@@ -105,7 +140,8 @@ public enum Battlefield {
     }
 
     public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?, catalogue: WorldCatalogue? = nil,
-                            groundBlocks: Bool = true, includeUnits: Bool = true) -> (mesh: RenderMesh, statistics: Statistics) {
+                            groundBlocks: Bool = true, includeUnits: Bool = true, includeDoors: Bool = true,
+                            groundHeights: [Float?]? = nil) -> (mesh: RenderMesh, statistics: Statistics) {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
@@ -176,9 +212,14 @@ public enum Battlefield {
                 guard cell.objectNumber != 0 else { continue }
                 if heightCoded { stats.sceneryAsHeights += 1; continue }
                 if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIP"].flatMap({ Int($0) }), skip == cell.objectNumber { continue }
-                let ground = tops[y * map.width + x]
+                let ground = groundHeights?[y * map.width + x] ?? tops[y * map.width + x]
                 let name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects)
-                if let objects, let name, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
+                if let objects, let name, var prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
+                    // A door stands closed; the play view draws the doors itself, open or shut as the game has them (`doors`).
+                    if prototype.closedVertices != nil {
+                        if !includeDoors { stats.sceneryPlaced += 1; continue }
+                        prototype = prototype.closed()
+                    }
                     let extent = prototype.boundsMax &- prototype.boundsMin
                     let c = center(x: x, y: y, in: map)
                     if isAreaObject(prototype) {
@@ -219,7 +260,7 @@ public enum Battlefield {
         }
 
         for unit in map.units where includeUnits {
-            let ground = tops[unit.y * map.width + unit.x]
+            let ground = groundHeights?[unit.y * map.width + unit.x] ?? tops[unit.y * map.width + unit.x]
             let c = center(x: unit.x, y: unit.y, in: map)
             if let objects, let model = rules.unitTypes[unit.typeID]?.modelFile, unit.owner == .equipment,
                let prototype = try? objects.prototype(named: model), !prototype.polygons.isEmpty {
@@ -238,19 +279,48 @@ public enum Battlefield {
         return (mesh, stats)
     }
 
+    // MARK: Doors
+
+    /// The doors of a map, each closed while its cell is still blocked terrain in `state` and open (its leaves retracted below the
+    /// floor, as stored) once a script has cleared it. Placed exactly as `mesh` places them.
+    public static func doors(map: LevelMap, state: GameState, objects: ObjectLibrary?, catalogue: WorldCatalogue?, groundHeights: [Float?]? = nil) -> RenderMesh {
+        var mesh = RenderMesh()
+        guard let objects else { return mesh }
+        let tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
+        func isWall(_ i: Int, _ j: Int) -> Bool { false }
+        for y in 0..<map.height {
+            for x in 0..<map.width {
+                let index = y * map.width + x, cell = map.cells[index]
+                guard cell.objectNumber != 0,
+                      let name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects),
+                      let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil else { continue }
+                let open = state.terrain[index] != 2
+                placeScenery(open ? prototype : prototype.closed(), cellX: x, cellY: y, in: map, ground: groundHeights?[index] ?? tops[index], mesh: &mesh)
+            }
+        }
+        return mesh
+    }
+
     // MARK: Play overlay
 
     /// The moving parts of a game in progress, drawn over the static battlefield: units (humans white, the
     /// computer's red, with a small nose showing the facing), scenery units such as barrels, the cells the
     /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
     /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
-    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = []) -> RenderMesh {
+    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [],
+                               groundHeights: [Float?]? = nil) -> RenderMesh {
         var mesh = RenderMesh()
         let size = cellSize
 
-        func plate(_ point: GridPoint, radius: Float, height: Float, color: SIMD3<Float>) {
+        /// The floor under a cell, on maps whose scene has floors at several heights.
+        func floor(_ point: GridPoint) -> Float {
+            guard let groundHeights, point.x >= 0, point.y >= 0, point.x < state.width, point.y < state.height else { return 0 }
+            return groundHeights[point.y * state.width + point.x] ?? 0
+        }
+        func plate(_ point: GridPoint, radius: Float, height raised: Float, color: SIMD3<Float>) {
             let c = SIMD2(Float(point.x) * size, Float(point.y) * size)
             let r = size * radius
+            let height = raised + floor(point)
             mesh.appendQuad(SIMD3(c.x - r, height, c.y - r), SIMD3(c.x - r, height, c.y + r), SIMD3(c.x + r, height, c.y + r), SIMD3(c.x + r, height, c.y - r), color: color)
         }
 
@@ -281,17 +351,18 @@ public enum Battlefield {
         for unit in state.units where unit.isAlive && !drawnElsewhere.contains(unit.id) {
             guard let position = unit.position else { continue }
             let c = SIMD2(Float(position.x) * size, Float(position.y) * size)
+            let base = floor(position)
             if hidden.contains(unit.id) {
                 // The game marks an alien no soldier sees with a green spike standing in a green ring.
                 let green = SIMD3<Float>(0.15, 0.95, 0.3)
                 plate(position, radius: 0.22, height: 90, color: green * 0.6)
                 plate(position, radius: 0.12, height: 100, color: green)
-                mesh.appendBox(min: SIMD3(c.x - 45, 100, c.y - 45), max: SIMD3(c.x + 45, 3200, c.y + 45), color: green)
+                mesh.appendBox(min: SIMD3(c.x - 45, base + 100, c.y - 45), max: SIMD3(c.x + 45, base + 3200, c.y + 45), color: green)
                 continue
             }
             if unit.owner == .equipment, let objects, let model = state.rules.unitTypes[unit.typeID]?.modelFile,
                let prototype = try? objects.prototype(named: model), !prototype.polygons.isEmpty {
-                place(prototype, atCell: c, ground: 0, in: &mesh)
+                place(prototype, atCell: c, ground: base, in: &mesh)
                 continue
             }
             let color: SIMD3<Float> = switch unit.owner {
@@ -299,10 +370,10 @@ public enum Battlefield {
             case .computer: SIMD3(0.92, 0.15, 0.15)
             default: SIMD3(0.8, 0.7, 0.5)
             }
-            mesh.appendBox(min: SIMD3(c.x - 450, 80, c.y - 450), max: SIMD3(c.x + 450, 1700, c.y + 450), color: color)
+            mesh.appendBox(min: SIMD3(c.x - 450, base + 80, c.y - 450), max: SIMD3(c.x + 450, base + 1700, c.y + 450), color: color)
             let front = SIMD2(Float(unit.facing.delta.x), Float(unit.facing.delta.y))
             let nose = c + front * 700
-            mesh.appendBox(min: SIMD3(nose.x - 180, 900, nose.y - 180), max: SIMD3(nose.x + 180, 1300, nose.y + 180), color: color * 0.6)
+            mesh.appendBox(min: SIMD3(nose.x - 180, base + 900, nose.y - 180), max: SIMD3(nose.x + 180, base + 1300, nose.y + 180), color: color * 0.6)
         }
         return mesh
     }

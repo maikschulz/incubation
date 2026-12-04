@@ -14,6 +14,9 @@ final class PlaySession {
     private(set) var selected: Int?
     private(set) var message = ""
     private let objects: ObjectLibrary?
+    private let map: LevelMap
+    private let catalogue_: WorldCatalogue?
+    private let groundHeights: [Float?]?
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue
     private var stage: FigureStage?
@@ -26,12 +29,17 @@ final class PlaySession {
         self.renderer = renderer
         self.objects = objects
         self.state = state
+        self.map = built.map
+        self.catalogue_ = built.catalogue
+        self.groundHeights = built.groundHeights
         let catalogue = try data.loadCharacterCatalogue()
         self.catalogue = catalogue
 
         // Load the character of every unit type in play and pool their meshes with the battlefield's, so one
         // texture array holds every picture the battlefield and the figures use.
         var pooled = built.mesh
+        // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
+        pooled.append(Battlefield.doors(map: built.map, state: state, objects: objects, catalogue: built.catalogue, groundHeights: built.groundHeights))
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
@@ -45,7 +53,18 @@ final class PlaySession {
                 actors[name] = actor
                 pooled.append(model.mesh(objects: objects, animation: actor.standing, frame: 0))
             }
-            stage = FigureStage(actors: actors, objects: objects)
+            let stage = FigureStage(actors: actors, objects: objects)
+            if let heights = built.groundHeights {
+                let (width, height) = (built.map.width, built.map.height)
+                // Bilinear between the four nearest cell centres, so a figure climbs a ramp instead of jumping.
+                stage.ground = { x, z in
+                    let fx = min(max(x / Battlefield.cellSize, 0), Float(width - 1)), fz = min(max(z / Battlefield.cellSize, 0), Float(height - 1))
+                    let (i, j) = (Int(fx), Int(fz)), (u, v) = (fx - Float(i), fz - Float(j))
+                    func h(_ a: Int, _ b: Int) -> Float { heights[min(b, height - 1) * width + min(a, width - 1)] ?? 0 }
+                    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v
+                }
+            }
+            self.stage = stage
         }
         self.field = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
         selected = state.squad.first?.id
@@ -68,7 +87,8 @@ final class PlaySession {
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        let mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn, hiddenUnits: hidden)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn, hiddenUnits: hidden, groundHeights: groundHeights)
+        mesh.append(Battlefield.doors(map: map, state: state, objects: objects, catalogue: catalogue_, groundHeights: groundHeights))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())
     }
