@@ -904,3 +904,16 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **Hover and sounds.** A button under the mouse lights its LED (the pressed sprites 3-5 of `buttons.LIB`) and brightens its text, and the pointer is a hand over buttons and places. The executable's
   `PlayGUIClickSound` (0x43e5e0) has two cases: 0 plays `click_1.wav` (15 ms, a tick) and 1 plays `click_2.wav` (62 ms, the beep); the message loop (0x44b930) plays 0 when the pointer enters a
   gadget and 1 when one is activated, so a click is the tick of the hover followed by the beep. `textbeep.wav` is loaded with them (typing).
+
+### The briefing pages, titles and the deployment screen (screenshots)
+
+* **Briefing text** (measured on the real briefing and tips pages): a line is 12.3 pixels, a heading 13.5; any run of blank lines counts as one blank line, 10 pixels between a text and the next heading
+  and a full line otherwise. The text column ends 70 pixels left of the first picture (mission page) or 94 pixels left of the big top picture (tips page). Pictures have a dim one-pixel frame two pixels
+  outside them; captions sit 5 pixels under the picture and are up to 164 wide. The voice (`Briefing/MB<nnn>AIF.WAV`) plays with the mission page. *Unexplained:* the real tips page stops after "...to
+  the heat" (the file continues "diagrams."); we show the whole line.
+* **Titles.** The big font (`font_2`) puts the top of its capitals 17 pixels above the script's y, so every window title (y = 26) has its capitals from row 9 to row 25. The small fonts do not
+  behave like this (their baseline is y + 10).
+* **The pointer on the briefing pages and on the deployment screen is the hand everywhere**, not only over a button.
+* **Deployment.** The cells to deploy on are red spots (`mp.LIB` 53). The one under the pointer is marked with four converging yellow arrows (`mp.LIB` 48) and its spot **blinks** (two graphics: spot and
+  arrows; the blink rate, here 2.5 Hz, is a guess). "Deploy your units" is written in the middle of the picture (y about 63), not in the panel, and the top bar stays empty. The real deployment camera
+  looks straight down (*not done yet*: ours is the tilted gameplay camera).

@@ -52,6 +52,7 @@ final class BattleScreen {
         camera.pitch = 0.75
         camera.distance *= 0.5
         buttons = Self.makeButtons()
+        session.plateDeployment = false
         focusOnSelection()
     }
 
@@ -190,11 +191,58 @@ final class BattleScreen {
     }
 
     /// True while something moves and the screen must be redrawn every frame.
-    var isAnimating: Bool { session.isAnimating || lit != nil }
+    var isAnimating: Bool { session.isAnimating || lit != nil || hoveredSpot != nil }
 
     func advance(now: Double) {
         _ = session.advance(now: now)
         if lit != nil, now > litUntil { lit = nil }
+    }
+
+    // MARK: Deployment spots
+
+    /// The deployment cell under the pointer, while the squad is being placed.
+    private(set) var hoveredSpot: GridPoint?
+    /// True while the squad is placed: the pointer is the hand over the whole screen then (screenshot of the real game).
+    var isDeploying: Bool { session.state.phase == .deployment }
+
+    func spotPosition(_ cell: GridPoint) -> (x: Int, y: Int)? {
+        let v = Self.viewport
+        let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell) + 40, Float(cell.y) * Battlefield.cellSize)
+        guard let point = camera.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { return nil }
+        return (v.x + Int(point.x.rounded()), v.y + Int(point.y.rounded()))
+    }
+
+    /// The free deployment cells (those without a soldier on them).
+    private var freeSpots: [GridPoint] {
+        session.state.deploymentCells.filter { spot in !session.state.units.contains { $0.isHuman && $0.position == spot } }
+    }
+
+    /// The mouse moved to (x, y): the red spot within reach of it gets the yellow arrows and starts to blink.
+    func hover(x: Int, y: Int) {
+        guard isDeploying else { hoveredSpot = nil; return }
+        hoveredSpot = freeSpots.first { spot in
+            guard let p = spotPosition(spot) else { return false }
+            return abs(p.x - x) <= 14 && abs(p.y - y) <= 14
+        }
+    }
+
+    /// The red spots (`mp.LIB` 53) of the cells to deploy on; the one under the pointer blinks on and off and shows four converging yellow arrows (48).
+    private func drawSpots(on canvas: Canvas, now: Double) {
+        guard isDeploying, let (library, palette) = assets.library("mp"), library.sprites.count > 53 else { return }
+        let v = Self.viewport
+        for spot in freeSpots {
+            guard let p = spotPosition(spot), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { continue }
+            let hovered = spot == hoveredSpot
+            if !hovered || Int(now * 2.5) % 2 == 0 {
+                let dot = library.sprites[53]
+                canvas.draw(dot, palette: palette, x: p.x - dot.width / 2, y: p.y - dot.height / 2)
+            }
+            if hovered {
+                let arrows = library.sprites[48]
+                canvas.draw(arrows, palette: palette, x: p.x - arrows.width / 2, y: p.y - arrows.height / 2)
+            }
+        }
+        if let font = assets.font(0) { canvas.draw(text: "Deploy your units", font: font, x: 320, y: 63, align: .center, style: .bright) }
     }
 
     // MARK: Drawing
@@ -209,6 +257,7 @@ final class BattleScreen {
             // the frame's own pixels only outside the window.
             drawFrame(frame, on: canvas)
         }
+        drawSpots(on: canvas, now: now)
         drawButtons(on: canvas)
         drawPanel(on: canvas)
         drawRadar(on: canvas)
@@ -235,7 +284,7 @@ final class BattleScreen {
     private func drawTitleBar(on canvas: Canvas) {
         guard let font = assets.font(0) else { return }
         let note = CACurrentMediaTime() < noticeUntil ? notice : ""
-        canvas.draw(text: !note.isEmpty ? note : session.message.isEmpty ? session.headline.split(separator: "·").first.map(String.init) ?? "" : session.message,
+        canvas.draw(text: !note.isEmpty ? note : session.message.isEmpty ? (isDeploying ? "" : session.headline.split(separator: "·").first.map(String.init) ?? "") : session.message,
                     font: font, x: 80, y: 8, style: .normal)
         canvas.draw(text: "\(session.state.turn)", font: font, x: 612, y: 8, align: .right, style: .bright)
     }
@@ -244,7 +293,7 @@ final class BattleScreen {
         guard let small = assets.font(0), let large = assets.font(1) else { return }
         let state = session.state
         guard let selected = session.selected, state.units.indices.contains(selected) else {
-            canvas.draw(text: state.phase == .deployment ? "Deploy your units" : "Select a unit", font: large, x: 60, y: 396, style: .amber)
+            if state.phase != .deployment { canvas.draw(text: "Select a unit", font: large, x: 60, y: 396, style: .amber) }
             return
         }
         let unit = state.units[selected]

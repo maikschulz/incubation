@@ -563,7 +563,11 @@ final class GameFlow {
             if id != nil { sounds.play("click_1") }
             dirty = true
         }
+        // On the briefing pages the pointer is the hand everywhere, not only over a button (screenshots of the real game).
         var hand = id != nil
+        if case .briefing = phase { hand = true }
+        if case .screen(_, .briefingView, _) = phase { hand = true }
+        if case .battle(let screen, _) = phase { screen.hover(x: x, y: y); if screen.isDeploying { hand = true } }
         if case .screen(let screen, _, _) = phase {
             let before = (screen as? MainMapScreen)?.hovered
             hand = screen.hover(x: x, y: y) || hand

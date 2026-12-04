@@ -84,8 +84,13 @@ enum GameShots {
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene)
             // Deploy the squad and start, as a player would.
-            for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
-            screen.session.confirm()
+            // battle:<mission>:deploy stays in the deployment phase.
+            if !parts.contains("deploy") {
+                for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
+                screen.session.confirm()
+            }
+            // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.
+            if parts.contains("hover"), let spot = screen.session.state.deploymentCells.last, let p = screen.spotPosition(spot) { screen.hover(x: p.x, y: p.y) }
             screen.draw(on: canvas, now: 0)
         case "seq":
             // seq:<folder>:<shot>:<frame>, e.g. seq:Seq_1:1:0

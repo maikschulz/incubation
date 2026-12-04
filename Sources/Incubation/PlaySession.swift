@@ -24,6 +24,9 @@ final class PlaySession {
     private var stage: FigureStage?
     private var figures: GPUMesh?
 
+    /// Whether the deployment cells are drawn as red plates in the scene (the game screen draws its own sprites instead).
+    var plateDeployment = true { didSet { if plateDeployment != oldValue { refresh() } } }
+
     init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
@@ -89,7 +92,7 @@ final class PlaySession {
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights, deploymentPlates: plateDeployment)
         mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())

@@ -53,7 +53,8 @@ struct ScreenPainter {
             case .text(let id, let font, let text, let x, let y, _, _, let format):
                 guard let face = assets.font(font) else { continue }
                 let string = overrides[id] ?? texts[text] ?? ""
-                canvas.draw(text: string, font: face, x: x, y: y, align: format == 1 ? .center : (format == 2 ? .right : .left), style: font == 2 ? .bright : .normal)
+                // The big title font puts the top of its capitals 17 pixels above the script's y (measured on every screen's title: 9 pixels from the top for y = 26).
+                canvas.draw(text: string, font: face, x: x, y: font == 2 ? y - 13 : y, align: format == 1 ? .center : (format == 2 ? .right : .left), style: font == 2 ? .bright : .normal)
             case .button(let id, let font, let text, _, let x, let y, let width):
                 if hiding.contains(id) { continue }
                 button(on: canvas, text: overrides[1000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, pressed: pressed.contains(id), font: font, hovered: Self.hoveredButton == id)
@@ -89,7 +90,7 @@ struct ScreenPainter {
             switch element {
             case .text(_, let font, let text, let x, let y, _, _, let format):
                 if let face = assets.font(font) {
-                    canvas.draw(text: texts[text] ?? "", font: face, x: x, y: y, align: format == 1 ? .center : .left, style: .bright)
+                    canvas.draw(text: texts[text] ?? "", font: face, x: x, y: font == 2 ? y - 13 : y, align: format == 1 ? .center : .left, style: .bright)
                 }
             case .button(let id, let font, let text, _, let x, let y, let width):
                 // The two buttons at the same place are the pages to switch to: show the one that leads away from this page.
@@ -100,20 +101,35 @@ struct ScreenPainter {
         }
         let lines = switch page { case .full: briefing.full; case .short: briefing.short; case .tips: briefing.tips }
         let pictures = briefing.pictures.filter { $0.isTip == (page == .tips) }
-        let textWidth = (pictures.map(\.x).min() ?? 600) - 154
+        // The text column ends 70 pixels before the first picture's left edge (mission page: picture at 430, longest line ends at 359), on the tips page 94 before the
+        // big picture at the top (310; the lines there end at 294) - measured on screenshots of the real game, the executable lays it out itself.
+        let textWidth = page == .tips ? (pictures.filter { $0.y < 200 }.map(\.x).min() ?? 310) - 94 : (pictures.map(\.x).min() ?? 600) - 154
+        // Vertical spacing, measured the same way: a line is 12.3 pixels, a heading 13.5; any run of blank lines is one blank line, 10 pixels when it comes between
+        // text and a heading and a full line otherwise (headings are two lines above their text, 22 pixels between a text and the next heading).
         var y = 77.0
-        let lineHeight = 12.25
+        let lineHeight = 12.3
+        var previous: Briefing.Line?
+        var pendingBlank = false
         for line in lines {
-            if line.text.isEmpty { y += lineHeight; continue }
+            if line.text.isEmpty { pendingBlank = true; continue }
+            if pendingBlank, let previous { y += previous.isHeading || !line.isHeading ? lineHeight : 10 }
+            pendingBlank = false
             let face = line.isHeading ? heading : body
-            let height = canvas.draw(paragraph: line.text, font: face, x: 82, y: Int(y), width: textWidth, lineHeight: Int(lineHeight.rounded()), style: line.isHeading ? .bright : .normal)
-            y += max(Double(height), lineHeight)
+            let height = canvas.draw(paragraph: line.text, font: face, x: 82, y: Int(y.rounded()), width: textWidth, lineHeight: Int(lineHeight.rounded()), style: line.isHeading ? .bright : .normal)
+            y += line.isHeading ? 13.5 : max(Double(height), lineHeight)
+            previous = line
         }
         for picture in pictures {
             let path = ["Graphics/Briefing/\(picture.name).bmp", "Graphics/Briefing/\(picture.name).BMP"].first { assets.image($0) != nil }
             var bottom = picture.y, centre = picture.x + 75
-            if let path, let image = assets.image(path) { canvas.draw(image, x: picture.x, y: picture.y); bottom += image.height; centre = picture.x + image.width / 2 }
-            canvas.draw(paragraph: picture.caption, font: body, x: centre - 75, y: bottom + 8, width: 150, lineHeight: 13, style: .normal, align: .center)
+            if let path, let image = assets.image(path) {
+                canvas.draw(image, x: picture.x, y: picture.y); bottom += image.height; centre = picture.x + image.width / 2
+                // A thin dim frame two pixels outside the picture.
+                let frame = RGBA8(r: 44, g: 50, b: 46), x0 = picture.x - 2, y0 = picture.y - 2, w = image.width + 4, h = image.height + 4
+                canvas.fill(x: x0, y: y0, width: w, height: 1, frame); canvas.fill(x: x0, y: y0 + h - 1, width: w, height: 1, frame)
+                canvas.fill(x: x0, y: y0, width: 1, height: h, frame); canvas.fill(x: x0 + w - 1, y: y0, width: 1, height: h, frame)
+            }
+            canvas.draw(paragraph: picture.caption, font: body, x: centre - 82, y: bottom + 5, width: 164, lineHeight: 13, style: .normal, align: .center)
         }
     }
 

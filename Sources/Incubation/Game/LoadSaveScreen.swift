@@ -26,7 +26,7 @@ final class LoadSaveScreen: MenuScreen {
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
         let texts = assets.textModule("f")
-        if let large = assets.font(2) { canvas.draw(text: texts[mode == .load ? 10 : 11] ?? "", font: large, x: 320, y: 26, align: .center, style: .bright) }
+        if let large = assets.font(2) { canvas.draw(text: texts[mode == .load ? 10 : 11] ?? "", font: large, x: 320, y: 13, align: .center, style: .bright) }
         for slot in 0..<SaveStore.slots {
             let y = Self.top + slot * Self.rowHeight
             var label = texts[1] ?? "-- Empty --"
