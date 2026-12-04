@@ -135,11 +135,13 @@ final class ItemListScreen: MenuScreen {
     private let techLevel: Int
     private let backdrop: [UInt8]?
     private var weapons: Bool
+    private let slot: Int
     private var offset = 0
 
     /// `weapons` is the list the window opens with (Select Weapon or Select Equipment); the button toggles.
-    init(assets: GameAssets, rules: GameRules, roster: Roster, techLevel: Int = 98, weapons: Bool = false, backdrop: [UInt8]? = nil) {
+    init(assets: GameAssets, rules: GameRules, roster: Roster, techLevel: Int = 98, weapons: Bool = false, slot: Int = 0, backdrop: [UInt8]? = nil) {
         self.weapons = weapons
+        self.slot = slot
         self.rules = rules
         self.roster = roster
         self.techLevel = techLevel
@@ -155,7 +157,7 @@ final class ItemListScreen: MenuScreen {
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
         if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
-        painter.draw(screen: "ItemList", script: "b", texts: "b", on: canvas, overrides: [3: String(roster.points), 4: String(roster.skillPoints.first ?? 0), 1003: "Toggle List"])
+        painter.draw(screen: "ItemList", script: "b", texts: "b", on: canvas, overrides: [3: String(roster.points), 4: String(roster.skillPoints.indices.contains(slot) ? roster.skillPoints[slot] : 0), 1003: "Toggle List"])
         guard let small = assets.font(0) else { return }
         let list = items
         let picture = weapons ? "uweapons" : "uequip"
@@ -167,15 +169,15 @@ final class ItemListScreen: MenuScreen {
             let name = weapons ? rules.weapons[id]?.name ?? "" : rules.equipment[id]?.name ?? ""
             let cost = weapons ? rules.weapons[id]?.cost ?? 0 : rules.equipment[id]?.cost ?? 0
             let need = weapons ? rules.weapons[id]?.requirement : rules.equipment[id]?.requirement
-            let skills = need.map { roster.skillCost($0, slot: 0) } ?? 0
+            let skills = need.map { roster.skillCost($0, slot: slot) } ?? 0
             let sprite = weapons ? id : (rules.equipment[id]?.icon ?? id)
             if let (library, palette) = assets.library(picture), sprite < library.sprites.count {
                 let image = library.sprites[sprite]
                 canvas.draw(image, palette: palette, x: column.icon + (28 - image.width) / 2, y: y + (30 - image.height) / 2)
             }
-            let affordable = (roster.skillPoints.first ?? 0) >= skills
+            let affordable = (roster.skillPoints.indices.contains(slot) ? roster.skillPoints[slot] : 0) >= skills
             // What the soldier carries already stands between asterisks, in red (a screenshot of the real list).
-            let carried = !roster.types.isEmpty && (weapons ? roster.weapon(of: 0, rules: rules) == id : roster.loadouts[0].equipment.contains(id))
+            let carried = roster.types.indices.contains(slot) && (weapons ? roster.weapon(of: slot, rules: rules) == id : roster.loadouts[slot].equipment.contains(id))
             canvas.draw(text: carried ? "* \(name) *" : name, font: small, x: column.name, y: y + 3, style: affordable && !carried ? .bright : .red)
             canvas.fill(x: column.name, y: y + 16, width: 177, height: 1, RGBA8(r: 120, g: 20, b: 20))
             canvas.draw(text: "Cost \(cost)", font: small, x: column.name, y: y + 20, style: .normal)
@@ -195,6 +197,77 @@ final class ItemListScreen: MenuScreen {
         default: break
         }
         return .none
+    }
+
+    override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
+}
+
+/// "Unit Menu" (`Menu_b.lcl` `SelectUnits`, `Txtmod_b` 70 and 83-90), after a screenshot of the real one: the squad's soldiers one to a row (his weapon's picture, his name, the skill points he has to spend and his experience), the selected one with a star after his
+/// name and in white, the others in green, over the dim picture of the upgrade place; the equipment points, the grid positions (a `?` here) and the squad size at the bottom right. A click on a row selects that soldier; Back returns to the upgrade menu with him.
+/// *Assumed:* a click selects and stays (the screenshot shows no click), and the experience is 12 for every skill level (the code's units: a level counts 12); the roster keeps no experience of its own.
+@MainActor
+final class UnitMenuScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("SelectUnits", "b") }
+    override var hiddenButtons: Set<Int> { [27, 28] }
+    private let rules: GameRules
+    private let roster: Roster
+    private let backdrop: [UInt8]?
+    private(set) var selected: Int
+    private var offset = 0
+    private static let rows = 9, top = 70, pitch = 30, left = 130, width = 240
+
+    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil) {
+        self.rules = rules
+        self.roster = roster
+        self.selected = selected
+        self.backdrop = backdrop
+        super.init(assets: assets)
+    }
+
+    private static let green = TextStyle(main: RGBA8(r: 70, g: 255, b: 70), edge: RGBA8(r: 20, g: 90, b: 20))
+    private static let white = TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99))
+
+    override func draw(on canvas: Canvas, now: Double) {
+        background("plate_3", on: canvas)
+        if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
+        var overrides = [3: String(roster.points), 6: "?", 8: String(roster.types.count)]
+        for id in 0...8 { overrides[2000 + id] = "" }   // the row boxes hold only placeholders in the text file; the rows are drawn below
+        painter.draw(screen: "SelectUnits", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiddenButtons)
+        drawArrow(on: canvas, sprite: 30, x: 425, y: 65)
+        drawArrow(on: canvas, sprite: 32, x: 425, y: 98)
+        guard let small = assets.font(0) else { return }
+        let rowsShown = min(Self.rows, max(0, roster.types.count - offset))
+        for row in 0...rowsShown { canvas.fill(x: Self.left, y: Self.top + 2 + row * Self.pitch, width: Self.width, height: 1, RGBA8(r: 48, g: 48, b: 42)) }
+        for row in 0..<rowsShown {
+            let slot = offset + row, y = Self.top + row * Self.pitch
+            let weapon = roster.weapon(of: slot, rules: rules)
+            if let (guns, palette) = assets.library("uweapons"), weapon < guns.sprites.count {
+                let gun = guns.sprites[weapon]
+                canvas.draw(gun, palette: palette, x: 110 - gun.width / 2, y: y + (Self.pitch - gun.height) / 2)
+            }
+            let chosen = slot == selected
+            canvas.draw(text: roster.name(of: slot, rules: rules) + (chosen ? " *" : ""), font: small, x: Self.left, y: y + 5, style: chosen ? Self.white : Self.green)
+            let skills = roster.skills[slot]
+            let levels = skills.condition + skills.lightWeapon + skills.heavyWeapon + skills.technical + skills.medical + skills.leadership
+            canvas.draw(text: "Skills \(roster.skillPoints[slot])", font: small, x: Self.left, y: y + 17, style: .normal)
+            canvas.draw(text: "Exp \(levels * Roster.pointsPerSkillLevel)", font: small, x: Self.left + 60, y: y + 17, style: .normal)
+        }
+    }
+
+    private func row(atX x: Int, y: Int) -> Int? {
+        guard x >= Self.left, x < Self.left + Self.width, y >= Self.top, y < Self.top + Self.rows * Self.pitch else { return nil }
+        let slot = offset + (y - Self.top) / Self.pitch
+        return slot < roster.types.count ? slot : nil
+    }
+
+    override func hitsControl(x: Int, y: Int) -> Bool { row(atX: x, y: y) != nil || arrowHit(x, y, at: (425, 65)) || arrowHit(x, y, at: (425, 98)) || super.hitsControl(x: x, y: y) }
+    override func hover(x: Int, y: Int) -> Bool { hitsControl(x: x, y: y) }
+
+    override func click(x: Int, y: Int) -> MenuAction {
+        if let slot = row(atX: x, y: y) { selected = slot; return .none }
+        if arrowHit(x, y, at: (425, 65)) { offset = max(0, offset - 1); return .none }
+        if arrowHit(x, y, at: (425, 98)) { offset = min(max(0, roster.types.count - Self.rows), offset + 1); return .none }
+        return button(in: "SelectUnits", script: "b", x: x, y: y, skipping: hiddenButtons) == 29 ? .back : .none
     }
 
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }

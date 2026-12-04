@@ -117,7 +117,7 @@ final class GameFlow {
     enum Splash { case threeDfx, blueByte }
 
     /// What a menu window is for, so the flow knows what its results mean.
-    enum ScreenRole { case campaign, arena, levelOptions, credits, slideShow, map, recruit(mission: String), itemList, loadSave, briefingView, mainMap, confirmExit, commendation }
+    enum ScreenRole { case campaign, arena, levelOptions, credits, slideShow, map, recruit(mission: String), unitMenu, itemList, loadSave, briefingView, mainMap, confirmExit, commendation }
 
     /// Where a cut-scene leads when it ends or is skipped.
     enum AfterSequence {
@@ -356,10 +356,15 @@ final class GameFlow {
     private func answerUpgradeRequest(of screen: UpgradeScreen, mission: String) {
         switch screen.takeRequest() {
         case .recruit: roster = screen.roster; openRecruit(mission)
+        case .unitMenu:
+            roster = screen.roster
+            if let rules = try? data.loadRules() {
+                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), selected: screen.slot, backdrop: itemBackdrop()), role: .unitMenu, back: .upgrade(screen, mission: mission))
+            }
         case .itemList(let weapons):
             roster = screen.roster
             if let rules = try? data.loadRules() {
-                phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, weapons: weapons, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
+                phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, weapons: weapons, slot: screen.slot, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
             }
         case nil: break
         }
@@ -643,6 +648,9 @@ final class GameFlow {
                 phase = roster.types.isEmpty ? back : .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
                 if roster.types.isEmpty { openMainMap() }
             } else { openUpgrade(mission) }
+        case (.unitMenu, .back):
+            if let menu = screen as? UnitMenuScreen, case .upgrade(let upgrade, _) = back { upgrade.select(slot: menu.selected) }
+            phase = back
         case (.loadSave, .custom(let command)):
             guard command.hasPrefix("load:"), let slot = Int(command.dropFirst(5)), let game = (screen as? LoadSaveScreen)?.game(slot: slot) else { return }
             roster = game.roster; instant = game.instant

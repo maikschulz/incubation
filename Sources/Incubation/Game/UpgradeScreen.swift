@@ -21,8 +21,8 @@ final class UpgradeScreen {
     private var figureKey = ""
     private let renderer: SceneRenderer?
 
-    /// Another window the player asked for: "Select Unit" opens the recruit window, "Select Weapon" and "Select Equipment" the item list (of weapons or of equipment; the list's own button toggles).
-    enum Request: Equatable { case recruit, itemList(weapons: Bool) }
+    /// Another window the player asked for: "Select Unit" opens the Unit Menu, "Select Weapon" and "Select Equipment" the item list (of weapons or of equipment; the list's own button toggles).
+    enum Request: Equatable { case recruit, unitMenu, itemList(weapons: Bool) }
     private var request: Request?
     func takeRequest() -> Request? { defer { request = nil }; return request }
 
@@ -243,7 +243,7 @@ final class UpgradeScreen {
             guard x >= bx, x < bx + size.width, y >= by, y < by + size.height else { continue }
             switch id {
             case 19: return true
-            case 4: request = .recruit
+            case 4: request = .unitMenu
             case 10: mode = .weapons; selected = items.first; request = .itemList(weapons: true)
             case 11: mode = .equipment; selected = items.first; request = .itemList(weapons: false)
             case 0 where canBuy, 18: act()
@@ -262,6 +262,8 @@ final class UpgradeScreen {
         selected = list[(index + by + list.count) % list.count]
     }
 
+    /// The soldier the Unit Menu chose.
+    func select(slot index: Int) { if roster.types.indices.contains(index) { slot = index } }
     private func changeUnit(_ by: Int) { slot = (slot + by + roster.types.count) % roster.types.count }
 
     /// Buy Item / Undo.
