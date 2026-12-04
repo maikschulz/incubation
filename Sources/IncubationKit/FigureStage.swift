@@ -302,7 +302,7 @@ public final class FigureStage {
             cinematic?.progress = min(progress, 1)
             return progress < 1
         case .walk(let unit, _):
-            guard var figure = figures[unit], let actor = actors[figure.modelName] else { return false }
+            guard var figure = figures[unit], actors[figure.modelName] != nil else { return false }
             // The walk loops `0x40ebb0` and `0x40ea30` (the executable's two ways to move a unit one step) draw 6 frames a cell and move the unit a sixth of the way each, whatever the animation: a cell
             // takes 6 / 20 = 0.3 s, a diagonal one too. The animation only plays on the figure.
             var budget = Double(dt)
