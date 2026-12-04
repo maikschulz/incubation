@@ -272,10 +272,15 @@ final class UnitMenuScreen: MenuScreen {
     /// The soldiers' slots by experience, the most first (the order of the real list; equal figures keep the squad's order).
     private var ordered: [Int] { roster.types.indices.sorted { (-roster.experience(of: $0), $0) < (-roster.experience(of: $1), $1) } }
 
-    /// The picture of each piece of equipment (`Inv.LIB`) and its place in the grid: by the unit record's flag bytes `0x475a60` tests (+0x26 target system, +0x2f servo system, +0x32 crowbar, +0x28 jet pack, +0x2a explosion pack, +0x30 and +0x31 the medic kits).
+    /// The picture of each piece of equipment (`Inv.LIB`) and its place in the grid, all twelve read from `0x475a60` in mode 1 (`tools/reverse` shows the slots: the first value of a piece multiplies 15 and goes with the y argument, the second multiplies 19 and goes with x, each less the picture's own
+    /// origin): the flag bytes the function tests are +0x21 + the equipment id, and the pictures are 0 scan module and 1 long range scan (both across 0, down 0), 2 target system (1, 0), 4 servo system (2, 0), 6 and 7 the stimulants (3, 0), 5 crowbar (4, 0), 3 ammo pack (0, 1), 8 and 9 the medic kits (1, 1),
+    /// 10 jet pack (2, 1), 11 explosion pack (3, 1). Five columns of 19 pixels, two rows of 15.
     private static let inventoryPlaces: [Int: (sprite: Int, across: Int, down: Int)] = [
-        Loadout.Item.smallMedicKit: (8, 1, 1), Loadout.Item.largeMedicKit: (9, 1, 1),
-        Loadout.Item.targetSystem: (2, 1, 0), Loadout.Item.servoSystem: (4, 1, 0), Loadout.Item.crowbar: (5, 2, 0), Loadout.Item.jetPack: (10, 0, 1), Loadout.Item.explosionPack: (11, 2, 1),
+        Loadout.Item.scanModule: (0, 0, 0), Loadout.Item.longRangeScan: (1, 0, 0),
+        Loadout.Item.targetSystem: (2, 1, 0), Loadout.Item.servoSystem: (4, 2, 0),
+        Loadout.Item.lightStimulant: (6, 3, 0), Loadout.Item.heavyStimulant: (7, 3, 0), Loadout.Item.crowbar: (5, 4, 0),
+        Loadout.Item.ammoPack: (3, 0, 1), Loadout.Item.smallMedicKit: (8, 1, 1), Loadout.Item.largeMedicKit: (9, 1, 1),
+        Loadout.Item.jetPack: (10, 2, 1), Loadout.Item.explosionPack: (11, 3, 1),
     ]
 
     private func row(atX x: Int, y: Int) -> Int? {
