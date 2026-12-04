@@ -22,12 +22,10 @@ final class MainMapScreen: MenuScreen {
     private(set) var hovered: Int?
     private var picture: [UInt8]?
     private var camera: OrbitCamera
-    private let mesh: RenderMesh
-    private var surfaceCache: [Int: SIMD3<Float>] = [:]
-    /// Where a marker stands when no surface is found under it: this high above the ground plus the cell's object height.
-    static let floor: Float = 2190
+    /// The ground plane of the city (a marker stands this high plus the object height of its cell: 3200 on a building, 0 on the ground). Found by fitting the markers' heights to a screenshot.
+    static let floor: Float = -64
     /// A place is drawn 1172 and 748 world units before its cell's centre along x and z: the ring of the first place stands on the junction of the two stripes of a roof (a screenshot of
-    /// the real screen), which the mesh puts at that distance from the cell it belongs to.
+    /// the real screen), which the mesh puts at that distance from the cell it belongs to; the other places' positions fit the same offset.
     static let placeOffset = SIMD2<Float>(-1172, -748)
 
     init(assets: GameAssets, renderer: SceneRenderer, campaign: Int, step: Int, done: Set<Int>) throws {
@@ -45,7 +43,6 @@ final class MainMapScreen: MenuScreen {
             if extent.y > 20000, max(extent.x, extent.z) > reach.x * 0.15 { for id in ids { built.mesh.vertices[id].clampsEdges = 1 } }
         }
         map = built.map
-        mesh = built.mesh
         self.step = step
         self.done = done
         camera = Self.camera(for: campaign, map: built.map)
@@ -64,15 +61,17 @@ final class MainMapScreen: MenuScreen {
     private static let fires: [(x: Float, y: Float, z: Float)] = [(900, 2377, 575), (3857, 4570, 420)]
 
     /// *Assumed:* the camera (its place in the executable was not found). Fitted to landmarks of two screenshots of the real screen: the four green towers (their caps, whose
-    /// world positions come from the mesh), the junction of the stripes on the roof in front (where the first place's ring stands) and five places of a later step; the
-    /// error is 3 pixels: a vertical field of view of 0.571, 66031 units from the target, yaw 4.219, pitch 0.121.
+    /// world positions come from the mesh), the junction of the stripes on the roof in front and the horizontal positions of four places. The landmarks alone fit a far, narrow camera as
+    /// well as a near, wide one; this is the one whose eye stands 27000 units from the building at the front left (the real camera is next to it; a far one showed too much of the city):
+    /// a vertical field of view of 0.717, the eye at about (-24000, 10400, 99000), yaw 4.217, pitch 0.122; the error over the landmarks is 2 pixels.
     /// The second campaign's map has no screenshot to fit: the same angle, nearer and a little higher, around its first places.
     private static func camera(for campaign: Int, map: LevelMap) -> OrbitCamera {
         let env = ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"]?.split(separator: ",").compactMap { Float($0) } ?? []
         let cs = Battlefield.cellSize
         var c = OrbitCamera()
-        c.fieldOfView = campaign == 2 ? 0.6 : 0.571
-        let v: [Float] = env.count == 6 ? env : (campaign == 2 ? [5, 18, 3000, 4.24, 0.3, 50000] : [5.785, 23.551, 6211, 4.219, 0.121, 66031])   // target cell x, z; height; yaw; pitch; distance
+        c.fieldOfView = campaign == 2 ? 0.6 : 0.717
+        if env.count == 7 { c.fieldOfView = env[6] }
+        let v: [Float] = env.count >= 6 ? Array(env.prefix(6)) : (campaign == 2 ? [5, 18, 3000, 4.24, 0.3, 50000] : [5.428, 23.795, 4799, 4.217, 0.122, 46834])   // target cell x, z; height; yaw; pitch; distance
         c.target = SIMD3(v[0] * cs, v[2], v[1] * cs)
         c.yaw = v[3]; c.pitch = v[4]; c.distance = v[5]
         return c
@@ -88,31 +87,13 @@ final class MainMapScreen: MenuScreen {
         return nil
     }
 
-    /// Where a place stands in the scene: its cell's centre moved by `placeOffset`, on the highest surface under that point below the roofs' antennas (a ray down through the mesh);
-    /// where the mesh has none, `floor` above the ground plus the cell's object height (a fit to screenshots).
+    /// Where a place stands in the scene: its cell's centre moved by `placeOffset`, at `floor` plus the cell's object height.
     func worldPoint(of location: Int) -> SIMD3<Float>? {
-        if let hit = surfaceCache[location] { return hit }
         guard let p = position(of: location) else { return nil }
-        let x = Float(p.x) * Battlefield.cellSize + Self.placeOffset.x, z = Float(p.y) * Battlefield.cellSize + Self.placeOffset.y
-        var best: Float?
-        for i in stride(from: 0, to: mesh.indices.count, by: 3) {
-            let p0 = mesh.vertices[Int(mesh.indices[i])].position, p1 = mesh.vertices[Int(mesh.indices[i + 1])].position, p2 = mesh.vertices[Int(mesh.indices[i + 2])].position
-            let d = (p1.z - p2.z) * (p0.x - p2.x) + (p2.x - p1.x) * (p0.z - p2.z)
-            if abs(d) < 1 { continue }
-            let a = ((p1.z - p2.z) * (x - p2.x) + (p2.x - p1.x) * (z - p2.z)) / d, b = ((p2.z - p0.z) * (x - p2.x) + (p0.x - p2.x) * (z - p2.z)) / d
-            if a < 0 || b < 0 || a + b > 1 { continue }
-            let y = a * p0.y + b * p1.y + (1 - a - b) * p2.y
-            let ceiling = Self.surfaceCeiling
-            if y > -1000 && y < ceiling && y > (best ?? -Float.infinity) { best = y }
-        }
         let index = p.y * map.width + p.x
-        let y = best ?? (Self.floor + (map.objectHeights.indices.contains(index) ? Float(map.objectHeights[index]) : 0))
-        let point = SIMD3(x, y, z)
-        surfaceCache[location] = point
-        return point
+        return SIMD3(Float(p.x) * Battlefield.cellSize + Self.placeOffset.x, Self.floor + (map.objectHeights.indices.contains(index) ? Float(map.objectHeights[index]) : 0),
+                     Float(p.y) * Battlefield.cellSize + Self.placeOffset.y)
     }
-    /// Surfaces above this (spires, antennas) do not hold a ring.
-    static let surfaceCeiling: Float = 6000
 
     /// Screen position (in 640 x 480 coordinates) of a place.
     func screenPoint(of location: Int) -> (x: Int, y: Int)? {
