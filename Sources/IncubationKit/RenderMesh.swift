@@ -51,6 +51,24 @@ public struct RenderMesh: Sendable, Equatable {
     /// yet). They are drawn in this grey so their shape shows.
     public static let texturedPlaceholder = SIMD3<Float>(repeating: 0.5)
 
+    /// Appends one flat quad (y up). The corners go counter-clockwise seen from the side the normal points to.
+    public mutating func appendQuad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, color: SIMD3<Float>) {
+        let normal = simd_normalize(simd_cross(b - a, d - a))
+        let first = UInt32(vertices.count)
+        for point in [a, b, c, d] { vertices.append(MeshVertex(position: point, normal: normal, color: color)) }
+        indices += [first, first + 1, first + 2, first, first + 2, first + 3]
+    }
+
+    /// Appends the top and the four sides of an axis-aligned box (no bottom).
+    public mutating func appendBox(min low: SIMD3<Float>, max high: SIMD3<Float>, color: SIMD3<Float>) {
+        let (x0, y0, z0, x1, y1, z1) = (low.x, low.y, low.z, high.x, high.y, high.z)
+        appendQuad(SIMD3(x0, y1, z0), SIMD3(x0, y1, z1), SIMD3(x1, y1, z1), SIMD3(x1, y1, z0), color: color)   // top
+        appendQuad(SIMD3(x0, y0, z0), SIMD3(x1, y0, z0), SIMD3(x1, y1, z0), SIMD3(x0, y1, z0), color: color)   // -z
+        appendQuad(SIMD3(x1, y0, z1), SIMD3(x0, y0, z1), SIMD3(x0, y1, z1), SIMD3(x1, y1, z1), color: color)   // +z
+        appendQuad(SIMD3(x0, y0, z1), SIMD3(x0, y0, z0), SIMD3(x0, y1, z0), SIMD3(x0, y1, z1), color: color)   // -x
+        appendQuad(SIMD3(x1, y0, z0), SIMD3(x1, y0, z1), SIMD3(x1, y1, z1), SIMD3(x1, y1, z0), color: color)   // +x
+    }
+
     public static func color(fromRGB565 value: UInt16) -> SIMD3<Float> {
         SIMD3(Float((value >> 11) & 0x1F) / 31, Float((value >> 5) & 0x3F) / 63, Float(value & 0x1F) / 31)
     }

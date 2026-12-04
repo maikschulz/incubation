@@ -155,6 +155,12 @@ private let square: [SIMD3<Int>] = [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), 
         #expect(scene.instances[1].rotation == SIMD3(0, 90, 0))
     }
 
+    @Test func positionsAreSixteenTimesCoarserThanVertices() throws {
+        let instance = try #require(try Scene3DW(text: text).instances.first)
+        #expect(Scene3DW.positionScale == 16)
+        #expect(instance.vertexSpaceOffset == SIMD3(8633 * 16, -1967 * 16, 4833 * 16))
+    }
+
     @Test func rejectsFilesThatAreNotScenes() {
         #expect(throws: SceneError.notAScene) { try Scene3DW(text: "[LCL]\nSetX (1);") }
     }

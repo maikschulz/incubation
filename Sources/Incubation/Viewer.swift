@@ -23,7 +23,8 @@ final class ViewerView: MTKView {
 ///
 ///     ← →   previous / next item
 ///     Tab   cycle through bitmaps (Graphics/), sprite libraries (Libs/), mission maps (Missions/)
-///           and 3D scenes (WorldSet/); in a scene, drag to orbit and scroll or pinch to zoom
+///           3D scenes (WorldSet/) and the 3D battlefield of each mission map; in 3D, drag to orbit and
+///           scroll or pinch to zoom
 ///     S     play a random sound effect
 ///     M     play the next music track
 ///     .     stop all audio
@@ -35,7 +36,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let view: ViewerView
     let window: NSWindow
 
-    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes }
+    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes, battlefields }
 
     private let bitmapPaths: [String]
     private let libraryPaths: [String]
@@ -46,7 +47,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private var camera = OrbitCamera()
     private var depthTexture: MTLTexture?
     private var section = Section.bitmaps
-    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0]
+    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0, .battlefields: 0]
     private let soundPaths: [String]
     private let musicPaths: [String]
     private var detail: String?
@@ -89,12 +90,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
         view.delegate = self
         view.onKeyDown = { [weak self] event in self?.handle(event) }
         view.onDrag = { [weak self] dx, dy in
-            guard let self, self.section == .scenes else { return }
+            guard let self, self.is3D else { return }
             self.camera.orbit(dx: Float(dx), dy: Float(dy))
             self.view.setNeedsDisplay(self.view.bounds)
         }
         view.onZoom = { [weak self] amount in
-            guard let self, self.section == .scenes else { return }
+            guard let self, self.is3D else { return }
             self.camera.zoom(by: Float(exp(-amount * 0.02)))
             self.view.setNeedsDisplay(self.view.bounds)
         }
@@ -127,12 +128,15 @@ final class ViewerController: NSObject, MTKViewDelegate {
         }
     }
 
+    private var is3D: Bool { section == .scenes || section == .battlefields }
+
     private var paths: [String] {
         switch section {
         case .bitmaps: bitmapPaths
         case .libraries: libraryPaths
         case .maps: mapPaths
         case .scenes: scenePaths
+        case .battlefields: mapPaths
         }
     }
     private var position: Int {
@@ -148,13 +152,21 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private func showImage() {
         let path = paths[position]
         do {
-            if section == .scenes {
-                let loaded = try SceneLoader.load(path, from: data)
-                let mesh = try sceneRenderer.upload(loaded.mesh)
+            if is3D {
+                let mesh: GPUMesh
+                if section == .battlefields {
+                    let built = try SceneLoader.battlefield(path, from: data)
+                    mesh = try sceneRenderer.upload(built.mesh)
+                    let stats = built.statistics
+                    detail = "\(built.map.width)×\(built.map.height) battlefield, scenery \(stats.sceneryPlaced) placed / \(stats.sceneryMissing + stats.sceneryTooLarge) as markers"
+                } else {
+                    let loaded = try SceneLoader.load(path, from: data)
+                    mesh = try sceneRenderer.upload(loaded.mesh)
+                    detail = "\(loaded.objects) objects, \(loaded.polygons) polygons" + (loaded.skipped.isEmpty ? "" : ", \(loaded.skipped.count) skipped")
+                }
                 sceneMesh = mesh
                 camera = .framing(mesh)
                 current = nil
-                detail = "\(loaded.objects) objects, \(loaded.polygons) polygons" + (loaded.skipped.isEmpty ? "" : ", \(loaded.skipped.count) skipped")
                 status = ""
                 updateTitle()
                 view.setNeedsDisplay(view.bounds)
@@ -214,7 +226,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard let drawable = view.currentDrawable else { return }
-        if section == .scenes {
+        if is3D {
             guard let mesh = sceneMesh else { return }
             let texture = drawable.texture
             if depthTexture?.width != texture.width || depthTexture?.height != texture.height {

@@ -85,7 +85,7 @@ runtime's `0xCD` uninitialised-heap fill (so ignore anything that is `cd cd cd .
     +5  u16  cell number (== its index; used as a consistency check)
     +7  u16  occupant: index of the unit standing here, 0xFFFF for none
     +9  u8   x (== index % width)      +10 u8 y (== index / width)
-    +11 u8   action points: the per-field value the mission scripts read and write (see below)
+    +11 u8   action points: the per-field value the mission scripts read and write; 1 = deployment cell
     +13 u8   terrain class, 0...4
     other bytes: constant 0, 0xFF or 0xCD padding
 
@@ -131,6 +131,15 @@ How this was established, and how much to trust it:
 * 152 of 153 maps resolve (world set, level name) to a real `WorldSet/.../*.3DW`; `_I_001` names a
   world set `Z00` that is not shipped.
 * 26 maps have no units at all (22 are `_M_` multiplayer maps; also the `_C_XXX`/`_C_YYY` templates).
+
+**Deployment cells.** Cells whose action points are exactly 1 form the area where the player places the
+squad before the mission. Ground truth: the game's deployment screen for the first mission, "Secure the
+halls" (`_C_100`, 20 x 20), shows three red dots as an upper pair with a third below-left; `_C_100` has
+exactly three such cells, (11,9), (11,10), (12,10), which form that shape only if the screen's bottom edge is
+map row 0. Other campaign maps have 3 to 9 in one block (`_C_101` a column of 3, `_C_104` a plus of 5, `_C_117`
+a 2 x 3 block), 19 maps have none. The same screen shows green markers where the aliens are (8 of the 13
+Ray'Ther) and a yellow marker (an objective or the squad leader; not decoded). The screen also confirms the
+terrain class numbers do not carry meaning by themselves: this map uses class 0 ("Undefined") for ordinary floor.
 
 **Open questions**
 * Byte 0 of the object word (0x80, 0x40, 0xD0, ... , maybe a rotation) and its upper two bytes. Byte 1
@@ -283,7 +292,8 @@ column is the object's bounding radius (not a size; summing it gives 13 MB for a
 * About 1% of objects (fire, panels, some equipment) are billboards with another layout and are rejected.
 * The vertex count and vertices are checked against the bounding box (99.3% of objects pass).
 * Vertices are in the scene's system, **x right, y down, z forward**. One metre is about 800 units (a "4 m
-  wall" is 3,202 high, a "2 m wall" 1,501). Rendering negates y.
+  wall" is 3,202 high, a "2 m wall" 1,501), so a map cell of 4 m is **3,200 units** (the wall objects measure
+  whole numbers of half-cells). Rendering negates y.
 * The **colour** word is RGB565 and, when non-zero, a grey (a brightness). Colour 0 marks a textured
   polygon, which the renderer draws mid grey until textures are decoded. The **trailer** is the same
   for every polygon of an object in 96% of cases, so it is probably a texture index (unconfirmed).
@@ -295,14 +305,44 @@ column is the object's bounding radius (not a size; summing it gives 13 MB for a
 scenes (`LEVEL03A`, `LEVEL03B`) are stray copies in a world that lacks their objects, so scenes are
 found through the map header (`World_<worldSet>/Worlds/<level>.3DW`), which validates for every map.
 
+**Scene positions are 16 times coarser than vertex coordinates** (`Scene3DW.positionScale`). On the x axis, with
+`position * 16 + vertex` 77% of all vertices of `LEVEL04C` fall on one 800-unit lattice; with any other
+factor about a third do. (An early version of the renderer, and a first attempt to fit scenes to the map,
+added raw positions to vertices and so placed every chunk at 1/16 of its offset.) The scripts' world
+coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 200 per cell.
+
 **Open questions (3D)**
-* **How the scene relates to the playable grid.** A level scene is a few hundred large slabs, not a
-  cell-by-cell terrain, and it spans about 97 m vertically. Fitting its horizontal slabs to the map's
-  open/hole cells (FFT cross-correlation over cell sizes 2,400 to 5,200 and all eight orientations)
-  found no alignment (1.6 sigma). The scripts use per-cell heights (`SetHeight`), so the ground is
-  probably built from the map; the object word of a cell names scenery objects to place.
+* **How the scene relates to the playable grid.** A level scene is a few hundred large slabs (10 x 12 cell
+  floors, 22 x 5 strips, walls) at about 25 different heights and spans about 97 m vertically; it also extends
+  beyond the map. Two FFT fits with correctly scaled units (horizontal slabs against the map's open/hole
+  cells, and vertical polygons against its wall cells, cell sizes 150 to 350 units, all eight orientations)
+  gave only weak peaks (2.1 and 2.9 sigma), so no alignment is established. In the game's own deployment
+  screen the level appears as a textured top-down picture of this scene: a vertical divider at 47% of the
+  width and construction beams on its left half, which the top-down render also shows, but a perspective
+  render cannot confirm an exact placement. The scripts use per-cell heights (`SetHeight`), so the ground
+  may be built from the map, with the scene as set dressing.
+* **What a cell's object number selects.** `Battlefield` tries `L<number>E<world set>.3DI` (the catalogue
+  naming, e.g. `L010ED00.3DI`), which draws plausible walls, stairs and machines in worlds D to I. It does not
+  fit world A: its library has no `L001`...`L029`, yet its maps use numbers 11, 12, 15, 29 and 100. The
+  numbers behave like global types: object 12 sits on Wall cells 92% of the time (7,032 cells, worlds A, E, F,
+  G), 15 on 98% (3,887 cells), 6 on 84%, 11 on 86%, in every world. So the number identifies a kind of
+  object in all worlds, and the file that depicts it is chosen another way (probably per world, by a table not
+  yet found); the catalogue's L-numbers coincide with it in some worlds only. Objects wider than 4 cells (the
+  Elevator, 11 cells long) are drawn as markers.
 * **Textures.** `texture.lib` is a `VISN` archive: `VISN`, then identical bytes `00 01 00 01 5d 02`, a
   per-texture word (`1d 08` / `1e 08`), then entropy-coded data (7.74 bits per byte). The directory
   (`texture.dir`) has 37 to 62 entries per world, contiguous, many shared between worlds. The
   decoder is in `Eng3d.dll`; it has not been disassembled. Nothing public documents the format.
 * **Characters.** `.cho` names parts and a skeleton; `.cha` animations are undecoded.
+
+## The schematic 3D battlefield
+
+`Battlefield.mesh` builds a 3D picture from a map alone: one block per cell (3,200 units, height by terrain
+class: Wall +2,400, Hole -1,600, Deep Hole -6,400, Debris +480, Enormous obstacle +4,000), the scenery named by
+cell object numbers (real meshes where `L<n>E<world>.3DI` exists, markers otherwise), scenery units with their
+models (barrels, crates), other units as pillars (white human, red computer) and the deployment cells as red
+plates. Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. It is a schematic: no
+textures, no heights beyond the class, no rotation of objects (byte 0 of the object word is unconfirmed),
+and the real scene is not used. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
+has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures
+around it and both squads; `_C_104` shows the base on its island in the void with its causeway.

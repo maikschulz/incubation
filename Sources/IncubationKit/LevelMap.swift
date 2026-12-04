@@ -64,7 +64,8 @@ public struct LevelMap: Sendable, Equatable {
         public let objectWord: UInt32
         /// The field's action points: the value the mission scripts read and write with `GetActPt` /
         /// `SetActPt` for mission state and use-costs (100 and 101 are common). Non-zero in 86% of the
-        /// cells the scripts address, against 3% of all cells.
+        /// cells the scripts address, against 3% of all cells. The value 1 marks the squad's deployment
+        /// area (see `LevelMap.deploymentCells`).
         public let actionPoints: UInt8
 
         /// The object number in `objectWord`'s second byte, 0 when the cell holds no object. Identifies
@@ -148,9 +149,32 @@ public struct LevelMap: Sendable, Equatable {
         cells[y * width + x]
     }
 
+    /// The cells where the player may place the squad before the mission, those holding action points 1.
+    /// Confirmed on the first mission, `_C_100` ("Secure the halls"), whose deployment screen shows three red
+    /// dots at exactly the three cells (11,9), (11,10), (12,10) (an upper pair and one below on that
+    /// screen, which also fixes its orientation: row 0 of the map is at the bottom). Campaign maps have 3 to
+    /// 9 such cells in one block, and 19 maps have none.
+    public var deploymentCells: [SIMD2<Int>] {
+        cells.indices.compactMap { index in
+            cells[index].actionPoints == 1 ? SIMD2(index % width, index / width) : nil
+        }
+    }
+
     /// Path of the 3D scene for this map, relative to the game folder (letter case as written here).
     public var scenePath: String {
         "WorldSet/World_\(worldSet)/Worlds/\(levelName.uppercased()).3DW"
+    }
+
+    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit]) {
+        precondition(cells.count == width * height)
+        self.id = id
+        self.followUpMission = followUpMission
+        self.levelName = levelName
+        self.worldSet = worldSet
+        self.width = width
+        self.height = height
+        self.cells = cells
+        self.units = units
     }
 
     public init(data: Data) throws {
@@ -238,18 +262,19 @@ public struct LevelMap: Sendable, Equatable {
 
 extension LevelMap {
     /// A diagnostic picture of the map: one square per cell coloured by terrain class, with a dot for
-    /// each unit (white human, red computer, tan destroyable scenery) and a dim one for scenery objects.
+    /// each unit (white human, red computer, tan destroyable scenery), a dim one for scenery objects and a
+    /// bright red one for each deployment cell. Row 0 is at the bottom, as on the game's own screens.
     /// Not the game's own look.
     public func debugImage(cellSize: Int = 12) -> IndexedImage {
         // Palette: 0 grid, 1...5 terrain classes 0...4 (and beyond, clamped), 6 human unit, 7 object,
-        // 8 field with action points, 9 computer unit, 10 destroyable equipment
+        // 8 field with action points, 9 computer unit, 10 destroyable equipment, 11 deployment cell
         var colors: [RGBA8] = [RGBA8(r: 20, g: 20, b: 24)]
         colors += [
-            RGBA8(r: 150, g: 70, b: 60), RGBA8(r: 60, g: 140, b: 80), RGBA8(r: 200, g: 180, b: 60),
+            RGBA8(r: 72, g: 74, b: 84), RGBA8(r: 60, g: 140, b: 80), RGBA8(r: 200, g: 180, b: 60),
             RGBA8(r: 70, g: 100, b: 170), RGBA8(r: 200, g: 120, b: 50),
         ]
         colors += [RGBA8(r: 255, g: 255, b: 255), RGBA8(r: 40, g: 40, b: 40), RGBA8(r: 120, g: 220, b: 230)]
-        colors += [RGBA8(r: 235, g: 30, b: 40), RGBA8(r: 215, g: 190, b: 140)]
+        colors += [RGBA8(r: 235, g: 30, b: 40), RGBA8(r: 215, g: 190, b: 140), RGBA8(r: 255, g: 40, b: 40)]
 
         let side = cellSize
         let pixelWidth = width * side
@@ -257,9 +282,10 @@ extension LevelMap {
         var pixels = [UInt8](repeating: 0, count: pixelWidth * pixelHeight)
 
         func fill(cellX: Int, cellY: Int, inset: Int, index: UInt8) {
+            let row = height - 1 - cellY  // row 0 at the bottom
             for y in inset..<(side - 1 - inset) {
                 for x in inset..<(side - 1 - inset) {
-                    pixels[(cellY * side + y) * pixelWidth + cellX * side + x] = index
+                    pixels[(row * side + y) * pixelWidth + cellX * side + x] = index
                 }
             }
         }
@@ -269,7 +295,7 @@ extension LevelMap {
                 let cell = self.cell(x: x, y: y)
                 fill(cellX: x, cellY: y, inset: 0, index: UInt8(1 + min(Int(cell.terrainClass), 4)))
                 if cell.objectWord != 0 { fill(cellX: x, cellY: y, inset: side / 3, index: 7) }
-                if cell.actionPoints != 0 { fill(cellX: x, cellY: y, inset: side / 3, index: 8) }
+                if cell.actionPoints != 0 { fill(cellX: x, cellY: y, inset: side / 3, index: cell.actionPoints == 1 ? 11 : 8) }
             }
         }
         for unit in units {

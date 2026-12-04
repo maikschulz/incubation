@@ -32,7 +32,15 @@ public struct Scene3DW: Sendable, Equatable {
         public let prototype: String
         public let rotation: SIMD3<Int>
         public let position: SIMD3<Int>
+
+        /// `position` expressed in the same units as object vertices. Scene positions are 16 times
+        /// coarser than vertex coordinates.
+        public var vertexSpaceOffset: SIMD3<Int> { position &* Scene3DW.positionScale }
     }
+
+    /// Vertex units per scene position unit. Established from the geometry: with this factor 77% of
+    /// all vertices of a level land on one 800-unit lattice along x; with any other factor only a third do.
+    public static let positionScale = 16
 
     public let coordinateSystem: String
     public let instances: [Instance]

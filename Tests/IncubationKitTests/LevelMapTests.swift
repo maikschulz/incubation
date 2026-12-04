@@ -32,6 +32,7 @@ private func makeLevel(
     terrain: (Int) -> UInt8 = { _ in 0 },
     occupant: (Int) -> Int? = { _ in nil },
     objectWord: (Int) -> UInt32 = { _ in 0 },
+    actionPoints: (Int) -> UInt8 = { _ in 0 },
     units: [TestUnit] = [],
     corruptCell: Int? = nil
 ) -> Data {
@@ -56,7 +57,7 @@ private func makeLevel(
         let occ = occupant(index) ?? 0xFFFF
         cell[7] = UInt8(occ & 0xFF); cell[8] = UInt8(occ >> 8)
         cell[9] = UInt8(index % width); cell[10] = UInt8(index / width)
-        cell[11] = 0; cell[12] = 0; cell[13] = terrain(index); cell[14] = 0
+        cell[11] = actionPoints(index); cell[12] = 0; cell[13] = terrain(index); cell[14] = 0
         bytes += cell
     }
     for (index, unit) in units.enumerated() {
@@ -196,6 +197,13 @@ private func makeLevel(
         #expect(report.contains("(1,1)"))
     }
 
+    @Test func deploymentCellsAreTheOnesHoldingActionPointsOne() throws {
+        // 4 wide: cells 5 and 6 are (1,1) and (2,1); cell 9 is (1,2). Other action-point values are script state.
+        let map = try LevelMap(data: makeLevel(width: 4, height: 3, actionPoints: { [5, 6, 9].contains($0) ? 1 : ($0 == 2 ? 100 : 0) }))
+        #expect(map.deploymentCells == [SIMD2(1, 1), SIMD2(2, 1), SIMD2(1, 2)])
+        #expect(try LevelMap(data: makeLevel(width: 2, height: 2)).deploymentCells.isEmpty)
+    }
+
     @Test func aMapWithNoUnitsIsFine() throws {
         #expect(try LevelMap(data: makeLevel(width: 2, height: 2)).units.isEmpty)
     }
@@ -226,9 +234,10 @@ private func makeLevel(
 
         #expect(image.width == 36)
         #expect(image.height == 24)
-        // The unit's cell centre uses palette index 6; an empty cell's centre uses its terrain colour.
-        #expect(image.pixels[(1 * 12 + 5) * 36 + 2 * 12 + 5] == 6)
-        #expect(image.pixels[5 * 36 + 5] == 1)
+        // Row 0 is drawn at the bottom. The unit stands on row 1 of 2, which is the top pixel row; its cell
+        // centre uses palette index 6, and an empty bottom-left cell's centre uses its terrain colour.
+        #expect(image.pixels[(0 * 12 + 5) * 36 + 2 * 12 + 5] == 6)
+        #expect(image.pixels[(1 * 12 + 5) * 36 + 5] == 1)
     }
 }
 
@@ -261,6 +270,18 @@ struct OriginalLevelMapTests {
         }
         // _I_001 is the logo wall; its world set "Z00" is not shipped.
         #expect(missing == ["_I_001 -> WorldSet/World_Z00/Worlds/LOGOWALL.3DW"])
+    }
+
+    /// Ground truth from the game's own deployment screen for "Secure the halls": three red dots, an upper
+    /// pair and one below to the left, on a screen whose bottom edge is map row 0.
+    @Test func theFirstMissionsDeploymentCellsMatchTheGameScreen() throws {
+        let map = try GameData(root: GameData.defaultRoot).loadLevelMap("Missions/_C_100.lev")
+        #expect(map.deploymentCells == [SIMD2(11, 9), SIMD2(12, 10), SIMD2(11, 10)].sorted { ($0.y, $0.x) < ($1.y, $1.x) })
+        // Mirrored onto the screen (y up), the pair is on top and the single cell below-left.
+        let screen = map.deploymentCells.map { SIMD2($0.x, map.height - 1 - $0.y) }
+        #expect(Set(screen.map(\.y)).count == 2)
+        let upper = screen.filter { $0.y == screen.map(\.y).min()! }
+        #expect(upper.count == 2, "two dots on the upper row")
     }
 
     @Test func mostUnitCellsPointBackAtTheirUnit() throws {

@@ -21,6 +21,8 @@ do {
         print(script.outline())
         for line in script.unparsed { FileHandle.standardError.write(Data("unparsed: \(line)\n".utf8)) }
         if !script.unparsed.isEmpty { exit(1) }
+    case .battlefield(let map, let output):
+        try Snapshot.writeBattlefield(map: map, to: output, data: data)
     case .checkAudio:
         exit(try AudioCheck.run(data: data) ? 0 : 1)
     case .viewer:

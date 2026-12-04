@@ -218,10 +218,21 @@ enum SceneLoader {
                 skipped.append(instance.prototype)
                 continue
             }
-            mesh.append(prototype, at: instance.position)
+            mesh.append(prototype, at: instance.vertexSpaceOffset)
             objects += 1
             polygons += prototype.polygons.count
         }
         return Result(mesh: mesh, objects: objects, polygons: polygons, skipped: skipped)
+    }
+}
+
+extension SceneLoader {
+    /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
+    static func battlefield(_ mapPath: String, from data: GameData) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap) {
+        let map = try data.loadLevelMap(mapPath)
+        let rules = try data.loadRules()
+        let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
+        let built = Battlefield.mesh(map: map, rules: rules, objects: objects)
+        return (built.mesh, built.statistics, map)
     }
 }

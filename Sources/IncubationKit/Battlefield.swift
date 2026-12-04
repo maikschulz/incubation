@@ -1,0 +1,161 @@
+import Foundation
+import simd
+
+/// A 3D view of a mission map built from the map's own data: a block of ground per cell (shaped and
+/// coloured by terrain class), the scenery the cell object words name, and the units.
+///
+/// This is a schematic, not the game's own look: the real terrain model (the level scene) and the
+/// textures are not usable yet. What is established and used here:
+///   * a cell is 3,200 vertex units (4 m): the "4 m" wall objects measure 6 x 4 half-cells;
+///   * terrain classes and their names come from `Info.lcl`;
+///   * a cell object's number selects the library object `L<number>E<world set>.3DI` (the catalogue's
+///     naming, e.g. `L010ED00.3DI`, "Wall - 4 m high"); this is checked visually, not against the engine;
+///   * scenery units use their unit type's model file; other units are drawn as pillars.
+public enum Battlefield {
+    public static let cellSize: Float = 3200
+
+    /// Top height of a cell's ground block by terrain class, in vertex units (y up).
+    static func topHeight(ofTerrainClass terrain: Int) -> Float {
+        switch terrain {
+        case 2: 2400        // Wall
+        case 3: -1600       // Hole
+        case 4: -6400       // Deep Hole
+        case 5: 480         // Debris
+        case 7: 4000        // Enormous obstacle
+        default: 0
+        }
+    }
+
+    static func color(ofTerrainClass terrain: Int) -> SIMD3<Float> {
+        switch terrain {
+        case 1: SIMD3(0.36, 0.56, 0.38)       // Free Place
+        case 2: SIMD3(0.86, 0.76, 0.30)       // Wall
+        case 3: SIMD3(0.30, 0.40, 0.66)       // Hole
+        case 4: SIMD3(0.56, 0.34, 0.20)       // Deep Hole
+        case 5: SIMD3(0.52, 0.52, 0.52)       // Debris
+        case 6: SIMD3(0.55, 0.72, 0.20)       // Poison
+        case 7: SIMD3(0.62, 0.30, 0.30)       // Enormous obstacle
+        case 8: SIMD3(0.92, 0.62, 0.20)       // Ladder
+        case 9, 10: SIMD3(0.72, 0.32, 0.90)   // Teleporter
+        default: SIMD3(0.20, 0.20, 0.22)      // Undefined
+        }
+    }
+
+    /// World position (x, z) of a cell's centre. Row 0 is at z = 0, the bottom edge of a top-down view
+    /// looking along +z, which is how the game's own deployment screen draws the map.
+    static func center(x: Int, y: Int, in map: LevelMap) -> SIMD2<Float> {
+        SIMD2((Float(x) + 0.5) * cellSize, (Float(y) + 0.5) * cellSize)
+    }
+
+    /// The object-library name for a cell object number, e.g. 10 in world "D00" -> "L010ED00.3DI".
+    public static func objectName(number: Int, worldSet: String) -> String {
+        "L" + String(repeating: "0", count: max(0, 3 - String(number).count)) + String(number) + "E\(worldSet).3DI"
+    }
+
+    /// Objects wider than this (in cells) are drawn as a marker: they are shafts and the like that
+    /// cannot simply be stood on one cell (the Elevator, object 3, is 11 cells long).
+    static let largestPlacedObject: Float = 4 * cellSize
+
+    public struct Statistics: Sendable, Equatable {
+        public var sceneryPlaced = 0
+        public var sceneryMissing = 0
+        public var sceneryTooLarge = 0
+        public var unitsWithModels = 0
+        public var unitsAsPillars = 0
+    }
+
+    public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?) -> (mesh: RenderMesh, statistics: Statistics) {
+        var mesh = RenderMesh()
+        var stats = Statistics()
+        let size = cellSize
+        let tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
+        let floorLevel = (tops.min() ?? 0) - 800
+
+        func top(_ x: Int, _ y: Int) -> Float? { (0..<map.width).contains(x) && (0..<map.height).contains(y) ? tops[y * map.width + x] : nil }
+
+        for y in 0..<map.height {
+            for x in 0..<map.width {
+                let terrain = Int(map.cell(x: x, y: y).terrainClass)
+                let color = color(ofTerrainClass: terrain)
+                let height = tops[y * map.width + x]
+                let c = center(x: x, y: y, in: map)
+                let (x0, x1, z0, z1) = (c.x - size / 2, c.x + size / 2, c.y - size / 2, c.y + size / 2)
+                mesh.appendQuad(SIMD3(x0, height, z0), SIMD3(x0, height, z1), SIMD3(x1, height, z1), SIMD3(x1, height, z0), color: color)
+
+                // Side faces wherever the neighbour is lower (or the map ends), so blocks read as solid.
+                // Row y+1 lies at larger z.
+                let neighbours: [(dx: Int, dy: Int, a: SIMD3<Float>, b: SIMD3<Float>)] = [
+                    (-1, 0, SIMD3(x0, 0, z1), SIMD3(x0, 0, z0)),
+                    (1, 0, SIMD3(x1, 0, z0), SIMD3(x1, 0, z1)),
+                    (0, 1, SIMD3(x1, 0, z1), SIMD3(x0, 0, z1)),
+                    (0, -1, SIMD3(x0, 0, z0), SIMD3(x1, 0, z0)),
+                ]
+                for n in neighbours {
+                    let below = top(x + n.dx, y + n.dy) ?? floorLevel
+                    guard below < height else { continue }
+                    mesh.appendQuad(SIMD3(n.a.x, below, n.a.z), SIMD3(n.b.x, below, n.b.z), SIMD3(n.b.x, height, n.b.z), SIMD3(n.a.x, height, n.a.z), color: color * 0.8)
+                }
+            }
+        }
+
+        // The squad's deployment cells, as the game's red dots.
+        for spot in map.deploymentCells {
+            let c = center(x: spot.x, y: spot.y, in: map)
+            let h = tops[spot.y * map.width + spot.x] + 60
+            let r = size * 0.3
+            mesh.appendQuad(SIMD3(c.x - r, h, c.y - r), SIMD3(c.x - r, h, c.y + r), SIMD3(c.x + r, h, c.y + r), SIMD3(c.x + r, h, c.y - r), color: SIMD3(1, 0.1, 0.1))
+        }
+
+        for y in 0..<map.height {
+            for x in 0..<map.width {
+                let cell = map.cell(x: x, y: y)
+                guard cell.objectNumber != 0 else { continue }
+                let ground = tops[y * map.width + x]
+                let name = objectName(number: cell.objectNumber, worldSet: map.worldSet)
+                if let objects, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
+                    let extent = prototype.boundsMax &- prototype.boundsMin
+                    let c = center(x: x, y: y, in: map)
+                    if Float(max(extent.x, extent.z)) > largestPlacedObject {
+                        mesh.appendBox(min: SIMD3(c.x - 700, ground, c.y - 700), max: SIMD3(c.x + 700, ground + 2400, c.y + 700), color: SIMD3(0.3, 0.75, 0.85))
+                        stats.sceneryTooLarge += 1
+                    } else {
+                        place(prototype, atCell: c, ground: ground, in: &mesh)
+                        stats.sceneryPlaced += 1
+                    }
+                } else {
+                    let c = center(x: x, y: y, in: map)
+                    mesh.appendBox(min: SIMD3(c.x - 500, ground, c.y - 500), max: SIMD3(c.x + 500, ground + 1200, c.y + 500), color: SIMD3(0.8, 0.7, 0.5))
+                    stats.sceneryMissing += 1
+                }
+            }
+        }
+
+        for unit in map.units {
+            let ground = tops[unit.y * map.width + unit.x]
+            let c = center(x: unit.x, y: unit.y, in: map)
+            if let objects, let model = rules.unitTypes[unit.typeID]?.modelFile, unit.owner == .equipment,
+               let prototype = try? objects.prototype(named: model), !prototype.polygons.isEmpty {
+                place(prototype, atCell: c, ground: ground, in: &mesh)
+                stats.unitsWithModels += 1
+            } else {
+                let color: SIMD3<Float> = switch unit.owner {
+                case .human: SIMD3(0.95, 0.95, 1.0)
+                case .computer: SIMD3(0.92, 0.15, 0.15)
+                default: SIMD3(0.8, 0.7, 0.5)
+                }
+                mesh.appendBox(min: SIMD3(c.x - 450, ground, c.y - 450), max: SIMD3(c.x + 450, ground + 1700, c.y + 450), color: color)
+                stats.unitsAsPillars += 1
+            }
+        }
+        return (mesh, stats)
+    }
+
+    /// Stands `prototype` on the ground with the middle of its footprint over the cell centre.
+    private static func place(_ prototype: Prototype, atCell center: SIMD2<Float>, ground: Float, in mesh: inout RenderMesh) {
+        let middleX = (Int(prototype.boundsMin.x) + Int(prototype.boundsMax.x)) / 2
+        let middleZ = (Int(prototype.boundsMin.z) + Int(prototype.boundsMax.z)) / 2
+        // Object space has y down, so the object's bottom is its largest y; the mesh builder negates y.
+        let offset = SIMD3(Int(center.x) - middleX, -Int(ground) - Int(prototype.boundsMax.y), Int(center.y) - middleZ)
+        mesh.append(prototype, at: offset)
+    }
+}

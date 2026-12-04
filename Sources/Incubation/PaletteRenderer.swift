@@ -198,6 +198,13 @@ enum Snapshot {
         print("\(label) -> \(output)")
     }
 
+    @MainActor
+    static func writeBattlefield(map path: String, to output: String, data: GameData) throws {
+        let built = try SceneLoader.battlefield(path, from: data)
+        let stats = built.statistics
+        try render(built.mesh, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars")
+    }
+
     /// Renders a 3D scene from a fixed three-quarter view.
     @MainActor
     static func writeScene(at path: String, to output: String, data: GameData) throws {
