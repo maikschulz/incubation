@@ -89,6 +89,28 @@ enum GameShots {
                 for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
                 screen.session.confirm()
             }
+            // battle:<mission>:yaw=<rad>:pitch=<rad>:dist=<cells>:sel=<n> sets the camera by hand (to compare with screenshots).
+            for part in parts {
+                let pair = part.split(separator: "=").map(String.init)
+                guard pair.count == 2, let value = Float(pair[1]) else { continue }
+                switch pair[0] {
+                case "yaw": screen.camera.yaw = value
+                case "pitch": screen.camera.pitch = value
+                case "dist": screen.camera.distance = value * Battlefield.cellSize
+                case "sel": screen.session.select(unit: Int(value))
+                case "dir":
+                    screen.setViewDirection(Int(value))
+                default: break
+                }
+            }
+            if parts.contains(where: { $0.hasPrefix("sel=") }) { screen.focusOnSelection() }
+            for part in parts where part.hasPrefix("hover=") || part.hasPrefix("press=") {
+                var nums = part.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+                if part.hasSuffix("=first"), let selected = screen.session.selected,
+                   let cell = screen.session.state.reachableCells(for: selected).filter({ $0.value == 1 }).keys.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }).first { nums = [cell.x, cell.y] }
+                guard nums.count == 2, let p = screen.spotPosition(GridPoint(nums[0], nums[1])) else { continue }
+                if part.hasPrefix("press=") { screen.click(x: p.x, y: p.y, now: 0); screen.hover(x: p.x + 24, y: p.y - 10) } else { screen.hover(x: p.x, y: p.y) }
+            }
             // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
             if parts.contains("hover"), let spot = screen.session.state.deploymentCells.last, let p = screen.spotPosition(spot) { screen.hover(x: p.x, y: p.y) }

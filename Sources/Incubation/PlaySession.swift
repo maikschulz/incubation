@@ -12,6 +12,8 @@ final class PlaySession {
     let field: GPUMesh
     private(set) var overlay: GPUMesh?
     private(set) var selected: Int?
+    /// Selects a unit directly (for headless pictures).
+    func select(unit id: Int) { selected = id; refresh() }
     private(set) var message = ""
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
     var onSound: ((String) -> Void)?
@@ -24,8 +26,8 @@ final class PlaySession {
     private var stage: FigureStage?
     private var figures: GPUMesh?
 
-    /// Whether the deployment cells are drawn as red plates in the scene (the game screen draws its own sprites instead).
-    var plateDeployment = true { didSet { if plateDeployment != oldValue { refresh() } } }
+    /// Whether the deployment cells, the cells in reach and the selected unit's cell are drawn as plates in the scene (the game screen draws its own sprites instead).
+    var plateCells = true { didSet { if plateCells != oldValue { refresh() } } }
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
@@ -92,7 +94,7 @@ final class PlaySession {
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights, deploymentPlates: plateDeployment)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights, cellPlates: plateCells)
         mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())
@@ -245,7 +247,7 @@ final class PlaySession {
     // MARK: Input
 
     /// A click on a map cell (nil: outside the map).
-    func click(cell: GridPoint?) {
+    func click(cell: GridPoint?, facing: Facing? = nil) {
         if interruptsAnimation() { return }
         message = ""
         let mark = state.happenings.count
@@ -276,7 +278,7 @@ final class PlaySession {
                         ? "\(result.hitChance)%: hit, \(result.damage) damage\(result.defenderKilled ? ", \(target.name) killed" : "")"
                         : "\(result.hitChance)%: missed"
                 } else {
-                    try state.move(selected, to: cell)
+                    try state.move(selected, to: cell, facing: facing)
                 }
             }
         } catch {

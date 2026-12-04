@@ -10,6 +10,8 @@ final class GameView: NSView {
     var onDrag: (@MainActor (Float, Float) -> Void)?
     /// Called as the mouse moves; returns whether the pointer should be a hand.
     var onMove: (@MainActor (Int, Int) -> Bool)?
+    /// Called when the mouse button goes up.
+    var onRelease: (@MainActor (Int, Int) -> Void)?
     private var showsHand = false
 
     override func updateTrackingAreas() {
@@ -47,6 +49,15 @@ final class GameView: NSView {
 
     @MainActor override func mouseDown(with event: NSEvent) {
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onClick?(x, y) }
+    }
+
+    @MainActor override func mouseDragged(with event: NSEvent) {
+        guard let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) else { return }
+        _ = onMove?(x, y)
+    }
+
+    @MainActor override func mouseUp(with event: NSEvent) {
+        if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onRelease?(x, y) }
     }
 
     @MainActor override func scrollWheel(with event: NSEvent) { onScroll?(Float(event.scrollingDeltaY)) }
@@ -582,6 +593,10 @@ final class GameFlow {
         return hand
     }
 
+    func release(x: Int, y: Int) {
+        if case .battle(let screen, _) = phase { screen.release(x: x, y: y); dirty = true }
+    }
+
     func scroll(_ amount: Float) { if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true } }
     func drag(dx: Float, dy: Float) { if case .battle(let screen, _) = phase { screen.drag(dx: dx, dy: dy); dirty = true } }
 
@@ -618,6 +633,7 @@ final class GameController: NSObject {
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
         view.onMove = { [weak self] x, y in self?.flow.hover(x: x, y: y) ?? false }
+        view.onRelease = { [weak self] x, y in self?.flow.release(x: x, y: y) }
         view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }
         view.onDrag = { [weak self] dx, dy in self?.flow.drag(dx: dx, dy: dy) }
         view.onKey = { [weak self] event in self?.flow.key(event.charactersIgnoringModifiers ?? "", code: event.keyCode) }

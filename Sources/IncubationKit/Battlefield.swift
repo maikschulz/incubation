@@ -358,7 +358,7 @@ public enum Battlefield {
     /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
     /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
     public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [], unseenUnits unseen: Set<Int> = [],
-                               groundHeights: [Float?]? = nil, deploymentPlates: Bool = true) -> RenderMesh {
+                               groundHeights: [Float?]? = nil, cellPlates: Bool = true) -> RenderMesh {
         var mesh = RenderMesh()
         let size = cellSize
 
@@ -374,11 +374,11 @@ public enum Battlefield {
             mesh.appendQuad(SIMD3(c.x - r, height, c.y - r), SIMD3(c.x - r, height, c.y + r), SIMD3(c.x + r, height, c.y + r), SIMD3(c.x + r, height, c.y - r), color: color)
         }
 
-        if state.phase == .deployment, deploymentPlates {
+        if state.phase == .deployment, cellPlates {
             for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
         }
         if let selected, state.units.indices.contains(selected) {
-            if state.phase == .playing, state.side == .human {
+            if state.phase == .playing, state.side == .human, cellPlates {
                 for (point, cost) in state.reachableCells(for: selected) {
                     let shade: SIMD3<Float> = switch cost {
                     case 1: SIMD3(0.85, 0.95, 1.0)
@@ -395,7 +395,7 @@ public enum Battlefield {
                     plate(position, radius: 0.5, height: 70, color: SIMD3(1, 0.85, 0.1))
                 }
             }
-            if let position = state.units[selected].position { plate(position, radius: 0.5, height: 60, color: SIMD3(0.2, 1, 0.3)) }
+            if cellPlates, let position = state.units[selected].position { plate(position, radius: 0.5, height: 60, color: SIMD3(0.2, 1, 0.3)) }
         }
 
         for unit in state.units where unit.isAlive && !drawnElsewhere.contains(unit.id) {

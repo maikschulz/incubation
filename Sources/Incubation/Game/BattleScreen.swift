@@ -47,11 +47,13 @@ final class BattleScreen {
         self.renderer = renderer
         session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer, squad: squad, loadouts: loadouts, names: names, skills: skills)
         camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
-        camera.yaw = 0.35
-        camera.pitch = 0.75
-        camera.distance *= 0.5
+        let view = Self.view(direction: 0)
+        camera.yaw = view.yaw
+        camera.pitch = view.pitch
+        camera.distance = view.distance
+        compassYaw = view.yaw
         buttons = Self.makeButtons()
-        session.plateDeployment = false
+        session.plateCells = false
         focusOnSelection()
     }
 
@@ -60,7 +62,7 @@ final class BattleScreen {
         guard viewMode == .unit else { return }
         let cell = session.selected.flatMap { session.state.units[$0].position } ?? session.state.deploymentCells.first
         guard let cell else { return }
-        camera.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
+        camera.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell) + 1600, Float(cell.y) * Battlefield.cellSize)
     }
 
     /// The tooltip (`Txtmod_h`) each button shows in the top bar while the pointer is on it.
@@ -153,15 +155,45 @@ final class BattleScreen {
             focusOnSelection()
             return
         }
-        let v = Self.viewport
-        guard x >= v.x, x < v.x + v.width, y >= v.y, y < v.y + v.height else { return }
-        let ndc = SIMD2(Float(x - v.x) / Float(v.width) * 2 - 1, 1 - Float(y - v.y) / Float(v.height) * 2)
-        session.click(cell: session.pickCell(camera: camera, ndc: ndc, aspect: Float(v.width) / Float(v.height)))
+        guard let cell = cell(atX: x, y: y) else { if inViewport(x, y) { session.click(cell: nil); focusOnSelection() }; return }
+        // A press on a cell the selected soldier can walk to starts the choice of the direction he will face there; the move happens when the button is released.
+        if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
+           session.state.reachableCells(for: selected)[cell] != nil {
+            facingCell = cell; facingChoice = nil
+            return
+        }
+        session.click(cell: cell)
         focusOnSelection()
+    }
+
+    /// The mouse button went up: the move is made, facing the chosen direction.
+    func release(x: Int, y: Int) {
+        guard let cell = facingCell else { return }
+        updateFacing(x: x, y: y)
+        let facing = facingChoice
+        facingCell = nil; facingChoice = nil
+        session.click(cell: cell, facing: facing)
+        focusOnSelection()
+    }
+
+    private func inViewport(_ x: Int, _ y: Int) -> Bool {
+        let v = Self.viewport
+        return x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height
+    }
+
+    /// The map cell under a screen position, nil outside the picture.
+    private func cell(atX x: Int, y: Int) -> GridPoint? {
+        guard inViewport(x, y) else { return nil }
+        let v = Self.viewport
+        let ndc = SIMD2(Float(x - v.x) / Float(v.width) * 2 - 1, 1 - Float(y - v.y) / Float(v.height) * 2)
+        return session.pickCell(camera: camera, ndc: ndc, aspect: Float(v.width) / Float(v.height)).flatMap { session.state.contains($0) ? $0 : nil }
     }
 
     func key(_ characters: String) {
         switch characters.lowercased() {
+        // The cursor keys turn the view by one of its four directions (0x452960: the binary's key codes 8 and 10 step it one way and the other; which is which is assumed).
+        case "\u{F702}": turnView(increment: true, now: CACurrentMediaTime())
+        case "\u{F703}": turnView(increment: false, now: CACurrentMediaTime())
         case "q": session.rotate(by: -1)
         case "e": session.rotate(by: 1)
         case "d": session.defend()
@@ -191,17 +223,72 @@ final class BattleScreen {
     }
 
     /// True while something moves and the screen must be redrawn every frame.
-    var isAnimating: Bool { session.isAnimating || lit != nil || hoveredSpot != nil }
+    var isAnimating: Bool { session.isAnimating || lit != nil || hoveredSpot != nil || cameraTurn != nil || compassTurn != nil || hoveredCell != nil }
 
     func advance(now: Double) {
         _ = session.advance(now: now)
         if lit != nil, now > litUntil { lit = nil }
+        func ease(_ t: Double) -> Float { let u = Float(min(max(t, 0), 1)); return u * u * (3 - 2 * u) }
+        if let turn = cameraTurn {
+            let t = (now - turn.start) / 0.7
+            camera.yaw = turn.from + (turn.to - turn.from) * ease(t)
+            if t >= 1 { cameraTurn = nil }
+        }
+        // The compass follows once the picture has turned.
+        if let turn = compassTurn {
+            let t = (now - turn.start) / 0.5
+            compassYaw = turn.from + (turn.to - turn.from) * ease(t)
+            if t >= 1 { compassTurn = nil }
+        }
+    }
+
+    // MARK: View directions
+
+    /// The four views of the battlefield (`0x452960` steps the direction 0...3; the camera positions are in `0x452c33`...: the eye stands (level + 6) * 1600 along x and
+    /// level * 1600 along z from the point looked at, on either side, (level + 3) * 1600 above the floor, looking at a point 1600 above it). Level 10 is what a screenshot gives
+    /// (pitch about 35 degrees, yaw 58 degrees off the x axis).
+    static let viewLevel: Float = 10
+    static func view(direction: Int) -> (yaw: Float, pitch: Float, distance: Float) {
+        let h = viewLevel
+        let ox = (h + 6) * 1600 * (direction <= 1 ? 1 : -1), oz = h * 1600 * (direction == 0 || direction == 3 ? 1 : -1), oy = (h + 2) * 1600
+        let length = (ox * ox + oy * oy + oz * oz).squareRoot()
+        return (atan2(ox, -oz), asin(oy / length), length)
+    }
+
+    private(set) var viewDirection = 0
+
+    /// Sets the view direction at once (for headless pictures).
+    func setViewDirection(_ direction: Int) {
+        viewDirection = direction
+        let view = Self.view(direction: direction)
+        camera.yaw = view.yaw; compassYaw = view.yaw
+        focusOnSelection()
+    }
+    private var cameraTurn: (from: Float, to: Float, start: Double)?
+    private var compassTurn: (from: Float, to: Float, start: Double)?
+    private(set) var compassYaw: Float = 0
+
+    /// Steps the view direction (increment: 0 to 1 to 2 to 3 to 0): a whoosh, the picture turns, and the compass follows afterwards.
+    func turnView(increment: Bool, now: Double) {
+        let from = camera.yaw
+        viewDirection = (viewDirection + (increment ? 1 : 3)) % 4
+        var difference = Self.view(direction: viewDirection).yaw - from.truncatingRemainder(dividingBy: 2 * .pi)
+        while difference > .pi { difference -= 2 * .pi }
+        while difference < -.pi { difference += 2 * .pi }
+        cameraTurn = (from, from + difference, now)
+        compassTurn = (compassYaw, from + difference, now + 0.7)
+        session.onSound?("air_current")
     }
 
     // MARK: Deployment spots
 
     /// The deployment cell under the pointer, while the squad is being placed.
     private(set) var hoveredSpot: GridPoint?
+    /// The cell under the pointer while the squad plays: its number gets the yellow arrows, an alien on it the reticle.
+    private(set) var hoveredCell: GridPoint?
+    /// While the button is held on a cell to walk to: that cell and the direction chosen so far (nil: the way he walks).
+    private(set) var facingCell: GridPoint?
+    private(set) var facingChoice: Facing?
     /// The button under the pointer: lit, and its tooltip is in the top bar.
     private(set) var hoveredButton: String?
     /// True while the squad is placed: the pointer is the hand over the whole screen then (screenshot of the real game).
@@ -222,6 +309,8 @@ final class BattleScreen {
     /// The mouse moved to (x, y): the red spot within reach of it gets the yellow arrows and starts to blink.
     func hover(x: Int, y: Int) {
         hoveredButton = buttons.first { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height }?.name
+        hoveredCell = session.state.phase == .playing && !overview && facingCell == nil ? cell(atX: x, y: y) : nil
+        if facingCell != nil { updateFacing(x: x, y: y) }
         guard isDeploying, !overview else { hoveredSpot = nil; return }
         hoveredSpot = freeSpots.first { spot in
             guard let p = spotPosition(spot) else { return false }
@@ -301,10 +390,11 @@ final class BattleScreen {
             drawFrame(frame, on: canvas)
         }
         drawSpots(on: canvas, now: now)
+        drawCellMarkers(on: canvas)
         drawDeployText(on: canvas)
         drawButtons(on: canvas)
         drawPanel(on: canvas)
-        drawRadar(on: canvas)
+        drawCompass(on: canvas)
         drawTitleBar(on: canvas)
     }
 
@@ -361,24 +451,102 @@ final class BattleScreen {
         if unit.defending { canvas.draw(text: "defending", font: small, x: 230, y: 436, style: .amber) }
     }
 
-    /// The radar: the map's cells as dots, the soldiers in yellow, the aliens that are shown (seen or detected) in green.
-    private func drawRadar(on canvas: Canvas) {
-        let state = session.state
-        let area = (x: 506, y: 386, width: 90, height: 60)
-        let scale = max(1, min(area.width / state.width, area.height / state.height))
-        let originX = area.x + (area.width - scale * state.width) / 2, originY = area.y + (area.height - scale * state.height) / 2
-        for y in 0..<state.height {
-            for x in 0..<state.width {
-                let cls = state.terrain[y * state.width + x]
-                let color = cls == 2 ? RGBA8(r: 70, g: 120, b: 80) : (cls == 4 || cls == 3 ? RGBA8(r: 5, g: 20, b: 10) : RGBA8(r: 20, g: 55, b: 30))
-                canvas.fill(x: originX + x * scale, y: originY + (state.height - 1 - y) * scale, width: scale, height: scale, color)
+    /// The compass (the green panel at the bottom right): the four letters stand where the map's directions point in the picture (`sm.LIB` 6 N, 7 S, 8 W, 9 E; north is towards
+    /// larger rows) and turn after the picture has, and every unit is a small cross at its place relative to the selected soldier, 2.5 pixels to a cell: aliens green, the
+    /// squad yellow (colours as in the screenshots; the exact rule is not decoded). `compassYaw` is the picture's yaw, a world vector (x, z) is seen at
+    /// right = x cos + z sin, up = z cos - x sin.
+    private func drawCompass(on canvas: Canvas) {
+        let centre = (x: 547.0, y: 424.0), radius = 25.0
+        let sinY = Double(sin(compassYaw)), cosY = Double(cos(compassYaw))
+        func place(_ dx: Double, _ dz: Double) -> (Int, Int) {
+            let right = dx * cosY + dz * sinY, up = dz * cosY - dx * sinY
+            return (Int((centre.x + right).rounded()), Int((centre.y - up).rounded()))
+        }
+        if let (library, palette) = assets.library("sm"), library.sprites.count > 9 {
+            for (index, direction) in [(6, (0.0, 1.0)), (7, (0.0, -1.0)), (8, (-1.0, 0.0)), (9, (1.0, 0.0))] {
+                let p = place(direction.0 * radius, direction.1 * radius)
+                let sprite = library.sprites[index]
+                canvas.draw(sprite, palette: palette, x: p.0 - sprite.width / 2, y: p.1 - sprite.height / 2)
             }
         }
-        let shown = state.unseenUnits.subtracting(state.markedUnits)
-        for unit in state.units where unit.isAlive && !shown.contains(unit.id) {
-            guard let p = unit.position, unit.owner != .equipment else { continue }
-            let color = unit.isHuman ? RGBA8(r: 255, g: 230, b: 60) : RGBA8(r: 90, g: 255, b: 90)
-            canvas.fill(x: originX + p.x * scale, y: originY + (state.height - 1 - p.y) * scale, width: max(scale, 2), height: max(scale, 2), color)
+        let state = session.state
+        let origin = session.selected.flatMap { state.units.indices.contains($0) ? state.units[$0].position : nil } ?? GridPoint(state.width / 2, state.height / 2)
+        for unit in state.units where unit.isAlive && unit.owner != .equipment && unit.id != session.selected {
+            guard let cell = unit.position else { continue }
+            let color = unit.isHuman ? RGBA8(r: 255, g: 235, b: 60) : RGBA8(r: 90, g: 255, b: 60)
+            var dx = Double(cell.x - origin.x) * 2.5, dz = Double(cell.y - origin.y) * 2.5
+            let length = (dx * dx + dz * dz).squareRoot()
+            if length > radius - 2 { dx *= (radius - 2) / length; dz *= (radius - 2) / length }
+            let p = place(dx, dz)
+            for (ox, oy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] { canvas.setPixel(x: p.0 + ox, y: p.1 + oy, color) }
+        }
+    }
+
+    // MARK: Cell markers
+
+    /// Where a point on the floor of `cell` lands on the screen.
+    private func markerPoint(_ cell: GridPoint, lift: Float = 60, dx: Float = 0, dz: Float = 0) -> (x: Int, y: Int)? {
+        let v = Self.viewport
+        let size = Battlefield.cellSize
+        let world = SIMD3((Float(cell.x) + dx) * size, session.floorHeight(at: cell) + lift, (Float(cell.y) + dz) * size)
+        guard let point = camera.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { return nil }
+        return (v.x + Int(point.x.rounded()), v.y + Int(point.y.rounded()))
+    }
+
+    /// The eight places the direction choice puts its marks: the facing, and where the mark stands (a cell away from the one clicked).
+    private func facingHandles(around cell: GridPoint) -> [(facing: Facing, x: Int, y: Int)] {
+        Facing.allCases.compactMap { facing in
+            let delta = facing.delta
+            let length = (Float(delta.x * delta.x + delta.y * delta.y)).squareRoot()
+            guard let p = markerPoint(cell, lift: 300, dx: Float(delta.x) / length, dz: Float(delta.y) / length) else { return nil }
+            return (facing, p.x, p.y)
+        }
+    }
+
+    private func updateFacing(x: Int, y: Int) {
+        guard let cell = facingCell else { return }
+        var best: (Facing, Int)?
+        for handle in facingHandles(around: cell) {
+            let distance = abs(handle.x - x) + abs(handle.y - y)
+            if distance < 22, distance < (best?.1 ?? Int.max) { best = (handle.facing, distance) }
+        }
+        facingChoice = best?.0
+    }
+
+    /// While a soldier is selected on his turn: his cell has the four green corners (`mp.LIB` 51), every cell he can walk to the number of action points he has left there
+    /// (`mp1.LIB` 0-14), the one under the pointer yellow arrows (`mp.LIB` 48), an alien under it the target reticle (`mp.LIB` 43-47, a gauge of bars that fills from red to
+    /// green), and a held button the eight directions to face (`dir.LIB`: grey letters N S W E, a dot between, an X in the middle; green when chosen).
+    private func drawCellMarkers(on canvas: Canvas) {
+        let state = session.state
+        guard state.phase == .playing, state.side == .human, !overview, !session.isAnimating,
+              let selected = session.selected, state.units.indices.contains(selected), state.units[selected].isHuman else { return }
+        let unit = state.units[selected]
+        let v = Self.viewport
+        func draw(_ library: String, _ index: Int, at p: (x: Int, y: Int)) {
+            guard let (lib, palette) = assets.library(library), lib.sprites.indices.contains(index), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { return }
+            let sprite = lib.sprites[index]
+            canvas.draw(sprite, palette: palette, x: p.x - sprite.width / 2, y: p.y - sprite.height / 2)
+        }
+        if let position = unit.position, let p = markerPoint(position) { draw("mp", 51, at: p) }
+        for (cell, cost) in state.reachableCells(for: selected) where cell != unit.position {
+            let left = unit.actionPoints - cost
+            if left >= 0, let p = markerPoint(cell) { draw("mp1", min(left, 14), at: p) }
+        }
+        if let cell = facingCell {
+            for handle in facingHandles(around: cell) {
+                let cardinal: Int? = switch handle.facing { case .north: 0; case .south: 1; case .west: 2; case .east: 3; default: nil }
+                let chosen = facingChoice == handle.facing
+                draw("dir", (cardinal ?? 4) + (chosen ? 6 : 0), at: (handle.x, handle.y))
+            }
+            if let p = markerPoint(cell, lift: 300) { draw("dir", facingChoice == nil ? 11 : 5, at: p) }
+            return
+        }
+        guard let cell = hoveredCell else { return }
+        if let target = state.unit(at: cell), target.owner == .computer, !state.unseenUnits.contains(target.id),
+           let preview = state.attackPreview(attacker: selected, target: target.id), let p = markerPoint(cell, lift: 900) {
+            draw("mp", 43 + min(4, preview.hitChance / 20), at: p)
+        } else if state.reachableCells(for: selected)[cell] != nil, let p = markerPoint(cell) {
+            draw("mp", 48, at: p)
         }
     }
 }

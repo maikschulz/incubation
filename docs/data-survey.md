@@ -923,3 +923,20 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   when all are placed. **Overview map** (button 20, key 1): the viewport goes black and the field is shown from straight above in a square of about 224 pixels at (208, 91), without the plates and
   figures; soldiers are red dots with a white rim, aliens green markers (`mp.LIB` 32; also the ones the squad has not seen). A yellow ring with converging yellow arrows (`mp.LIB` 37 and 48) is also
   on the real map; what it marks is not known (not drawn).
+
+### The battle camera, move numbers, facing, reticle and compass (screenshots, then the executable)
+
+* **Four views, not a free orbit.** `0x452960` steps a view direction 0-3 (argument -1 counts up, +1 down; reset to 0 at `0x452940`); `0x452c33`... places the eye from it: the eye stands
+  (level + 6) * 1600 along x and level * 1600 along z from the point looked at (signs (+,+), (+,-), (-,-), (-,+) for the four directions), (level + 3) * 1600 above the floor, the point looked at
+  1600 above it. The screenshots fit level 10: yaw +-58 / +-122 degrees (off the z axis), pitch 35 degrees, about 36 pixels to a cell. Direction 2 is the first screenshot (N upper left, E upper
+  right), direction 1 the second (N upper right). The cursor keys step the direction (*which key counts up is assumed*), with a whoosh (*assumed `air_current.wav`: it is the only wave of
+  the right length; the executable's play call was not found*), the picture turns in 0.7 s, and the compass follows after it (0.5 s).
+* **Compass** (green panel, bottom right): N S W E (`sm.LIB` 6 7 8 9) at the ends of the map's axes seen from above, N towards larger rows, turned by the same yaw; units as small crosses, 2.5
+  pixels to a cell, relative to the selected soldier (aliens green; the squad yellow in the second screenshot; the white and red crosses of the screenshots are not explained).
+* **Move numbers.** Every cell the selected soldier can reach shows the action points left there: `mp1.LIB` sprite n is a circled n (0-14; 17 is a red 0). His own cell has the four green corners
+  (`mp.LIB` 51); the cell under the pointer gets four converging yellow arrows (48). The overlay function is at `0x417000`: it switches on the type of the cell record (10 move number, 27/60
+  red 0, 30-34 reticle 43-47, 35-37 mp1 20/21/19, 50/100 corners 51, 70-73 mp1 18).
+* **Direction to face.** A press on a cell to walk to shows eight marks around it (`dir.LIB`: N S W E in boxes, a dot on each diagonal, an X in the middle; grey, green when chosen, a red X for none);
+  the pointer chooses one while the button is held and the move is made on release (no choice: the way he walks).
+* **Target reticle** (`mp.LIB` 43-47): a crosshair with a gauge of nine bars that fill from the outside in, red to green, five pictures. The executable picks the picture from the cell record's type
+  (30-34 give 43-47); where those types are written was not found, so *the five levels are taken as hit chance in fifths* (the real thresholds are not known).
