@@ -128,6 +128,24 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(game.happenings.last == .weaponAlert(unit: shooter, hot: false))
     }
 
+    @Test func aFightLastsAsManyDrawsAsTheClipHasFramesAndTheClipEndsSooner() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: false, killed: false, melee: false)])
+        var began: Double?, ended: Double?, now = 0.0
+        while stage.advance(now: now) && now < 20 {
+            let playing = stage.figures[shooter]?.clip != nil
+            if playing, began == nil { began = now }
+            if !playing, began != nil, ended == nil { ended = now }
+            now += 1.0 / 60
+        }
+        // The synthetic clip has ten frames: the fight loop draws ten times, 0.5 s at 20 a second, though at 1.5 frames a draw the clip itself is over after 0.33 s (it holds its last pose).
+        let lasted = (ended ?? now) - (began ?? now)
+        #expect(began != nil && abs(lasted - 0.5) < 0.05, "the fight animation was on for \(lasted) s")
+    }
+
     @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
         var game = try started()
         let stage = try stage()

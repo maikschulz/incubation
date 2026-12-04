@@ -338,7 +338,9 @@ public final class FigureStage {
                     active.fightStarted = now
                     if let animation = (melee ? actor.striking : nil) ?? actor.fighting {
                         shooter.clip = Clip(animation: animation, started: now, loops: false)
-                        active.fightLength = Double(animation.duration) / Self.framesPerSecond
+                        // The fight loop (`0x40e2f2`) draws `(int)` the clip's length times, 20 draws a second, while the clip itself runs 1.5 frames a draw and so ends after length / 1.5 draws and holds its last pose
+                        // (`0x4a0c50` clamps the time to the length): the sequence lasts longer than the clip, and the hit comes at the BREAK frame of the clip's own time.
+                        active.fightLength = Double(Int(animation.duration)) / Self.drawsPerSecond
                         active.hitAt = min(active.fightLength, Double(animation.frame(ofEvent: "BREAK") ?? animation.duration * 0.5) / Self.framesPerSecond)
                     }
                 }
