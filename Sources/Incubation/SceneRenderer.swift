@@ -288,7 +288,7 @@ enum SceneLoader {
             .compactMap { worldSet(ofScenePath: $0) }
     }
 
-    static func load(_ scenePath: String, from data: GameData) throws -> Result {
+    static func load(_ scenePath: String, from data: GameData, skippingAbove ceiling: Float? = nil) throws -> Result {
         let scene = try data.loadScene(scenePath)
         guard let folderWorld = worldSet(ofScenePath: scenePath) else { throw GameDataError.fileNotFound(scenePath) }
 
@@ -313,7 +313,7 @@ enum SceneLoader {
                 skipped.append(instance.prototype)
                 continue
             }
-            mesh.append(prototype, at: instance.vertexSpaceOffset)
+            mesh.append(prototype, at: instance.vertexSpaceOffset, skippingAbove: ceiling)
             objects += 1
             polygons += prototype.polygons.count
         }
@@ -322,13 +322,21 @@ enum SceneLoader {
 }
 
 extension SceneLoader {
+    /// Scene polygons whose centre is higher than this (12 m) are left out of the battlefield view.
+    static let battlefieldCeiling: Float = 9600
+
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
     static func battlefield(_ mapPath: String, from data: GameData) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture]) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
         let catalogue = try? data.loadCatalogue(worldSet: map.worldSet)
-        let built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue)
+        // The real level scene is the ground, with its roof and tall walls left out so the view from above
+        // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
+        let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
+        let scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
+        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil)
+        if let scene { built.mesh.append(scene.mesh) }
         return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data))
     }
 }

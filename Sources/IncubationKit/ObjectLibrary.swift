@@ -45,7 +45,7 @@ public struct Polygon: Sendable, Equatable {
 }
 
 /// A 3D object ("prototype", `*.3DI`): a vertex list and flat polygons. Vertices are signed 32-bit
-/// object-space coordinates in the scene's system (x right, y down, z forward).
+/// object-space coordinates: **x right, y forward, z up** (not the scene's position system; see `RenderMesh.append`).
 public struct Prototype: Sendable, Equatable {
     public let name: String
     public let radius: Int

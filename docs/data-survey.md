@@ -294,9 +294,15 @@ column is the object's bounding radius (not a size; summing it gives 13 MB for a
   renderer does not need them).
 * About 1% of objects (fire, panels, some equipment) are billboards with another layout and are rejected.
 * The vertex count and vertices are checked against the bounding box (99.3% of objects pass).
-* Vertices are in the scene's system, **x right, y down, z forward**. One metre is about 800 units (a "4 m
-  wall" is 3,202 high, a "2 m wall" 1,501), so a map cell of 4 m is **3,200 units** (the wall objects measure
-  whole numbers of half-cells). Rendering negates y.
+* **Object axes: x right, y forward, z up** (a Z-up convention). Scene *positions* are x right, y down, z
+  forward (`X_RIGHT_Z_INFRONT_Y_DOWN`), so an instance's vertex `(x, y, z)` is drawn at
+  `(x + px, up = z - py, forward = y + pz)`. Established from `Level01e`: its floor and roof tiles are thin
+  along vertex z (not y), a wall piece's y range starts exactly at -1,601 (the map edge) and its z range
+  starts at -1 (the floor), and with this reading the whole scene's bounds are *exactly* -1,600 ... 62,400 in
+  both horizontal directions, height 0 ... 32,000 (pinned by a test). Read the old way (y down, z forward)
+  the scene was a jumble of slabs, which is why earlier fits of scenes to the map found nothing. One metre
+  is about 800 units (a "4 m wall" is 3,202 long, a "2 m wall" 1,501), so a map cell of 4 m is **3,200
+  units** (the wall objects measure whole numbers of half-cells).
 * The **trailer** is the polygon's **texture index**: the 0-based position of its picture in the world's
   `Textures/texture.dir` (A00: 61 pictures, trailers up to 59; D00: 37 pictures, up to 36; all 100,000+
   polygons of the nine worlds stay in range, which is pinned by a test). The `(u, v)` pairs are 15-bit
@@ -322,16 +328,19 @@ factor about a third do. (An early version of the renderer, and a first attempt 
 added raw positions to vertices and so placed every chunk at 1/16 of its offset.) The scripts' world
 coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 200 per cell.
 
+**The scene is the map's ground.** A map's `levelName` and world select the scene, and the scene covers the
+grid exactly: **cell (cx, cy) is centred at (3,200 cx, 3,200 cy)** in scene space, so the grid spans
+-1,600 ... 62,400 for 20 cells (floor tiles, boundary walls and roof of `Level01e` span just that). This replaces
+an earlier half-cell offset. Row 0 is at small z (the bottom of a top-down view). The roof is 32,000 up and the
+walls 32,000 high: `--battlefield` leaves out polygons whose centre is above 9,600 units so the inside is
+visible, and `INCUBATION_SCHEMATIC=1` brings back the old coloured per-cell blocks.
+
 **Open questions (3D)**
-* **How the scene relates to the playable grid.** A level scene is a few hundred large slabs (10 x 12 cell
-  floors, 22 x 5 strips, walls) at about 25 different heights and spans about 97 m vertically; it also extends
-  beyond the map. Two FFT fits with correctly scaled units (horizontal slabs against the map's open/hole
-  cells, and vertical polygons against its wall cells, cell sizes 150 to 350 units, all eight orientations)
-  gave only weak peaks (2.1 and 2.9 sigma), so no alignment is established. In the game's own deployment
-  screen the level appears as a textured top-down picture of this scene: a vertical divider at 47% of the
-  width and construction beams on its left half, which the top-down render also shows, but a perspective
-  render cannot confirm an exact placement. The scripts use per-cell heights (`SetHeight`), so the ground
-  may be built from the map, with the scene as set dressing.
+* **Rotation.** Every scene instance seen has `ROTATION 0 0 0`; the rotation of cell objects (byte 0 of the
+  object word) is unconfirmed.
+* **Ground heights.** The scene's floor is flat at height 0 and pits, stairs and raised areas are separate
+  geometry. The battlefield still stands scenery at heights taken from the terrain class
+  (`Battlefield.topHeight`), which only roughly agrees with the scene.
 * **What a cell's object number selects.** Read as a 0-based position in the world's catalogue
   (`WorldDesc/<world set>.lcl`, plain text, in file order) when the number is within the list, and
   otherwise as an L-number (`L<number>E<world>.3DI`, with the shared `EX` set for 100 and up). Pinned by the
@@ -355,7 +364,7 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
 class: Wall +2,400, Hole -1,600, Deep Hole -6,400, Debris +480, Enormous obstacle +4,000), the scenery named by
 cell object numbers (real meshes where `L<n>E<world>.3DI` exists, markers otherwise), scenery units with their
 models (barrels, crates), other units as pillars (white human, red computer) and the deployment cells as red
-plates. Object numbers follow the rule in the 3D open questions (catalogue position, else L-number). Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. It is a schematic: the objects are textured but the ground is flat colour, no heights beyond the class, no rotation of objects (byte 0 of the object word is unconfirmed),
+plates. Object numbers follow the rule in the 3D open questions (catalogue position, else L-number). Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. The ground is the level's real, textured scene (see above); scenery and units use the terrain class for their height, no rotation of objects (byte 0 of the object word is unconfirmed),
 and the real scene is not used. On the first mission its pipes, deployment plates and the squad's surroundings
 line up with the game's own screen. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures

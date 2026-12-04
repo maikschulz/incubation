@@ -61,8 +61,9 @@ private let noRules = GameRules(script: "")
     @Test func eachCellIsFourMetresAndRowZeroIsAtZ0() {
         #expect(Battlefield.cellSize == 3200)
         let mesh = Battlefield.mesh(map: map(width: 3, height: 2), rules: noRules, objects: nil).mesh
-        #expect(mesh.boundsMin.x == 0 && mesh.boundsMax.x == 3 * 3200)
-        #expect(mesh.boundsMin.z == 0 && mesh.boundsMax.z == 2 * 3200)
+        // Cell (0, 0) is centred on the origin, as the level scenes' floors are.
+        #expect(mesh.boundsMin.x == -1600 && mesh.boundsMax.x == 3 * 3200 - 1600)
+        #expect(mesh.boundsMin.z == -1600 && mesh.boundsMax.z == 2 * 3200 - 1600)
         #expect(mesh.boundsMax.y == 0, "free ground is the zero level")
     }
 
@@ -96,7 +97,7 @@ private let noRules = GameRules(script: "")
         #expect(human.count == 4 && alien.count == 4)
         let humanMiddleX: Float = human.map { $0.position.x }.reduce(0, +) / 4
         let alienMiddleZ: Float = alien.map { $0.position.z }.reduce(0, +) / 4
-        let expectedMiddle: Float = 1.5 * 3200
+        let expectedMiddle: Float = 3200
         #expect(humanMiddleX == expectedMiddle, "the human unit is on column 1")
         #expect(alienMiddleZ == expectedMiddle, "the alien is on row 1, higher z")
     }

@@ -151,10 +151,17 @@ private let square: [SIMD3<Int>] = [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), 
         #expect(mesh.indices == [0, 1, 2, 0, 2, 3])
     }
 
-    @Test func flipsTheSceneYAxisSoUpIsUp() {
+    @Test func objectSpaceIsXRightYForwardZUp() {
         var mesh = RenderMesh()
-        mesh.append(prototype(vertices: [SIMD3(0, -100, 0), SIMD3(10, -100, 0), SIMD3(0, -100, 10)], polygon: [0, 1, 2]))
-        #expect(mesh.vertices[0].position.y == 100, "scene y is down, so y = -100 is 100 up")
+        // Object vertex (x, y, z) = (5, 20, 100): 5 right, 20 forward, 100 up.
+        mesh.append(prototype(vertices: [SIMD3(5, 20, 100), SIMD3(15, 20, 100), SIMD3(5, 30, 100)], polygon: [0, 1, 2]))
+        #expect(mesh.vertices[0].position == SIMD3(5, 100, 20))
+    }
+
+    @Test func sceneOffsetsPointDown() {
+        var mesh = RenderMesh()
+        mesh.append(prototype(vertices: [SIMD3(0, 0, 0), SIMD3(10, 0, 0), SIMD3(0, 10, 0)], polygon: [0, 1, 2]), at: SIMD3(0, -500, 0))
+        #expect(mesh.vertices[0].position.y == 500, "scene y is down, so -500 is 500 up")
     }
 
     @Test func appliesTheInstancePosition() {
@@ -166,7 +173,7 @@ private let square: [SIMD3<Int>] = [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), 
 
     @Test func normalsAreUnitLengthAndFollowThePlane() {
         var mesh = RenderMesh()
-        mesh.append(prototype(vertices: [SIMD3(0, 0, 0), SIMD3(10, 0, 0), SIMD3(0, 0, 10)], polygon: [0, 1, 2]))
+        mesh.append(prototype(vertices: [SIMD3(0, 0, 0), SIMD3(10, 0, 0), SIMD3(0, 10, 0)], polygon: [0, 1, 2]))
         let normal = mesh.vertices[0].normal
         #expect(abs(simd_length(normal) - 1) < 1e-5)
         #expect(abs(normal.y) > 0.99, "a polygon lying flat has a vertical normal")
@@ -228,6 +235,22 @@ struct OriginalObjectTests {
         #expect(total == 19_449)
         #expect(Double(parsed) / Double(total) > 0.98, "\(parsed) of \(total)")
         #expect(Double(withPolygons) / Double(total) > 0.9, "\(withPolygons) of \(total)")
+    }
+
+    /// Pins the object axes: with y forward and z up, the first mission's level hall (`Level01e`) is a
+    /// closed box whose floor, roof and walls span the 20 x 20 cell grid (cell 0 centred on the origin)
+    /// exactly; read the other way round it is a jumble of slabs.
+    @Test func levelSceneIsABoxOverTheTwentyCellGrid() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let library = try data.loadObjectLibrary(worldSet: "A00")
+        var mesh = RenderMesh()
+        for instance in try data.loadScene("WorldSet/World_A00/Worlds/LEVEL01E.3DW").instances {
+            mesh.append(try library.prototype(named: instance.prototype), at: instance.vertexSpaceOffset)
+        }
+        #expect(abs(mesh.boundsMin.x - -1600) <= 1 && abs(mesh.boundsMax.x - 62400) <= 1)
+        #expect(abs(mesh.boundsMin.z - -1600) <= 1 && abs(mesh.boundsMax.z - 62400) <= 1)
+        #expect(abs(mesh.boundsMin.y) <= 1, "the floor is height 0")
+        #expect(abs(mesh.boundsMax.y - 32000) <= 1, "the roof is 40 m up")
     }
 
     @Test func everyPolygonNamesAPictureOfItsWorld() throws {

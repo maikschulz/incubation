@@ -37,14 +37,18 @@ public struct RenderMesh: Sendable, Equatable {
         vertices.reduce(SIMD3<Float>(repeating: -.infinity)) { simd_max($0, $1.position) }
     }
 
-    /// Appends `prototype` placed at `offset`. The scene's y axis points down and the renderer's up, so y
-    /// is negated; polygons are flat-shaded with the grey (or colour) stored in their colour word.
-    public mutating func append(_ prototype: Prototype, at offset: SIMD3<Int> = .zero) {
+    /// Appends `prototype` placed at `offset` (a scene position: x right, y down, z forward). Object
+    /// vertices use another system, x right, **y forward, z up** (worked out from the level scenes, whose
+    /// floor tiles are thin along z and whose walls end exactly at the map edge along y), so the renderer
+    /// gets `(x + dx, z - dy, y + dz)`; polygons are flat-shaded with the grey (or colour) stored in their colour word.
+    public mutating func append(_ prototype: Prototype, at offset: SIMD3<Int> = .zero, skippingAbove ceiling: Float? = nil) {
         for polygon in prototype.polygons {
             let points = polygon.vertexIndices.map { index -> SIMD3<Float> in
                 let v = prototype.vertices[index]
-                return SIMD3(Float(Int(v.x) + offset.x), -Float(Int(v.y) + offset.y), Float(Int(v.z) + offset.z))
+                // Object space is x right, y forward, z up; the scene offset is x right, y down, z forward.
+                return SIMD3(Float(Int(v.x) + offset.x), Float(Int(v.z) - offset.y), Float(Int(v.y) + offset.z))
             }
+            if let ceiling, points.reduce(0, { $0 + $1.y }) / Float(points.count) > ceiling { continue }
             // Newell's method: robust for any planar polygon, however it is wound.
             var normal = SIMD3<Float>(repeating: 0)
             for i in 0..<points.count {
@@ -72,6 +76,13 @@ public struct RenderMesh: Sendable, Equatable {
 
     /// The grey a textured polygon is drawn in when no textures are available.
     public static let texturedPlaceholder = SIMD3<Float>(repeating: 0.5)
+
+    /// Appends all of another mesh.
+    public mutating func append(_ other: RenderMesh) {
+        let base = UInt32(vertices.count)
+        vertices += other.vertices
+        indices += other.indices.map { $0 + base }
+    }
 
     /// Appends one flat quad (y up). The corners go counter-clockwise seen from the side the normal points to.
     public mutating func appendQuad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, color: SIMD3<Float>) {

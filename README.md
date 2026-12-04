@@ -30,7 +30,7 @@ Headless checks (no window needed):
 
     swift run incubation --snapshot Graphics/Title.bmp /tmp/title.png   # render a bitmap, a .LIB contact sheet or a .lev map overview to a PNG
     swift run incubation --snapshot WorldSet/World_D00/Worlds/LEVEL04C.3DW /tmp/scene.png   # 3D scene or one object (.../Objects/<name>)
-    swift run incubation --battlefield Missions/_C_117.lev /tmp/field.png                   # the schematic 3D battlefield of a mission
+    swift run incubation --battlefield Missions/_C_117.lev /tmp/field.png                   # the 3D battlefield of a mission (INCUBATION_SCHEMATIC=1: coloured blocks)
     swift run incubation --snapshot WorldSet/World_A00/Textures /tmp/sheet.png      # all textures of a world (or .../Textures/<name>)
     swift run incubation --check-audio                                   # decode every shipped WAV/Ogg file
 
