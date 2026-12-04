@@ -807,7 +807,7 @@ script's font id, sprite index = character code - 0x20.
 Build squad (`UpGrade`, `plate_6.bmp`, `UpgradeScreen.swift`) is in: the six slots of the middle column show the weapons (`uweapons.LIB`, sprite =
 weapon id, ids 0-16) or the equipment (`uequip.LIB`, sprite = the `SetEquipInfo` icon column), the right panel turns the selected item
 (`Libs/Items/item_w<id>.LIB` / `item_e<id>.LIB` are its rotation frames) with range, accuracy, damage and action points, and Buy Item / Undo
-move equipment points. *Assumed, because the campaign state is not in the data:* a new campaign starts with 150 points and the first
+move equipment points. *Assumed, because the campaign state is not in the data:* a new campaign starts with 90 points (read off a real report) and the first
 mission's default squad, a soldier carries at most 7 pieces of equipment (the most any human unit in the maps has), skill requirements are paid for with skill points as the executable does (see the second pass below; the tech level limit is applied in instant action), "Decorate unit" is
 left out, and points found in a won mission are added to the pool. Not done: `Recruit`, `ItemList`, `Map` and `SlideShow`
 windows, saving and loading, the network and instant-action entries. The battle screen's buttons are the executable's (see below), but their effects are only partly implemented. 
