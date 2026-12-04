@@ -854,6 +854,12 @@ heal (4, 43, 1 AP), change weapon mode (6, 42, 0 AP: cycles the unit's `+0x3f` t
   (heavy weapon 1), named by `Txtmod_h` 60-62. The type byte of West and Maxon is not set (0, `Human Soldier (1)`).
 * *Cut-scenes.* A flag (0x510d48) chooses the window: full screen in campaign 1, a framed window on `plate_7` (65, 57, 518 x 306) in campaign 2. The ids of the sequence
   player include 16 (0x10): the end, `ship.bmp` with `extro.wav` (0x457430-0x457529), which is the slide show here. `%s_%d.bmp` is the screenshot writer, not a slide show.
+* *Buying* (`BuyWeapon` 0x475680, `BuyEquipment` 0x4755d0, skill checks 0x47a600 / 0x47a6e0): **skills are bought with the items.** A weapon or item whose skill requirements are above the soldier's
+  raises his skills to them and takes 12 skill points (`+0x18` of his record) for every level raised (`lea eax,[eax+eax*2]; shl eax,2`). Buying an owned item again takes it away
+  (a toggle). Equipment has exclusive groups: clearing words at +0x21 (ids 0-1, the scanners), +0x24 (3-4, the stimulants), +0x2b (10-13, the armours) and +0x30 (15-16, the medic kits)
+  before the flag is set; buying the Jet Pack (7) also sets the flag of id 1, the Long Range Scan. The record's +0x17 (17 for Bratt, 12 for the others) and +0x18 (0, 0, 12) are the total and
+  the available skill points, which is why the "Skill Points" of the level options and the labels "Skill points" / "Skill points left" of the upgrade window exist. How skill points are earned
+  (the `experience` column of the unit types is the likely source) was not read; a campaign here starts with Maxon's 12 and nothing else.
 * *Strings.* `Txtmod_b` 35-43 (the map window's legend) and `Txtmod_a` 300-304 are commented out in this install. Everything else the windows use is live.
 
 **From the data, not the executable.** The map list of "Level Options" is the `_M_` (multiplayer, mostly empty maps) and `_O_` maps; names are `Mission.lcl` numbered by the
@@ -861,7 +867,7 @@ map's number. A human unit carries up to seven items (600 units: 0 to 7), so sev
 
 **Assumed (not found in the executable).**
 * the starting equipment points (campaign: 150, instant action: 500), the defaults of skill points (0), technical level (9) and time limit (none); what mercenary mode,
-  solitaire mode, cooperative mode and skill points do (they are stored and shown only); the technical level is applied as the highest tech level of weapons and equipment;
+  solitaire mode and cooperative mode do (stored and shown only); skill points are given to every soldier recruited in an instant-action game; the technical level is applied as the highest tech level of weapons and equipment;
 * the unit pool's contents beyond the three: the recruit window's five kinds are `Human Soldier (1)-(4)` and three named characters (22, 25, 26), the five candidates are made
   from a fixed formula, and a recruit costs 40 + 25 per skill level (double for commanders); a hired soldier joins the squad if there is a grid position;
 * the layout of the load/save window (`loadsave.LIB` was not read), the save format (JSON in `~/Library/Application Support/Incubation/Saves`, not the original's

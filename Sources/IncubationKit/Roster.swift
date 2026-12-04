@@ -2,6 +2,10 @@ import Foundation
 
 /// The player's squad between missions: which unit types, who they are, what each carries and the equipment points to spend on them.
 ///
+/// **Skills are bought with the items** (`BuyWeapon` 0x475680, `BuyEquipment` 0x4755d0, the skill checks 0x47a600 and 0x47a6e0): giving a soldier a weapon or an item
+/// whose skill requirements are above his raises his skills to them and takes 12 of his skill points (the byte at +0x18 of his record) for every level it raised.
+/// Equipment comes in exclusive groups, and a second buy of the same item takes it away again.
+///
 /// The campaign's own start is in the executable (`CreateUnitPoolForCampaign` 0x478710, which fills the unit pool at 0x51f2a0 with three soldiers whose names
 /// are `Txtmod_h` 60-62): Bratt (type 23: light weapon 1, leadership 2), West (medical 2) and Maxon (heavy weapon 1). *Assumed:* the points a campaign starts with
 /// (the executable's start value was not found), the soldiers' unit types other than Bratt's (their type byte is left 0, `Human Soldier (1)`, which is also the type of 388 of the
@@ -14,13 +18,21 @@ public struct Roster: Sendable, Equatable, Codable {
     public var types: [Int]
     public var names: [String]
     public var skills: [Skills]
+    /// The skill points each soldier has left to spend on raising skills (`+0x18` of his record).
+    public var skillPoints: [Int]
     public var loadouts: [Loadout]
     public var points: Int
+    /// What a soldier recruited from now on starts with (the "Skill Points" of an instant-action game).
+    public var recruitSkillPoints = 0
+
+    /// Skill points one level of one skill costs (the multiplier in 0x4756ab and 0x475658: 3 · 4).
+    public static let pointsPerSkillLevel = 12
 
     public init(squad: [Int], points: Int = Roster.startingPoints) {
         types = squad
         names = squad.map { _ in "" }
         skills = squad.map { _ in Skills() }
+        skillPoints = squad.map { _ in 0 }
         loadouts = squad.indices.map { Loadout.standard(forSlot: $0) }
         self.points = points
     }
@@ -32,6 +44,7 @@ public struct Roster: Sendable, Equatable, Codable {
         for slot in roster.types.indices {
             roster.names[slot] = slot < names.count ? names[slot] : ""
             roster.skills[slot] = given[slot]
+            roster.skillPoints[slot] = slot == 2 ? 12 : 0
         }
         return roster
     }
@@ -44,8 +57,28 @@ public struct Roster: Sendable, Equatable, Codable {
     }
 
     public mutating func add(type: Int, name: String, skills newSkills: Skills, loadout: Loadout = Loadout()) {
-        types.append(type); names.append(name); skills.append(newSkills); loadouts.append(loadout)
+        types.append(type); names.append(name); skills.append(newSkills); skillPoints.append(recruitSkillPoints); loadouts.append(loadout)
     }
+
+    /// The skill levels a soldier lacks for something that needs `requirement`, summed over the six skills.
+    public func skillDeficit(_ requirement: Skills, slot: Int) -> Int {
+        let have = skills[slot]
+        return max(0, requirement.condition - have.condition) + max(0, requirement.lightWeapon - have.lightWeapon) + max(0, requirement.heavyWeapon - have.heavyWeapon)
+            + max(0, requirement.technical - have.technical) + max(0, requirement.medical - have.medical) + max(0, requirement.leadership - have.leadership)
+    }
+
+    /// The skill points it takes to give the soldier what needs `requirement`.
+    public func skillCost(_ requirement: Skills, slot: Int) -> Int { skillDeficit(requirement, slot: slot) * Self.pointsPerSkillLevel }
+
+    private mutating func raiseSkills(to requirement: Skills, slot: Int) {
+        skillPoints[slot] -= skillCost(requirement, slot: slot)
+        func up(_ have: inout Int, _ need: Int) { have = max(have, need) }
+        up(&skills[slot].condition, requirement.condition); up(&skills[slot].lightWeapon, requirement.lightWeapon); up(&skills[slot].heavyWeapon, requirement.heavyWeapon)
+        up(&skills[slot].technical, requirement.technical); up(&skills[slot].medical, requirement.medical); up(&skills[slot].leadership, requirement.leadership)
+    }
+
+    /// The groups of equipment of which a soldier carries one (`BuyEquipment` clears the others): the two scanners, the two stimulants, the four armours, the two medic kits.
+    public static let exclusiveEquipment: [Set<Int>] = [[0, 1], [3, 4], [10, 11, 12, 13], [15, 16]]
 
     /// Weapons a soldier can be given: the human ones (ids 0-16, the ones with a picture in `uweapons.LIB`), up to a technical level.
     public static func weaponIDs(_ rules: GameRules, techLevel: Int = 98) -> [Int] {
@@ -59,26 +92,38 @@ public struct Roster: Sendable, Equatable, Codable {
 
     public func weapon(of slot: Int, rules: GameRules) -> Int { loadouts[slot].weapon ?? rules.unitTypes[types[slot]]?.defaultWeapon ?? 0 }
 
-    /// Buys `id` for the soldier: a weapon replaces the one carried (its cost comes back), equipment is added. False when it cannot be
-    /// afforded or carried.
+    /// Buys `id` for the soldier: a weapon replaces the one carried (its cost comes back, *assumed*) and raises his skills to its requirements for skill points. False when the
+    /// equipment points or the skill points do not reach.
     public mutating func buyWeapon(_ id: Int, slot: Int, rules: GameRules) -> Bool {
         guard let new = rules.weapons[id], slot < loadouts.count else { return false }
         let old = rules.weapons[weapon(of: slot, rules: rules)]?.cost ?? 0
-        guard id != weapon(of: slot, rules: rules), points + old >= new.cost else { return false }
+        guard id != weapon(of: slot, rules: rules), points + old >= new.cost, skillPoints[slot] >= skillCost(new.requirement, slot: slot) else { return false }
         points += old - new.cost
+        raiseSkills(to: new.requirement, slot: slot)
         loadouts[slot].weapon = id
         return true
     }
 
+    /// Buys equipment. Another item of the same exclusive group goes back first (*assumed:* for its cost), and the Jet Pack brings the Long Range Scan with it (the code
+    /// sets that flag, 0x475603, while buying item 7). False when something does not reach, or the soldier carries too much.
     public mutating func buyEquipment(_ id: Int, slot: Int, rules: GameRules) -> Bool {
-        guard let item = rules.equipment[id], slot < loadouts.count, !loadouts[slot].equipment.contains(id),
-              loadouts[slot].equipment.count < Self.equipmentSlots, points >= item.cost else { return false }
-        points -= item.cost
-        loadouts[slot].equipment.append(id)
+        guard let item = rules.equipment[id], slot < loadouts.count, !loadouts[slot].equipment.contains(id), skillPoints[slot] >= skillCost(item.requirement, slot: slot) else { return false }
+        var kit = loadouts[slot].equipment
+        var refund = 0
+        for group in Self.exclusiveEquipment where group.contains(id) {
+            for other in kit where group.contains(other) { refund += rules.equipment[other]?.cost ?? 0 }
+            kit.removeAll { group.contains($0) }
+        }
+        guard kit.count < Self.equipmentSlots, points + refund >= item.cost else { return false }
+        points += refund - item.cost
+        raiseSkills(to: item.requirement, slot: slot)
+        kit.append(id)
+        if id == 7, !kit.contains(1) { kit.append(1) }
+        loadouts[slot].equipment = kit
         return true
     }
 
-    /// Gives the equipment back for its cost.
+    /// Gives the equipment back for its cost (buying an item twice does the same in the executable). The skills it raised stay.
     public mutating func sellEquipment(_ id: Int, slot: Int, rules: GameRules) -> Bool {
         guard slot < loadouts.count, let index = loadouts[slot].equipment.firstIndex(of: id) else { return false }
         points += rules.equipment[id]?.cost ?? 0

@@ -43,14 +43,13 @@ final class UpgradeScreen {
 
     func draw(on canvas: Canvas, now: Double, painter: ScreenPainter) {
         if let image = assets.image("Graphics/GUI/plate_6.bmp") { canvas.draw(image) } else { canvas.clear() }
-        let texts = assets.textModule("b")
         let item = selected
         let weapon = mode == .weapons ? item.flatMap { rules.weapons[$0] } : nil
         var overrides: [Int: String] = [
             1: String(roster.points), 8: itemName(item), 20: "", 3003: roster.name(of: slot, rules: rules),
             12: weapon.map { "\($0.rangeMin)-\($0.rangeMax)" } ?? "", 14: weapon.map { "\($0.accuracy)%" } ?? "",
             17: weapon.map { String($0.damage) } ?? "", 19: weapon.map { String($0.actionPoints) } ?? "",
-            2: "", 3: "", 21: "", 22: "", 9: "",
+            2: "", 3: "",
         ]
         if mode == .equipment { for id in [11, 13, 16, 18] { overrides[id] = "" } }
         let owned = item.map(owns) ?? false
@@ -92,7 +91,10 @@ final class UpgradeScreen {
                 canvas.draw(frame, palette: palette, x: 400 + (186 - frame.width) / 2, y: 135 + (127 - frame.height) / 2)
             }
             let cost = mode == .weapons ? rules.weapons[item]?.cost : rules.equipment[item]?.cost
-            canvas.draw(text: "\(texts[121] ?? "Costs") \(cost ?? 0)", font: small, x: 517, y: 290, align: .right, style: .normal)
+            canvas.draw(text: "\(cost ?? 0)", font: small, x: 523, y: 290, style: .normal)
+            // What the soldier would have to learn to carry it: 12 skill points a level (BuyWeapon / BuyEquipment).
+            let need = mode == .weapons ? rules.weapons[item]?.requirement : rules.equipment[item]?.requirement
+            canvas.draw(text: String(need.map { roster.skillCost($0, slot: slot) } ?? 0), font: small, x: 523, y: 305, style: .normal)
         }
         // Arrows for the lists.
         drawArrow(on: canvas, x: 570, y: 227, up: true)
@@ -102,6 +104,10 @@ final class UpgradeScreen {
         if let (library, palette) = assets.library("buttons"), 44 < library.sprites.count { canvas.draw(library.sprites[44], palette: palette, x: 570, y: 350) }
         if !notice.isEmpty { canvas.draw(text: notice, font: small, x: 320, y: 360, align: .center, style: .amber) }
         canvas.draw(text: "\(slot + 1)/\(roster.types.count)", font: small, x: 90, y: 232)
+        canvas.draw(text: String(roster.skillPoints[slot]), font: small, x: 310, y: 349, style: .bright)
+        let skills = roster.skills[slot]
+        canvas.draw(text: "CON \(skills.condition)  LW \(skills.lightWeapon)  HW \(skills.heavyWeapon)  TS \(skills.technical)  MS \(skills.medical)  LS \(skills.leadership)",
+                    font: small, x: 70, y: 330, style: .normal)
     }
 
     private func drawArrow(on canvas: Canvas, x: Int, y: Int, up: Bool) {
@@ -160,10 +166,13 @@ final class UpgradeScreen {
         guard let item = selected else { return }
         switch mode {
         case .weapons:
-            if !owns(item) { if !roster.buyWeapon(item, slot: slot, rules: rules) { notice = "Not enough equipment points" } }
+            if !owns(item), !roster.buyWeapon(item, slot: slot, rules: rules) {
+                notice = rules.weapons[item].map { roster.skillCost($0.requirement, slot: slot) > roster.skillPoints[slot] } == true ? "Not enough skill points" : "Not enough equipment points"
+            }
         case .equipment:
             if owns(item) { _ = roster.sellEquipment(item, slot: slot, rules: rules) } else if !roster.buyEquipment(item, slot: slot, rules: rules) {
-                notice = roster.loadouts[slot].equipment.count >= Roster.equipmentSlots ? "No room for more equipment" : "Not enough equipment points"
+                notice = rules.equipment[item].map { roster.skillCost($0.requirement, slot: slot) > roster.skillPoints[slot] } == true ? "Not enough skill points"
+                    : roster.loadouts[slot].equipment.count >= Roster.equipmentSlots ? "No room for more equipment" : "Not enough equipment points"
             }
         }
     }

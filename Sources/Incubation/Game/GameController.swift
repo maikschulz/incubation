@@ -393,6 +393,7 @@ final class GameFlow {
             guard let screen = screen as? LevelOptionsScreen else { return }
             instant = screen.options
             roster = Roster(squad: [], points: screen.options.equipmentPoints)
+            roster?.recruitSkillPoints = screen.options.skillPoints
             startBriefing(screen.options.map)
         case (.slideShow, .ok): phase = .screen(CreditsScreen(assets: assets, now: CACurrentMediaTime()), role: .credits, back: .menu)
         case (.credits, .custom("exit")): onQuit?()
