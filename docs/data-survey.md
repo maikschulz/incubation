@@ -984,3 +984,11 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   the interface in mode 3, which also holds while a seen alien walks and while a weapon alert plays.
 * **Heat colours** (`0x474220`): the ramp has 30 * heat / limit columns (30 at most) from x = 247, column c in RGB (255, 8c, 0), so red at the left and yellow at the right; the other colour (0, 8c, 255) is for a limit
   the unit has doubled. Heights rise by one every 5, 5, 4, 3, 2, 1, 1... columns to 16. The ammunition shown is current / what he carries (doubled by an ammunition pack).
+
+### The opening screens (the executable)
+
+* The first screen is the Glide driver's **3dfx splash** (the game's `ENG3DFX.DLL` imports `grSplash`; Glide loads `3DfxSpl.dll`, `3DfxSpl2.dll` or `3DfxSpl3.dll` for the card). Their resources: `ANIM` (978,550 bytes: "3Dfx Splash
+  Version 1.2", **90 frames at 30 a second, so 3.0 s**, then an opcode stream the DLL replays as Glide 3D calls: not played here) and `PLUG` (the 3dfx logo, 44-byte header, 180 x 90 x 24 bit, bottom row first, BGR). The
+  game shows the logo still, 3.0 s.
+* Then **`Bluebyte.bmp`**, which the executable draws and then sleeps over (`Sleep(0x5dc)` = **1500 ms**, `0x44bcf1`), then `title.bmp` (`0x44bd06`). The mouse cursor calls around them (`0x45f270`) only switch the cursor shape.
+  Nothing in the code shows a fade or a "press any key" text; the title waits for the player.

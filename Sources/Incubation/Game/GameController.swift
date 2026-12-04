@@ -72,6 +72,8 @@ final class GameView: NSView {
 final class GameFlow {
     indirect enum Phase {
         case title
+        /// The opening screens: the 3dfx logo, then the Blue Byte logo, then the title. `started` is when this one appeared.
+        case splash(Splash, started: Double)
         case menu
         case briefing(mission: String, page: ScreenPainter.BriefingPage)
         case control(mission: String, notice: String)
@@ -92,6 +94,8 @@ final class GameFlow {
         var record = CampaignRecord()
         var points = 0
     }
+
+    enum Splash { case threeDfx, blueByte }
 
     /// What a menu window is for, so the flow knows what its results mean.
     enum ScreenRole { case campaign, arena, levelOptions, credits, slideShow, map, recruit(mission: String), itemList, loadSave, briefingView, mainMap, confirmExit }
@@ -115,6 +119,8 @@ final class GameFlow {
     private let sounds: GameSounds
     private let renderer: SceneRenderer
     private(set) var phase = Phase.title
+    /// What the 3dfx splash of the Glide driver shows (read from `3DfxSpl.dll`), for the first screen.
+    private var splash3dfx: ThreeDfxSplash?
     var dirty = true
     private var notice = ""
     private var battleFinished = false
@@ -130,13 +136,23 @@ final class GameFlow {
     private var backdrops: [String: [UInt8]] = [:]
     private let saves = SaveStore.standard
 
-    init(data: GameData, sound: Bool = true) throws {
+    /// How long the Blue Byte logo stays: the executable shows it and sleeps 1500 ms (`Sleep(0x5dc)` at `0x44bcf1`) before it puts up the title.
+    static let blueByteSeconds = 1.5
+
+    init(data: GameData, sound: Bool = true, intro: Bool = false) throws {
         self.data = data
         assets = GameAssets(data: data)
         painter = ScreenPainter(assets: assets)
         sounds = GameSounds(data: data, enabled: sound)
         renderer = try SceneRenderer(device: try PaletteRenderer().device, colorFormat: PaletteRenderer.pixelFormat)
-        sounds.playMusic(program: [2])
+        if intro {
+            // The Glide driver's own splash comes first (3dfx logo), then the game's Blue Byte picture.
+            let dll = ["3DfxSpl.dll", "3DfxSpl2.dll", "3DfxSpl3.dll"].lazy.compactMap { try? data.data(for: $0) }.first
+            splash3dfx = dll.flatMap { ThreeDfxSplash(dll: $0) }
+            phase = .splash(.threeDfx, started: CACurrentMediaTime())
+        } else {
+            sounds.playMusic(program: [2])
+        }
     }
 
     // MARK: Scripted run (for checking the flow without hands)
@@ -192,6 +208,12 @@ final class GameFlow {
                              report: ReportData(report: report, record: roster?.record ?? CampaignRecord(), points: roster?.points ?? 0))
                 dirty = true
             }
+        case .splash(let kind, let started):
+            dirty = true
+            let length = kind == .threeDfx ? (splash3dfx?.duration ?? 3) : Self.blueByteSeconds
+            if now - started >= length {
+                if kind == .threeDfx { phase = .splash(.blueByte, started: now) } else { phase = .title; sounds.playMusic(program: [2]) }
+            }
         case .upgrade: dirty = true
         case .screen(let screen, _, _):
             dirty = true
@@ -208,6 +230,19 @@ final class GameFlow {
 
     private func render(now: Double) {
         switch phase {
+        case .splash(let kind, _):
+            canvas.clear()
+            if kind == .blueByte {
+                if let image = assets.image("Graphics/Bluebyte.bmp") { canvas.draw(image) }
+            } else if let logo = splash3dfx?.logo {
+                // the logo, doubled, in the middle (the driver's own animation is a recorded 3D scene that is not played here)
+                var bytes = [UInt8](repeating: 0, count: logo.width * 2 * logo.height * 2 * 4)
+                for y in 0..<(logo.height * 2) { for x in 0..<(logo.width * 2) {
+                    let source = ((y / 2) * logo.width + x / 2) * 4, target = (y * logo.width * 2 + x) * 4
+                    bytes[target] = logo.rgba[source + 2]; bytes[target + 1] = logo.rgba[source + 1]; bytes[target + 2] = logo.rgba[source]; bytes[target + 3] = 255
+                } }
+                canvas.draw(bgra: bytes, width: logo.width * 2, height: logo.height * 2, x: (Canvas.width - logo.width * 2) / 2, y: (Canvas.height - logo.height * 2) / 2)
+            }
         case .title:
             painter.title(on: canvas)
             if let font = assets.font(1) { canvas.draw(text: "Press any key", font: font, x: 320, y: 440, align: .center, style: .bright) }
@@ -319,6 +354,7 @@ final class GameFlow {
         if clickHitsControl(x: x, y: y) { sounds.play("click_2") }
         ScreenPainter.hoveredButton = nil
         switch phase {
+        case .splash: break   // the logos are not interrupted (the executable sleeps through them)
         case .title:
             sounds.play("click_1"); phase = .menu
         case .menu:
@@ -623,7 +659,7 @@ final class GameController: NSObject {
     private var timer: Timer?
 
     init(data: GameData) throws {
-        flow = try GameFlow(data: data)
+        flow = try GameFlow(data: data, intro: true)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         super.init()

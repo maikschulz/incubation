@@ -72,3 +72,14 @@ struct OriginalDataTests {
         }
     }
 }
+
+@Suite struct ThreeDfxSplashTests {
+    @Test func theSplashDllHoldsNinetyFramesAtThirtyAndTheLogo() throws {
+        let root = GameData.defaultRoot
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("3DfxSpl.dll")) else { return }
+        let splash = try #require(ThreeDfxSplash(dll: data))
+        #expect(splash.frames == 90 && splash.framesPerSecond == 30 && splash.duration == 3)
+        let logo = try #require(splash.logo)
+        #expect(logo.width == 180 && logo.height == 90 && logo.rgba.count == 180 * 90 * 4)
+    }
+}
