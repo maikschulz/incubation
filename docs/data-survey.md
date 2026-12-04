@@ -782,7 +782,11 @@ posed exactly as a battle figure is.
 * **Not found.** What starts which sequence. The mission scripts have an empty `Dialog_0` handler (called for `_A_Calltype` 100) and no
   sequence command, the GUI scripts mention only a `GameIntro` window, and the loading code lives in the executable's campaign layer
   (`aSeqPlayer.cpp`, `aStartSeqPlayer`, `aSetSeqPlayerVideoPart`). The game therefore plays `Seq_1` when a campaign starts and `Extro` after
-  the last mission; the others can be played with `--game-script "sequence Seq_4"`. The sound track of the scenes (`extro.wav`, speech)
+  the last mission. The loader (`aSeqPlayer.cpp`, create function 0x4653e0, the switch at 0x4655a0 and a second one at 0x465d40, both on
+  an id 0-15 through a byte table) confirms that the ids are: **0 = `Seq_1` (the intro), 1 = `Extro`**, 2 = `Dialog_02`, 3 = `Dialog_03`,
+  7 = `Dialog_07` (and `_09` in the model switch), 14 = `Dialog_14`, 15 = `Dialog_15` (`_16` in the model switch); `Seq_3`-`Seq_5` are
+  loaded by a path with its own file tables. Who passes which id is the caller in the campaign layer (0x44b1f0 is the window
+  that sets it up), which has not been read. The other scenes can be played with `--game-script "sequence Seq_4"`. The sound track of the scenes (`extro.wav`, speech)
   is not in the data folder under that name; the unit voices in `Waves/Speech/<1-9,A>/` are not cut-scene speech.
 
 ## The game's screens (`Sources/Incubation/Game/`)
