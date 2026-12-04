@@ -380,7 +380,17 @@ final class SceneRenderer {
             base = saturate(picture * saturate(in.color * 2.0) * exposure);
             // A picture drawn on black (the effect sheets) is added to what lies behind it: black is see-through, bright parts show.
             // A character's atlas (mode 4): its black is the chroma key, so the gaps between the claws show what lies behind.
-            if (in.clampEdges == 4 && max(picture.r, max(picture.g, picture.b)) < 0.02) { discard_fragment(); }
+            if (in.clampEdges == 4 && max(picture.r, max(picture.g, picture.b)) < 0.002) {
+                // Only the black that is a cut-out (a gap in the atlas, a whole region of it) is see-through; an isolated black detail inside a coloured region (stitching on a sleeve) stays.
+                int blackTaps = 0;
+                for (int k = 0; k < 8; k++) {
+                    float angle = float(k) * 0.7853982;
+                    float2 tap = in.uv + 3.0 / 256.0 * float2(cos(angle), sin(angle));
+                    float3 around = pictures.sample(pictureSampler, tap, uint(in.texture)).rgb;
+                    if (max(around.r, max(around.g, around.b)) < 0.002) { blackTaps++; }
+                }
+                if (blackTaps >= 7) { discard_fragment(); }
+            }
             if (in.clampEdges == 2) {
                 float lum = max(picture.r, max(picture.g, picture.b));
                 if (lum < 0.04) { discard_fragment(); }
