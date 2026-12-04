@@ -126,3 +126,39 @@ import Testing
         #expect(!outside)
     }
 }
+
+@Suite struct CampaignTableTests {
+    @Test func theFirstStepsOpenWhatTheExecutableSays() {
+        let table = CampaignTable.standard
+        #expect(table.steps[1] == [1, 51, 10] && table.steps[2] == [1, 52])
+        #expect(table.kind(of: 51) == .battle(mission: "_C_100") && table.kind(of: 52) == .battle(mission: "_C_101"))
+        #expect(table.kind(of: 55) == .battle(mission: "_C_105") && table.kind(of: 58) == .battle(mission: "_C_104"), "two places are swapped in the mission order")
+        #expect(table.kind(of: 10) == .dialogue(sequence: 2) && table.kind(of: 1) == .upgrade(1) && table.kind(of: 90) == .battle(mission: "_C_140"))
+    }
+
+    @Test func everyOpenBattlePlaceIsOnTheCampaignMapAndHasAMission() throws {
+        guard FileManager.default.fileExists(atPath: GameData.defaultRoot.path) else { return }
+        let data = try GameData(root: GameData.defaultRoot)
+        let first = try data.loadLevelMap("Missions/_C_XXX.lev"), second = try data.loadLevelMap("Missions/_C_YYY.lev")
+        let onMap = Set(first.cells.map { Int($0.actionPoints) }).union(second.cells.map { Int($0.actionPoints) })
+        for (step, places) in CampaignTable.standard.steps {
+            for place in places {
+                #expect(onMap.contains(place), "step \(step): place \(place)")
+                if let mission = CampaignTable.standard.mission(of: place) { #expect(FileManager.default.fileExists(atPath: data.root.appendingPathComponent("Missions/\(mission).lev").path), "\(mission)") }
+            }
+        }
+    }
+
+    @Test func aWonBattleMovesTheCampaignOneStepOn() {
+        var roster = Roster(squad: [])
+        roster.begin(campaign: 1)
+        #expect(roster.step == 1)
+        let over = roster.completeBattle(at: 51)
+        #expect(!over && roster.step == 2 && roster.done == [51])
+        roster.step = 34
+        let last = roster.completeBattle(at: 84)
+        #expect(last, "step 34 is the last of the first campaign")
+        roster.begin(campaign: 2)
+        #expect(roster.step == 40 && roster.done.isEmpty)
+    }
+}

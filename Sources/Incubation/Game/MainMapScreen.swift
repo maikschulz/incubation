@@ -44,12 +44,13 @@ final class MainMapScreen: MenuScreen {
 
     /// *Assumed:* the camera (its place in the executable was not found). Fitted to the screen positions of the three places of the first step in a real screenshot (the
     /// first is on a roof 3200 units high, the others on the floor at about 2190): a vertical field of view of 0.6, 60000 units from the target, yaw 4.24, pitch 0.18.
+    /// The second campaign's map has no screenshot to fit: the same angle, nearer and a little higher, around its first places.
     private static func camera(for campaign: Int, map: LevelMap) -> OrbitCamera {
         let env = ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"]?.split(separator: ",").compactMap { Float($0) } ?? []
         let cs = Battlefield.cellSize
         var c = OrbitCamera()
         c.fieldOfView = 0.6
-        let v: [Float] = env.count == 6 ? env : [6.5, 23.8, 6454, 4.24, 0.18, 60000]   // target cell x, z; height; yaw; pitch; distance
+        let v: [Float] = env.count == 6 ? env : (campaign == 2 ? [5, 18, 3000, 4.24, 0.3, 50000] : [6.5, 23.8, 6454, 4.24, 0.18, 60000])   // target cell x, z; height; yaw; pitch; distance
         c.target = SIMD3(v[0] * cs, v[2], v[1] * cs)
         c.yaw = v[3]; c.pitch = v[4]; c.distance = v[5]
         return c
@@ -90,7 +91,10 @@ final class MainMapScreen: MenuScreen {
                 let base = kind.isBattle ? 8 : (kind.isUpgrade ? 11 : 14)
                 canvas.draw(library.sprites[base + Int(now * 2) % 2], palette: palette, x: at.x, y: at.y, anchored: true)
                 if let font = assets.font(0) {
-                    canvas.draw(text: names[location] ?? "", font: font, x: at.x + 22, y: at.y - 6, style: .bright)
+                    let label = names[location] ?? ""
+                    let width = Canvas.width(of: label, font: font)
+                    let right = at.x + 22 + width < Self.viewport.x + Self.viewport.width - 4
+                    canvas.draw(text: label, font: font, x: right ? at.x + 22 : at.x - 16, y: at.y - 6, align: right ? .left : .right, style: .bright)
                 }
             } else {
                 canvas.draw(library.sprites[7], palette: palette, x: at.x, y: at.y, anchored: true)

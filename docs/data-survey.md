@@ -779,15 +779,10 @@ posed exactly as a battle figure is.
   count from 0 and skip numbers (Seq_5 uses 0, 1, 2, 3, 7, 9, 10); `Dialog_09` is one model through 18 animations (`Model_D09` +
   `Animation_D09_%d`); `Dialog_16` has stray zero-padded models the executable never names; `Animaton_3_6` and `Animmation_3_18` are
   misspelt duplicates. `loadCutScene` encodes these rules.
-* **Not found.** What starts which sequence. The mission scripts have an empty `Dialog_0` handler (called for `_A_Calltype` 100) and no
-  sequence command, the GUI scripts mention only a `GameIntro` window, and the loading code lives in the executable's campaign layer
-  (`aSeqPlayer.cpp`, `aStartSeqPlayer`, `aSetSeqPlayerVideoPart`). The game therefore plays `Seq_1` when a campaign starts and `Extro` after
-  the last mission. The loader (`aSeqPlayer.cpp`, create function 0x4653e0, the switch at 0x4655a0 and a second one at 0x465d40, both on
-  an id 0-15 through a byte table) confirms that the ids are: **0 = `Seq_1` (the intro), 1 = `Extro`**, 2 = `Dialog_02`, 3 = `Dialog_03`,
-  7 = `Dialog_07` (and `_09` in the model switch), 14 = `Dialog_14`, 15 = `Dialog_15` (`_16` in the model switch); `Seq_3`-`Seq_5` are
-  loaded by a path with its own file tables. Who passes which id is the caller in the campaign layer (0x44b1f0 is the window
-  that sets it up), which has not been read. The other scenes can be played with `--game-script "sequence Seq_4"`. The sound track of the scenes (`extro.wav`, speech)
-  is not in the data folder under that name; the unit voices in `Waves/Speech/<1-9,A>/` are not cut-scene speech.
+* **What starts which sequence** is the campaign map (see "The campaign map" below): the dialogue places of the map play `Dialog_02` (place 10, the first step), `Dialog_03` (11, step 3),
+  `Dialog_07` (15, step 9), `Dialog_14` (22, step 19) and `Dialog_15` (23, step 20); places 12-14 also name `Dialog_07` and 16-21 the closing sequence but no step opens them. `Seq_1` is the
+  intro (id 0) and `Extro` the end. `Seq_3`-`Seq_5`, `Dialog_09` and `Dialog_16` are not reached by any place in the executable's tables (they may belong to the unfinished
+  places, or to the loaders at 0x465d4a that choose by id 7 and 15). The speech of the scenes is not in the data folder under `extro.wav`; `Waves/Speech/<1-9,A>/` are unit voices.
 
 ## The game's screens (`Sources/Incubation/Game/`)
 
@@ -815,8 +810,7 @@ weapon id, ids 0-16) or the equipment (`uequip.LIB`, sprite = the `SetEquipInfo`
 move equipment points. *Assumed, because the campaign state is not in the data:* a new campaign starts with 150 points and the first
 mission's default squad, a soldier carries at most 7 pieces of equipment (the most any human unit in the maps has), skill requirements are paid for with skill points as the executable does (see the second pass below; the tech level limit is applied in instant action), "Decorate unit" is
 left out, and points found in a won mission are added to the pool. Not done: `Recruit`, `ItemList`, `Map` and `SlideShow`
-windows, saving and loading, the network and instant-action entries. The battle screen's buttons are the executable's (see below), but their effects are only partly implemented. Which cut-scene belongs to which mission is
-not known (see "Cut-scenes"), so only the intro and the extro are played automatically.
+windows, saving and loading, the network and instant-action entries. The battle screen's buttons are the executable's (see below), but their effects are only partly implemented. 
 
 ### The battle screen's buttons, from the executable
 
@@ -866,7 +860,7 @@ heal (4, 43, 1 AP), change weapon mode (6, 42, 0 AP: cycles the unit's `+0x3f` t
 map's number. A human unit carries up to seven items (600 units: 0 to 7), so seven is the squad's limit. The `[Infos]` part of a briefing file (`{:B0}`) is the "Infos about the map".
 
 **Assumed (not found in the executable).**
-* the starting equipment points (campaign: 150, instant action: 500), the defaults of skill points (0), technical level (9) and time limit (none); what mercenary mode,
+* the starting equipment points of an instant-action game (500; the campaign's 90 is read off a real report) , the defaults of skill points (0), technical level (9) and time limit (none); what mercenary mode,
   solitaire mode and cooperative mode do (stored and shown only); skill points are given to every soldier recruited in an instant-action game; the technical level is applied as the highest tech level of weapons and equipment;
 * the unit pool's contents beyond the three: the recruit window's five kinds are `Human Soldier (1)-(4)` and three named characters (22, 25, 26), the five candidates are made
   from a fixed formula, and a recruit costs 40 + 25 per skill level (double for commanders); a hired soldier joins the squad if there is a grid position;
@@ -874,3 +868,23 @@ map's number. A human unit carries up to seven items (600 units: 0 to 7), so sev
   `Work/Saves/_n_.sav`), and that a save made during a battle returns to the start of that mission;
 * "Undo last turn" and "Undo mission" restore the state at the start of the turn and of the mission (the original's rule was not read);
 * which dialogue and sequence follows which mission (see "Cut-scenes"), the exact scroll speed of the credits, hot-seat and network players (only player 1 plays), play by mail.
+
+### The campaign map, the report and the briefing (checked against screenshots of the real game)
+
+**The campaign map is a level.** `Missions/_C_XXX.lev` (campaign 1, 40 x 40, world A00, scene `CITY.3DW`, the orange-sky city) and `_C_YYY.lev` (campaign 2, scene `MAP2.3DW`, the wilderness) are the
+"Main Map": a cell whose action points are a place number (1-8 upgrade places, 10-23 dialogues, 50+ battles, 90+ and 210-216 for the second campaign) is that place, and its x/y
+is where it stands in the 3D picture. The executable's `CreateLocationMap` (0x431420, a jump table at 0x431cb8 over steps 1-79) opens the places of each step by calling 0x431350 (it sets the
+cell's state byte: 0 hidden, 3 open); `LocationHandling` (0x45c7d0, tables at 0x45cf8c and 0x45cf2c) says what a place does: places 1-8 and 210-216 open the upgrade window
+(`PlayLocationAnimation_Upgrade`, the `upgrade_<n>` maps), 10-23 play a sequence (ids 2, 3, 7, 14, 15 of the sequence player, 1 the closing one), 51-129 start a mission (`SelectLocation`
+0x45c6d0 reads the mission name from the table at 0x45c538: 51 is `_C_100`, 52 `_C_101`, 53 `_C_102`, 54 `_C_103`, 55 `_C_105`, 58 `_C_104`, 59-87 `_C_108`-`_C_136`, 90-129 `_C_140`-`_C_179`). The tables
+are in `CampaignTable` / `CampaignSteps` and a test checks that every place of every step is a cell of the two maps. Step 1 opens the upgrade place 1, the dialogue 10 and the battle 51
+(three circles, as in a real screenshot); a battle won moves the campaign one step on (pairs of steps list the same two alternative battles); step 34 (place 84, `_C_133`) ends the first campaign,
+step 79 the second. The names are `Campaign.lcl`. The picture is the scene rendered with a camera that was fitted to the real screenshot (vertical field of view 0.6, 60000 units from (6.5, 23.8)
+cells at height 6454, yaw 4.24, pitch 0.18, markers 2190 above the floor plus the cell's object height): the three markers land within 2 pixels of the screenshot's. The camera of the second map is a guess.
+Markers: `map.LIB` 7 white ring, 8/9 battle (red frame, soldier), 11/12 upgrade (green frame), 14/15 dialogue (blue frame). The frame is `plate_3`, the buttons `MainMap` of `Menu_b.lcl`.
+
+**The report** (screenshot): "This mission was successful." / "You were defeated!"; "Equipment Points 90(+0)", "Commendations 0(+0)"; two blocks, In Mission and In Campaign, each with Kills (green),
+Losses (red) and a Result; the best units with their kills. The numbers in the screenshot (10 kills, Result 120, 90 equipment points after the first mission, Bratt 7 and Maxon 3 kills) give:
+a campaign starts with 90 equipment points, not 150 (corrected), and the Result is 12 times the experience of the kills (*assumed*, from one data point: all alien types in the first mission carry experience 1).
+Soldiers get skill points for their kills in the same way (*assumed*). **The briefing** (screenshot): text from x = 82, about 12 pixels a line, blank lines count, bold white headings, light grey text (the
+earlier green was wrong; all text colours are grey and white), pictures with their captions centred under them, and the mission's level dimly in the window behind.
