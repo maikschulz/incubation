@@ -985,6 +985,45 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **Heat colours** (`0x474220`): the ramp has 30 * heat / limit columns (30 at most) from x = 247, column c in RGB (255, 8c, 0), so red at the left and yellow at the right; the other colour (0, 8c, 255) is for a limit
   the unit has doubled. Heights rise by one every 5, 5, 4, 3, 2, 1, 1... columns to 16. The ammunition shown is current / what he carries (doubled by an ammunition pack).
 
+### Which weapon makes which effect, and what the combat messages show (the executable; only the tracers are drawn so far)
+
+The shot animation is one large function (`0x40c3a0`...`0x40e0aa`) with two switches on the weapon's id (`SetWeaponInfo` first column):
+
+* **The shot** (jump table `0x40e524`, byte map `0x40e5a4`, ids 2-47): *tracer bullets* (`Blob_CreateTracerBullet`, `0x4247c0`) for the Standard Assault Rifle (2), Sniper Rifle (3), Heavy Machine Gun (5), Rapid Fire (6) with size 10, for the
+  Combot Weapon (12) as two shots, for the Rapid Fire in a burst (41) in a random count, and for every id without an entry (0 and 1, the combat guns, with size 5); `Blob_CreateDoubleFire` (`0x424d20`) for the Double Fire (4);
+  `Blob_CreateFlameStream` (`0x427c80`, 4 or 10) for the Flame Throwers (7, 40); `Blob_CreateGrenade` (`0x425ca0`, `0x426070`) for the Mine Throwers (8, 42) and the Multi-target Destroyers (11, 44, several in a random count);
+  `Blob_CreateSpidyMines` (`0x426b70`) for the Enhanced Mine Throwers (13, 46); `Blob_CreateLaser` (`0x426f90`, `0x427410`, `0x428200`, `0x428570`) for the lasers (10, 45, 47, 14); `Blob_CreateNeedles` (`0x424250`) for the
+  Light Plasma Gun (16); `Blob_CreateSporeCannon` (`0x4268b0`) for the Spore Cannon (25), `Blob_CreateSpores` (`0x420a50`) for Spores (22), `Blob_CreateFlash` (`0x425810`, `0x427810`) for the Spike Gun (26) and the Plasma Gun
+  (43); the Sting Thrower (23) and the Shock Weapon (29) use tracer variants (`0x425400`, `0x423d80`); the Plasma Gun (9) a random count of `0x4264a0`. Explosives (17) make a fire explosion, sparks, a second explosion and a shock wave
+  at once. No effect: claws and bayonets (15, 20, 21, 27, 30-32), the mines (36, 37).
+* **The impact** (jump table `0x40e5d4`, byte map `0x40e614`, ids 7-46): Flame Thrower (7, 40): fire marks on the cell and its eight neighbours (`0x42f840`); Mine Thrower (8) and Mine (37): `Blob_CreateFireExplosion`
+  (`0x429a80`), `SparkingPlug` (`0x42acf0`) and `Explosion2` (`0x4295d0`); ParaBomb (36): `ShockWave` (`0x422b80`) and a fire explosion; Plasma Gun (9): a random count of `PlasmaExplosion2` (`0x42af10`); Plasma Gun
+  (43): `PlasmaBallImpact` (`0x4294e0`); Enhanced Laser Gun (14): `LaserHit2` (`0x42a9d0`) at the unit; Multi-target Destroyer (44): `FireWheel` (`0x4228f0`); the spore and sting weapons (23, 25, 26):
+  `SporeExplosion` (`0x429f40`); (42, 46): `LandingDust` (`0x4227c0`). Every other weapon leaves nothing on the cell (the unit's own hit effect, blood, still comes from `0x40dc50`).
+* **The unit's death by kind** (`0x40dc50`, the kind of damage in `[esp + 0x1c]`, the unit type's size byte +0x74 (1 = large) and species byte +0x72 (3 = machine)): kind 2 (fire) gives `FireDeath` (`0x42b1d0`) only;
+  kinds 0 and 3 give for a large unit BloodFlood mode 2 and FlyingDebris (a machine a fire explosion of size 2 instead), for a small one `UnitSplatter` (a machine a fire explosion); kind 1 (projectile) gives for a large unit
+  BloodFlood mode 2 and a fire explosion of size 2 (a machine only the explosion), for a small unit the small kill (a machine the explosion); a hit gives BloodFlood mode 1 (mode 0 for the others) and FlyingDebris.
+* **FireExplosion** (`0x429a80`, cell x, cell y, size): for 9 steps (counter 0, 2 ... 16) it makes 3 sprite blobs of `anim` each (type 50, life 8, row 0 (orange) for the first five steps and row 2 (dark red) after),
+  at the cell's centre plus a random -1600...3200 sideways in both directions, 960 higher with every step plus a random 0...1600, and a random 5...15 plus the counter as their last argument (a delay or a size: *which was not settled*).
+  The other creators are not read.
+* **Tracer bullets** (`Blob_CreateTracerBullet`, `0x4247c0`; drawn). Arguments: the shooter, the three coordinates of the aim, a count (10 for the rifles, 9 for the Combot weapon, 5 for the combat guns) and a spacing (the shot function sets `ebx` to 1 before its
+  switch, so the rifles' bullets are a tick apart). Per bullet it creates a model blob `A_LINE5.3DI` (a rod 1600 long, type 15: position += velocity each tick, `0x420734`), a spent case `A_CASE.3DI` (type 11, life 20: position += velocity,
+  vertical velocity -100, spin +10 a tick, `0x4207b6`) and an orange puff at the muzzle (`0x423720`: row 0 of `anim`, size 10, 8 ticks). `0x423720(x, y, z, row, size, life)` makes one type-50 sprite blob; the rod calls it every tick behind itself
+  (row 1, size rand(5, 15), life 8). **Speed:** `0x46d400` gives the direction as the horizontal differences over the larger of them (the longer axis is 1) and the height difference over the horizontal distance; each velocity part is
+  `2240 * direction + rand`, the double at `0x4b1280` being -2240, with `rand` from -160 to 320 for both horizontal parts and from -80 to 160 for the vertical one (three `rand` calls, read to the end). Its life is the larger horizontal
+  difference / 2240 less one. The case is thrown sideways at 128 and up at 320 + rand(0, 160), from a third of a bullet velocity behind the muzzle; the puff sits a fifth ahead. The game fires the burst at the shot's BREAK frame and lets the hit land
+  when the first bullet arrives. *Not read:* the muzzle and aim heights (`0x42c660` places the muzzle from the model's attachment point), which side the cases fly to, the models' own pictures (drawn as flat colours).
+* **Experience message** (`0x40bf15`, drawn at `0x40bb79`; screenshot). After an attack that earned experience the executable formats `%s %s %d %s` (`0x4c11d4`) from the attacker's name, `Txtmod_h` 17 "received", the points and 18 "experience points" into a buffer (`0x4fc020`)
+  and the frame renderer that the attack animation runs (`0x40b6f0`) draws it at (80, 54) in the small font, white (0xffff) on 0x632c, in interface mode 0. Only that renderer draws it, so it shows while the shot plays (about a second) and is gone when the normal
+  screen takes over; an attack without experience writes an empty string. The points are the dead alien's experience column.
+* **Skill level message and camera** (`0x410190`, called from the attack code at `0x46c283`; screenshot). The unit record's byte +0x18 counts skill points in the code's units (experience adds to it); when the attack takes `byte / 6` up, the game calls it with the number of levels
+  gained: it plays `skill.wav`, sets the eye 3200 north of the soldier and 3200 above his body height looking at his body height (as the weapon alert), formats `%s %d` (`0x4c12f4`) from `Txtmod_h` 3 "increased skill level" and the number, and shows 40 frames with the eye
+  turning 100 angle units a frame, the message drawn centred at x = 320, y = 84 (`0x40bb30`), white on 0x632c. The screenshot shows the normal buttons and panel during it, while the screenshot of the hot-weapon alert (the same call sequence at `0x4104a0`) shows the interface gone and a
+  red gauge of 24 cells with 3 lit: both are as the screenshots show, and why the same call hides the interface in one and not the other is **not found**.
+* **Heal** (`0x40fd18`): `%s: %s %d` (`0x4c12d0`) from the name, text 4 "increased hit points by" and the amount, `heal.wav`, the eye 6400 north of the soldier and 3200 above his body height, 40 frames turning -40 units a frame.
+* **Right mouse button** (no binary source: the user's description of the original). While deploying, holding it drags the map with the pointer. The executable's mouse code (`0x41d24f`) calls `0x451000` for one button and `0x4511a0` for another with the mouse movement;
+  the game's pan is the same idea (the ground point under the pointer stays under it), not read from those routines.
+
 ### The end of a battle (the executable, a screenshot)
 
 * `0x47c2c0` is the screen shown after the last move (state 1 of `[0x5229d4]`, jump table `0x47d064`). It sets interface mode 0 and takes text 25 "Mission completed", or 26 "Mission failed" when player 0's

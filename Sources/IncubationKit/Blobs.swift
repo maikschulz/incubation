@@ -94,21 +94,27 @@ public struct BlobSystem {
         }
     }
 
-    /// `Blob_CreateTracerBullet` (`0x4247c0`): `count` bullets, the i-th `i * spacing` ticks late, each a model `A_LINE5.3DI` (a rod 1600 long; type 15: it flies by its velocity each tick) that leaves at 2240 world units a tick
-    /// along the line of fire (the constant `-2240` at `0x4b1280`; the line's length over 2240, less one, is the life: the number of ticks it flies) with a sideways scatter, and a spent
-    /// case `A_CASE.3DI` (type 11, life 20: thrown up and aside, spinning 10 units a tick, falling 100 a tick) with it. Returns the ticks the first bullet takes to arrive.
-    /// *Not read:* the exact scatter (assumed -160...320 sideways and -80...160 up, added to the speed), the muzzle puff (`0x423720`) and the delay between bullets (assumed 1 tick).
+    /// `Blob_CreateTracerBullet` (`0x4247c0`; every number below was read except where marked): `count` bullets, the i-th `i * spacing` ticks late (the rifles' call has spacing 1), each a model `A_LINE5.3DI`
+    /// (a rod 1600 long, type 15) that leaves at **2240 world units a tick**: the direction comes from `0x46d400`, which divides the horizontal parts by the larger of them (so the longer axis is 1 and the
+    /// other the ratio) and gives the height part as the height difference over the horizontal distance; each velocity part is `2240 * direction + rand`, the sideways ones from -160 to 320 and the vertical one from
+    /// -80 to 160 (three `rand` calls). Its life is the larger horizontal difference / 2240 less one, at least one tick. Each tick the rod moves and leaves a ring flash behind it (`0x423720`, the type-15 tick at
+    /// `0x420734`: row 1 of `anim`, size 5...15 x 160, 8 ticks). At the muzzle each bullet makes an orange puff (row 0, size 10, 8 ticks) a fifth of a velocity ahead, and a spent case `A_CASE.3DI` (type 11, life 20: moves by
+    /// its velocity, falls 100 a tick, turns 10 units a tick) a third of a velocity behind, thrown sideways at 128 and up at 320 plus 0...160. Returns the ticks the first bullet takes to arrive.
+    /// *Not read:* the muzzle and aim heights (`0x42c660` places the muzzle from the model's attachment point), and which side the cases fly to.
     @discardableResult
     public mutating func tracerBullets(from start: SIMD3<Float>, to end: SIMD3<Float>, count: Int, spacing: Int = 1) -> Int {
         let line = end - start
-        let steps = max(Int(max(abs(line.x), abs(line.z)) / 2240) - 1, 1)
-        let direction = simd_normalize(line)
-        let side = simd_normalize(SIMD3(direction.z, 0, -direction.x))
+        let dominant = max(abs(line.x), abs(line.z))
+        let reach = (line.x * line.x + line.z * line.z).squareRoot()
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        let steps = max(Int(dominant / 2240) - 1, 1)
+        let side = SIMD3(direction.z, 0, -direction.x)
         for i in 0..<count {
-            let scatter = SIMD3(random(-160, 320), random(-80, 160), random(-160, 320))
-            blobs.append(Blob(kind: .model("A_LINE5.3DI"), type: 15, position: start, velocity: direction * 2240 + scatter, life: steps, delay: i * spacing))
+            let velocity = direction * 2240 + SIMD3(random(-160, 320), random(-80, 160), random(-160, 320))
+            blobs.append(Blob(kind: .model("A_LINE5.3DI"), type: 15, position: start, velocity: velocity, life: steps, delay: i * spacing))
             let eject = side * 128 + SIMD3(0, 320 + random(0, 160), 0)
-            blobs.append(Blob(kind: .model("A_CASE.3DI"), type: 11, position: start, velocity: eject, life: 20, delay: i * spacing))
+            blobs.append(Blob(kind: .model("A_CASE.3DI"), type: 11, position: start - velocity / 3, velocity: eject, life: 20, delay: i * spacing))
+            blobs.append(Blob(kind: .sprite, type: 50, position: start + velocity / 5, velocity: .zero, row: 0, size: 10 * 160, life: 8))
         }
         return steps
     }
@@ -130,6 +136,7 @@ public struct BlobSystem {
 
     private mutating func step(floor: Float) {
         var kept: [Blob] = []
+        var spawned: [Blob] = []
         for var blob in blobs {
             if blob.delay > 0 { blob.delay -= 1; kept.append(blob); continue }
             if blob.life == 0 || blob.position.y < 0 { continue }
@@ -150,6 +157,7 @@ public struct BlobSystem {
                 blob.velocity.y -= 50
             case 15:
                 blob.position += blob.velocity
+                spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 1, size: random(5, 15) * 160, life: 8))
             case 11:
                 blob.spin += 10 * 2 * .pi / 4096
                 blob.position += blob.velocity
@@ -162,6 +170,6 @@ public struct BlobSystem {
             }
             kept.append(blob)
         }
-        blobs = kept
+        blobs = kept + spawned
     }
 }
