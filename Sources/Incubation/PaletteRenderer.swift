@@ -180,7 +180,7 @@ enum Snapshot {
         let prototype = try data.loadObjectLibrary(worldSet: world).prototype(named: name)
         var mesh = RenderMesh()
         mesh.append(prototype)
-        try render(mesh, textures: SceneLoader.textures(worldSet: world, from: data), to: output, label: "\(name): \(prototype.vertices.count) vertices, \(prototype.polygons.count) polygons")
+        try render(mesh, textures: SceneLoader.textures(worldSet: world, from: data, using: mesh), to: output, label: "\(name): \(prototype.vertices.count) vertices, \(prototype.polygons.count) polygons")
     }
 
     /// One texture (`WorldSet/World_D00/Textures/al040000`) or, for the folder itself

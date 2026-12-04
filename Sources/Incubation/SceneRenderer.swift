@@ -268,12 +268,46 @@ enum SceneLoader {
         let textures: [DecodedTexture]
     }
 
-    /// All pictures of a world in `texture.dir` order, so a polygon's material is an index into the list.
-    /// A picture that fails to decode becomes mid grey, to keep the indices aligned.
-    static func textures(worldSet: String, from data: GameData) -> [DecodedTexture] {
-        guard let library = try? data.loadTextureLibrary(worldSet: worldSet) else { return [] }
+    /// Decoded pictures stay for the life of the process: stepping through scenes of one world reuses them.
+    private final class TextureCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var libraries: [String: TextureLibrary] = [:]
+        private var pictures: [String: DecodedTexture] = [:]
+
+        func picture(worldSet: String, index: Int, data: GameData) -> DecodedTexture? {
+            let key = "\(worldSet)/\(index)"
+            lock.lock(); defer { lock.unlock() }
+            if let hit = pictures[key] { return hit }
+            guard let library = libraries[worldSet] ?? (try? data.loadTextureLibrary(worldSet: worldSet)),
+                  library.entries.indices.contains(index) else { return nil }
+            libraries[worldSet] = library
+            guard let decoded = try? library.texture(at: index) else { return nil }
+            pictures[key] = decoded
+            return decoded
+        }
+
+        func count(worldSet: String, data: GameData) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            if let library = libraries[worldSet] ?? (try? data.loadTextureLibrary(worldSet: worldSet)) {
+                libraries[worldSet] = library
+                return library.entries.count
+            }
+            return 0
+        }
+    }
+    private static let textureCache = TextureCache()
+
+    /// The pictures of a world in `texture.dir` order, so a polygon's material is an index into the list,
+    /// with only the ones `mesh` uses decoded; the rest (and any that fail to decode) are mid grey, which
+    /// keeps the indices aligned without paying to decode a whole world for every scene.
+    static func textures(worldSet: String, from data: GameData, using mesh: RenderMesh) -> [DecodedTexture] {
+        let count = textureCache.count(worldSet: worldSet, data: data)
+        guard count > 0 else { return [] }
         let grey = DecodedTexture(width: 256, height: 256, pixels: [UInt16](repeating: 0x8410, count: 256 * 256))
-        return library.entries.map { (try? library.texture(named: $0.name)) ?? grey }
+        let used = Set(mesh.vertices.map(\.texture).filter { $0 >= 0 }.map(Int.init))
+        return (0..<count).map { index in
+            used.contains(index) ? (textureCache.picture(worldSet: worldSet, index: index, data: data) ?? grey) : grey
+        }
     }
 
     /// "WorldSet/World_D00/Worlds/LEVEL04C.3DW" -> "D00"
@@ -317,7 +351,7 @@ enum SceneLoader {
             objects += 1
             polygons += prototype.polygons.count
         }
-        return Result(mesh: mesh, objects: objects, polygons: polygons, skipped: skipped, textures: textures(worldSet: world, from: data))
+        return Result(mesh: mesh, objects: objects, polygons: polygons, skipped: skipped, textures: textures(worldSet: world, from: data, using: mesh))
     }
 }
 
@@ -337,6 +371,6 @@ extension SceneLoader {
         let scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
         var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil)
         if let scene { built.mesh.append(scene.mesh) }
-        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data))
+        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh))
     }
 }
