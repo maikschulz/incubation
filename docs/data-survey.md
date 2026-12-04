@@ -940,3 +940,10 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   the pointer chooses one while the button is held and the move is made on release (no choice: the way he walks).
 * **Target reticle** (`mp.LIB` 43-47): a crosshair with a gauge of nine bars that fill from the outside in, red to green, five pictures. The executable picks the picture from the cell record's type
   (30-34 give 43-47); where those types are written was not found, so *the five levels are taken as hit chance in fifths* (the real thresholds are not known).
+
+* **Hit and kill effects.** The executable has a family of `Blob_Create...` effects (`Blob_CreateHittingBlobs`, `Blob_CreateUnitSplatter`, `Blob_CreateBloodFlood`, `Blob_CreateFlyingDebris`,
+  `Blob_CreateExplosion2`, `Blob_CreateFireExplosion`, `Blob_CreateFlash`, spark effects for spore, sting and plasma...) and the models they use sit in every world's object library:
+  `A_HIT2.3DI` (one flat hexagon 1640 wide, a card that faces the camera), `A_BLUT1`-`3` (small flat blood cards, 520 wide) and `A_BLUT4`-`6` (large ones, 1700), `A_SPLAT1`-`5` (small solid
+  chunks, 400-800). Their code was not read; the game now plays a **hit** as the exploding card growing and dying away over 0.45 s at the moment the shot's BREAK frame lands, and a **kill**
+  as a red burst card plus 20 pieces (gibs and blood cards) thrown in all directions on arcs under gravity until they reach the floor, over 1.5 s, while the alien falls and vanishes. Colours,
+  speeds, counts and times are guesses; the real cards carry animated pictures that are not drawn.

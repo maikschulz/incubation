@@ -7,6 +7,11 @@ enum GameShots {
     static func write(screen name: String, to output: String, data: GameData) throws {
         let assets = GameAssets(data: data), painter = ScreenPainter(assets: assets), canvas = Canvas()
         switch name.split(separator: ":").first.map(String.init) ?? name {
+        case "protoinfo":
+            let library = try data.loadObjectLibrary(worldSet: "A00")
+            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI"] {
+                if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax) } else { print(name, "missing") }
+            }
         case "title": painter.title(on: canvas)
         case "menu": painter.mainMenu(on: canvas)
         case "briefing":
@@ -110,6 +115,14 @@ enum GameShots {
                    let cell = screen.session.state.reachableCells(for: selected).filter({ $0.value == 1 }).keys.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }).first { nums = [cell.x, cell.y] }
                 guard nums.count == 2, let p = screen.spotPosition(GridPoint(nums[0], nums[1])) else { continue }
                 if part.hasPrefix("press=") { screen.click(x: p.x, y: p.y, now: 0); screen.hover(x: p.x + 24, y: p.y - 10) } else { screen.hover(x: p.x, y: p.y) }
+            }
+            // battle:<mission>:fx=hit|death@<seconds> shows the effect of a hit or a kill next to the selected soldier.
+            for part in parts where part.hasPrefix("fx=") {
+                let spec = part.dropFirst(3).split(separator: "@")
+                if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
+                    screen.session.viewYaw = screen.camera.yaw
+                    screen.session.showEffects(atCell: GridPoint(at.x + 1, at.y), killed: spec.first == "death", later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2)
+                }
             }
             // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }

@@ -27,6 +27,14 @@ final class PlaySession {
     private var figures: GPUMesh?
 
     /// Whether the deployment cells, the cells in reach and the selected unit's cell are drawn as plates in the scene (the game screen draws its own sprites instead).
+    /// Starts the effects of a hit or a kill on a cell, then shows them `later` seconds on (for headless pictures).
+    func showEffects(atCell cell: GridPoint, killed: Bool, later: Double) {
+        stage?.spawnEffects(atCell: cell, killed: killed, now: 100)
+        _ = advance(now: 100 + later)
+    }
+
+    /// The camera's yaw, for the effects' cards that face it.
+    var viewYaw: Float = 0 { didSet { stage?.viewYaw = viewYaw } }
     var plateCells = true { didSet { if plateCells != oldValue { refresh() } } }
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {

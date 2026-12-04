@@ -226,6 +226,7 @@ final class BattleScreen {
     var isAnimating: Bool { session.isAnimating || lit != nil || hoveredSpot != nil || cameraTurn != nil || compassTurn != nil || hoveredCell != nil }
 
     func advance(now: Double) {
+        session.viewYaw = camera.yaw
         _ = session.advance(now: now)
         if lit != nil, now > litUntil { lit = nil }
         func ease(_ t: Double) -> Float { let u = Float(min(max(t, 0), 1)); return u * u * (3 - 2 * u) }
