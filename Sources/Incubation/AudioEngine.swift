@@ -31,6 +31,10 @@ final class AudioEngine {
     private var musicPlaylist: [URL] = []
     private var musicPosition = 0
     private var musicGeneration = 0
+    /// The volume steps of the options bar: the music and the effects are scaled by these (1 leaves them as they are).
+    var musicScale: Float = 1 { didSet { musicNode.volume = min(1, musicBase * musicScale) } }
+    var effectsScale: Float = 1 { didSet { for voice in voices { voice.volume = min(1, effectsScale) } } }
+    private var musicBase: Float = 0.55
 
     init(voiceCount: Int = 8) {
         engine.attach(musicNode)
@@ -78,7 +82,8 @@ final class AudioEngine {
         musicLoops = loops
         musicPosition = 0
         musicNode.stop()
-        musicNode.volume = volume
+        musicBase = volume
+        musicNode.volume = min(1, volume * musicScale)
         guard !playlist.isEmpty else { return }
         scheduleNext(generation: musicGeneration)
         musicNode.play()

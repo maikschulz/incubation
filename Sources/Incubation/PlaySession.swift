@@ -188,6 +188,13 @@ final class PlaySession {
         return true
     }
 
+    /// The options bar's difficulty (0, 1 or 2): the damage rolls' widening and which buttons answer (see `GameState.difficulty`).
+    func setDifficulty(_ level: Int) {
+        guard state.difficulty != level else { return }
+        state.difficulty = level
+        refresh()
+    }
+
     /// Headless pictures: sets a cell's action points and redraws (the planted entry point's fire, for one).
     func setCellPoints(_ cell: GridPoint, to points: Int) {
         state.setCellPoints(cell, to: points)

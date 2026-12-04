@@ -47,6 +47,13 @@ final class GameSounds {
         audio.playMusic(playlist: [url], loops: false, volume: 1.0)
     }
 
+    /// The options bar's volume steps (0...3: off, half, as is, half as loud again).
+    func setLevels(music: Int, effects: Int) {
+        let scale: [Float] = [0, 0.5, 1, 1.5]
+        audio?.musicScale = scale[max(0, min(3, music))]
+        audio?.effectsScale = scale[max(0, min(3, effects))]
+    }
+
     func stopMusic() { audio?.stopMusic() }
     func stopAll() { audio?.stopAll() }
 }

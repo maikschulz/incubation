@@ -1,0 +1,78 @@
+import Foundation
+import IncubationKit
+
+/// The row of eight option buttons that appears at the bottom left of every window while the pointer is in the bottom 30 pixels (`0x460d30` draws it and its tooltip, `0x460700` tests the pointer: y from 450,
+/// x from 11, 35 pixels a button). The icons are `options.LIB`; button i stands at x = 10 + 35 i, y = 450, and its sprite follows its setting. The settings are the executable's globals: the speaker position
+/// (`[0x5129d8]` 1 or -1: sprites 6 and 7), the music volume (`[0x5129dc]`: 0, 10000, 25000, 50000: sprites 2...5), the effects volume (`[0x5129e4]`: -10000, -1024, -512, 0: 8...11), the speech volume
+/// (`[0x5129ec]`, the same: 19...22), the cursor and animation level (`[0x5129f8]` 1...3: 12...14), "Enemy Move" (`[0x5129f4]`: 15 on, 16 off), the animation resolution (`[0x5129fc]` 1 or 2: 17, 18) and the difficulty
+/// (`[0x5129f0]` 0...2: the skulls 23...25). The tooltips are `Txtmod_h` 50, 51, 52, 57, 55, 54, 56 and 58 in that order of buttons.
+@MainActor
+final class OptionsBar {
+    static let top = 450, buttons = 8
+    static let tooltips = [50, 51, 52, 57, 55, 54, 56, 58]
+
+    /// -1 or 1 (the speaker position).
+    var speaker = 1
+    /// 0...3 for the three volumes (the default is the third step: 25000 of 50000 for the music; *the defaults were not read*).
+    var music = 2, effects = 2, speech = 2
+    var cursor = 2, resolution = 1
+    var enemyMove = true
+    /// 0, 1 or 2 (the damage roll's widening, see `GameState.difficulty`).
+    var difficulty = 0
+
+    /// Called after a setting changed.
+    var onChange: (() -> Void)?
+
+    /// The button under the pointer (`0x460700`), nil outside the bar.
+    static func button(atX x: Int, y: Int) -> Int? {
+        guard y >= top, x > 10, x < 0x276 else { return nil }
+        let index = (x - 6) / 35
+        return index < buttons ? index : nil
+    }
+
+    /// Whether the bar is on show for a pointer at y.
+    static func isShown(pointerY y: Int) -> Bool { y >= top }
+
+    func sprite(of button: Int) -> Int {
+        switch button {
+        case 0: speaker == 1 ? 6 : 7
+        case 1: 2 + music
+        case 2: 8 + effects
+        case 3: 19 + speech
+        case 4: 12 + cursor
+        case 5: enemyMove ? 15 : 16
+        case 6: resolution == 1 ? 17 : 18
+        default: 23 + difficulty
+        }
+    }
+
+    /// A click on a button steps its setting on (the difficulty in the order 0, 2, 1 that the options of the original go through).
+    func click(_ button: Int) {
+        switch button {
+        case 0: speaker = -speaker
+        case 1: music = (music + 1) % 4
+        case 2: effects = (effects + 1) % 4
+        case 3: speech = (speech + 1) % 4
+        case 4: cursor = (cursor + 1) % 3
+        case 5: enemyMove.toggle()
+        case 6: resolution = resolution == 1 ? 2 : 1
+        default: difficulty = [0: 2, 2: 1, 1: 0][difficulty] ?? 0
+        }
+        onChange?()
+    }
+
+    func draw(on canvas: Canvas, assets: GameAssets, pointer: (x: Int, y: Int)) {
+        guard Self.isShown(pointerY: pointer.y), let (library, palette) = assets.library("options") else { return }
+        for button in 0..<Self.buttons {
+            let index = sprite(of: button)
+            guard index < library.sprites.count else { continue }
+            canvas.draw(library.sprites[index], palette: palette, x: 10 + 35 * button, y: Self.top)
+        }
+        if let hovered = Self.button(atX: pointer.x, y: pointer.y), let font = assets.font(0), let text = assets.textModule("h")[Self.tooltips[hovered]] {
+            // The text of the button under the pointer stands above it, at the button's left edge, moved left if it would leave the screen (`0x460e1c`).
+            let width = Canvas.width(of: text, font: font)
+            let x = 12 + 35 * hovered + width + 4 > 640 ? 0x27c - width : 12 + 35 * hovered
+            canvas.draw(text: text, font: font, x: x, y: 433, style: .bright)
+        }
+    }
+}

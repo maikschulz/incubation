@@ -174,7 +174,9 @@ final class ItemListScreen: MenuScreen {
                 canvas.draw(image, palette: palette, x: column.icon + (28 - image.width) / 2, y: y + (30 - image.height) / 2)
             }
             let affordable = (roster.skillPoints.first ?? 0) >= skills
-            canvas.draw(text: name, font: small, x: column.name, y: y + 3, style: affordable ? .bright : .red)
+            // What the soldier carries already stands between asterisks, in red (a screenshot of the real list).
+            let carried = !roster.types.isEmpty && (weapons ? roster.weapon(of: 0, rules: rules) == id : roster.loadouts[0].equipment.contains(id))
+            canvas.draw(text: carried ? "* \(name) *" : name, font: small, x: column.name, y: y + 3, style: affordable && !carried ? .bright : .red)
             canvas.fill(x: column.name, y: y + 16, width: 177, height: 1, RGBA8(r: 120, g: 20, b: 20))
             canvas.draw(text: "Cost \(cost)", font: small, x: column.name, y: y + 20, style: .normal)
             canvas.draw(text: "Skills \(skills)", font: small, x: column.name + 60, y: y + 20, style: .normal)

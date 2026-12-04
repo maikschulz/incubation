@@ -142,6 +142,9 @@ final class GameFlow {
     private var splash3dfx: ThreeDfxSplash?
     private var splashPlayer: SplashPlayer?
     var dirty = true
+    /// The row of option buttons at the bottom edge, and where the pointer is.
+    let options = OptionsBar()
+    private var pointer = (x: 0, y: 0)
     private var notice = ""
     private var battleFinished = false
     /// The squad and its equipment points, carried from mission to mission.
@@ -263,6 +266,25 @@ final class GameFlow {
     }
 
     private func render(now: Double) {
+        renderPhase(now: now)
+        // The options bar shows over every window while the pointer is at the bottom edge.
+        switch phase {
+        case .splash, .title, .sequence, .loading: break
+        default: options.draw(on: canvas, assets: assets, pointer: pointer)
+        }
+    }
+
+    /// Applies the options: the volumes, "Enemy Move" and the difficulty of the battle in progress.
+    private func applyOptions() {
+        sounds.setLevels(music: options.music, effects: options.effects)
+        if case .battle(let screen, _) = phase {
+            screen.showsEnemyMoves = options.enemyMove
+            screen.session.setDifficulty(options.difficulty)
+        }
+        dirty = true
+    }
+
+    private func renderPhase(now: Double) {
         switch phase {
         case .splash(let kind, let started):
             canvas.clear()
@@ -355,6 +377,8 @@ final class GameFlow {
                                           squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
                                           names: kept.map { Array($0.names.prefix(places)) }, skills: kept.map { Array($0.skills.prefix(places)) },
                                           skillPoints: kept.map { Array($0.skillPoints.prefix(places)) })
+            screen.showsEnemyMoves = options.enemyMove
+            screen.session.setDifficulty(options.difficulty)
             let resumed = savedBattle.map { screen.session.restore($0) } ?? false
             savedBattle = nil
             screen.onSave = { [weak self, weak screen] in
@@ -405,6 +429,17 @@ final class GameFlow {
     func click(x: Int, y: Int) {
         let now = CACurrentMediaTime()
         dirty = true
+        // A click on the options bar (shown while the pointer is at the bottom edge) steps that setting and goes no further.
+        if let button = OptionsBar.button(atX: x, y: y) {
+            switch phase {
+            case .splash, .title, .sequence, .loading: break
+            default:
+                sounds.play("click_2")
+                options.click(button)
+                applyOptions()
+                return
+            }
+        }
         // A click on a control answers with the executable's click sound (PlayGUIClickSound(1) = `click_2.wav`); the tick of `click_1.wav` came when the pointer reached it.
         if clickHitsControl(x: x, y: y) { sounds.play("click_2") }
         ScreenPainter.hoveredButton = nil
@@ -657,6 +692,8 @@ final class GameFlow {
 
     /// The mouse moved: the button under it lights up (with the tick of `click_1.wav`, PlayGUIClickSound(0), as the pointer enters it) and windows with places to point at show them.
     func hover(x: Int, y: Int) -> Bool {
+        pointer = (x, y)
+        if OptionsBar.button(atX: x, y: y) != nil { dirty = true; return true }
         let id = buttonUnder(x: x, y: y)
         if id != ScreenPainter.hoveredButton {
             ScreenPainter.hoveredButton = id
