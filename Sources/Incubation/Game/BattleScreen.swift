@@ -149,6 +149,25 @@ final class BattleScreen {
     func scroll(_ amount: Float) { camera.zoom(by: amount > 0 ? 0.9 : 1.1); viewMode = viewMode == .unit ? .user : viewMode }
     func drag(dx: Float, dy: Float) { camera.orbit(dx: dx, dy: dy); viewMode = viewMode == .unit ? .user : viewMode }
 
+    /// Holding the right button while the squad is deployed moves the map with the pointer: the ground point that was under it stays under it.
+    /// At any other time the right button turns the view as before.
+    func rightDrag(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float) {
+        guard isDeploying, !overview else { drag(dx: turnX, dy: turnY); return }
+        let v = Self.viewport
+        let aspect = Float(v.width) / Float(v.height)
+        func ground(_ px: Float, _ py: Float) -> SIMD3<Float>? {
+            let ndc = SIMD2((px - Float(v.x)) / Float(v.width) * 2 - 1, 1 - (py - Float(v.y)) / Float(v.height) * 2)
+            return camera.groundPoint(ndc: ndc, aspect: aspect, sceneRadius: session.field.radius, height: camera.target.y)
+        }
+        guard let before = ground(Float(x) - pixelsX, Float(y) - pixelsY), let after = ground(Float(x), Float(y)) else { return }
+        let shift = before - after
+        let size = Battlefield.cellSize
+        let limit = SIMD2(Float(session.state.width - 1) * size, Float(session.state.height - 1) * size)
+        camera.target.x = min(max(camera.target.x + shift.x, 0), limit.x)
+        camera.target.z = min(max(camera.target.z + shift.z, 0), limit.y)
+        viewMode = .user
+    }
+
     // MARK: Input
 
     /// A click at screen coordinates: a button, or a cell of the battlefield.
