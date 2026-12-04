@@ -66,6 +66,25 @@ final class BattleScreen {
         camera.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell) + 1600, Float(cell.y) * Battlefield.cellSize)
     }
 
+    /// Whether a side slot shows its button or the blank one, as the executable's slot function (`0x451a70`) decides, with `0x43b280` the turn counter (0 until the first turn begins, so "playing" here),
+    /// `0x43b700` the number of human players and `0x43b1f0` the network test (one human, no network here), `0x43b740` the game type (the campaign and the single game are 1 and 3: both allow saving) and `0x460450`
+    /// the difficulty (0, 1 or 2): the undo buttons need 0, remembering and recalling a position anything but 2. The overview, the free view, the briefing, give up and load game always answer; the user view, the unit view,
+    /// the visible enemy, the magnifier and save game need the battle to have begun; next unit also that the computer is not moving; next player answers before the battle too, as soon as a soldier is placed.
+    /// *Read from screenshots, not the code:* the recall button (it tests a flag of the interface items, `0x449400(0x20)`) shows only once a position is remembered; the two undo buttons' flags (`0x1f`, `0x21`) are taken as set.
+    func slotAvailable(_ name: String) -> Bool {
+        let state = session.state
+        let playing = state.phase != .deployment
+        switch name {
+        case "user view", "unit view", "visible enemy", "magnifier", "save game": return playing
+        case "next unit": return playing && state.side == .human && session.computerProgress == nil
+        case "next player": return playing || state.units.contains { $0.isHuman && $0.position != nil }
+        case "remind position": return playing && state.difficulty != 2
+        case "recall position": return playing && state.difficulty != 2 && remembered != nil
+        case "undo turn", "undo mission": return playing && state.difficulty == 0
+        default: return true
+        }
+    }
+
     /// The tooltip (`Txtmod_h`) each button shows in the top bar while the pointer is on it.
     static let tooltips: [String: Int] = [
         "remind position": 26, "recall position": 27, "save game": 24, "load game": 25, "briefing": 31, "undo turn": 39, "undo mission": 46, "give up": 29,
@@ -173,7 +192,7 @@ final class BattleScreen {
     /// A click at screen coordinates: a button, or a cell of the battlefield.
     func click(x: Int, y: Int, now: Double) {
         if verdict != nil { onVerdictClick?(); return }
-        if let button = buttons.first(where: { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height }) {
+        if let button = buttons.first(where: { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height && slotAvailable($0.name) }) {
             lit = button.name; litUntil = now + 0.15
             button.action(self)
             focusOnSelection()
@@ -236,11 +255,11 @@ final class BattleScreen {
         case "v": showGrid.toggle()
         // The executable's own hot keys (0x451240): 1 overview map, 2 unit view, 3 free view, 4 user view, G magnifier, T next visible enemy.
         case "1": toggleOverview()
-        case "2": viewMode = .unit
+        case "2": if slotAvailable("unit view") { viewMode = .unit }
         case "3": viewMode = .free
-        case "4": viewMode = .user
-        case "g": toggleMagnifier()
-        case "t": jumpToVisibleEnemy()
+        case "4": if slotAvailable("user view") { viewMode = .user }
+        case "g": if slotAvailable("magnifier") { toggleMagnifier() }
+        case "t": if slotAvailable("visible enemy") { jumpToVisibleEnemy() }
         default: break
         }
         focusOnSelection()
@@ -377,7 +396,7 @@ final class BattleScreen {
 
     /// The mouse moved to (x, y): the red spot within reach of it gets the yellow arrows and starts to blink.
     func hover(x: Int, y: Int) {
-        hoveredButton = buttons.first { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height }?.name
+        hoveredButton = buttons.first { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height && slotAvailable($0.name) }?.name
         hoveredCell = session.state.phase == .playing && !overview && facingCell == nil ? cell(atX: x, y: y) : nil
         if facingCell != nil { updateFacing(x: x, y: y) }
         guard isDeploying, !overview else { hoveredSpot = nil; return }
@@ -550,11 +569,15 @@ final class BattleScreen {
     private func drawButtons(on canvas: Canvas) {
         // The side slots with no function (the eighth of each column always) show the blank button, `mi.LIB` 31 (`0x451dbe`: a slot that answers -1 draws sprite 0x1f); the executable draws a slot's picture at its top-left corner.
         if let (library, palette) = assets.library("mi"), library.sprites.indices.contains(31) {
-            for column in 0..<2 where !buttons.contains(where: { $0.library == "mi" && $0.rect.x == (column == 0 ? 11 : 594) && $0.rect.y == 66 + 31 * 7 }) {
-                canvas.draw(library.sprites[31], palette: palette, x: column == 0 ? 11 : 594, y: 66 + 31 * 7)
+            for column in 0..<2 {
+                let x = column == 0 ? 11 : 594
+                for row in 0..<9 {
+                    let shown = buttons.contains { $0.library == "mi" && $0.rect.x == x && $0.rect.y == 66 + 31 * row && slotAvailable($0.name) }
+                    if !shown { canvas.draw(library.sprites[31], palette: palette, x: x, y: 66 + 31 * row) }
+                }
             }
         }
-        for button in buttons {
+        for button in buttons where slotAvailable(button.name) {
             guard let (library, palette) = assets.library(button.library), button.sprite + 1 < library.sprites.count else { continue }
             let sprite = library.sprites[button.sprite + (lit == button.name || hoveredButton == button.name || button.isOn?(self) == true || (button.name == "grid" && showGrid) ? 1 : 0)]
             if button.library == "mi" { canvas.draw(sprite, palette: palette, x: button.rect.x, y: button.rect.y) }

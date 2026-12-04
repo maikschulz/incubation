@@ -264,6 +264,7 @@ struct OriginalScriptRunTests {
         let data = try GameData(root: GameData.defaultRoot)
         var game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules(),
                              script: try data.loadMissionScript(forMap: "Missions/_C_100.lev"))
+        game.difficulty = 1        // this seeded run was made on the damage of difficulty 1 (the executable starts at 0)
         #expect(game.nextMission == "_C_101")
         #expect(game.squad.map(\.typeID) == [23, 0, 1], "Bratt and two soldiers on the three deployment cells")
         for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }

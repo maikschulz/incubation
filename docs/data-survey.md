@@ -626,7 +626,7 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
   a Banner and one when record byte +0x57 is 1, probably a stimulant; not modelled.)
 * **Bayonets:** weapons with special 1 (assault rifle, Advanced Combat Gun) become the weapon named by their
   parameter at distance 1: accuracy 100, damage 3, no ammunition used.
-* **Difficulty:** the damage roll's top is `raw + difficulty` (0, 1, 2; `0x460450`); the slice plays on 1.
+* **Difficulty:** the damage roll's top is `raw + difficulty` (0, 1, 2; `0x460450`); the executable starts at 0, the toggle in the options goes 0, 2, 1, 0.
 * **Fighting strength** drops by one with each injury (manual 7.5; the amount is a guess) and with it the action
   points as above.
 * **Actions (manual 7.4), parameters from the manual and handbook, not the data:**
@@ -1024,6 +1024,15 @@ The shot animation is one large function (`0x40c3a0`...`0x40e0aa`) with two swit
   (`0x452e90` a jump, `0x4529d0` a glide, `0x453150` a jump); `0x4533d0` reapplies the current mode. The computer's unit move (`0x46e220`, called from `0x472e61` with the kind in `[0x5162f4]`) decides what the player sees: when the option "Enemy Move" (`[0x5129f4]`) is on and the alien starts or ends its move in
   sight of a soldier (`0x4794b0`) the kind becomes 3 or 2; kind 2 puts the engine in view mode 4 (`0x4034e0`) and sets the camera in the alien's eyes (`0x40eee0`) for the walk, then back to mode 0; kind 1 only glides the camera to the alien (`0x40edb0`, which does nothing in modes 0, 1 and 4).
   Hot keys 1-4 and the buttons are cells of the side button grid (`0x451570`, `0x451490`).
+* **When the side icons show** (`0x451a70`, slot to command by `0x451490`, the draw loop `0x451d50` puts the blank button `mi.LIB` 31 where it answers -1; commands then run through `0x453900`). With `0x43b280` the turn counter (a byte, 0 at the start, +1 each turn, wrapping at 200: so
+  "0 = deployment"), `0x43b700` the number of human players, `0x43b1f0` the network test, `0x43b740` the game type (1 and 3 may save, 2 is the mail game, 4 the network game) and `0x460450` the difficulty `[0x5129f0]` (starts at 0; forced to 1 unless one human and no network):
+  * always: overview map (cmd 1), free view (3), briefing (11), give up (9); load game (5) with one human and no network.
+  * the battle has begun (counter != 0): user view (4), unit view (2), visible enemy (14), magnifier (13, one human or a network game), save game (6: one human, no network, type 1 or 3), next unit (12, and `0x43b240` = 0: computer not moving).
+  * remind position (8): begun, difficulty not 2, one human, no network. Recall position (7): begun, difficulty not 2, type 1 or 3 and the flag `0x449400(0x20)`. Undo turn (15) and undo mission (16): begun, difficulty 0 (not 1, not 2), one human, no network and the flags `0x449400(0x21)` / `(0x1f)`.
+  * next player (10): begun, or, before it, when the current player has a unit placed (`0x477c20`).
+  The three flags are cells of the interface item table (132 bytes each from `0x50c778`); where they are set was not found. Your screenshots show the recall slot empty and the undo slots filled in play, so the game takes recall as "a position was remembered" and the undo flags as set.
+* **View modes decoded** (`[0x5106d8]`, commands 1-4 run `0x453c56` (sets 0 and shows the overview map, `0x4532a0`), `0x453c82` (1), `0x453c65` (4) and `0x453c91` (2)): **0 = overview map** (button and key 1), **1 = unit view** (cmd 2: centred on the selected soldier by `0x452e90`), **2 = user view** (cmd 4: moves with
+  the soldier by a glide, `0x4529d0`), **4 = free view** (cmd 3, `0x450f60`, also the fallback when no soldier is selected). `0x40edb0` (the camera glide to a unit that the computer moves) does nothing in modes 0, 1 and 4: only in the user view does the picture follow the aliens.
 * **Experience message** (`0x40bf15`, drawn at `0x40bb79`; screenshot). After an attack that earned experience the executable formats `%s %s %d %s` (`0x4c11d4`) from the attacker's name, `Txtmod_h` 17 "received", the points and 18 "experience points" into a buffer (`0x4fc020`)
   and the frame renderer that the attack animation runs (`0x40b6f0`) draws it at (80, 54) in the small font, white (0xffff) on 0x632c, in interface mode 0. Only that renderer draws it, so it shows while the shot plays (about a second) and is gone when the normal
   screen takes over; an attack without experience writes an empty string. The points are the dead alien's experience column.

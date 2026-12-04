@@ -155,9 +155,9 @@ public struct GameState: Sendable {
     public internal(set) var phase: Phase = .deployment
     public internal(set) var side: Side = .human
     public internal(set) var turn = 1
-    /// The original's difficulty setting (0, 1 or 2) widens every damage roll's top by that much. The slice
-    /// plays on 1.
-    public var difficulty = 1
+    /// The original's difficulty setting (0, 1 or 2) widens every damage roll's top by that much; the executable starts at 0 (`0x4601a8`),
+    /// where the undo buttons show.
+    public var difficulty = 0
     let script: MissionScript?
     var runtime = ScriptRuntime()
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
