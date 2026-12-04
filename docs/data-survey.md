@@ -297,9 +297,17 @@ column is the object's bounding radius (not a size; summing it gives 13 MB for a
 * Vertices are in the scene's system, **x right, y down, z forward**. One metre is about 800 units (a "4 m
   wall" is 3,202 high, a "2 m wall" 1,501), so a map cell of 4 m is **3,200 units** (the wall objects measure
   whole numbers of half-cells). Rendering negates y.
-* The **colour** word is RGB565 and, when non-zero, a grey (a brightness). Colour 0 marks a textured
-  polygon, which the renderer draws mid grey until textures are decoded. The **trailer** is the same
-  for every polygon of an object in 96% of cases, so it is probably a texture index (unconfirmed).
+* The **trailer** is the polygon's **texture index**: the 0-based position of its picture in the world's
+  `Textures/texture.dir` (A00: 61 pictures, trailers up to 59; D00: 37 pictures, up to 36; all 100,000+
+  polygons of the nine worlds stay in range, which is pinned by a test). The `(u, v)` pairs are 15-bit
+  fixed point: 32768 = the whole 256-pixel width or height (observed maximum 32,766), so `u / 32768`
+  is the texture coordinate; the pairs never exceed one picture, so there is no tiling by wrapping.
+* The **colour** word is RGB565: 0 or a tint. Level geometry is mostly 0x7BEF (mid grey, 0.49), others are
+  dark browns and greens (0x41C0, 0x1E0, ...). Polygons with colour 0 (the majority, "type 16, colour 0")
+  show the picture as it is. The renderer multiplies the picture by `2 * colour`, which leaves mid grey
+  neutral. *This tint rule is a guess:* it gives plausible results (a skyline on the sky box, teal wall
+  panels with lights, machinery on crates, green leaves) but the engine's real shading was not examined.
+  The type word (8, 16, 20, 28, 32) is still unexplained and does not separate textured from flat polygons.
 * A barrel (`A_BARAL1`, 16 vertices, 9 polygons) renders as an octagonal prism, as it should.
 
 **Scenes** (`.3DW`): `3DW`, `[COORD_SYSTEM] X_RIGHT_Z_INFRONT_Y_DOWN`, a `[GRP]` listing, then
@@ -335,8 +343,10 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
   world's list (up to 182; 1,573 class-0 cells in world A alone hold 182), and the rule does not explain
   those. Objects wider than 4 cells (the Elevator) are drawn as markers. Open: the rotation (byte 0 of the
   object word), and where the oversize numbers point.
-* **Textures** are decoded (see the VISN section below) but not yet applied to meshes: what a polygon's
-  colour word, material (trailer) and `(u, v)` pairs select, and how `(u, v)` scale, still needs working out.
+* **Textures** are decoded (VISN section below) and applied: material = texture index, `(u, v)` / 32768.
+  Open: the exact meaning of the colour tint and of the type word, transparency (colour-keyed sprites such
+  as foliage and effect textures render opaque), and whether the engine mip-maps or filters the way the
+  viewer does.
 * **Characters.** `.cho` names parts and a skeleton; `.cha` animations are undecoded.
 
 ## The schematic 3D battlefield
@@ -345,8 +355,7 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
 class: Wall +2,400, Hole -1,600, Deep Hole -6,400, Debris +480, Enormous obstacle +4,000), the scenery named by
 cell object numbers (real meshes where `L<n>E<world>.3DI` exists, markers otherwise), scenery units with their
 models (barrels, crates), other units as pillars (white human, red computer) and the deployment cells as red
-plates. Object numbers follow the rule in the 3D open questions (catalogue position, else L-number). Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. It is a schematic: no
-textures, no heights beyond the class, no rotation of objects (byte 0 of the object word is unconfirmed),
+plates. Object numbers follow the rule in the 3D open questions (catalogue position, else L-number). Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. It is a schematic: the objects are textured but the ground is flat colour, no heights beyond the class, no rotation of objects (byte 0 of the object word is unconfirmed),
 and the real scene is not used. On the first mission its pipes, deployment plates and the squad's surroundings
 line up with the game's own screen. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures

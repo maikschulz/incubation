@@ -10,6 +10,8 @@ struct GPUMesh {
     let indexCount: Int
     let center: SIMD3<Float>
     let radius: Float
+    /// The world's pictures as one array texture (slice = index in `texture.dir`), if any were loaded.
+    let textures: MTLTexture?
 }
 
 /// An orbit camera around a target, in the renderer's left-handed, y-up world (z is forward at yaw 0).
@@ -69,6 +71,9 @@ final class SceneRenderer {
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
+    private let sampler: MTLSamplerState
+    /// Bound when a mesh has no textures, so the shader always has something to sample.
+    private let emptyTextures: MTLTexture
 
     init(device: MTLDevice, colorFormat: MTLPixelFormat) throws {
         guard let queue = device.makeCommandQueue() else { throw PaletteRenderer.Failure.setup("no command queue") }
@@ -85,13 +90,55 @@ final class SceneRenderer {
         guard let depthState = device.makeDepthStencilState(descriptor: depth) else {
             throw PaletteRenderer.Failure.setup("no depth state")
         }
+        let samplerDescriptor = MTLSamplerDescriptor()
+        samplerDescriptor.minFilter = .linear
+        samplerDescriptor.magFilter = .linear
+        samplerDescriptor.mipFilter = .linear
+        samplerDescriptor.maxAnisotropy = 4
+        samplerDescriptor.sAddressMode = .repeat
+        samplerDescriptor.tAddressMode = .repeat
+        guard let sampler = device.makeSamplerState(descriptor: samplerDescriptor),
+              let empty = Self.makeTextureArray(device: device, queue: queue, slices: [])
+        else { throw PaletteRenderer.Failure.setup("no sampler") }
+        self.sampler = sampler
+        self.emptyTextures = empty
         self.device = device
         self.queue = queue
         self.pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         self.depthState = depthState
     }
 
-    func upload(_ mesh: RenderMesh) throws -> GPUMesh {
+    /// Builds a mip-mapped RGBA array texture from decoded pictures (all must be the size of the first).
+    /// With no pictures it is a one-slice placeholder.
+    nonisolated static func makeTextureArray(device: MTLDevice, queue: MTLCommandQueue, slices: [DecodedTexture]) -> MTLTexture? {
+        let size = slices.first.map { ($0.width, $0.height) } ?? (1, 1)
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type2DArray
+        descriptor.pixelFormat = .rgba8Unorm
+        descriptor.width = size.0
+        descriptor.height = size.1
+        descriptor.arrayLength = max(slices.count, 1)
+        descriptor.mipmapLevelCount = Int(log2(Double(max(size.0, size.1)))) + 1
+        descriptor.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        let region = MTLRegionMake2D(0, 0, size.0, size.1)
+        if slices.isEmpty {
+            texture.replace(region: region, mipmapLevel: 0, slice: 0, withBytes: [UInt8](repeating: 128, count: 4), bytesPerRow: 4, bytesPerImage: 4)
+        }
+        for (index, slice) in slices.enumerated() where (slice.width, slice.height) == size {
+            let bytes = slice.rgba8()
+            texture.replace(region: region, mipmapLevel: 0, slice: index, withBytes: bytes, bytesPerRow: size.0 * 4, bytesPerImage: bytes.count)
+        }
+        if descriptor.mipmapLevelCount > 1, let commandBuffer = queue.makeCommandBuffer(), let blit = commandBuffer.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+            commandBuffer.commit()
+            commandBuffer.waitUntilCompleted()
+        }
+        return texture
+    }
+
+    func upload(_ mesh: RenderMesh, textures: [DecodedTexture] = []) throws -> GPUMesh {
         guard !mesh.vertices.isEmpty,
               let vertices = device.makeBuffer(bytes: mesh.vertices, length: MemoryLayout<MeshVertex>.stride * mesh.vertices.count),
               let indices = device.makeBuffer(bytes: mesh.indices, length: MemoryLayout<UInt32>.stride * mesh.indices.count)
@@ -99,7 +146,8 @@ final class SceneRenderer {
 
         let low = mesh.boundsMin, high = mesh.boundsMax
         return GPUMesh(vertices: vertices, indices: indices, indexCount: mesh.indices.count,
-                       center: (low + high) / 2, radius: max(simd_length(high - low) / 2, 1))
+                       center: (low + high) / 2, radius: max(simd_length(high - low) / 2, 1),
+                       textures: textures.isEmpty ? nil : Self.makeTextureArray(device: device, queue: queue, slices: textures))
     }
 
     func makeDepthTexture(width: Int, height: Int) -> MTLTexture? {
@@ -129,6 +177,8 @@ final class SceneRenderer {
         encoder.setCullMode(.none)
         encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
+        encoder.setFragmentTexture(mesh.textures ?? emptyTextures, index: 0)
+        encoder.setFragmentSamplerState(sampler, index: 0)
         encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0)
         encoder.endEncoding()
 
@@ -163,12 +213,16 @@ final class SceneRenderer {
         float3 position;
         float3 normal;
         float3 color;
+        float2 uv;
+        int texture;
     };
 
     struct VertexOut {
         float4 position [[position]];
         float3 normal;
         float3 color;
+        float2 uv;
+        int texture [[flat]];
     };
 
     vertex VertexOut scene_vertex(uint vertexID [[vertex_id]],
@@ -179,14 +233,27 @@ final class SceneRenderer {
         out.position = viewProjection * float4(v.position, 1.0);
         out.normal = v.normal;
         out.color = v.color;
+        out.uv = v.uv;
+        out.texture = v.texture;
         return out;
     }
 
-    // Flat colour with one directional light, lit from both sides because polygon winding is not known.
-    fragment float4 scene_fragment(VertexOut in [[stage_in]]) {
+    // A texture sample or the flat colour, with one directional light; lit from both sides because
+    // polygon winding is not known.
+    fragment float4 scene_fragment(VertexOut in [[stage_in]],
+                                   texture2d_array<float> pictures [[texture(0)]],
+                                   sampler pictureSampler [[sampler(0)]]) {
         float3 light = normalize(float3(-0.4, 0.8, -0.5));
         float shade = 0.4 + 0.6 * abs(dot(normalize(in.normal), light));
-        return float4(saturate(in.color * 1.7) * shade, 1.0);
+        float3 base = saturate(in.color * 1.7);
+        if (in.texture >= 0) { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
+        if (in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) {
+            float3 picture = pictures.sample(pictureSampler, in.uv, uint(in.texture)).rgb;
+            // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
+            // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
+            base = saturate(picture * saturate(in.color * 2.0) * 1.6);
+        }
+        return float4(base * shade, 1.0);
     }
     """
 }
@@ -198,6 +265,15 @@ enum SceneLoader {
         let objects: Int
         let polygons: Int
         let skipped: [String]
+        let textures: [DecodedTexture]
+    }
+
+    /// All pictures of a world in `texture.dir` order, so a polygon's material is an index into the list.
+    /// A picture that fails to decode becomes mid grey, to keep the indices aligned.
+    static func textures(worldSet: String, from data: GameData) -> [DecodedTexture] {
+        guard let library = try? data.loadTextureLibrary(worldSet: worldSet) else { return [] }
+        let grey = DecodedTexture(width: 256, height: 256, pixels: [UInt16](repeating: 0x8410, count: 256 * 256))
+        return library.entries.map { (try? library.texture(named: $0.name)) ?? grey }
     }
 
     /// "WorldSet/World_D00/Worlds/LEVEL04C.3DW" -> "D00"
@@ -222,18 +298,18 @@ enum SceneLoader {
             objects += 1
             polygons += prototype.polygons.count
         }
-        return Result(mesh: mesh, objects: objects, polygons: polygons, skipped: skipped)
+        return Result(mesh: mesh, objects: objects, polygons: polygons, skipped: skipped, textures: textures(worldSet: world, from: data))
     }
 }
 
 extension SceneLoader {
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
-    static func battlefield(_ mapPath: String, from data: GameData) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap) {
+    static func battlefield(_ mapPath: String, from data: GameData) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture]) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
         let catalogue = try? data.loadCatalogue(worldSet: map.worldSet)
         let built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue)
-        return (built.mesh, built.statistics, map)
+        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data))
     }
 }

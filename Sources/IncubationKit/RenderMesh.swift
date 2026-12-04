@@ -1,11 +1,25 @@
 import Foundation
 import simd
 
-/// One GPU vertex: position (y up), a unit normal and a flat colour.
+/// One GPU vertex: position (y up), a unit normal, a flat colour, and for textured polygons a texture
+/// coordinate (0...1 across the picture) and the picture's index in its world's texture list (-1: none).
+///
+/// The layout is shared with the Metal shader: 64 bytes, `float3` members on 16-byte boundaries.
 public struct MeshVertex: Sendable, Equatable {
     public var position: SIMD3<Float>
     public var normal: SIMD3<Float>
     public var color: SIMD3<Float>
+    public var uv: SIMD2<Float> = .zero
+    public var texture: Int32 = -1
+    private var padding: Int32 = 0
+
+    public init(position: SIMD3<Float>, normal: SIMD3<Float>, color: SIMD3<Float>, uv: SIMD2<Float> = .zero, texture: Int32 = -1) {
+        self.position = position
+        self.normal = normal
+        self.color = color
+        self.uv = uv
+        self.texture = texture
+    }
 }
 
 /// Triangles ready to upload: every polygon becomes a fan of triangles with its own flat colour and normal.
@@ -42,13 +56,21 @@ public struct RenderMesh: Sendable, Equatable {
 
             let color = polygon.color == 0 ? Self.texturedPlaceholder : Self.color(fromRGB565: polygon.color)
             let first = UInt32(vertices.count)
-            for point in points { vertices.append(MeshVertex(position: point, normal: normal, color: color)) }
+            // Textured polygons (colour word 0) name their picture in `material` and store texture
+            // coordinates as 15-bit fixed point: 32768 is the full width or height of the 256 x 256 picture.
+            let texture = polygon.material
+            for (corner, point) in points.enumerated() {
+                let uv = SIMD2(Float(polygon.textureCoordinates[corner].u), Float(polygon.textureCoordinates[corner].v)) / Self.textureUnit
+                vertices.append(MeshVertex(position: point, normal: normal, color: color, uv: uv, texture: texture))
+            }
             for i in 1..<(points.count - 1) { indices += [first, first + UInt32(i), first + UInt32(i + 1)] }
         }
     }
 
-    /// Polygons with colour word 0 are textured (their look comes from the texture, which is not decoded
-    /// yet). They are drawn in this grey so their shape shows.
+    /// Texture coordinates are stored in 1/32768ths of the picture.
+    public static let textureUnit: Float = 32768
+
+    /// The grey a textured polygon is drawn in when no textures are available.
     public static let texturedPlaceholder = SIMD3<Float>(repeating: 0.5)
 
     /// Appends one flat quad (y up). The corners go counter-clockwise seen from the side the normal points to.

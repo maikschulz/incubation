@@ -180,7 +180,7 @@ enum Snapshot {
         let prototype = try data.loadObjectLibrary(worldSet: world).prototype(named: name)
         var mesh = RenderMesh()
         mesh.append(prototype)
-        try render(mesh, to: output, label: "\(name): \(prototype.vertices.count) vertices, \(prototype.polygons.count) polygons")
+        try render(mesh, textures: SceneLoader.textures(worldSet: world, from: data), to: output, label: "\(name): \(prototype.vertices.count) vertices, \(prototype.polygons.count) polygons")
     }
 
     /// One texture (`WorldSet/World_D00/Textures/al040000`) or, for the folder itself
@@ -219,10 +219,10 @@ enum Snapshot {
     }
 
     @MainActor
-    private static func render(_ mesh: RenderMesh, to output: String, label: String) throws {
+    private static func render(_ mesh: RenderMesh, textures: [DecodedTexture], to output: String, label: String) throws {
         let renderer = try PaletteRenderer()
         let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
-        let gpuMesh = try scene.upload(mesh)
+        let gpuMesh = try scene.upload(mesh, textures: textures)
         var camera = OrbitCamera.framing(gpuMesh)
         // INCUBATION_VIEW="yaw,pitch" (radians) overrides the default three-quarter view, for inspection.
         if let view = ProcessInfo.processInfo.environment["INCUBATION_VIEW"]?.split(separator: ",").compactMap({ Float($0) }), view.count == 2 {
@@ -238,14 +238,14 @@ enum Snapshot {
     static func writeBattlefield(map path: String, to output: String, data: GameData) throws {
         let built = try SceneLoader.battlefield(path, from: data)
         let stats = built.statistics
-        try render(built.mesh, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars")
+        try render(built.mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars")
     }
 
     /// Renders a 3D scene from a fixed three-quarter view.
     @MainActor
     static func writeScene(at path: String, to output: String, data: GameData) throws {
         let loaded = try SceneLoader.load(path, from: data)
-        try render(loaded.mesh, to: output, label: "\(path): \(loaded.objects) objects, \(loaded.polygons) polygons, \(loaded.skipped.count) skipped")
+        try render(loaded.mesh, textures: loaded.textures, to: output, label: "\(path): \(loaded.objects) objects, \(loaded.polygons) polygons, \(loaded.skipped.count) skipped")
     }
 
     static func writePNG(bgra: [UInt8], width: Int, height: Int, to url: URL) throws {

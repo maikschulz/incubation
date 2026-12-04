@@ -179,6 +179,22 @@ private let square: [SIMD3<Int>] = [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), 
         #expect(RenderMesh.texturedPlaceholder != SIMD3<Float>(repeating: 0), "never black")
     }
 
+    @Test func carriesTheTextureIndexAndScalesCoordinatesToUnits() {
+        let polygon = Polygon(planeID: 1, planeDistance: 0, kind: 16, color: 0x7BEF, material: 17, vertexIndices: [0, 1, 2],
+                              textureCoordinates: [TextureCoordinate(u: 0, v: 0), TextureCoordinate(u: 16384, v: 32768), TextureCoordinate(u: 32766, v: 8192)])
+        var mesh = RenderMesh()
+        mesh.append(Prototype(name: "T", radius: 1, boundsMin: .zero, boundsMax: .zero,
+                              vertices: [SIMD3(0, 0, 0), SIMD3(10, 0, 0), SIMD3(0, 0, 10)], polygons: [polygon]))
+        #expect(mesh.vertices.map(\.texture) == [17, 17, 17], "tinted polygons are textured too")
+        #expect(mesh.vertices.map(\.uv) == [SIMD2(0, 0), SIMD2(0.5, 1), SIMD2(32766 / 32768, 0.25)])
+    }
+
+    @Test func vertexLayoutMatchesTheShader() {
+        #expect(MemoryLayout<MeshVertex>.stride == 64)
+        #expect(MemoryLayout<MeshVertex>.offset(of: \.uv) == 48)
+        #expect(MemoryLayout<MeshVertex>.offset(of: \.texture) == 56)
+    }
+
     @Test func convertsRGB565ToUnitColours() {
         #expect(RenderMesh.color(fromRGB565: 0xFFFF) == SIMD3(1, 1, 1))
         #expect(RenderMesh.color(fromRGB565: 0x0000) == SIMD3(0, 0, 0))
@@ -212,6 +228,24 @@ struct OriginalObjectTests {
         #expect(total == 19_449)
         #expect(Double(parsed) / Double(total) > 0.98, "\(parsed) of \(total)")
         #expect(Double(withPolygons) / Double(total) > 0.9, "\(withPolygons) of \(total)")
+    }
+
+    @Test func everyPolygonNamesAPictureOfItsWorld() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var polygons = 0
+        for world in worlds {
+            let pictures = try data.loadTextureLibrary(worldSet: world).entries.count
+            let library = try data.loadObjectLibrary(worldSet: world)
+            for name in library.names {
+                guard let prototype = try? library.prototype(named: name) else { continue }
+                for polygon in prototype.polygons {
+                    polygons += 1
+                    #expect(polygon.material >= 0 && Int(polygon.material) < pictures, "\(world) \(name): material \(polygon.material) of \(pictures)")
+                    #expect(polygon.textureCoordinates.allSatisfy { $0.u < 32768 && $0.v < 32768 }, "\(world) \(name)")
+                }
+            }
+        }
+        #expect(polygons > 100_000)
     }
 
     @Test func everyScenePlacesObjectsItsWorldCanSupply() throws {

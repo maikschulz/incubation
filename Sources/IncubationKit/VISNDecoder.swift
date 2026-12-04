@@ -28,6 +28,12 @@ public struct DecodedTexture: Sendable, Equatable {
     public let height: Int
     public let pixels: [UInt16]
 
+    public init(width: Int, height: Int, pixels: [UInt16]) {
+        self.width = width
+        self.height = height
+        self.pixels = pixels
+    }
+
     /// 8-bit RGBA bytes with full opacity, expanding each channel to the full 0...255 range.
     public func rgba8() -> [UInt8] {
         var bytes = [UInt8]()

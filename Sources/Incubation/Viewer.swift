@@ -156,12 +156,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
                 let mesh: GPUMesh
                 if section == .battlefields {
                     let built = try SceneLoader.battlefield(path, from: data)
-                    mesh = try sceneRenderer.upload(built.mesh)
+                    mesh = try sceneRenderer.upload(built.mesh, textures: built.textures)
                     let stats = built.statistics
                     detail = "\(built.map.width)×\(built.map.height) battlefield, scenery \(stats.sceneryPlaced) placed / \(stats.sceneryMissing + stats.sceneryTooLarge) as markers"
                 } else {
                     let loaded = try SceneLoader.load(path, from: data)
-                    mesh = try sceneRenderer.upload(loaded.mesh)
+                    mesh = try sceneRenderer.upload(loaded.mesh, textures: loaded.textures)
                     detail = "\(loaded.objects) objects, \(loaded.polygons) polygons" + (loaded.skipped.isEmpty ? "" : ", \(loaded.skipped.count) skipped")
                 }
                 sceneMesh = mesh

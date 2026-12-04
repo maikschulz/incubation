@@ -30,11 +30,14 @@ public struct Polygon: Sendable, Equatable {
     public let planeDistance: Int
     /// The record's type word: 16 for most polygons, also 8, 20, 28, 32. *Meaning unknown.*
     public let kind: Int
-    /// A 16-bit RGB565 colour. Almost always a grey (a brightness), so the hue probably comes from the
-    /// texture; untextured it is a reasonable flat shade.
+    /// A 16-bit RGB565 colour: 0 or a tint. Mid grey (0x7BEF, about 0.5) is the usual value for level
+    /// geometry, so it works as a tint that is neutral at 0.5 (the renderer multiplies the picture by
+    /// `2 * colour`); 0 stands for "no tint". Used on its own it is a reasonable flat shade.
     public let color: UInt16
-    /// The last 4 bytes of the record. Constant across an object in 96% of cases, so probably a
-    /// texture or material index. *Not yet confirmed.*
+    /// The last 4 bytes of the record: the **index of the polygon's picture** in the world's
+    /// `Textures/texture.dir` (0-based). Its maximum over a world stays below the picture count
+    /// (A00: 59 of 61, D00: 36 of 37), and rendering the level and object polygons with it gives the
+    /// right art (skylines on the sky box, machinery panels on the crates).
     public let material: Int32
     /// Indices into `Prototype.vertices`, in drawing order.
     public let vertexIndices: [Int]
@@ -65,8 +68,8 @@ public struct Prototype: Sendable, Equatable {
 ///     0x54  vertices: count * (s32 x, y, z)
 ///     then  u16 k, k planes of (s16 x, y, z) unit normals in 2.14 fixed point, u16 polygon count
 ///     then  polygon records, 18 + 6n bytes each:
-///             u16 type, s16 plane, s32 distance, u16 record length, u16 colour (RGB565), u16 n,
-///             n * u16 vertex index, n * (u16 u, u16 v), s32 material
+///             u16 type, s16 plane, s32 distance, u16 record length, u16 colour (RGB565 tint), u16 n,
+///             n * u16 vertex index, n * (u16 u, u16 v), s32 material (texture index)
 ///     last  38 bytes: a BSP tree
 ///
 /// Large objects (terrain chunks) interleave BSP nodes with the polygon lists, so polygons are located by
