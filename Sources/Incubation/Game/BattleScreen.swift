@@ -124,6 +124,9 @@ final class BattleScreen {
     /// The overview map (button 20, key 1): the viewport goes black and the whole map is shown from above in a small picture, with the soldiers as red dots and the aliens as green markers.
     private func toggleOverview() { overview.toggle() }
     private(set) var overview = false
+    /// Set when the battle is over (`0x47c2c0`, state 1): the picture goes black, the interface is in mode 3 and the verdict ("Mission completed" or "Mission failed") waits for a click.
+    var verdict: Bool?
+    var onVerdictClick: (() -> Void)?
 
     private func toggleMagnifier() {
         if let saved = beforeMagnifier { camera.distance = saved; beforeMagnifier = nil } else { beforeMagnifier = camera.distance; camera.distance *= 0.4 }
@@ -149,6 +152,7 @@ final class BattleScreen {
 
     /// A click at screen coordinates: a button, or a cell of the battlefield.
     func click(x: Int, y: Int, now: Double) {
+        if verdict != nil { onVerdictClick?(); return }
         if let button = buttons.first(where: { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height }) {
             lit = button.name; litUntil = now + 0.15
             button.action(self)
@@ -420,6 +424,7 @@ final class BattleScreen {
 
     func draw(on canvas: Canvas, now: Double) {
         let v = Self.viewport
+        if let won = verdict { drawVerdict(won: won, on: canvas); return }
         if overview {
             canvas.fill(x: v.x, y: v.y, width: v.width, height: v.height, RGBA8(r: 0, g: 0, b: 0))
             drawOverview(on: canvas)
@@ -444,6 +449,23 @@ final class BattleScreen {
         drawPanel(on: canvas)
         drawCompass(on: canvas)
         drawTitleBar(on: canvas)
+    }
+
+    /// The screen after the last move (`0x47c2c0`): the picture is black, the frame stays with the interface in mode 3 (the bar of cells at the bottom with one lit, no buttons or panel), and two
+    /// lines in the middle: text 25 "Mission completed" or 26 "Mission failed" of the mode-0 table (`Txtmod_g`) in the small font, white on grey (RGB565 0xffff on 0x6b4d) at (320, 200; drawn 11 higher here, as for the window titles), then text
+    /// 125 of the mode-3 table (`Txtmod_h`) "(Press left mouse button to continue)" in the second font, grey on dark (0x9cd3 on 0x31a6) at (320, 220). The game waits for the click.
+    private func drawVerdict(won: Bool, on canvas: Canvas) {
+        // The picture's place shows the plate's own window (nearly black, a faint stone texture), as in the screenshot of the real game.
+        if let frame = assets.image("Graphics/GUI/plate_5.bmp") { canvas.draw(frame) } else { canvas.clear() }
+        drawMode3(alert: nil, on: canvas)
+        if let small = assets.font(0) {
+            canvas.draw(text: assets.textModule("g")[won ? 25 : 26] ?? "", font: small, x: 320, y: 189, align: .center,
+                        style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 107, g: 105, b: 107)))
+        }
+        if let heading = assets.font(1) {
+            canvas.draw(text: assets.textModule("h")[125] ?? "", font: heading, x: 320, y: 209, align: .center,
+                        style: TextStyle(main: RGBA8(r: 156, g: 154, b: 156), edge: RGBA8(r: 49, g: 53, b: 49)))
+        }
     }
 
     private func drawFrame(_ frame: IndexedImage, on canvas: Canvas) {

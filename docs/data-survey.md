@@ -985,6 +985,14 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **Heat colours** (`0x474220`): the ramp has 30 * heat / limit columns (30 at most) from x = 247, column c in RGB (255, 8c, 0), so red at the left and yellow at the right; the other colour (0, 8c, 255) is for a limit
   the unit has doubled. Heights rise by one every 5, 5, 4, 3, 2, 1, 1... columns to 16. The ammunition shown is current / what he carries (doubled by an ammunition pack).
 
+### The end of a battle (the executable, a screenshot)
+
+* `0x47c2c0` is the screen shown after the last move (state 1 of `[0x5229d4]`, jump table `0x47d064`). It sets interface mode 0 and takes text 25 "Mission completed", or 26 "Mission failed" when player 0's
+  result (`0x43b930(0)`) is 5, from the mode-0 text table (`Txtmod_g`); a game type other than 1 (`0x43b740`; 2 is the mail game) shows text 22 "End of game" instead. It draws it in `font_0` at (320, 200),
+  white with the shadow 0x6b4d, then sets mode 3 and draws text 125 of the mode-3 table (`Txtmod_h`) "(Press left mouse button to continue)" in `font_1` at (320, 220), 0x9cd3 on 0x31a6. The picture is the plate's
+  own dark window (a faint stone texture), the frame stays, the bar at the bottom has its first cell lit, and the game waits for a click (no timer) before the report. Drawn 11 pixels higher than the stored y, as the
+  window titles are. *Not found:* any sound or music change at this point (the game stops the battle music here), and whether "Give up" takes the same screen (it goes straight to the report here).
+
 ### The opening screens (the executable)
 
 * The first screen is the Glide driver's **3dfx splash** (the game's `ENG3DFX.DLL` imports `grSplash`; Glide loads `3DfxSpl.dll`, `3DfxSpl2.dll` or `3DfxSpl3.dll` for the card). Their resources: `ANIM` (978,550 bytes: "3Dfx Splash

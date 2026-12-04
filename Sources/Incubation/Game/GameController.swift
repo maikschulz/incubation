@@ -208,9 +208,15 @@ final class GameFlow {
                 let report = screen.session.state.report
                 if outcome == .won, !ownSoldiers(mission) { ensureRoster(mission); roster?.finish(report) }
                 else if outcome == .won { roster?.points += report.equipmentGained }
-                sounds.playMusic(program: Self.reportProgram)
-                phase = .end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission,
-                             report: ReportData(report: report, record: roster?.record ?? CampaignRecord(), points: roster?.points ?? 0))
+                // The battle ends on a black picture with the verdict, which waits for a click (`0x47c2c0`); then comes the report.
+                screen.verdict = outcome == .won
+                screen.onVerdictClick = { [weak self, weak screen] in
+                    guard let self, let screen else { return }
+                    self.sounds.playMusic(program: Self.reportProgram)
+                    self.phase = .end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission,
+                                      report: ReportData(report: report, record: self.roster?.record ?? CampaignRecord(), points: self.roster?.points ?? 0))
+                    self.dirty = true
+                }
                 dirty = true
             }
         case .splash(let kind, let started):
