@@ -281,22 +281,25 @@ public enum Battlefield {
 
     // MARK: Doors
 
+    /// The cells of a map that hold a door, with the object that stands there.
+    public static func doorCells(map: LevelMap, objects: ObjectLibrary?, catalogue: WorldCatalogue?) -> [(index: Int, prototype: Prototype)] {
+        guard let objects else { return [] }
+        return map.cells.indices.compactMap { index in
+            let number = map.cells[index].objectNumber
+            guard number != 0, let name = resolveObjectName(number: number, worldSet: map.worldSet, catalogue: catalogue, objects: objects),
+                  let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil else { return nil }
+            return (index, prototype)
+        }
+    }
+
     /// The doors of a map, each closed while its cell is still blocked terrain in `state` and open (its leaves retracted below the
     /// floor, as stored) once a script has cleared it. Placed exactly as `mesh` places them.
-    public static func doors(map: LevelMap, state: GameState, objects: ObjectLibrary?, catalogue: WorldCatalogue?, groundHeights: [Float?]? = nil) -> RenderMesh {
+    public static func doors(_ doors: [(index: Int, prototype: Prototype)], map: LevelMap, state: GameState, groundHeights: [Float?]? = nil) -> RenderMesh {
         var mesh = RenderMesh()
-        guard let objects else { return mesh }
-        let tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
-        func isWall(_ i: Int, _ j: Int) -> Bool { false }
-        for y in 0..<map.height {
-            for x in 0..<map.width {
-                let index = y * map.width + x, cell = map.cells[index]
-                guard cell.objectNumber != 0,
-                      let name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects),
-                      let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil else { continue }
-                let open = state.terrain[index] != 2
-                placeScenery(open ? prototype : prototype.closed(), cellX: x, cellY: y, in: map, ground: groundHeights?[index] ?? tops[index], mesh: &mesh)
-            }
+        for (index, prototype) in doors {
+            let open = state.terrain[index] != 2
+            let ground = groundHeights?[index] ?? topHeight(ofTerrainClass: Int(map.cells[index].terrainClass))
+            placeScenery(open ? prototype : prototype.closed(), cellX: index % map.width, cellY: index / map.width, in: map, ground: ground, mesh: &mesh)
         }
         return mesh
     }

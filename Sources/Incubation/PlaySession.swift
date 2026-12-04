@@ -15,8 +15,8 @@ final class PlaySession {
     private(set) var message = ""
     private let objects: ObjectLibrary?
     private let map: LevelMap
-    private let catalogue_: WorldCatalogue?
     private let groundHeights: [Float?]?
+    private let doorCells: [(index: Int, prototype: Prototype)]
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue
     private var stage: FigureStage?
@@ -30,8 +30,8 @@ final class PlaySession {
         self.objects = objects
         self.state = state
         self.map = built.map
-        self.catalogue_ = built.catalogue
         self.groundHeights = built.groundHeights
+        self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue)
         let catalogue = try data.loadCharacterCatalogue()
         self.catalogue = catalogue
 
@@ -39,7 +39,7 @@ final class PlaySession {
         // texture array holds every picture the battlefield and the figures use.
         var pooled = built.mesh
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
-        pooled.append(Battlefield.doors(map: built.map, state: state, objects: objects, catalogue: built.catalogue, groundHeights: built.groundHeights))
+        pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
@@ -88,7 +88,7 @@ final class PlaySession {
         }
         // While figures are still walking, the plates would describe a place they have not reached.
         var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn, hiddenUnits: hidden, groundHeights: groundHeights)
-        mesh.append(Battlefield.doors(map: map, state: state, objects: objects, catalogue: catalogue_, groundHeights: groundHeights))
+        mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())
     }
