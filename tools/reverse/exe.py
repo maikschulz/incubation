@@ -127,3 +127,16 @@ if __name__ == "__main__" and sys.argv[1] == "callee":
     for name in sys.argv[2:]:
         s = string_va(name)
         print(name, sorted({hex(callee_before(u) or 0) for u in uses_of(s)}))
+
+def callers_of(target):
+    """Addresses of the `call rel32` instructions that call `target` (a byte scan: it can hit data that looks like a call)."""
+    out = []
+    for i in range(len(TEXT) - 5):
+        if TEXT[i] == 0xe8 and TEXT_VA + i + 5 + struct.unpack("<i", TEXT[i + 1:i + 5])[0] == target:
+            out.append(TEXT_VA + i)
+    return out
+
+if __name__ == "__main__" and sys.argv[1] == "callers":
+    for arg in sys.argv[2:]:
+        target = int(arg, 16)
+        print(hex(target), [(hex(c), hex(function_start(c) or 0)) for c in callers_of(target)])

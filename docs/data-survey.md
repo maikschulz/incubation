@@ -757,3 +757,30 @@ points, +0xd terrain class).
   orders), the object word as the number only (it is the height), eye height 0.9 of the unit's (unknown), aim at 0.6 only (it is
   0.4 and 0.6), `Platform`'s direction numbers (confirmed from the code). Not checked: how a cell number becomes an object (the
   executable parses the world's `OBJ` lines, so the catalogue order is probably right), turns of objects, the AI's hunting rules.
+
+## Cut-scenes (`Video/<name>/`, `Sequence.swift`, `SequencePlayer.swift`)
+
+The twelve folders (`Seq_1`, `Seq_3`-`Seq_5`, `Dialog_02`, `_03`, `_07`, `_09`, `_14`, `_15`, `_16`, `Extro`) are all the same kind of thing:
+a *shot* is a `Model_<n>.cho` (a whole stage: every actor, prop and set piece is a part, plus the nodes `Cam1`, sometimes
+`camera_target`, and `dumb`) with an `Animation_<n>.cha` that moves the nodes and carries "Focus N" events. The folder's own
+`Objects/Prototyp.*` and `Textures/Texture.*` (the same formats as a world's; the folder may be spelt `OBJECTS` / `TEXTURES`)
+hold the meshes and pictures of every shot. The characters inside are the game's own `P0_...` skeleton models, so a shot is
+posed exactly as a battle figure is.
+
+* **Camera.** The eye is `Cam1` (translation, 16 vertex units to a skeleton unit, through the same skeleton-to-renderer mapping as the
+  figures) and it looks along that node's local y axis. Checked on `Seq_1` shot 2, where the `camera_target` node lies on that axis
+  (the elevation of the camera-to-target line, 0.2, equals the axis' and the distance is ~7500 skeleton units). The picture is
+  kept upright; no roll is applied, which is a simplification (the node's other axes are not consistent between shots).
+* **Lens.** "Focus 24 / 28 / 35 / 43 / 50" is read as a focal length on a 36 x 24 mm gate: vertical field of view 2·atan(12/N). The pictures
+  look right with it; it is not confirmed in the executable.
+* **Timing.** Durations are animation frames (60-480 per shot); 25 frames a second is a guess from the lengths. The space shot of
+  `Seq_1` starts out black (its first frames are a fade or the camera inside the ship).
+* **Which files make a shot.** The executable opens `Model_<seq>_%d.cho` / `Animation_<seq>_%d.cha` (unpadded numbers). Seq_4 and Seq_5
+  count from 0 and skip numbers (Seq_5 uses 0, 1, 2, 3, 7, 9, 10); `Dialog_09` is one model through 18 animations (`Model_D09` +
+  `Animation_D09_%d`); `Dialog_16` has stray zero-padded models the executable never names; `Animaton_3_6` and `Animmation_3_18` are
+  misspelt duplicates. `loadCutScene` encodes these rules.
+* **Not found.** What starts which sequence. The mission scripts have an empty `Dialog_0` handler (called for `_A_Calltype` 100) and no
+  sequence command, the GUI scripts mention only a `GameIntro` window, and the loading code lives in the executable's campaign layer
+  (`aSeqPlayer.cpp`, `aStartSeqPlayer`, `aSetSeqPlayerVideoPart`). The game therefore plays `Seq_1` when a campaign starts and `Extro` after
+  the last mission; the others can be played with `--game-script "sequence Seq_4"`. The sound track of the scenes (`extro.wav`, speech)
+  is not in the data folder under that name; the unit voices in `Waves/Speech/<1-9,A>/` are not cut-scene speech.

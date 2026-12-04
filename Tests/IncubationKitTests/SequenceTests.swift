@@ -1,0 +1,59 @@
+import Foundation
+import Testing
+import simd
+@testable import IncubationKit
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct CutSceneTests {
+    let data = try! GameData(root: GameData.defaultRoot)
+
+    @Test func theIntroHasItsFifteenShotsInOrder() throws {
+        let scene = try data.loadCutScene("Seq_1")
+        #expect(scene.shots.count == 15)
+        #expect(scene.totalFrames > 1000)
+        #expect(scene.shots.allSatisfy { $0.duration > 0 })
+    }
+
+    @Test func foldersFollowTheExecutablesFileNames() throws {
+        // Dialog_09 is one model through 18 animations; Dialog_16 has stray zero-padded models the executable never opens.
+        #expect(try data.loadCutScene("Dialog_09").shots.count == 18)
+        #expect(try data.loadCutScene("Dialog_16").shots.count == 21)
+        #expect(try data.loadCutScene("Dialog_02").shots.count == 1)
+        #expect(try data.loadCutScene("Seq_4").shots.count == 4)
+        #expect(try data.loadCutScene("Seq_5").shots.count == 7)
+        #expect(try data.loadCutScene("Seq_3").shots.count == 34)
+    }
+
+    @Test func everyFolderLoadsAndEveryShotHasACamera() throws {
+        for name in ["Seq_1", "Seq_3", "Seq_4", "Seq_5", "Dialog_02", "Dialog_03", "Dialog_07", "Dialog_09", "Dialog_14", "Dialog_15", "Dialog_16", "Extro"] {
+            let scene = try data.loadCutScene(name)
+            #expect(!scene.shots.isEmpty, "\(name)")
+            for shot in scene.shots {
+                let camera = try #require(shot.camera(at: 0), "\(name) shot \(shot.index + 1)")
+                #expect(camera.fieldOfView > 0.05 && camera.fieldOfView < 2.5, "\(name) shot \(shot.index + 1)")
+                #expect(simd_length(camera.target - camera.eye) > 0)
+            }
+        }
+    }
+
+    @Test func aShotCameraLooksAlongItsOwnAxisTowardTheTargetNode() throws {
+        // Seq_1 shot 2 carries a `camera_target` node on the camera's axis: the heading must point at it.
+        let shot = try data.loadCutScene("Seq_1").shots[1]
+        let camera = try #require(shot.camera(at: 0))
+        let globals = shot.model.globalTransforms(animation: shot.animation, frame: 0)
+        let node = try #require(shot.model.nodeIndex(named: "camera_target"))
+        let p = CharacterModel.engineToRenderer * CharacterModel.skeletonToEngine * SIMD4(globals[node].columns.3.x * 16, globals[node].columns.3.y * 16, globals[node].columns.3.z * 16, 1)
+        let toTarget = simd_normalize(SIMD3(p.x, p.y, p.z) - camera.eye)
+        let heading = simd_normalize(camera.target - camera.eye)
+        #expect(simd_dot(toTarget, heading) > 0.99)
+    }
+
+    @Test func theStageMeshIsNotEmptyAndMovesWithTheAnimation() throws {
+        let scene = try data.loadCutScene("Seq_4")
+        let shot = scene.shots[0]
+        let first = shot.mesh(objects: scene.objects, frame: 0)
+        let later = shot.mesh(objects: scene.objects, frame: shot.duration / 2)
+        #expect(!first.vertices.isEmpty)
+        #expect(first.vertices.count == later.vertices.count)
+    }
+}

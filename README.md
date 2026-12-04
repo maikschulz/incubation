@@ -19,7 +19,7 @@ The game lives in `~/Games/incubation-original/app`. See [docs/data-survey.md](d
 Needs a Swift 6 toolchain on Apple Silicon (the Command Line Tools are enough; Xcode is not required).
 
     swift build
-    swift run incubation              # asset viewer window
+    swift run incubation              # the game: title, menu, briefing, battle, report (`--viewer` for the asset viewer)
     scripts/test                      # swift test, retrying a known toolchain flake (see the script)
 
 The game folder is `--data <path>`, else `$INCUBATION_DATA`, else `~/Games/incubation-original/app`.
@@ -34,6 +34,8 @@ Headless checks (no window needed):
     swift run incubation --play Missions/_C_100.lev /tmp/play.png                          # a scripted game session: deploy, start, step; also checks picking
     swift run incubation --character P0_001 P0_M0_001 6 /tmp/c.png                          # a posed character (model, animation or -, frame)
     swift run incubation --snapshot WorldSet/World_A00/Textures /tmp/sheet.png      # all textures of a world (or .../Textures/<name>)
+    swift run incubation --screen briefing:_C_100 /tmp/b.png           # a game screen: title, menu, briefing:<m>, loading, prepare, end, battle:<m>, seq:<folder>:<shot>:<frame>
+    swift run incubation --game-script "key x;click 320,150;tick 3;shot /tmp/s.png;quit"   # the game's flow without a window; also `sequence Seq_4 5`
     swift run incubation --check-audio                                   # decode every shipped WAV/Ogg file
 
 ## Layout

@@ -46,6 +46,14 @@ final class GameFlow {
         case prepare(mission: String)
         case battle(BattleScreen, mission: String)
         case end(won: Bool, mission: String, next: String?)
+        /// A cut-scene, started at `started` seconds on the media clock; `after` says where it leads.
+        case sequence(SequencePlayer, started: Double, after: AfterSequence)
+    }
+
+    /// Where a cut-scene leads when it ends or is skipped.
+    enum AfterSequence {
+        case briefing(mission: String)
+        case menu
     }
 
     /// Called with each new picture and when the player quits.
@@ -90,6 +98,13 @@ final class GameFlow {
         case "tick":
             for _ in 0..<(parts.dropFirst().first.flatMap(Int.init) ?? 1) { tick() }
         case "quit": onQuit?()
+        case "sequence":
+            // sequence <folder> [seconds into it]: start a cut-scene, optionally jumping ahead (for pictures of later shots).
+            let words = (parts.count > 1 ? parts[1] : "Seq_1").split(separator: " ").map(String.init)
+            startSequence(words[0], then: .menu)
+            if words.count > 1, let skip = Double(words[1]), case .sequence(let player, _, let after) = phase {
+                phase = .sequence(player, started: CACurrentMediaTime() - skip, after: after)
+            }
         default: break
         }
     }
@@ -110,6 +125,8 @@ final class GameFlow {
                 phase = .end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission)
                 dirty = true
             }
+        case .sequence(let player, let started, let after):
+            if now - started >= player.duration { finishSequence(after) } else { dirty = true }
         default: break
         }
         guard dirty else { return }
@@ -131,7 +148,26 @@ final class GameFlow {
         case .prepare(let mission): painter.prepare(on: canvas, mission: mission)
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
         case .end(let won, _, _): painter.missionEnd(on: canvas, won: won)
+        case .sequence(let player, let started, _):
+            if let bytes = player.render(at: now - started, width: Canvas.width, height: Canvas.height) {
+                canvas.draw(bgra: bytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
+            }
         }
+    }
+
+    /// Plays a cut-scene from `Video/<name>`, or carries straight on when it cannot be loaded.
+    func startSequence(_ name: String, then after: AfterSequence) {
+        guard let scene = try? data.loadCutScene(name) else { finishSequence(after); return }
+        phase = .sequence(SequencePlayer(scene: scene, renderer: renderer), started: CACurrentMediaTime(), after: after)
+        dirty = true
+    }
+
+    private func finishSequence(_ after: AfterSequence) {
+        switch after {
+        case .briefing(let mission): startBriefing(mission)
+        case .menu: sounds.playMusic(program: [2]); phase = .menu
+        }
+        dirty = true
     }
 
     private func loadBattle(_ mission: String) {
@@ -174,7 +210,7 @@ final class GameFlow {
             guard let id = buttonID(screen: "MainMenu", script: "a", x: x, y: y) else { return }
             sounds.play("click_2")
             switch id {
-            case 0: notice = ""; startBriefing("_C_100")
+            case 0: notice = ""; startSequence("Seq_1", then: .briefing(mission: "_C_100"))
             case 5: onQuit?()
             default: notice = "Not available in this version."
             }
@@ -197,9 +233,10 @@ final class GameFlow {
             switch id {
             case 0: sounds.playMusic(program: [2]); phase = .menu
             default:
-                if won, let next { startBriefing(next) } else if won { sounds.playMusic(program: [2]); phase = .menu } else { startBriefing(mission) }
+                if won, let next { startBriefing(next) } else if won { startSequence("Extro", then: .menu) } else { startBriefing(mission) }
             }
         case .loading: break
+        case .sequence(_, _, let after): finishSequence(after)
         }
     }
 
@@ -212,7 +249,7 @@ final class GameFlow {
         dirty = true
         switch phase {
         case .title: phase = .menu
-        case .prepare: click(x: 0, y: 0)
+        case .prepare, .sequence: click(x: 0, y: 0)
         case .battle(let screen, _):
             if code == 53 { sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
         default: break

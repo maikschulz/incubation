@@ -26,6 +26,18 @@ enum GameShots {
             for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
             screen.session.confirm()
             screen.draw(on: canvas, now: 0)
+        case "seq":
+            // seq:<folder>:<shot>:<frame>, e.g. seq:Seq_1:1:0
+            let parts = name.split(separator: ":").map(String.init)
+            let scene = try data.loadCutScene(parts.count > 1 ? parts[1] : "Seq_1")
+            let shotNumber = parts.count > 2 ? Int(parts[2]) ?? 1 : 1
+            let frame = parts.count > 3 ? Float(parts[3]) ?? 0 : 0
+            let renderer = try PaletteRenderer()
+            let player = SequencePlayer(scene: scene, renderer: try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat))
+            guard scene.shots.indices.contains(shotNumber - 1),
+                  let bytes = player.render(shot: scene.shots[shotNumber - 1], frame: frame, width: Canvas.width, height: Canvas.height)
+            else { throw UsageError(description: "nothing to draw in \(name)") }
+            canvas.draw(bgra: bytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
         default: throw UsageError(description: "unknown screen \(name): title, menu, briefing:<mission>[:short|tips], battle:<mission>")
         }
         try Snapshot.writePNG(bgra: canvas.pixels, width: Canvas.width, height: Canvas.height, to: URL(fileURLWithPath: output))

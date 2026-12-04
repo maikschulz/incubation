@@ -20,7 +20,27 @@ struct OrbitCamera {
     var pitch: Float = 0.7
     var distance: Float = 1000
     var target = SIMD3<Float>(repeating: 0)
-    let fieldOfView: Float = 0.8
+    var fieldOfView: Float = 0.8
+    /// A camera placed by hand (a cut-scene's), overriding the orbit: where it stands and what it looks at.
+    var fixed: (eye: SIMD3<Float>, target: SIMD3<Float>)?
+    /// Clipping distances for a fixed camera, fitted to the scene it sees (see `fitClipping`).
+    var clip: (near: Float, far: Float)?
+
+    /// A cut-scene shot's camera.
+    init(shot: ShotCamera) {
+        fixed = (shot.eye, shot.target)
+        fieldOfView = shot.fieldOfView
+        target = shot.target
+        distance = max(simd_length(shot.target - shot.eye), 1)
+    }
+
+    init() {}
+
+    /// Puts the far plane just beyond the scene's far side and the near plane a ten-thousandth of that away.
+    mutating func fitClipping(center: SIMD3<Float>, radius: Float) {
+        let far = simd_length(center - eye) + radius * 1.05
+        clip = (max(far / 20000, 0.5), far)
+    }
 
     /// Frames a mesh: target its centre and back off until its bounding sphere fits.
     static func framing(_ mesh: GPUMesh) -> OrbitCamera {
@@ -42,20 +62,21 @@ struct OrbitCamera {
     }
 
     var eye: SIMD3<Float> {
-        target + distance * SIMD3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
+        if let fixed { return fixed.eye }
+        return target + distance * SIMD3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
     }
 
     func viewProjection(aspect: Float, sceneRadius: Float) -> float4x4 {
         let forward = simd_normalize(target - eye)
-        let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), forward))
+        let right = simd_normalize(simd_cross(abs(forward.y) > 0.999 ? SIMD3(0, 0, 1) : SIMD3(0, 1, 0), forward))
         let up = simd_cross(forward, right)
         let position = eye
         let view = float4x4(columns: (
             SIMD4(right.x, up.x, forward.x, 0), SIMD4(right.y, up.y, forward.y, 0), SIMD4(right.z, up.z, forward.z, 0),
             SIMD4(-simd_dot(right, position), -simd_dot(up, position), -simd_dot(forward, position), 1)))
 
-        let near = max(distance - sceneRadius * 1.5, sceneRadius * 0.01)
-        let far = distance + sceneRadius * 1.5
+        let near = clip?.near ?? max(distance - sceneRadius * 1.5, sceneRadius * 0.01)
+        let far = clip?.far ?? distance + sceneRadius * 1.5
         let f = 1 / tan(fieldOfView / 2)
         let projection = float4x4(columns: (
             SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0),
@@ -168,6 +189,10 @@ final class SceneRenderer {
             commandBuffer.waitUntilCompleted()
         }
         return texture
+    }
+
+    func makeTextures(_ pictures: [DecodedTexture]) -> MTLTexture? {
+        Self.makeTextureArray(device: device, queue: queue, slices: pictures)
     }
 
     /// Uploads a mesh that uses the textures of one already uploaded (the frames of an animation).
