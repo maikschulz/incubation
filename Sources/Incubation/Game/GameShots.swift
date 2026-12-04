@@ -9,8 +9,8 @@ enum GameShots {
         switch name.split(separator: ":").first.map(String.init) ?? name {
         case "protoinfo":
             let library = try data.loadObjectLibrary(worldSet: "A00")
-            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_MK_0A.3DI", "A_MK_0B.3DI", "A_MK_1A.3DI", "A_MK_1B.3DI", "A_MK_4A.3DI", "A_BOX.3DI", "A_BLIP.3DI", "A_BLIB.3DI", "A_ARROW.3DI", "A_SKULL.3DI", "A_SHILD.3DI", "A_LASERG.3DI", "A_BLASER.3DI", "A_PLSMA1.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI"] {
-                if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax); if name == "A_CROSS.3DI" { print(p.vertices) } } else { print(name, "missing") }
+            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_LIGHT.3DI", "A_FLIGHT.3DI", "A_SHILD.3DI", "A_PANEL.3DI", "A_MK_0A.3DI", "A_MK_0B.3DI", "A_MK_1A.3DI", "A_MK_1B.3DI", "A_MK_4A.3DI", "A_BOX.3DI", "A_BLIP.3DI", "A_BLIB.3DI", "A_ARROW.3DI", "A_SKULL.3DI", "A_SHILD.3DI", "A_LASERG.3DI", "A_BLASER.3DI", "A_PLSMA1.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI"] {
+                if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax); if name == "A_CROSS.3DI" { print(p.vertices) }; if name.hasPrefix("GLOW") || name == "A_ARROW.3DI" || name == "A_LIGHT.3DI" || name == "A_FLIGHT.3DI" || name == "A_SHILD.3DI" || name == "A_PANEL.3DI" { print("  uvs", p.polygons.map { $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }.joined() }); print("  materials", p.polygons.map { $0.material }, "colors", p.polygons.map { $0.color }) } } else { print(name, "missing") }
             }
         case "objnames":
             // objnames:<world>[:<regex>] lists the names in a world's object library.
@@ -33,6 +33,65 @@ enum GameShots {
                 if y + texture.height <= 480 { canvas.draw(bgra: bytes, width: texture.width, height: texture.height, x: x, y: y) }
                 x += texture.width + 2; rowHeight = max(rowHeight, texture.height)
             }
+        case "libdump":
+            // libdump:<library>:<first>:<last> draws sprites of a library side by side on a grey ground, numbered in the log.
+            let parts = name.split(separator: ":").map(String.init)
+            if parts.count >= 4, let (library, palette) = assets.library(parts[1]), let first = Int(parts[2]), let last = Int(parts[3]) {
+                canvas.fill(x: 0, y: 0, width: 640, height: 480, RGBA8(r: 90, g: 90, b: 90))
+                var x = 4, y = 4, rowHeight = 0
+                for index in first...min(last, library.sprites.count - 1) {
+                    let sprite = library.sprites[index]
+                    if x + sprite.width > 636 { x = 4; y += rowHeight + 6; rowHeight = 0 }
+                    canvas.draw(sprite, palette: palette, x: x, y: y)
+                    print(index, "\(sprite.width)x\(sprite.height)", "at", x, y)
+                    x += sprite.width + 6; rowHeight = max(rowHeight, sprite.height)
+                }
+            }
+        case "texidx":
+            // texidx:<world>:<i>[:<j>...] shows textures of a world's library by index (the polygons' material numbers), side by side.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadTextureLibrary(worldSet: parts.count > 1 ? parts[1] : "A00")
+            var x = 0
+            for text in parts.dropFirst(2) {
+                guard let i = Int(text), library.names.indices.contains(i) else { continue }
+                let texture = try library.texture(named: library.names[i])
+                print(i, library.names[i], texture.width, "x", texture.height)
+                var bytes = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+                let rgba = texture.rgba8()
+                for k in 0..<(texture.width * texture.height) { bytes[k * 4] = rgba[k * 4 + 2]; bytes[k * 4 + 1] = rgba[k * 4 + 1]; bytes[k * 4 + 2] = rgba[k * 4]; bytes[k * 4 + 3] = 255 }
+                canvas.draw(bgra: bytes, width: texture.width, height: texture.height, x: x, y: 0)
+                x += texture.width + 4
+            }
+        case "protoworld":
+            // protoworld:<world>:<name>,<name>... prints a world's models with their materials and picture rectangles (of 256).
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            for n in parts[2].split(separator: ",").map(String.init) {
+                guard let p = try? library.prototype(named: n) else { print(n, "missing"); continue }
+                print(n, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax, "materials", p.polygons.map { $0.material }, "colors", p.polygons.map { $0.color })
+                print("  uvs", p.polygons.map { $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }.joined() })
+            }
+        case "unittypes":
+            // unittypes:<from>:<to> lists unit types with their model files.
+            let parts = name.split(separator: ":").map(String.init)
+            let rules = try data.loadRules()
+            for id in (Int(parts[1]) ?? 0)...(Int(parts[2]) ?? 99) { if let t = rules.unitTypes[id] { print(id, t.name, "model", t.modelFile, "species", t.species, "height", t.height) } }
+        case "heightmatch":
+            // heightmatch:<mission>: for each distinct object word of the map, the models of its world whose top is that high.
+            let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
+            let map = try data.loadLevelMap("Missions/\(id).lev")
+            let library = try data.loadObjectLibrary(worldSet: map.worldSet)
+            var tops: [Int: [String]] = [:]
+            for n in library.names { if let p = try? library.prototype(named: n), !p.polygons.isEmpty { tops[Int(p.boundsMax.z), default: []].append(n) } }
+            var words: [UInt32: Int] = [:]
+            for c in map.cells where c.objectWord != 0 { words[c.objectWord, default: 0] += 1 }
+            for (w, count) in words.sorted(by: { $0.key < $1.key }) {
+                let near = (-1...1).flatMap { tops[Int(w) + $0] ?? [] }
+                print("word", w, "number", w >> 8, "cells", count, "models with that top:", near.prefix(6))
+            }
+        case "cells":
+            let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
+            print(try data.loadLevelMap("Missions/\(id).lev").deploymentCells)
         case "visinfo":
             // visinfo:<mission>: how the height table and the walls line up, and what the squad sees at the start.
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
@@ -56,11 +115,15 @@ enum GameShots {
             }
             let sample = map.cells.indices.filter { map.cells[$0].objectWord != 0 }.prefix(6).map { "(\($0 % map.width),\($0 / map.width)) word \(map.cells[$0].objectWord) table \(map.objectHeights.indices.contains($0) ? map.objectHeights[$0] : -1) terrain \(map.cells[$0].terrainClass)" }
             print("  all units of the map:", state.units.map { "\($0.name)#\($0.typeID)/\($0.owner)@\($0.position.map { "\($0.x),\($0.y)" } ?? "-")/hp\($0.hitPoints)" }.joined(separator: " "))
+            print("  aliens (pos group awake):", aliens.map { "\($0.position!.x),\($0.position!.y) g\($0.group) \($0.awake ? "awake" : "waits")" }.joined(separator: " | "))
+            var codes: [Int: [String]] = [:]
+            for i in map.cells.indices where map.cells[i].actionPoints != 0 { codes[Int(map.cells[i].actionPoints), default: []].append("\(i % map.width),\(i / map.width)") }
+            print("  action point codes:", codes.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value.count)\($0.value.count < 6 ? $0.value.description : "")" }.joined(separator: " "))
             var numbers: [Int: [String]] = [:]
             for i in map.cells.indices where map.cells[i].objectNumber != 0 { numbers[map.cells[i].objectNumber, default: []].append("\(i % map.width),\(i / map.width)") }
-            print("  object numbers:", numbers.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value.count)\($0.value.count < 4 ? $0.value.description : "")" }.joined(separator: " "))
+            print("  object numbers:", numbers.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value.count)\($0.value.count < 10 ? $0.value.description : "")" }.joined(separator: " "))
             if let catalogue = try? data.loadCatalogue(worldSet: map.worldSet) {
-                for n in [25, 29] where n < catalogue.entries.count {
+                for n in (18...34) where n < catalogue.entries.count {
                     let e = catalogue.entries[n]
                     var info = ""
                     if let library = try? data.loadObjectLibrary(worldSet: map.worldSet), let p = try? library.prototype(named: e.fileName) { info = "polys \(p.polygons.count) verts \(p.vertices.count) min \(p.boundsMin) max \(p.boundsMax)" }
@@ -177,6 +240,10 @@ enum GameShots {
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene)
             // Deploy the squad and start, as a player would.
             // battle:<mission>:deploy stays in the deployment phase.
+            // battle:<mission>:deploy:placed=<n> places the first n soldiers and stays in the deployment.
+            if let n = parts.first(where: { $0.hasPrefix("placed=") }).flatMap({ Int($0.dropFirst(7)) }) {
+                for spot in screen.session.state.deploymentCells.prefix(n) { screen.session.click(cell: spot) }
+            }
             if !parts.contains("deploy") {
                 for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
                 screen.session.confirm()

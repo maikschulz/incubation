@@ -250,6 +250,14 @@ public enum Battlefield {
             guard let catalogue, number < catalogue.entries.count else { return "#\(number)" }
             return "#\(number) \(catalogue.entries[number].description)"
         }
+        /// The catalogue's models by the height of their top, for cells whose number does not name what stands on them (see below).
+        var heightModels: [Int: [String]] = [:]
+        if let objects, let catalogue {
+            for entry in catalogue.entries where entry.type == "Equipment" && !entry.description.lowercased().hasPrefix("dead") {
+                if let prototype = try? objects.prototype(named: entry.fileName), !prototype.polygons.isEmpty { heightModels[Int(prototype.boundsMax.z), default: []].append(entry.fileName) }
+            }
+        }
+        func modelByHeight(_ height: Int) -> String? { (-1...1).lazy.compactMap { heightModels[height + $0]?.first }.first }
         /// Cells already covered by a big object placed from another cell of the same cluster.
         var claimed = [Bool](repeating: false, count: map.cells.count)
         for y in 0..<map.height {
@@ -259,7 +267,18 @@ public enum Battlefield {
                 if heightCoded { stats.sceneryAsHeights += 1; continue }
                 if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIP"].flatMap({ Int($0) }), skip == cell.objectNumber { continue }
                 let ground = groundHeights?[y * map.width + x] ?? tops[y * map.width + x]
-                let name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects)
+                var name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects)
+                // A cell's object word is the height of what stands on it (`LevelMap.objectHeights`, which the line of sight compares with), and for the catalogue's "Dead" and symbol entries the number does not say what
+                // stands there: in the first mission the 16 cells of number 29 (7489 high, two blocks of 2 x 4 cells) hold the Small storage house, the only model of that height and of the blocks' size (12.8 x 6.4 m), and the
+                // 8 cells of number 11 (2862) hold crates. So such a cell takes the catalogue model whose top is that high; a "Dead" cell with none is not drawn (a screenshot shows no corpses there).
+                if let catalogue, cell.objectNumber < catalogue.entries.count {
+                    let entry = catalogue.entries[cell.objectNumber]
+                    let isDead = entry.description.lowercased().hasPrefix("dead")
+                    if isDead || entry.type == "Symbolobject" {
+                        if let byHeight = modelByHeight(Int(cell.objectWord)) { name = byHeight }
+                        else if isDead { stats.sceneryPlaced += 1; continue }
+                    }
+                }
                 if let objects, let name, var prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
                     // A door stands closed; the play view draws the doors itself, open or shut as the game has them (`doors`).
                     if prototype.closedVertices != nil {
@@ -379,14 +398,9 @@ public enum Battlefield {
             guard let objects, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty else { return nil }
             return prototype
         }
-        if state.phase == .deployment {
-            if let disk = model("A_MK_0A.3DI") {
-                for spot in state.deploymentCells where !state.units.contains(where: { $0.isHuman && $0.position == spot }) {
-                    place(disk, atCell: SIMD2(Float(spot.x) * size, Float(spot.y) * size), ground: floor(spot) + 30, in: &mesh)
-                }
-            } else if cellPlates {
-                for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
-            }
+        // The placement spots are not drawn here: the game screen draws its own small marker over each free spot (a 2D picture of the game's `mp.LIB`).
+        if state.phase == .deployment, cellPlates {
+            for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
         }
         // Supply boxes stand on the cells whose action points are 10...18 until they are opened (`ExecuteUse`, which sets the points to 0).
         if let box = model("A_BOX.3DI") {

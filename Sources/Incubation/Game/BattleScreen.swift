@@ -463,12 +463,20 @@ final class BattleScreen {
         let v = Self.viewport
         for spot in freeSpots {
             guard let p = spotPosition(spot), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { continue }
-            // The disks themselves are the game's own models (`A_MK_0A`, drawn with the battlefield); only the converging arrows of the spot under the pointer are drawn here.
+            // A free spot is a small red disc (`mp.LIB` 53, 10 x 10) that blinks between its own brightness and a dimmer one (a screenshot of the first mission shows it dim and tiny); the spot under the pointer also
+            // shows four converging yellow arrows (48).
+            let dot = library.sprites[53]
+            canvas.draw(dot, palette: Int(now * 2.5) % 2 == 0 ? palette : Self.dimmed(palette, to: 0.45), x: p.x - dot.width / 2, y: p.y - dot.height / 2)
             if spot == hoveredSpot {
                 let arrows = library.sprites[48]
                 canvas.draw(arrows, palette: palette, x: p.x - arrows.width / 2, y: p.y - arrows.height / 2)
             }
         }
+    }
+
+    /// A palette with every colour scaled by `factor` (the dim half of a blinking marker).
+    static func dimmed(_ palette: Palette, to factor: Float) -> Palette {
+        Palette(colors: palette.colors.map { RGBA8(r: UInt8(Float($0.r) * factor), g: UInt8(Float($0.g) * factor), b: UInt8(Float($0.b) * factor), a: $0.a) })
     }
 
     /// "Deploy your units" (`Txtmod_h` 123) in the middle of the picture while soldiers are left to place, "No Units To Deploy!" (133) when all are.
@@ -488,24 +496,16 @@ final class BattleScreen {
         view.pitch = .pi / 2 - 0.001
         view.distance = extent / 2 / tan(view.fieldOfView / 2) * 1.0
         if let bytes = try? renderer.renderToBytes([session.field], camera: view, width: size, height: size) { canvas.draw(bgra: bytes, width: size, height: size, x: left, y: top) }
-        guard let (library, palette) = assets.library("mp"), library.sprites.count > 32 else { return }
-        let hidden = state.unseenUnits
+        // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 a green skull for an alien that waits, 4 the same in a yellow ring for one that is awake (screenshot of the first mission:
+        // its single awake alien, the one at (6, 12), wears the ring).
+        guard let (library, palette) = assets.library("map"), library.sprites.count > 6 else { return }
         for unit in state.units where unit.isAlive {
             guard let cell = unit.position, unit.owner != .equipment else { continue }
             let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
             guard let p = view.screenPoint(of: world, width: size, height: size, sceneRadius: session.field.radius) else { continue }
             let x = left + Int(p.x.rounded()), y = top + Int(p.y.rounded())
-            if unit.isHuman {
-                // a red dot with a white rim
-                for dy in -5...5 { for dx in -5...5 {
-                    let d = dx * dx + dy * dy
-                    if d <= 25 { canvas.setPixel(x: x + dx, y: y + dy, d > 16 ? RGBA8(r: 235, g: 235, b: 235) : RGBA8(r: 215, g: 20, b: 40)) }
-                } }
-            } else if unit.owner == .computer {
-                _ = hidden
-                let sprite = library.sprites[32]
-                canvas.draw(sprite, palette: palette, x: x - sprite.width / 2, y: y - sprite.height / 2)
-            }
+            let sprite: Sprite? = unit.isHuman ? library.sprites[0] : (unit.owner == .computer ? library.sprites[unit.awake ? 4 : 6] : nil)
+            if let sprite { canvas.draw(sprite, palette: palette, x: x - sprite.width / 2, y: y - sprite.height / 2) }
         }
     }
 
