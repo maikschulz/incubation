@@ -888,3 +888,19 @@ Losses (red) and a Result; the best units with their kills. The numbers in the s
 a campaign starts with 90 equipment points, not 150 (corrected), and the Result is 12 times the experience of the kills (*assumed*, from one data point: all alien types in the first mission carry experience 1).
 Soldiers get skill points for their kills in the same way (*assumed*). **The briefing** (screenshot): text from x = 82, about 12 pixels a line, blank lines count, bold white headings, light grey text (the
 earlier green was wrong; all text colours are grey and white), pictures with their captions centred under them, and the mission's level dimly in the window behind.
+
+### The upgrade menu, the item list, hover and sounds (screenshots, then the executable)
+
+* **Upgrade menu.** The middle column of `plate_6` is the soldier's **six skills** (`uicons2.LIB` 0-5: battle fitness, light weapon, heavy weapon, technical, medical, leadership), each with its level as pips,
+  not an item list; the items are in the right window, which the arrows step through, turning (`Libs/Items/item_w<n>.LIB` / `item_e<n>.LIB` are the turn frames) with the name (red when the
+  soldier lacks the skill points for it), "Equipment Pts: <cost>" and "Skill points: <levels he lacks>". The left window shows the soldier **turning** (here: the `P0_<weapon>` model in its
+  standing animation, `FigureView`), his portrait (`uicons2.LIB` 11 plate, 12 soldier), name, weapon (name, picture, action points, damage, ammunition), armour badge (17) and gauge (8).
+  "Buy Item" is only there when the soldier can have the item, "Undo" when he carries it. The statistics labels of the script (range, accuracy...) are not shown (they belong to the info button).
+* **Skill points are shown in levels.** The real window asks "Skill points: 1" for the Light Armor (one level lacking); the code counts 12 units a level, so a point is 12 units; "Skill points left: 0" is Bratt's.
+  The Result of the report (120 for 10 kills) is in the code's units, i.e. 10 points. Campaign start: 100 equipment points (the executable stores 0x64 at 0x43ae96; the screenshot shows 100).
+* **Item list.** What is on offer at the current tech level, in two columns (icon, name in red or white, "Cost n", "Skills n"), over a dim picture of the upgrade place, with "Toggle List" and "Back".
+  A campaign starts at tech level 0, where only the Scan Module and the Light Armor have tech 0, exactly the two entries of the screenshot. *Assumed:* the level goes up by one at the first visit of each
+  upgrade place; the executable's rule was not found (the map header has equipment, skill and tech values at 0x20A-0x21E for the instant-action maps, 0 for campaign maps).
+* **Hover and sounds.** A button under the mouse lights its LED (the pressed sprites 3-5 of `buttons.LIB`) and brightens its text, and the pointer is a hand over buttons and places. The executable's
+  `PlayGUIClickSound` (0x43e5e0) has two cases: 0 plays `click_1.wav` (15 ms, a tick) and 1 plays `click_2.wav` (62 ms, the beep); the message loop (0x44b930) plays 0 when the pointer enters a
+  gadget and 1 when one is activated, so a click is the tick of the hover followed by the beep. `textbeep.wav` is loaded with them (typing).

@@ -304,12 +304,14 @@ final class GameFlow {
     func click(x: Int, y: Int) {
         let now = CACurrentMediaTime()
         dirty = true
+        // A click on a control answers with the executable's click sound (PlayGUIClickSound(1) = `click_2.wav`); the tick of `click_1.wav` came when the pointer reached it.
+        if clickHitsControl(x: x, y: y) { sounds.play("click_2") }
+        ScreenPainter.hoveredButton = nil
         switch phase {
         case .title:
             sounds.play("click_1"); phase = .menu
         case .menu:
             guard let id = buttonID(screen: "MainMenu", script: "a", x: x, y: y) else { return }
-            sounds.play("click_2")
             notice = ""
             switch id {
             case 0: phase = .screen(CampaignScreen(assets: assets), role: .campaign, back: .menu)
@@ -321,7 +323,6 @@ final class GameFlow {
             }
         case .briefing(let mission, let page):
             guard let id = buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2]) else { return }
-            sounds.play("click_2")
             switch id {
             case 0:
                 if instant == nil, roster?.campaign ?? 0 > 0 { openMainMap() } else { sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu }
@@ -336,7 +337,6 @@ final class GameFlow {
             }
             if x >= 100, x < 300, y >= 115, y < 135 { startBriefing(mission); return }
             guard let id = buttonID(screen: "MainMenu", script: "b", x: x, y: y) else { return }
-            sounds.play("click_2")
             switch id {
             case 2:
                 ensureRoster(mission)
@@ -351,18 +351,17 @@ final class GameFlow {
             if screen.click(x: x, y: y) {
                 roster = screen.roster
                 if mission.isEmpty { openMainMap() } else { phase = .control(mission: mission, notice: "") }
-            } else { sounds.play("click_1") }
+            }
             switch screen.takeRequest() {
             case .recruit: roster = screen.roster; openRecruit(mission)
             case .itemList:
                 roster = screen.roster
                 if let rules = try? data.loadRules() {
-                    phase = .screen(ItemListScreen(assets: assets, rules: rules, points: roster?.points ?? 0, techLevel: instant?.techLevel ?? 98), role: .itemList, back: .upgrade(screen, mission: mission))
+                    phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
                 }
             case nil: break
             }
         case .screen(let screen, let role, let back):
-            sounds.play("click_1")
             handle(screen.click(x: x, y: y), screen: screen, role: role, back: back)
         case .prepare:
             if let screen = pendingBattle, case .prepare(let mission) = phase { phase = .battle(screen, mission: mission); pendingBattle = nil }
@@ -370,7 +369,6 @@ final class GameFlow {
             screen.click(x: x, y: y, now: now)
         case .end(let won, let mission, let next, _):
             guard let id = buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: won ? [2] : [1]) else { return }
-            sounds.play("click_2")
             switch id {
             case 3: openLoadSave(.load, back: phase, mission: nil, screen: nil)
             case 0: sounds.playMusic(program: [2]); phase = .menu
@@ -427,11 +425,18 @@ final class GameFlow {
             sounds.stopAll()
             startSequence(folder, then: .mainMap)
         case .upgrade:
+            roster?.visitUpgradePlace(location)
             guard let roster, let rules = try? data.loadRules() else { return }
             if roster.types.isEmpty { openRecruit(""); return }
-            phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets), mission: "")
+            phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
         case .unused: break
         }
+    }
+
+    /// The dim picture of the upgrade place behind the item list (the map of the first upgrade place stands in for all of them).
+    private func itemBackdrop() -> [UInt8]? {
+        if backdrops["upgrade_1"] == nil { backdrops["upgrade_1"] = BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: renderer) ?? [] }
+        return backdrops["upgrade_1"].flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private func nextBattle() -> String? {
@@ -502,7 +507,7 @@ final class GameFlow {
         case (.recruit(let mission), .back):
             if let screen = screen as? RecruitScreen { roster = screen.roster }
             if mission.isEmpty, let roster, let rules = try? data.loadRules() {
-                phase = roster.types.isEmpty ? back : .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets), mission: "")
+                phase = roster.types.isEmpty ? back : .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
                 if roster.types.isEmpty { openMainMap() }
             } else { openUpgrade(mission) }
         case (.loadSave, .custom(let command)):
@@ -523,7 +528,7 @@ final class GameFlow {
         ensureRoster(mission)
         guard let roster else { return }
         if roster.types.isEmpty { openRecruit(mission); return }
-        phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, techLevel: instant?.techLevel ?? 98), mission: mission)
+        phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: mission)
     }
 
     private func startBriefing(_ mission: String) {
@@ -531,12 +536,40 @@ final class GameFlow {
         sounds.playBriefing(mission: mission)
     }
 
-    /// The mouse moved: windows with places to point at (the main map) show them.
+    /// The script button of the current window under (x, y).
+    private func buttonUnder(x: Int, y: Int) -> Int? {
+        switch phase {
+        case .menu: buttonID(screen: "MainMenu", script: "a", x: x, y: y)
+        case .briefing(_, let page): buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2])
+        case .control: buttonID(screen: "MainMenu", script: "b", x: x, y: y)
+        case .end(let won, _, _, _): buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: won ? [2] : [1])
+        case .upgrade(let screen, _): screen.buttonID(atX: x, y: y)
+        case .screen(let screen, _, _): screen.buttonID(atX: x, y: y)
+        default: nil
+        }
+    }
+
+    private func clickHitsControl(x: Int, y: Int) -> Bool {
+        if case .screen(let screen, _, _) = phase { return screen.hitsControl(x: x, y: y) }
+        if case .upgrade(let screen, _) = phase, screen.hitsControl(x: x, y: y) { return true }
+        return buttonUnder(x: x, y: y) != nil
+    }
+
+    /// The mouse moved: the button under it lights up (with the tick of `click_1.wav`, PlayGUIClickSound(0), as the pointer enters it) and windows with places to point at show them.
     func hover(x: Int, y: Int) -> Bool {
-        guard case .screen(let screen, _, _) = phase else { return false }
-        let before = dirty
-        let hand = screen.hover(x: x, y: y)
-        dirty = before || true
+        let id = buttonUnder(x: x, y: y)
+        if id != ScreenPainter.hoveredButton {
+            ScreenPainter.hoveredButton = id
+            if id != nil { sounds.play("click_1") }
+            dirty = true
+        }
+        var hand = id != nil
+        if case .screen(let screen, _, _) = phase {
+            let before = (screen as? MainMapScreen)?.hovered
+            hand = screen.hover(x: x, y: y) || hand
+            if let map = screen as? MainMapScreen, map.hovered != nil, map.hovered != before { sounds.play("click_1") }
+        }
+        dirty = true
         return hand
     }
 

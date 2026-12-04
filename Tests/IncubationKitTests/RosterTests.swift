@@ -15,7 +15,7 @@ import Testing
 
     @Test func aWeaponReplacesTheOneCarriedAndGivesItsCostBack() {
         var roster = Roster(squad: [0], points: 20)
-        roster.skillPoints[0] = 36
+        roster.skillPoints[0] = 3
         #expect(roster.weapon(of: 0, rules: rules) == 2, "the first slot carries the assault rifle (cost 30)")
         let cheaper = roster.buyWeapon(0, slot: 0, rules: rules)
         #expect(cheaper, "the Light Combat Gun costs 10")
@@ -24,16 +24,16 @@ import Testing
         #expect(!again, "it is carried already")
         let back = roster.buyWeapon(2, slot: 0, rules: rules)
         #expect(back && roster.points == 20, "and back: 40 + 10 - 30")
-        #expect(roster.skills[0].lightWeapon == 3 && roster.skillPoints[0] == 0, "the rifle needs light weapon 3: three levels at 12 points each")
+        #expect(roster.skills[0].lightWeapon == 3 && roster.skillPoints[0] == 0, "the rifle needs light weapon 3: three levels, a point each")
     }
 
     @Test func aWeaponAboveTheSoldiersSkillsNeedsTheSkillPoints() {
         var roster = Roster(squad: [0], points: 500)
         roster.loadouts[0].weapon = 0
-        roster.skillPoints[0] = 35
+        roster.skillPoints[0] = 2
         let short = roster.buyWeapon(2, slot: 0, rules: rules)
-        #expect(!short && roster.skills[0].lightWeapon == 0 && roster.points == 500, "36 points are needed, 35 are there")
-        roster.skillPoints[0] = 12
+        #expect(!short && roster.skills[0].lightWeapon == 0 && roster.points == 500, "3 points are needed, 2 are there")
+        roster.skillPoints[0] = 1
         let one = roster.buyWeapon(1, slot: 0, rules: rules)
         #expect(one && roster.skills[0].lightWeapon == 1 && roster.skillPoints[0] == 0, "the Advanced Combat Gun needs light weapon 1")
     }
@@ -41,7 +41,7 @@ import Testing
     @Test func equipmentOfAGroupReplacesTheOneCarriedAndTheJetPackBringsTheScanner() {
         var roster = Roster(squad: [0], points: 1000)
         roster.loadouts[0].equipment = []
-        roster.skillPoints[0] = 1000
+        roster.skillPoints[0] = 10
         let a = roster.buyEquipment(10, slot: 0, rules: rules2), b = roster.buyEquipment(11, slot: 0, rules: rules2)
         #expect(a && b && roster.loadouts[0].equipment == [11], "one armour at a time; the first one's cost comes back")
         #expect(roster.points == 1000 - 20)
@@ -58,7 +58,7 @@ import Testing
 
     @Test func equipmentIsAddedOnceUpToTheLimitAndSoldForItsCost() {
         var roster = Roster(squad: [0, 0], points: 50)
-        roster.skillPoints[1] = 100
+        roster.skillPoints[1] = 10
         let had = roster.loadouts[1].equipment.count
         let bought = roster.buyEquipment(3, slot: 1, rules: rules)
         #expect(bought && roster.points == 20)
@@ -160,5 +160,23 @@ import Testing
         #expect(last, "step 34 is the last of the first campaign")
         roster.begin(campaign: 2)
         #expect(roster.step == 40 && roster.done.isEmpty)
+    }
+}
+
+@Suite struct TechLevelTests {
+    @Test func theFirstVisitToEachUpgradePlaceRaisesTheTechLevel() {
+        var roster = Roster(squad: [])
+        #expect(roster.techLevel == 0 && Roster.startingPoints == 100)
+        roster.visitUpgradePlace(1)
+        roster.visitUpgradePlace(1)
+        roster.visitUpgradePlace(2)
+        #expect(roster.techLevel == 2, "a second visit to the same place does nothing")
+    }
+
+    @Test func atTechLevelZeroOnlyTheScanModuleAndTheLightArmourAreOnOffer() throws {
+        guard FileManager.default.fileExists(atPath: GameData.defaultRoot.path) else { return }
+        let rules = try GameData(root: GameData.defaultRoot).loadRules()
+        let names = Roster.equipmentIDs(rules, techLevel: 0).compactMap { rules.equipment[$0]?.name }
+        #expect(names == ["Scan Module", "Light Armor"], "as in a real item list at the start of a campaign")
     }
 }

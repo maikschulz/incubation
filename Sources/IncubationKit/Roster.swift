@@ -11,8 +11,8 @@ import Foundation
 /// (the executable's start value was not found), the soldiers' unit types other than Bratt's (their type byte is left 0, `Human Soldier (1)`, which is also the type of 388 of the
 /// maps' 440 human units) and what a recruit costs.
 public struct Roster: Sendable, Equatable, Codable {
-    /// 90, which is what a real report shows after the first mission with nothing found (`Equipment Points 90(+0)`).
-    public static let startingPoints = 90
+    /// 100: the executable's start-up code stores 0x64 in the player's record (0x43ae96) and a real upgrade window at the start of a campaign shows `Equipment Points: 100`.
+    public static let startingPoints = 100
     /// Most pieces of equipment one soldier carries: seven, the most any of the 600 human units in the maps carries (the skill requirements limit it in practice).
     public static let equipmentSlots = 7
 
@@ -31,8 +31,13 @@ public struct Roster: Sendable, Equatable, Codable {
     public var campaign = 0
     public var step = 1
     public var done: Set<Int> = []
+    /// The highest tech level of the weapons and equipment on offer. A campaign starts at 0 (a real item list shows only the Scan Module and the Light Armor then, the two tech-0
+    /// items); *assumed:* it goes up by one the first time each upgrade place is visited.
+    public var techLevel = 0
+    public var visitedUpgrades: Set<Int> = []
 
-    /// Skill points one level of one skill costs (the multiplier in 0x4756ab and 0x475658: 3 · 4).
+    /// What the code counts in for one skill level: 12 (the multiplier in 0x4756ab and 0x475658, 3 · 4). The windows show skill points in levels (a real upgrade window asks "Skill
+    /// points: 1" for the Light Armor, whose requirement is one level), so a point here is 12 of the code's units; the report's Result is in the code's units.
     public static let pointsPerSkillLevel = 12
 
     public init(squad: [Int], points: Int = Roster.startingPoints) {
@@ -51,7 +56,7 @@ public struct Roster: Sendable, Equatable, Codable {
         for slot in roster.types.indices {
             roster.names[slot] = slot < names.count ? names[slot] : ""
             roster.skills[slot] = given[slot]
-            roster.skillPoints[slot] = slot == 2 ? 12 : 0
+            roster.skillPoints[slot] = slot == 2 ? 1 : 0
         }
         return roster
     }
@@ -62,6 +67,11 @@ public struct Roster: Sendable, Equatable, Codable {
         step = CampaignTable.firstStep[number] ?? 1
         done = []
         record = CampaignRecord()
+    }
+
+    /// The squad visits an upgrade place: the first visit of each raises the tech level.
+    public mutating func visitUpgradePlace(_ location: Int) {
+        if visitedUpgrades.insert(location).inserted { techLevel += 1 }
     }
 
     /// A battle place was won: it is done and the campaign moves one step on. Returns true when that was the last step of the campaign.
@@ -89,8 +99,8 @@ public struct Roster: Sendable, Equatable, Codable {
             + max(0, requirement.technical - have.technical) + max(0, requirement.medical - have.medical) + max(0, requirement.leadership - have.leadership)
     }
 
-    /// The skill points it takes to give the soldier what needs `requirement`.
-    public func skillCost(_ requirement: Skills, slot: Int) -> Int { skillDeficit(requirement, slot: slot) * Self.pointsPerSkillLevel }
+    /// The skill points it takes to give the soldier what needs `requirement`: one for every level he lacks.
+    public func skillCost(_ requirement: Skills, slot: Int) -> Int { skillDeficit(requirement, slot: slot) }
 
     private mutating func raiseSkills(to requirement: Skills, slot: Int) {
         skillPoints[slot] -= skillCost(requirement, slot: slot)

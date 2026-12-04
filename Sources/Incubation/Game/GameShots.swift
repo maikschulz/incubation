@@ -21,7 +21,12 @@ enum GameShots {
             let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             let rules = try data.loadRules()
             let map = try data.loadLevelMap("Missions/\(mission).lev")
-            let screen = UpgradeScreen(roster: Roster(squad: GameState.defaultSquad(for: map, rules: rules)), rules: rules, assets: assets)
+            let renderer = try PaletteRenderer()
+            let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+            var roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
+            _ = map
+            let screen = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: scene, techLevel: 0)
+            roster.points = 100
             // upgrade:<mission>:equipment shows the equipment list
             if name.hasSuffix("equipment") { _ = screen.click(x: 240, y: 416) }
             screen.draw(on: canvas, now: 0.2, painter: painter)
@@ -39,7 +44,11 @@ enum GameShots {
             let rules = try data.loadRules()
             RecruitScreen(assets: assets, roster: Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3), rules: rules, places: 4).draw(on: canvas, now: 0)
         case "itemlist":
-            ItemListScreen(assets: assets, rules: try data.loadRules(), points: 150).draw(on: canvas, now: 0.3)
+            let rules = try data.loadRules()
+            let renderer = try PaletteRenderer()
+            let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+            let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
+            ItemListScreen(assets: assets, rules: rules, roster: roster, techLevel: 0, backdrop: BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: scene)).draw(on: canvas, now: 0.3)
         case "mainmap":
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)

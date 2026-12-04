@@ -46,11 +46,11 @@ public struct CampaignRecord: Sendable, Equatable, Codable {
 }
 
 extension Roster {
-    /// Takes the results of a won mission into the squad: the equipment points found, skill points for the experience each soldier earned (*assumed:* 12 a point of
-    /// experience, as the Result), the totals, and the dead leave the squad.
+    /// Takes the results of a won mission into the squad: the equipment points found, skill points for the experience each soldier earned (*assumed:* one a point of
+    /// experience: the Result of 120 in a real report is 10 points of the code's 12 units), the totals, and the dead leave the squad.
     public mutating func finish(_ report: MissionReport) {
         points += report.equipmentGained
-        for (slot, soldier) in report.soldiers.enumerated() where slot < count { skillPoints[slot] += soldier.experience * Roster.pointsPerSkillLevel }
+        for (slot, soldier) in report.soldiers.enumerated() where slot < count { skillPoints[slot] += soldier.experience }
         record.kills += report.kills
         record.losses += report.losses
         record.result += report.result

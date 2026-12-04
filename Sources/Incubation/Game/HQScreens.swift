@@ -7,6 +7,7 @@ import IncubationKit
 /// close, line of defence) belong to markers no data holds, so they are left out.
 @MainActor
 final class MapScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("Map", "b") }
     private let map: LevelMap
     init(assets: GameAssets, map: LevelMap) {
         self.map = map
@@ -66,6 +67,7 @@ final class MapScreen: MenuScreen {
 /// joins the squad while there is a place (a grid position) for him.
 @MainActor
 final class RecruitScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("Recruit", "b") }
     var roster: Roster
     let rules: GameRules
     let places: Int
@@ -122,71 +124,70 @@ final class RecruitScreen: MenuScreen {
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
 }
 
-/// "Item List" (`Menu_b.lcl` `ItemList`): every weapon or every item of equipment with its cost, tech level and the skill levels it needs, the selected one
-/// turning on the right; one button toggles between weapons and equipment. The equipment and skill points are at the bottom left.
+/// "Item List" (`Menu_b.lcl` `ItemList`), after a screenshot of the real one: what is on offer at the current tech level, in two columns, each with its picture, name, cost and
+/// the skill levels it asks for (the name is red when the soldier lacks the skill points), over a dim picture of the upgrade place; "Toggle List" switches between weapons and
+/// equipment; the equipment points and the soldier's skill points are at the bottom left.
 @MainActor
 final class ItemListScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("ItemList", "b") }
     private let rules: GameRules
-    private let points: Int
+    private let roster: Roster
     private let techLevel: Int
-    private var weapons = true
+    private let backdrop: [UInt8]?
+    private var weapons = false
     private var offset = 0
-    private var selected = 0
 
-    init(assets: GameAssets, rules: GameRules, points: Int, techLevel: Int = 98) {
+    init(assets: GameAssets, rules: GameRules, roster: Roster, techLevel: Int = 98, backdrop: [UInt8]? = nil) {
         self.rules = rules
-        self.points = points
+        self.roster = roster
         self.techLevel = techLevel
+        self.backdrop = backdrop
         super.init(assets: assets)
     }
 
     private var items: [Int] { weapons ? Roster.weaponIDs(rules, techLevel: techLevel) : Roster.equipmentIDs(rules, techLevel: techLevel) }
-    private static let rows = 14
+    private static let rows = 6
+    private static let columns = [(icon: 113, name: 139), (icon: 356, name: 389)]
+    private static let top = 75, pitch = 46
 
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
-        painter.draw(screen: "ItemList", script: "b", texts: "b", on: canvas, overrides: [3: String(points), 4: "0", 1000 + 1: assets.textModule("b")[weapons ? 152 : 151] ?? ""])
+        if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
+        painter.draw(screen: "ItemList", script: "b", texts: "b", on: canvas, overrides: [3: String(roster.points), 4: String(roster.skillPoints.first ?? 0), 1003: "Toggle List"])
         guard let small = assets.font(0) else { return }
         let list = items
-        canvas.draw(text: assets.textModule("b")[weapons ? 151 : 152] ?? "", font: assets.font(1) ?? small, x: 60, y: 54, style: .amber)
-        for row in 0..<Self.rows where offset + row < list.count {
-            let id = list[offset + row]
-            let y = 76 + row * 21
+        let picture = weapons ? "uweapons" : "uequip"
+        for slot in 0..<(Self.rows * 2) {
+            let index = offset * 2 + slot
+            guard index < list.count else { break }
+            let id = list[index]
+            let column = Self.columns[slot % 2], y = Self.top + (slot / 2) * Self.pitch
             let name = weapons ? rules.weapons[id]?.name ?? "" : rules.equipment[id]?.name ?? ""
             let cost = weapons ? rules.weapons[id]?.cost ?? 0 : rules.equipment[id]?.cost ?? 0
-            let tech = weapons ? rules.weapons[id]?.techLevel ?? 0 : rules.equipment[id]?.techLevel ?? 0
-            painter.field(on: canvas, text: name, x: 60, y: y, width: 8, height: 19, font: 0, selected: offset + row == selected)
-            canvas.draw(text: "\(cost)", font: small, x: 370, y: y + 4, align: .right)
-            canvas.draw(text: "T\(tech)", font: small, x: 396, y: y + 4, align: .right)
-        }
-        drawArrow(on: canvas, sprite: 30, x: 430, y: 76)
-        drawArrow(on: canvas, sprite: 32, x: 430, y: 110)
-        if list.indices.contains(selected) {
-            let id = list[selected]
-            if let (library, palette) = assets.library(weapons ? "Items/item_w\(id)" : "Items/item_e\(id)"), !library.sprites.isEmpty {
-                let frame = library.sprites[Int(now * 12) % library.sprites.count]
-                canvas.draw(frame, palette: palette, x: 470 + (130 - frame.width) / 2, y: 80)
-            }
             let need = weapons ? rules.weapons[id]?.requirement : rules.equipment[id]?.requirement
-            if let need {
-                var y = 200
-                for (label, value) in [("Battle Fitness", need.condition), ("Light Weapon", need.lightWeapon), ("Heavy Weapon", need.heavyWeapon),
-                                       ("Technical", need.technical), ("Medical", need.medical), ("Leadership", need.leadership)] where value > 0 {
-                    canvas.draw(text: "\(label) \(value)", font: small, x: 470, y: y)
-                    y += 16
-                }
+            let skills = need.map { roster.skillCost($0, slot: 0) } ?? 0
+            let sprite = weapons ? id : (rules.equipment[id]?.icon ?? id)
+            if let (library, palette) = assets.library(picture), sprite < library.sprites.count {
+                let image = library.sprites[sprite]
+                canvas.draw(image, palette: palette, x: column.icon + (28 - image.width) / 2, y: y + (30 - image.height) / 2)
             }
+            let affordable = (roster.skillPoints.first ?? 0) >= skills
+            canvas.draw(text: name, font: small, x: column.name, y: y + 3, style: affordable ? .bright : .red)
+            canvas.fill(x: column.name, y: y + 16, width: 177, height: 1, RGBA8(r: 120, g: 20, b: 20))
+            canvas.draw(text: "Cost \(cost)", font: small, x: column.name, y: y + 20, style: .normal)
+            canvas.draw(text: "Skills \(skills)", font: small, x: column.name + 60, y: y + 20, style: .normal)
         }
+        drawArrow(on: canvas, sprite: 30, x: 580, y: 76)
+        drawArrow(on: canvas, sprite: 32, x: 580, y: 110)
     }
 
     override func click(x: Int, y: Int) -> MenuAction {
-        let list = items
-        if arrowHit(x, y, at: (430, 76)) { offset = max(0, offset - 1); return .none }
-        if arrowHit(x, y, at: (430, 110)) { offset = min(max(0, list.count - Self.rows), offset + 1); return .none }
-        if x >= 60, x < 316, y >= 76 { let row = (y - 76) / 21; if row < Self.rows, offset + row < list.count { selected = offset + row }; return .none }
+        let pages = max(0, (items.count + 1) / 2 - Self.rows)
+        if arrowHit(x, y, at: (580, 76)) { offset = max(0, offset - 1); return .none }
+        if arrowHit(x, y, at: (580, 110)) { offset = min(pages, offset + 1); return .none }
         switch button(in: "ItemList", script: "b", x: x, y: y) {
         case 0: return .back
-        case 1: weapons.toggle(); offset = 0; selected = 0
+        case 1: weapons.toggle(); offset = 0
         default: break
         }
         return .none
@@ -198,6 +199,8 @@ final class ItemListScreen: MenuScreen {
 /// The briefing seen from inside a battle (the side button "Briefing for current mission"): the same page as before the mission, with a way back.
 @MainActor
 final class BriefingViewScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("Briefing", "b") }
+    override var hiddenButtons: Set<Int> { page == .tips ? [3] : [2] }
     private let mission: String
     private var page = ScreenPainter.BriefingPage.full
     init(assets: GameAssets, mission: String) {
@@ -223,6 +226,7 @@ final class BriefingViewScreen: MenuScreen {
 /// "Back to the Main Menu without saving?" (`Menu_c.lcl` `ExitObject`, texts 60-62 of `Txtmod_d`): yes or no.
 @MainActor
 final class ConfirmScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("ExitObject", "c") }
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_2", on: canvas)
         painter.draw(screen: "ExitObject", script: "c", texts: "d", on: canvas)

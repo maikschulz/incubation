@@ -37,7 +37,7 @@ final class LoadSaveScreen: MenuScreen {
             }
             painter.field(on: canvas, text: label, x: 80, y: y, width: 15, height: 24, font: 0, selected: games[slot] != nil)
         }
-        painter.button(on: canvas, text: texts[0] ?? "Exit", x: 232, y: 402, width: 6)
+        painter.button(on: canvas, text: texts[0] ?? "Exit", x: 232, y: 402, width: 6, hovered: ScreenPainter.hoveredButton == 0)
         drawNotice(on: canvas, y: 384)
     }
 
@@ -60,5 +60,10 @@ final class LoadSaveScreen: MenuScreen {
     }
 
     func game(slot: Int) -> SaveGame? { games.indices.contains(slot) ? games[slot] : nil }
+    override func buttonID(atX x: Int, y: Int) -> Int? {
+        let size = ScreenPainter.buttonSize(width: 6)
+        return x >= 232 && x < 232 + size.width && y >= 402 && y < 402 + size.height ? 0 : nil
+    }
+
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
 }

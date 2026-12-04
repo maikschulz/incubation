@@ -7,6 +7,9 @@ import simd
 /// which step of the campaign is a table in the executable (`CreateLocationMap` 0x431420), see `CampaignTable`.
 @MainActor
 final class MainMapScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("MainMap", "b") }
+    override var hiddenButtons: Set<Int> { selected == nil ? [1] : [] }
+    override func hitsControl(x: Int, y: Int) -> Bool { location(at: x, y: y) != nil || buttonID(atX: x, y: y) != nil }
     static let viewport = (x: 63, y: 54, width: 536, height: 312)
 
     private let table: CampaignTable

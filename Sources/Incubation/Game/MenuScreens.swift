@@ -27,6 +27,19 @@ class MenuScreen {
     /// The mouse moved to (x, y); true when the pointer should be a hand there.
     func hover(x: Int, y: Int) -> Bool { false }
 
+    /// The script whose buttons this window has (`Menu_<script>.lcl`, its screen name), and the ids it is not showing now.
+    var buttonScript: (screen: String, script: String)? { nil }
+    var hiddenButtons: Set<Int> { [] }
+
+    /// The id of the button under (x, y), if the window shows one there.
+    func buttonID(atX x: Int, y: Int) -> Int? {
+        guard let (screen, script) = buttonScript else { return nil }
+        return button(in: screen, script: script, x: x, y: y, skipping: hiddenButtons)
+    }
+
+    /// True when a click at (x, y) is on something that answers (a button, or for the main map a place): it clicks.
+    func hitsControl(x: Int, y: Int) -> Bool { buttonID(atX: x, y: y) != nil }
+
     func background(_ plate: String, on canvas: Canvas) {
         if let image = assets.image("Graphics/GUI/\(plate).bmp") { canvas.draw(image) } else { canvas.clear() }
     }
@@ -84,6 +97,8 @@ class MenuScreen {
 /// window is offered because the wilderness campaign is installed.
 @MainActor
 final class CampaignScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("Campaign", "a") }
+    override var hiddenButtons: Set<Int> { [1] }
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_1", on: canvas)
         painter.draw(screen: "Campaign", script: "a", texts: "a", on: canvas,
@@ -106,6 +121,8 @@ final class CampaignScreen: MenuScreen {
 /// network players are not built, so the other slots stay off. Play by mail (the second block) is left out for the same reason.
 @MainActor
 final class ArenaScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("ArenaMode", "a") }
+    override var hiddenButtons: Set<Int> { [8, 9] }
     var names = ["No Name", "No Name", "No Name", "No Name"]
     private var focused: Int? = 0
 
@@ -159,6 +176,7 @@ final class ArenaScreen: MenuScreen {
 /// information text from its briefing file.
 @MainActor
 final class LevelOptionsScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("Leveloptions", "a") }
     var options: InstantAction
     private let maps: [String]
     private let names: MissionNames
@@ -271,6 +289,7 @@ final class LevelOptionsScreen: MenuScreen {
 /// of the picture. The first character of a line is its kind: 0 the title, 1 a heading, 2 a name that ends a block, 4 a name that continues one.
 @MainActor
 final class CreditsScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("Credits", "a") }
     private var lines: [(kind: Character, text: String)] = []
     private let started: Double
 
@@ -326,6 +345,7 @@ final class CreditsScreen: MenuScreen {
 /// a window of that script (0x457454-0x457529), which is what follows the closing cut-scene; those are the pictures shown here.
 @MainActor
 final class SlideShowScreen: MenuScreen {
+    override var buttonScript: (screen: String, script: String)? { ("SlideShow", "b") }
     private let pictures: [String]
     private var index = 0
 

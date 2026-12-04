@@ -4,6 +4,8 @@ import IncubationKit
 @MainActor
 struct ScreenPainter {
     let assets: GameAssets
+    /// The button under the mouse (by its script id): drawn with its light on and its text bright, as in a real screenshot. The flow keeps it current.
+    static var hoveredButton: Int?
 
     /// The standard menu button (`Libs/buttons.LIB`), as the executable draws a gadget of that kind (0x43a030): the left cap (sprite 0), `width - 2`
     /// middle tiles (sprite 2) and the right cap (sprite 1); the pressed button uses sprites 3, 5 and 4. The caps are 27 and 18 pixels wide and the
@@ -15,9 +17,9 @@ struct ScreenPainter {
     /// at 316, where its scroll icons stand at x = 320).
     static let fieldTile = 32
 
-    func button(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, pressed: Bool = false, font: Int = 0) {
+    func button(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, pressed: Bool = false, font: Int = 0, hovered: Bool = false) {
         guard let (library, palette) = assets.library("buttons") else { return }
-        let base = pressed ? 3 : 0
+        let base = pressed || hovered ? 3 : 0
         var cursor = x
         canvas.draw(library.sprites[base], palette: palette, x: cursor, y: y); cursor += library.sprites[base].width
         for _ in 0..<max(width - 2, 0) {
@@ -26,7 +28,7 @@ struct ScreenPainter {
         canvas.draw(library.sprites[base + 1], palette: palette, x: cursor, y: y)
         if let face = assets.font(font) {
             let total = Self.buttonSize(width: width).width
-            canvas.draw(text: text, font: face, x: x + 27 + (total - 45) / 2 + (pressed ? 1 : 0), y: y + 10 + (pressed ? 1 : 0), align: .center, style: .bright)
+            canvas.draw(text: text, font: face, x: x + 27 + (total - 45) / 2 + (pressed ? 1 : 0), y: y + 10 + (pressed ? 1 : 0), align: .center, style: hovered || pressed ? .bright : .normal)
         }
     }
 
@@ -54,11 +56,12 @@ struct ScreenPainter {
                 canvas.draw(text: string, font: face, x: x, y: y, align: format == 1 ? .center : (format == 2 ? .right : .left), style: font == 2 ? .bright : .normal)
             case .button(let id, let font, let text, _, let x, let y, let width):
                 if hiding.contains(id) { continue }
-                button(on: canvas, text: overrides[1000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, pressed: pressed.contains(id), font: font)
+                button(on: canvas, text: overrides[1000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, pressed: pressed.contains(id), font: font, hovered: Self.hoveredButton == id)
             case .textOnly(let id, let font, let text, let x, let y, _, _):
                 guard let face = assets.font(font) else { continue }
                 canvas.draw(text: overrides[2000 + id] ?? texts[text] ?? "", font: face, x: x, y: y)
             case .textButton(let id, let font, let text, _, let x, let y, let width):
+                if hiding.contains(3000 + id) { continue }
                 field(on: canvas, text: overrides[3000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, height: 28, font: font)
             case .listbox, .icon, .window: break
             }
@@ -91,7 +94,7 @@ struct ScreenPainter {
             case .button(let id, let font, let text, _, let x, let y, let width):
                 // The two buttons at the same place are the pages to switch to: show the one that leads away from this page.
                 if id == 2 && page == .tips || id == 3 && page != .tips { continue }
-                button(on: canvas, text: texts[text] ?? "", x: x, y: y, width: width, pressed: pressed.contains(id), font: font)
+                button(on: canvas, text: texts[text] ?? "", x: x, y: y, width: width, pressed: pressed.contains(id), font: font, hovered: Self.hoveredButton == id)
             default: break
             }
         }

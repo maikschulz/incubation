@@ -1,8 +1,9 @@
 import Foundation
 import IncubationKit
 
-/// "Build squad" (`Menu_b.lcl` "UpGrade", `plate_6.bmp`): pick a soldier, browse the weapons or the equipment in the six slots of the middle
-/// column, see the item turning on the right (`Libs/Items/item_w<n>.LIB`, `item_e<n>.LIB`) with its figures, and buy it with equipment points.
+/// The upgrade menu (`Menu_b.lcl` `UpGrade`, `plate_6.bmp`), laid out after a screenshot of the real one: the soldier turning in the left window with his portrait, name,
+/// weapon and armour below; the six skills in the middle column; the item turning in the right window (`Libs/Items/item_w<n>.LIB`, `item_e<n>.LIB` hold its frames) with its
+/// cost in equipment points and skill points, which the arrows step through. "Buy Item" shows only when the soldier can have the item, "Undo" when he carries it.
 @MainActor
 final class UpgradeScreen {
     enum Mode { case weapons, equipment }
@@ -12,102 +13,135 @@ final class UpgradeScreen {
     let assets: GameAssets
     private(set) var slot = 0
     private(set) var mode = Mode.weapons
-    private(set) var offset = 0
     private(set) var selected: Int?
     private(set) var notice = ""
-    /// The highest tech level of what may be bought (an instant-action setting; a campaign has no limit here).
+    /// The highest tech level of what is on offer.
     private let techLevel: Int
+    private var figure: FigureView?
+    private var figureSlot = -1
+    private let renderer: SceneRenderer?
 
     /// Another window the player asked for ("Select Unit" opens the recruit window, the info icon the item list).
     enum Request { case recruit, itemList }
     private var request: Request?
     func takeRequest() -> Request? { defer { request = nil }; return request }
 
-    init(roster: Roster, rules: GameRules, assets: GameAssets, techLevel: Int = 98) {
+    init(roster: Roster, rules: GameRules, assets: GameAssets, renderer: SceneRenderer? = nil, techLevel: Int = 98) {
         self.roster = roster
         self.rules = rules
         self.assets = assets
+        self.renderer = renderer
         self.techLevel = techLevel
         selected = Roster.weaponIDs(rules, techLevel: techLevel).first
     }
 
     private var items: [Int] { mode == .weapons ? Roster.weaponIDs(rules, techLevel: techLevel) : Roster.equipmentIDs(rules, techLevel: techLevel) }
-    private static let slotRect = (x: 328, y: 105, width: 57, height: 40, pitch: 42)
-    private static let visibleSlots = 6
 
     private func owns(_ id: Int) -> Bool {
         mode == .weapons ? roster.weapon(of: slot, rules: rules) == id : roster.loadouts[slot].equipment.contains(id)
     }
 
+    private var requirement: Skills? {
+        guard let selected else { return nil }
+        return mode == .weapons ? rules.weapons[selected]?.requirement : rules.equipment[selected]?.requirement
+    }
+
+    private var skillCost: Int { requirement.map { roster.skillCost($0, slot: slot) } ?? 0 }
+    private var cost: Int { selected.map { (mode == .weapons ? rules.weapons[$0]?.cost : rules.equipment[$0]?.cost) ?? 0 } ?? 0 }
+
+    /// Whether Buy Item would work now.
+    private var canBuy: Bool {
+        guard let selected, !owns(selected), roster.skillPoints[slot] >= skillCost else { return false }
+        if mode == .weapons { return roster.points + (rules.weapons[roster.weapon(of: slot, rules: rules)]?.cost ?? 0) >= cost }
+        return roster.points >= cost && roster.loadouts[slot].equipment.count < Roster.equipmentSlots
+    }
+
     // MARK: Drawing
 
-    func draw(on canvas: Canvas, now: Double, painter: ScreenPainter) {
+    func draw(on canvas: Canvas, now: Double, painter: ScreenPainter, data: GameData? = nil) {
         if let image = assets.image("Graphics/GUI/plate_6.bmp") { canvas.draw(image) } else { canvas.clear() }
-        let item = selected
-        let weapon = mode == .weapons ? item.flatMap { rules.weapons[$0] } : nil
-        var overrides: [Int: String] = [
-            1: String(roster.points), 8: itemName(item), 20: "", 3003: roster.name(of: slot, rules: rules),
-            12: weapon.map { "\($0.rangeMin)-\($0.rangeMax)" } ?? "", 14: weapon.map { "\($0.accuracy)%" } ?? "",
-            17: weapon.map { String($0.damage) } ?? "", 19: weapon.map { String($0.actionPoints) } ?? "",
-            2: "", 3: "",
+        let owned = selected.map(owns) ?? false
+        // Buy Item (0) only when it can be bought, Undo (18) only for carried equipment: they share a place.
+        var hiding: Set<Int> = [5]
+        if !canBuy { hiding.insert(0) }
+        if !(owned && mode == .equipment) { hiding.insert(18) }
+        let overrides: [Int: String] = [
+            1: String(roster.points), 3: String(roster.record.commendations), 8: "", 20: roster.name(of: slot, rules: rules), 9: assets.textModule("b")[121] ?? "",
+            11: "", 12: "", 13: "", 14: "", 16: "", 17: "", 18: "", 19: "", 2: assets.textModule("b")[108] ?? "",
         ]
-        if mode == .equipment { for id in [11, 13, 16, 18] { overrides[id] = "" } }
-        let owned = item.map(owns) ?? false
-        // "Buy Item" and "Undo" share a place: buy what is not carried, take back what is.
-        painter.draw(screen: "UpGrade", script: "b", texts: "b", on: canvas, overrides: overrides,
-                     hiding: [5, owned ? 0 : 18, mode == .weapons && owned ? 18 : -1])
+        painter.draw(screen: "UpGrade", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiding.union([3000 + 3]))
         guard let small = assets.font(0), let large = assets.font(1) else { return }
+        let rules = self.rules
 
-        // The soldier on the left: his picture and what he carries.
-        if let (library, palette) = assets.library("uicons") {
-            canvas.draw(library.sprites[11], palette: palette, x: 150, y: 150)
-            canvas.draw(library.sprites[26], palette: palette, x: 160, y: 146)
+        // The soldier turning in the left window.
+        if let renderer, figureSlot != slot || figure == nil, let data = data ?? Optional(assets.data) {
+            figure = FigureView(weapon: roster.weapon(of: slot, rules: rules), data: data, renderer: renderer)
+            figureSlot = slot
         }
-        var y = 150
-        canvas.draw(text: "\(rules.weapons[roster.weapon(of: slot, rules: rules)]?.name ?? "-")", font: large, x: 70, y: 270, style: .bright)
-        for id in roster.loadouts[slot].equipment {
-            canvas.draw(text: rules.equipment[id]?.name ?? "", font: small, x: 70, y: y + 130 + 0, style: .normal)
-            y += 14
-        }
-        // The six slots.
-        let list = items
-        for row in 0..<Self.visibleSlots where offset + row < list.count {
-            let id = list[offset + row]
-            let top = Self.slotRect.y + Self.slotRect.pitch * row
-            if id == item { canvas.fill(x: Self.slotRect.x - 2, y: top - 1, width: Self.slotRect.width + 4, height: 2, RGBA8(r: 120, g: 230, b: 90)); canvas.fill(x: Self.slotRect.x - 2, y: top + Self.slotRect.height - 1, width: Self.slotRect.width + 4, height: 2, RGBA8(r: 120, g: 230, b: 90)) }
-            let picture = mode == .weapons ? "uweapons" : "uequip"
-            let sprite = mode == .weapons ? id : (rules.equipment[id]?.icon ?? id)
-            if let (library, palette) = assets.library(picture), sprite < library.sprites.count {
-                let s = library.sprites[sprite]
-                canvas.draw(s, palette: palette, x: Self.slotRect.x + (Self.slotRect.width - s.width) / 2, y: top + (Self.slotRect.height - s.height) / 2)
+        if let bytes = figure?.render(now: now, width: 250, height: 127) { canvas.draw(bgra: bytes, width: 250, height: 127, x: 62, y: 132) }
+
+        // Portrait: his plate with the soldier on it, fire points and hit points.
+        if let (icons, palette) = assets.library("uicons2") {
+            canvas.draw(icons.sprites[11], palette: palette, x: 64, y: 118)
+            canvas.draw(icons.sprites[12], palette: palette, x: 78, y: 96)
+            let type = rules.unitTypes[roster.types[slot]]
+            canvas.draw(text: "3", font: small, x: 124, y: 98, style: .amber)
+            canvas.draw(text: "\(type?.hitPoints ?? 0)/\(type?.hitPoints ?? 0)", font: small, x: 70, y: 142, style: .bright)
+
+            // The weapon and what it does: action points, damage, ammunition.
+            let weaponID = roster.weapon(of: slot, rules: rules)
+            if let weapon = rules.weapons[weaponID] {
+                canvas.draw(text: weapon.name, font: small, x: 123, y: 274, align: .center, style: .bright)
+                canvas.draw(icons.sprites[7], palette: palette, x: 128, y: 289)
+                if let (guns, gunPalette) = assets.library("uweapons"), weaponID < guns.sprites.count {
+                    let gun = guns.sprites[weaponID]
+                    canvas.draw(gun, palette: gunPalette, x: 92 + max(0, (36 - gun.width) / 2), y: 292)
+                }
+                canvas.draw(text: String(weapon.actionPoints), font: small, x: 92, y: 316, style: .bright)
+                canvas.draw(text: String(weapon.damage), font: small, x: 124, y: 316, style: .bright)
+                let ammunition = weapon.ammunition == 255 ? "-" : "\(roster.loadouts[slot].equipment.contains(Loadout.Item.ammoPack) ? weapon.ammunition * 2 : weapon.ammunition)"
+                canvas.draw(text: "\(ammunition)/\(ammunition)", font: small, x: 148, y: 316, style: .bright)
             }
-            if owns(id) { canvas.fill(x: Self.slotRect.x + 2, y: top + 2, width: 5, height: 5, RGBA8(r: 255, g: 230, b: 60)) }
+            // The armour of what he wears, and the gauge.
+            let worn = GameState.armour(for: roster.loadouts[slot].equipment)
+            canvas.draw(icons.sprites[17], palette: palette, x: 236, y: 289)
+            canvas.draw(text: String(worn.front), font: small, x: 249, y: 295, align: .center, style: .bright)
+            canvas.draw(icons.sprites[8], palette: palette, x: 276, y: 280)
+
+            // The six skills with their levels (`Txtmod_b` 160-165 name them).
+            let levels = [roster.skills[slot].condition, roster.skills[slot].lightWeapon, roster.skills[slot].heavyWeapon, roster.skills[slot].technical,
+                          roster.skills[slot].medical, roster.skills[slot].leadership]
+            let need = requirement.map { [$0.condition, $0.lightWeapon, $0.heavyWeapon, $0.technical, $0.medical, $0.leadership] } ?? [0, 0, 0, 0, 0, 0]
+            for index in 0..<6 {
+                let top = 105 + 42 * index
+                let icon = icons.sprites[index]
+                canvas.draw(icon, palette: palette, x: 328 + (57 - icon.width) / 2, y: top + (34 - icon.height) / 2)
+                // One pip a level; a skill the item asks more of than he has shows the missing ones in red.
+                let have = levels[index], missing = max(0, need[index] - have)
+                for pip in 0..<max(have + missing, 1) {
+                    let color = pip < have ? RGBA8(r: 90, g: 230, b: 90) : (pip < have + missing ? RGBA8(r: 235, g: 60, b: 45) : RGBA8(r: 60, g: 60, b: 50))
+                    canvas.fill(x: 342 + pip * 6, y: top + 36, width: 4, height: 3, color)
+                }
+            }
         }
-        // The turning item on the right.
-        if let item {
-            let name = mode == .weapons ? "Items/item_w\(item)" : "Items/item_e\(item)"
-            if let (library, palette) = assets.library(name), !library.sprites.isEmpty {
+
+        // The item turning in the right window, its name (red when he cannot have it), and its cost.
+        if let item = selected {
+            let name = (mode == .weapons ? rules.weapons[item]?.name : rules.equipment[item]?.name) ?? ""
+            canvas.draw(text: name, font: large, x: 500, y: 110, align: .center, style: canBuy || owned ? .bright : .red)
+            if let (library, palette) = assets.library(mode == .weapons ? "Items/item_w\(item)" : "Items/item_e\(item)"), !library.sprites.isEmpty {
                 let frame = library.sprites[Int(now * 12) % library.sprites.count]
-                canvas.draw(frame, palette: palette, x: 400 + (186 - frame.width) / 2, y: 135 + (127 - frame.height) / 2)
+                canvas.draw(frame, palette: palette, x: 403 + (181 - frame.width) / 2, y: 134 + (125 - frame.height) / 2)
             }
-            let cost = mode == .weapons ? rules.weapons[item]?.cost : rules.equipment[item]?.cost
-            canvas.draw(text: "\(cost ?? 0)", font: small, x: 523, y: 290, style: .normal)
-            // What the soldier would have to learn to carry it: 12 skill points a level (BuyWeapon / BuyEquipment).
-            let need = mode == .weapons ? rules.weapons[item]?.requirement : rules.equipment[item]?.requirement
-            canvas.draw(text: String(need.map { roster.skillCost($0, slot: slot) } ?? 0), font: small, x: 523, y: 305, style: .normal)
+            canvas.draw(text: String(cost), font: small, x: 523, y: 290, style: .bright)
+            canvas.draw(text: String(skillCost), font: small, x: 523, y: 305, style: roster.skillPoints[slot] >= skillCost ? .bright : .red)
         }
-        // Arrows for the lists.
-        drawArrow(on: canvas, x: 570, y: 227, up: true)
-        drawArrow(on: canvas, x: 570, y: 240, up: false)
-        drawArrow(on: canvas, x: 68, y: 227, up: true)
-        drawArrow(on: canvas, x: 68, y: 240, up: false)
+        drawArrow(on: canvas, x: 575, y: 227, up: true)
+        drawArrow(on: canvas, x: 575, y: 240, up: false)
+        drawArrow(on: canvas, x: 68, y: 237, up: false)
         if let (library, palette) = assets.library("buttons"), 44 < library.sprites.count { canvas.draw(library.sprites[44], palette: palette, x: 570, y: 350) }
-        if !notice.isEmpty { canvas.draw(text: notice, font: small, x: 320, y: 360, align: .center, style: .amber) }
-        canvas.draw(text: "\(slot + 1)/\(roster.types.count)", font: small, x: 90, y: 232)
         canvas.draw(text: String(roster.skillPoints[slot]), font: small, x: 310, y: 349, style: .bright)
-        let skills = roster.skills[slot]
-        canvas.draw(text: "CON \(skills.condition)  LW \(skills.lightWeapon)  HW \(skills.heavyWeapon)  TS \(skills.technical)  MS \(skills.medical)  LS \(skills.leadership)",
-                    font: small, x: 70, y: 330, style: .normal)
+        if !notice.isEmpty { canvas.draw(text: notice, font: small, x: 320, y: 362, align: .center, style: .amber) }
     }
 
     private func drawArrow(on canvas: Canvas, x: Int, y: Int, up: Bool) {
@@ -117,39 +151,46 @@ final class UpgradeScreen {
         }
     }
 
-    private func itemName(_ id: Int?) -> String {
-        guard let id else { return "" }
-        return (mode == .weapons ? rules.weapons[id]?.name : rules.equipment[id]?.name) ?? ""
+    // MARK: Input
+
+    /// The button under (x, y) among the ones shown now (Buy Item or Undo only when they apply).
+    func buttonID(atX x: Int, y: Int) -> Int? {
+        let owned = selected.map(owns) ?? false
+        var hidden: Set<Int> = [5]
+        if !canBuy { hidden.insert(0) }
+        if !(owned && mode == .equipment) { hidden.insert(18) }
+        for element in assets.script("b")["UpGrade"] {
+            guard case .button(let id, _, _, _, let bx, let by, let width) = element, !hidden.contains(id) else { continue }
+            let size = ScreenPainter.buttonSize(width: width)
+            if x >= bx, x < bx + size.width, y >= by, y < by + size.height { return id }
+        }
+        return nil
     }
 
-    // MARK: Input
+    /// True over a button or one of the arrows.
+    func hitsControl(x: Int, y: Int) -> Bool {
+        if buttonID(atX: x, y: y) != nil { return true }
+        return (x >= 571 && x < 595 && y >= 227 && y < 253) || (x >= 64 && x < 84 && y >= 237 && y < 253) || (x >= 566 && x < 594 && y >= 350 && y < 374)
+    }
 
     /// Returns true when the player leaves the screen.
     func click(x: Int, y: Int) -> Bool {
         notice = ""
-        let list = items
-        if x >= Self.slotRect.x, x < Self.slotRect.x + Self.slotRect.width, y >= Self.slotRect.y {
-            let row = (y - Self.slotRect.y) / Self.slotRect.pitch
-            if row < Self.visibleSlots, offset + row < list.count { selected = list[offset + row] }
-            return false
-        }
         func inside(_ rx: Int, _ ry: Int, _ w: Int = 20, _ h: Int = 13) -> Bool { x >= rx - 4 && x < rx + w && y >= ry && y < ry + h }
-        if inside(570, 227) { offset = max(0, offset - 1); return false }
-        if inside(570, 240) { offset = min(max(0, list.count - Self.visibleSlots), offset + 1); return false }
-        if inside(68, 227) { changeUnit(-1); return false }
-        if inside(68, 240) { changeUnit(1); return false }
+        if inside(575, 227) { step(-1); return false }
+        if inside(575, 240) { step(1); return false }
+        if inside(68, 237, 16, 16) { changeUnit(1); return false }
         if inside(570, 350, 24, 24) { request = .itemList; return false }
-        let script = assets.script("b")["UpGrade"]
-        for element in script {
+        for element in assets.script("b")["UpGrade"] {
             guard case .button(let id, _, _, _, let bx, let by, let width) = element else { continue }
             let size = ScreenPainter.buttonSize(width: width)
             guard x >= bx, x < bx + size.width, y >= by, y < by + size.height else { continue }
             switch id {
             case 19: return true
             case 4: request = .recruit
-            case 10: mode = .weapons; offset = 0; selected = Roster.weaponIDs(rules, techLevel: techLevel).first
-            case 11: mode = .equipment; offset = 0; selected = Roster.equipmentIDs(rules, techLevel: techLevel).first
-            case 0, 18: act()
+            case 10: mode = .weapons; selected = items.first
+            case 11: mode = .equipment; selected = items.first
+            case 0 where canBuy, 18: act()
             default: break
             }
             return false
@@ -157,23 +198,23 @@ final class UpgradeScreen {
         return false
     }
 
-    private func changeUnit(_ step: Int) {
-        slot = (slot + step + roster.types.count) % roster.types.count
+    /// The next or previous item of the list.
+    private func step(_ by: Int) {
+        let list = items
+        guard !list.isEmpty else { return }
+        let index = selected.flatMap { list.firstIndex(of: $0) } ?? 0
+        selected = list[(index + by + list.count) % list.count]
     }
+
+    private func changeUnit(_ by: Int) { slot = (slot + by + roster.types.count) % roster.types.count }
 
     /// Buy Item / Undo.
     private func act() {
         guard let item = selected else { return }
         switch mode {
-        case .weapons:
-            if !owns(item), !roster.buyWeapon(item, slot: slot, rules: rules) {
-                notice = rules.weapons[item].map { roster.skillCost($0.requirement, slot: slot) > roster.skillPoints[slot] } == true ? "Not enough skill points" : "Not enough equipment points"
-            }
+        case .weapons: _ = roster.buyWeapon(item, slot: slot, rules: rules)
         case .equipment:
-            if owns(item) { _ = roster.sellEquipment(item, slot: slot, rules: rules) } else if !roster.buyEquipment(item, slot: slot, rules: rules) {
-                notice = rules.equipment[item].map { roster.skillCost($0.requirement, slot: slot) > roster.skillPoints[slot] } == true ? "Not enough skill points"
-                    : roster.loadouts[slot].equipment.count >= Roster.equipmentSlots ? "No room for more equipment" : "Not enough equipment points"
-            }
+            if owns(item) { _ = roster.sellEquipment(item, slot: slot, rules: rules) } else { _ = roster.buyEquipment(item, slot: slot, rules: rules) }
         }
     }
 }
