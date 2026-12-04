@@ -193,7 +193,7 @@ public enum Battlefield {
         // The squad's deployment cells, as the game's red dots.
         for spot in map.deploymentCells where includeUnits {
             let c = center(x: spot.x, y: spot.y, in: map)
-            let h = tops[spot.y * map.width + spot.x] + 60
+            let h = (groundHeights?[spot.y * map.width + spot.x] ?? tops[spot.y * map.width + spot.x]) + 60
             let r = size * 0.3
             mesh.appendQuad(SIMD3(c.x - r, h, c.y - r), SIMD3(c.x - r, h, c.y + r), SIMD3(c.x + r, h, c.y + r), SIMD3(c.x + r, h, c.y - r), color: SIMD3(1, 0.1, 0.1))
         }
