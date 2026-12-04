@@ -63,15 +63,15 @@ final class MainMapScreen: MenuScreen {
     /// *Assumed:* the camera (its place in the executable was not found). Fitted to landmarks of two screenshots of the real screen: the four green towers (their caps, whose
     /// world positions come from the mesh), the junction of the stripes on the roof in front and the horizontal positions of four places. The landmarks alone fit a far, narrow camera as
     /// well as a near, wide one; this is the one whose eye stands 24500 units from the building at the front left (the real camera is next to it; a far one showed too much of the city):
-    /// a vertical field of view of 0.768, the eye at about (-21200, 10900, 97000), yaw 4.220, pitch 0.145 (raised from 0.114 so that the bright band of the sky stands nearer the top edge, as in the screenshot; the junction of the stripes is weighted more in the fit); the error over the landmarks is 3.3 pixels.
+    /// a vertical field of view of 0.718, the eye at about (-20600, 8500, 97500), yaw 4.205, pitch 0.090 (the view tilted up toward the sky from 0.114; a downward tilt put the sky too low in the picture; the junction of the stripes is weighted more in the fit); the error over the landmarks is 3 pixels.
     /// The second campaign's map has no screenshot to fit: the same angle, nearer and a little higher, around its first places.
     private static func camera(for campaign: Int, map: LevelMap) -> OrbitCamera {
         let env = ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"]?.split(separator: ",").compactMap { Float($0) } ?? []
         let cs = Battlefield.cellSize
         var c = OrbitCamera()
-        c.fieldOfView = campaign == 2 ? 0.6 : 0.768
+        c.fieldOfView = campaign == 2 ? 0.6 : 0.718
         if env.count == 7 { c.fieldOfView = env[6] }
-        let v: [Float] = env.count >= 6 ? Array(env.prefix(6)) : (campaign == 2 ? [5, 18, 3000, 4.24, 0.3, 50000] : [6.491, 23.278, 3933, 4.220, 0.145, 48093])   // target cell x, z; height; yaw; pitch; distance
+        let v: [Float] = env.count >= 6 ? Array(env.prefix(6)) : (campaign == 2 ? [5, 18, 3000, 4.24, 0.3, 50000] : [6.300, 23.369, 4263, 4.205, 0.090, 46848])   // target cell x, z; height; yaw; pitch; distance
         c.target = SIMD3(v[0] * cs, v[2], v[1] * cs)
         c.yaw = v[3]; c.pitch = v[4]; c.distance = v[5]
         return c
