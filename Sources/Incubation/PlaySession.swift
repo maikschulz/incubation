@@ -28,6 +28,8 @@ final class PlaySession {
     var cinematic: FigureStage.Cinematic? { stage?.cinematic }
     /// The eye and the aim of the camera while a seen alien walks (nil otherwise).
     var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
+    /// Who earned experience with the latest attack, and how many points (nil when it earned none).
+    var experienceNotice: (unit: Int, points: Int)? { stage?.experienceNotice }
     /// The sprite blobs of hits and kills to draw this frame.
     var spriteBlobs: [BlobSystem.Blob] { stage?.spriteBlobs ?? [] }
     /// The world set of the level (its texture library holds the effect sheets `anim`, `fx_1`, `fx_3`, `fx_4`).
@@ -51,6 +53,16 @@ final class PlaySession {
         refresh()
     }
 
+    /// The skill-up camera and message for the selected soldier, `later` seconds into it (for headless pictures).
+    func debugSkillUp(levels: Int, later: Double) {
+        guard let selected else { return }
+        stage?.enqueue([.shot(attacker: selected, target: selected, hit: false, killed: false, melee: false, levels: levels)])
+        stage?.skipToSkillUp(unit: selected, levels: levels)
+        _ = advance(now: 100)
+        _ = advance(now: 100 + later)
+        refresh()
+    }
+
     /// Fires a burst of tracers along a row of cells, then shows them `later` seconds on (for headless pictures).
     func showTracers(from: GridPoint, to: GridPoint, later: Double) {
         let base = CACurrentMediaTime()
@@ -69,11 +81,11 @@ final class PlaySession {
     var viewYaw: Float = 0 { didSet { stage?.viewYaw = viewYaw } }
     var plateCells = true { didSet { if plateCells != oldValue { refresh() } } }
 
-    init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {
+    init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, skillPoints: [Int]? = nil) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
         worldSet = built.map.worldSet
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, script: try? data.loadMissionScript(forMap: mapPath))
+        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints, script: try? data.loadMissionScript(forMap: mapPath))
         self.renderer = renderer
         self.objects = objects
         self.state = state
@@ -211,7 +223,7 @@ final class PlaySession {
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
-        case .shot(let attacker, let target, let hit, let killed, let melee, _):
+        case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
             let unit = state.units[attacker]
             let weapon = melee && unit.isHuman ? 30 : unit.weaponID
             if let name = state.rules.weaponSounds[weapon] { onSound?(name) }

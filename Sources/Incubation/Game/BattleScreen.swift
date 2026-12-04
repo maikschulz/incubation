@@ -42,10 +42,10 @@ final class BattleScreen {
     private(set) var lit: String?
     private var litUntil = 0.0
 
-    init(mapPath: String, assets: GameAssets, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {
+    init(mapPath: String, assets: GameAssets, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, skillPoints: [Int]? = nil) throws {
         self.assets = assets
         self.renderer = renderer
-        session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer, squad: squad, loadouts: loadouts, names: names, skills: skills)
+        session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer, squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints)
         camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
         camera.fieldOfView = BattleView.verticalFieldOfView
         let view = Self.view(direction: 0)
@@ -460,6 +460,8 @@ final class BattleScreen {
         drawSpots(on: canvas, now: now)
         drawCellMarkers(on: canvas)
         drawDeployText(on: canvas)
+        drawExperienceNotice(on: canvas)
+        drawSkillNotice(on: canvas)
         if inMode3 {
             drawMode3(alert: session.cinematic, on: canvas)
             return
@@ -469,6 +471,23 @@ final class BattleScreen {
         drawPanel(on: canvas)
         drawCompass(on: canvas)
         drawTitleBar(on: canvas)
+    }
+
+    /// "<name> received <n> experience points" (`Txtmod_h` 17 and 18 around the number, the format `%s %s %d %s` at `0x40bf32`), written in the small font at (80, 54) in white on a dark shadow (RGB565 0xffff on 0x632c,
+    /// drawn from `0x40bb79`) while the shot is played (the frame renderer the attack animation runs draws it, `0x40bb79`, and the normal screen does not). Drawn 9 above the stored y (screenshot: the text's middle is about 2 below it).
+    private func drawExperienceNotice(on canvas: Canvas) {
+        guard !overview, let notice = session.experienceNotice, session.state.units.indices.contains(notice.unit), let font = assets.font(0) else { return }
+        let texts = assets.textModule("h")
+        let line = "\(session.state.units[notice.unit].name) \(texts[17] ?? "received") \(notice.points) \(texts[18] ?? "experience points")"
+        canvas.draw(text: line, font: font, x: 80, y: 45, style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
+    }
+
+    /// "increased skill level n" (`Txtmod_h` 3 and the number, format `%s %d` at `0x41038c`) while the camera circles the soldier (`0x410190`): centred at x = 320 (the surface's half width plus 60), y = 84 (`0x40bb30`),
+    /// white on the same dark shadow (0xffff on 0x632c). The screenshot shows the normal interface (buttons and unit panel) during it.
+    private func drawSkillNotice(on canvas: Canvas) {
+        guard !overview, let levels = session.cinematic?.skillLevels, let font = assets.font(0) else { return }
+        canvas.draw(text: "\(assets.textModule("h")[3] ?? "increased skill level") \(levels)", font: font, x: 320, y: 75, align: .center,
+                    style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
     }
 
     /// The screen after the last move (`0x47c2c0`): the picture is black, the frame stays with the interface in mode 3 (the bar of cells at the bottom with one lit, no buttons or panel), and two
@@ -517,7 +536,7 @@ final class BattleScreen {
     private var litCells = 0
 
     /// True while the computer moves, or a seen alien walks with "Enemy Move" on, or an alert plays: the interface is in mode 3.
-    private var inMode3: Bool { session.cinematic != nil || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
+    private var inMode3: Bool { (session.cinematic != nil && session.cinematic?.skillLevels == nil) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
 
     private func drawButtons(on canvas: Canvas) {
         for button in buttons {

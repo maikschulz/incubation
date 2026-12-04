@@ -76,9 +76,29 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         // A seeded generator is not needed: whatever happens is recorded, and the log agrees with the result.
         var generator = SystemRandomNumberGenerator()
         let result = try game.attack(shooter, target: 0 + game.units.firstIndex { !$0.isHuman }!, using: &generator)
-        guard case .shot(let attacker, _, let hit, let killed, let melee, _)? = game.happenings.last else { Issue.record("no shot recorded"); return }
+        guard case .shot(let attacker, _, let hit, let killed, let melee, _, _, _)? = game.happenings.last else { Issue.record("no shot recorded"); return }
         #expect(attacker == shooter && hit == result.hit && killed == result.defenderKilled)
         #expect(melee == false || game.units[shooter].weaponID != 0)
+    }
+
+    @Test func aKillReportsItsExperienceAndTheSkillLevelsItRaises() throws {
+        var game = try started(units: [alien(x: 4, y: 0)])
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        game.units[shooter].weaponID = 0
+        game.units[shooter].ammunition = 255
+        game.units[target].hitPoints = 1
+        game.units[shooter].skillBase = 5        // one point short of a level (every 6 of the code's units make one)
+        var generator = SystemRandomNumberGenerator()
+        var tries = 0
+        while game.units[target].hitPoints > 0, tries < 60 {
+            game.units[shooter].actionPoints = game.units[shooter].maxActionPoints
+            _ = try? game.attack(shooter, target: target, using: &generator)
+            tries += 1
+        }
+        guard game.units[target].hitPoints == 0,
+              case .shot(_, _, _, true, _, _, let experience, let levels)? = game.happenings.last(where: { if case .shot(_, _, _, true, _, _, _, _) = $0 { true } else { false } }) else { Issue.record("no kill in 60 shots"); return }
+        #expect(experience == game.rules.unitTypes[game.units[target].typeID]?.experience)
+        #expect(levels == (5 + experience) / 6 - 5 / 6 && game.units[shooter].experience == experience)
     }
 
     @Test func aWeaponHeatsWithEveryShotAndSignalsItsLimit() throws {

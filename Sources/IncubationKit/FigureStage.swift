@@ -56,9 +56,11 @@ public final class FigureStage {
 
     private enum Step {
         case walk(unit: Int, path: [GridPoint])
-        case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int)
+        case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int, experience: Int)
         /// The weapon ran out of ammunition or reached its heat limit: the camera circles the soldier while the message shows.
         case alert(unit: Int, hot: Bool)
+        /// A soldier's skill level went up (`0x410190`): the message and the camera circling him, like an alert's.
+        case skillUp(unit: Int, levels: Int)
     }
 
     private struct Active {
@@ -82,6 +84,8 @@ public final class FigureStage {
     private let actors: [String: Actor]
     private let objects: ObjectLibrary
     public private(set) var figures: [Int: Figure] = [:]
+    /// "<name> received <n> experience points" (texts 17 and 18 of `Txtmod_h`): who got the points of the attack being played, while it plays. The game writes it at the top of the view.
+    public private(set) var experienceNotice: (unit: Int, points: Int)?
     private var queue: [Step] = []
     private var active: Active?
 
@@ -116,6 +120,7 @@ public final class FigureStage {
         active = nil
         computerProgress = nil; computerTotal = 0; computerDone = 0
         blobs.clear()
+        experienceNotice = nil
         cinematic = nil
         pointOfView = nil
     }
@@ -128,8 +133,9 @@ public final class FigureStage {
             case .moved(let unit, let path):
                 queue.append(.walk(unit: unit, path: path))
                 if computerUnits.contains(unit) { computerTotal += 1 }
-            case .shot(let attacker, let target, let hit, let killed, let melee, let weapon):
-                queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon))
+            case .shot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience, let levels):
+                queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
+                if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
                 if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             }
@@ -166,13 +172,18 @@ public final class FigureStage {
             active.waypoints = [SIMD2(figure.x, figure.z)] + path.map { SIMD2(Float($0.x) * Battlefield.cellSize, Float($0.y) * Battlefield.cellSize) }
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
-        case .shoot(let attacker, _, _, _, _, _):
+        case .shoot(let attacker, _, _, _, _, _, _):
             guard figures[attacker] != nil else { return nil }
             return Active(step: step, started: now, last: now)
         case .alert(let unit, let hot):
             guard figures[unit] != nil else { return nil }
             cinematic = Cinematic(unit: unit, hot: hot, progress: 0)
             onSound?("jammed")
+            return Active(step: step, started: now, last: now)
+        case .skillUp(let unit, let levels):
+            guard figures[unit] != nil else { return nil }
+            cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
+            onSound?("skill")
             return Active(step: step, started: now, last: now)
         }
     }
@@ -184,6 +195,8 @@ public final class FigureStage {
         public var hot: Bool
         /// 0...1 over the 40 frames.
         public var progress: Float
+        /// Set when the camera circles a soldier whose skill level went up: by how many levels ("increased skill level n"); the interface stays as it is.
+        public var skillLevels: Int? = nil
     }
     public private(set) var cinematic: Cinematic?
 
@@ -213,7 +226,7 @@ public final class FigureStage {
         let dt = Float(max(0, now - active.last))
         active.last = now
         switch active.step {
-        case .alert:
+        case .alert, .skillUp:
             let progress = Float((now - active.started) * 25 / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
@@ -246,8 +259,10 @@ public final class FigureStage {
             }
             return active.leg + 1 < active.waypoints.count
 
-        case .shoot(let attacker, let target, let hit, let killed, let melee, let weapon):
+        case .shoot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience):
             guard var shooter = figures[attacker], let actor = actors[shooter.modelName] else { return false }
+            // The message is made when the attack starts (`0x40bf15`) and drawn by the frame renderer the attack animation runs (`0x40bb79`), so it shows while the shot plays and goes with it.
+            experienceNotice = experience > 0 ? (attacker, experience) : nil
             // First turn to the target; then the fight animation, whose BREAK frame is the hit; then wait for a
             // killed target to finish falling.
             if active.fightStarted == nil {
@@ -290,18 +305,19 @@ public final class FigureStage {
     private func finish(_ active: Active) {
         switch active.step {
         case .walk(let unit, _) where computerUnits.contains(unit): computerDone += 1
-        case .shoot(let unit, _, _, _, _, _) where computerUnits.contains(unit): computerDone += 1
+        case .shoot(let unit, _, _, _, _, _, _) where computerUnits.contains(unit): computerDone += 1
         default: break
         }
         computerProgress = computerTotal > 0 && computerDone < computerTotal ? (computerDone, computerTotal) : nil
         if computerProgress == nil { computerTotal = 0; computerDone = 0 }
         switch active.step {
-        case .alert:
+        case .alert, .skillUp:
             cinematic = nil
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil
-        case .shoot(let attacker, let target, _, let killed, _, _):
+        case .shoot(let attacker, let target, _, let killed, _, _, _):
+            experienceNotice = nil
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }
         }
@@ -343,6 +359,11 @@ public final class FigureStage {
         let muzzle = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
         let aim = SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight * 0.6, victim.z)
         return blobs.tracerBullets(from: muzzle, to: aim, count: count)
+    }
+
+    /// Queues only the skill-up step (for headless pictures).
+    public func skipToSkillUp(unit: Int, levels: Int) {
+        queue = [.skillUp(unit: unit, levels: levels)]
     }
 
     /// Fires a burst of tracers from one cell to another at `now`, without a shot (for headless pictures).

@@ -91,6 +91,8 @@ public struct GameState: Sendable {
         /// Enemies this soldier has put out of action in the mission, and the experience they carried (`SetUnitInfo`'s experience column).
         public internal(set) var kills = 0
         public internal(set) var experience = 0
+        /// The skill points the soldier brought into the mission, in the code's units (the byte at +0x18 of his record counts them: experience adds to it, and every 6 of it is a skill level for the message).
+        public internal(set) var skillBase = 0
         /// The unit's movement points before equipment and fighting strength change them; nil means
         /// `maxActionPoints` as created.
         public var movementBase: Int?
@@ -170,8 +172,8 @@ public struct GameState: Sendable {
     public enum Happening: Sendable, Equatable {
         /// A unit walked along `path`: the cells it entered, in order, ending at its destination.
         case moved(unit: Int, path: [GridPoint])
-        /// A shot (or a blow, when `melee`); `hit` and `killed` tell how it ended.
-        case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0)
+        /// A shot (or a blow, when `melee`); `hit` and `killed` tell how it ended, `experience` the points its kill gave the soldier, `levels` the skill levels they raised (every 6 points of the soldier's skill points make one, `0x46c221`).
+        case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0, experience: Int = 0, levels: Int = 0)
         /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").
         case weaponAlert(unit: Int, hot: Bool)
     }
@@ -191,7 +193,7 @@ public struct GameState: Sendable {
 
     /// Starts a mission: the map's own units (aliens, scenery) in place and `squad` (unit type ids) waiting
     /// to be deployed.
-    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, script: MissionScript? = nil) {
+    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, skillPoints: [Int]? = nil, script: MissionScript? = nil) {
         self.width = map.width
         self.height = map.height
         self.rules = rules
@@ -230,6 +232,7 @@ public struct GameState: Sendable {
             combatant.movementBase = type.movementPoints
             if let names, slot < names.count, !names[slot].isEmpty { combatant.name = names[slot] }
             if let skills, slot < skills.count { combatant.skills = skills[slot] }
+            if let skillPoints, slot < skillPoints.count { combatant.skillBase = skillPoints[slot] * Roster.pointsPerSkillLevel }
             units.append(combatant)
         }
         self.units = units

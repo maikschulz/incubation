@@ -175,19 +175,26 @@ extension GameState {
         } else {
             units[targetID].hitPoints -= dealt.damage
         }
-        happenings.append(.shot(attacker: id, target: targetID, hit: true, killed: killed, melee: melee, weapon: weapon.id))
+        let scoreBefore = units[id].skillBase + units[id].experience
+        let experience = killed ? credit(kill: targetID, to: id) : 0
+        let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
+        happenings.append(.shot(attacker: id, target: targetID, hit: true, killed: killed, melee: melee, weapon: weapon.id, experience: experience, levels: levels))
         alert()
-        if killed { credit(kill: targetID, to: id); detonate(targetID, credit: id, using: &generator) }
+        if killed { detonate(targetID, credit: id, using: &generator) }
         if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
         return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
     }
 
     /// A soldier gets the kill of an enemy (not of a barrel, a case or one of his own): his count and the experience of its kind go up. *Assumed:* a blast
     /// counts for the soldier whose shot set it off.
-    mutating func credit(kill victim: Int, to shooter: Int) {
-        guard units[shooter].isHuman, !units[victim].isHuman, units[victim].owner == .computer else { return }
+    /// Returns the experience points the kill gave.
+    @discardableResult
+    mutating func credit(kill victim: Int, to shooter: Int) -> Int {
+        guard units[shooter].isHuman, !units[victim].isHuman, units[victim].owner == .computer else { return 0 }
         units[shooter].kills += 1
-        units[shooter].experience += rules.unitTypes[units[victim].typeID]?.experience ?? 0
+        let points = rules.unitTypes[units[victim].typeID]?.experience ?? 0
+        units[shooter].experience += points
+        return points
     }
 
     /// The blast of an exploding barrel: raw damage 30 (`0x4702c0` passes 0x1e to the damage function `0x46c960` for every unit on

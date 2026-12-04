@@ -319,7 +319,8 @@ final class GameFlow {
             let kept = ownSoldiers ? nil : roster
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer,
                                           squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
-                                          names: kept.map { Array($0.names.prefix(places)) }, skills: kept.map { Array($0.skills.prefix(places)) })
+                                          names: kept.map { Array($0.names.prefix(places)) }, skills: kept.map { Array($0.skills.prefix(places)) },
+                                          skillPoints: kept.map { Array($0.skillPoints.prefix(places)) })
             screen.onSave = { [weak self, weak screen] in
                 guard let self, let screen else { return }
                 self.openLoadSave(.save, back: self.phase, mission: mission, screen: screen)

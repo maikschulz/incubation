@@ -161,6 +161,12 @@ enum GameShots {
                     screen.session.showEffects(atCell: GridPoint(at.x + 1, at.y), killed: spec.first == "death", later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2)
                 }
             }
+            // battle:<mission>:skill@<seconds> shows the camera circling the selected soldier with "increased skill level 1".
+            for part in parts where part.hasPrefix("skill") {
+                let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5
+                screen.session.debugSkillUp(levels: 1, later: later)
+                screen.advance(now: 100 + later)
+            }
             // battle:<mission>:tracer@<seconds> fires a burst of tracers from the selected soldier four cells along the map's x.
             for part in parts where part.hasPrefix("tracer") {
                 if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
