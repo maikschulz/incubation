@@ -11,14 +11,14 @@ Engine DLLs shipped with the game: `Eng3d.dll`, `ENG3DFX.DLL` (3dfx/Glide path),
 | bmp | 108 | Graphics/ | standard 8-bit BMP |
 | pal | 24 | Graphics/ | actually BMP files, used for their palette |
 | txt | 123 | DATA/TXT | mostly inverted text like `.lcl` (briefings, campaign text); a few plain readmes |
-| dir | 42 | */Textures/ | text, starts `3DI [DIRECTORY]`, lists texture names |
-| din | 42 | */Textures/ | binary, magic `DBIN`, texture blobs |
-| 3dw | 42 | WorldSet/*/Worlds/ | text, starts `3DW [COORD_SYSTEM]`, scene description |
-| cho | 237 | CHData/Objects, Video/ | binary models (`V100ModelDesc`, `V100PartDesc`) |
+| dir | 42 | */Textures/, */Objects/ | text directories (`3DI [DIRECTORY]` ... `ENDDIR`). Textures: `name type index offset size timestamp`. Objects: `name 0 index flag radius` |
+| din | 42 | */Textures/, */Objects/ | binary directories. **Object** `prototyp.din` decoded (see below); `texture.din` not examined |
+| 3dw | 42 | WorldSet/*/Worlds/ | **decoded** — text scenes, see below |
+| cho | 237 | CHData/Objects, Video/ | character model descriptions: a tagged object graph (`V100ModelDesc`, `V100PartDesc`, a skeleton with float rotations) that names the mesh parts (`PC_010`) living in `prototyp.bin`. Inspected, not parsed |
 | cha | 245 | CHData/Animations, Video/ | binary animations (`KeyFramedAnimationDesc`) |
 | lib | 79 | Libs/ | **decoded** — sprite libraries, see below |
 | img | 42 | Video/*/IMG | binary, `TRIG.IMG` looks like a trig lookup table |
-| bin | 21 | Video/*/Objects | binary, unknown |
+| bin | 21 | WorldSet/*/Objects, Video/*/Objects | `prototyp.bin`: **decoded** 3D object meshes, see below |
 | lev | 155 | Missions/ | **decoded** (grid and units) — mission maps, see below. 153 in `Missions/`, 2 editor backups |
 | lcl | 176 | Missions/, DATA/, WorldDesc/ | **decoded** — inverted text, see below. `DATA/Info.lcl` holds the game's data tables |
 | gcl | 2 | DATA/ | plain text `[LCL]` settings (the same syntax, not inverted) |
@@ -252,3 +252,57 @@ mission exists.
   win rules test (`GetActPt (_K,9,3)` ... `VarCmpNum (_K,0)`). `LevelMap.Cell.marker` was renamed
   `actionPoints`.
 * The object word's byte 1 is an object number (see the open questions above).
+
+## Decoded: 3D objects (`prototyp.{din,bin}`) and scenes (`.3DW`)
+
+Each world (`WorldSet/World_A00` ... `I00`) has a library of about 2,100 objects (19,449 in all): terrain
+chunks (`LEVEL04C.000`...), scenery and equipment (`L010ED00.3DI`, "Wall - 4 m high"), effects, and the
+parts of the character models (`P0_003_OBERKOERPER`, a torso). Implemented in `ObjectLibrary`.
+
+**Directory** (`prototyp.din`): records of `u32 name length`, the name, a NUL, `u32 offset` into
+`prototyp.bin`; an object ends where the next begins. The names equal the text `prototyp.dir`'s, whose last
+column is the object's bounding radius (not a size; summing it gives 13 MB for a 1.3 MB file).
+
+**Object** (packed little-endian; the vertex count is always the `u16` at 0x52):
+
+    0x00  s32 radius, s32 xmin xmax ymin ymax zmin zmax
+    0x1c  a table of (u16 type, s32 offset) chunk links; ends `ff ff <vertex count>`
+    0x54  vertices, count * (s32 x, y, z)
+    then  u16 k, k * (s16 x,y,z unit normal, 2.14 fixed point), u16 polygon count
+    then  polygons, each 18 + 6n bytes: u16 type, s16 plane id, s32 plane distance, u16 record length,
+          u16 colour, u16 n, n * u16 vertex index, n * (u16 u, u16 v), s32 trailer
+    last  38 bytes (a BSP tree)
+
+* The record length equals `18 + 6n` for every polygon, so records chain and can be found by scanning:
+  accept a record only when that holds and every index is a valid vertex. On the 17,234 objects that
+  follow the simple layout (89%) the scan finds exactly the polygons the layout gives. The rest
+  (terrain chunks and larger objects) interleave BSP node records with polygon lists; the scan still
+  finds their polygons, and 646 of 646 vertices of the 17 chunks of `LEVEL04C` are used by them, so the
+  geometry is complete. The BSP nodes, the chunk table and the 38-byte tail are not interpreted (a GPU
+  renderer does not need them).
+* About 1% of objects (fire, panels, some equipment) are billboards with another layout and are rejected.
+* The vertex count and vertices are checked against the bounding box (99.3% of objects pass).
+* Vertices are in the scene's system, **x right, y down, z forward**. One metre is about 800 units (a "4 m
+  wall" is 3,202 high, a "2 m wall" 1,501). Rendering negates y.
+* The **colour** word is RGB565 and, when non-zero, a grey (a brightness). Colour 0 marks a textured
+  polygon, which the renderer draws mid grey until textures are decoded. The **trailer** is the same
+  for every polygon of an object in 96% of cases, so it is probably a texture index (unconfirmed).
+* A barrel (`A_BARAL1`, 16 vertices, 9 polygons) renders as an octagonal prism, as it should.
+
+**Scenes** (`.3DW`): `3DW`, `[COORD_SYSTEM] X_RIGHT_Z_INFRONT_Y_DOWN`, a `[GRP]` listing, then
+`[CLO] name / PROTOTYP name / ROTATION x y z / POSITION x y z / TYP OBJECT / EDITORDETAIL n / ENDCLO`.
+42 files, 1,125 instances, every rotation zero. All prototypes exist in some world's library; two
+scenes (`LEVEL03A`, `LEVEL03B`) are stray copies in a world that lacks their objects, so scenes are
+found through the map header (`World_<worldSet>/Worlds/<level>.3DW`), which validates for every map.
+
+**Open questions (3D)**
+* **How the scene relates to the playable grid.** A level scene is a few hundred large slabs, not a
+  cell-by-cell terrain, and it spans about 97 m vertically. Fitting its horizontal slabs to the map's
+  open/hole cells (FFT cross-correlation over cell sizes 2,400 to 5,200 and all eight orientations)
+  found no alignment (1.6 sigma). The scripts use per-cell heights (`SetHeight`), so the ground is
+  probably built from the map; the object word of a cell names scenery objects to place.
+* **Textures.** `texture.lib` is a `VISN` archive: `VISN`, then identical bytes `00 01 00 01 5d 02`, a
+  per-texture word (`1d 08` / `1e 08`), then entropy-coded data (7.74 bits per byte). The directory
+  (`texture.dir`) has 37 to 62 entries per world, contiguous, many shared between worlds. The
+  decoder is in `Eng3d.dll`; it has not been disassembled. Nothing public documents the format.
+* **Characters.** `.cho` names parts and a skeleton; `.cha` animations are undecoded.

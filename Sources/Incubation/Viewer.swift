@@ -5,6 +5,12 @@ import MetalKit
 /// MTKView that takes keyboard focus and forwards key presses.
 final class ViewerView: MTKView {
     var onKeyDown: (@MainActor (NSEvent) -> Void)?
+    var onDrag: (@MainActor (_ dx: CGFloat, _ dy: CGFloat) -> Void)?
+    var onZoom: (@MainActor (_ amount: CGFloat) -> Void)?
+
+    override func mouseDragged(with event: NSEvent) { onDrag?(event.deltaX, event.deltaY) }
+    override func scrollWheel(with event: NSEvent) { onZoom?(event.scrollingDeltaY) }
+    override func magnify(with event: NSEvent) { onZoom?(event.magnification * 40) }
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -16,7 +22,8 @@ final class ViewerView: MTKView {
 /// The first milestone: a window that shows the game's bitmaps and plays its sounds and music.
 ///
 ///     ← →   previous / next item
-///     Tab   cycle through bitmaps (Graphics/), sprite libraries (Libs/) and mission maps (Missions/)
+///     Tab   cycle through bitmaps (Graphics/), sprite libraries (Libs/), mission maps (Missions/)
+///           and 3D scenes (WorldSet/); in a scene, drag to orbit and scroll or pinch to zoom
 ///     S     play a random sound effect
 ///     M     play the next music track
 ///     .     stop all audio
@@ -28,13 +35,18 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let view: ViewerView
     let window: NSWindow
 
-    private enum Section: CaseIterable { case bitmaps, libraries, maps }
+    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes }
 
     private let bitmapPaths: [String]
     private let libraryPaths: [String]
     private let mapPaths: [String]
+    private let scenePaths: [String]
+    private let sceneRenderer: SceneRenderer
+    private var sceneMesh: GPUMesh?
+    private var camera = OrbitCamera()
+    private var depthTexture: MTLTexture?
     private var section = Section.bitmaps
-    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0]
+    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0]
     private let soundPaths: [String]
     private let musicPaths: [String]
     private var detail: String?
@@ -58,10 +70,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
         bitmapPaths = try data.files(under: "Graphics", extensions: ["bmp"])
         libraryPaths = try data.spriteLibraryPaths()
         mapPaths = try data.missionPaths()
+        scenePaths = try data.scenePaths()
+        sceneRenderer = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
         soundPaths = try data.files(under: ".", extensions: ["wav"])
         musicPaths = try data.files(under: "music", extensions: ["ogg"])
-        guard !bitmapPaths.isEmpty, !libraryPaths.isEmpty, !mapPaths.isEmpty else {
-            throw GameDataError.fileNotFound("Graphics/*.bmp, Libs/*.LIB or Missions/*.lev")
+        guard !bitmapPaths.isEmpty, !libraryPaths.isEmpty, !mapPaths.isEmpty, !scenePaths.isEmpty else {
+            throw GameDataError.fileNotFound("Graphics/*.bmp, Libs/*.LIB, Missions/*.lev or WorldSet/*.3DW")
         }
 
         view = ViewerView(frame: NSRect(x: 0, y: 0, width: 960, height: 720), device: renderer.device)
@@ -74,6 +88,16 @@ final class ViewerController: NSObject, MTKViewDelegate {
         view.enableSetNeedsDisplay = true
         view.delegate = self
         view.onKeyDown = { [weak self] event in self?.handle(event) }
+        view.onDrag = { [weak self] dx, dy in
+            guard let self, self.section == .scenes else { return }
+            self.camera.orbit(dx: Float(dx), dy: Float(dy))
+            self.view.setNeedsDisplay(self.view.bounds)
+        }
+        view.onZoom = { [weak self] amount in
+            guard let self, self.section == .scenes else { return }
+            self.camera.zoom(by: Float(exp(-amount * 0.02)))
+            self.view.setNeedsDisplay(self.view.bounds)
+        }
 
         window.contentView = view
         window.center()
@@ -108,6 +132,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         case .bitmaps: bitmapPaths
         case .libraries: libraryPaths
         case .maps: mapPaths
+        case .scenes: scenePaths
         }
     }
     private var position: Int {
@@ -123,6 +148,18 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private func showImage() {
         let path = paths[position]
         do {
+            if section == .scenes {
+                let loaded = try SceneLoader.load(path, from: data)
+                let mesh = try sceneRenderer.upload(loaded.mesh)
+                sceneMesh = mesh
+                camera = .framing(mesh)
+                current = nil
+                detail = "\(loaded.objects) objects, \(loaded.polygons) polygons" + (loaded.skipped.isEmpty ? "" : ", \(loaded.skipped.count) skipped")
+                status = ""
+                updateTitle()
+                view.setNeedsDisplay(view.bounds)
+                return
+            }
             let viewable = try Viewable.load(path, from: data)
             current = try renderer.upload(viewable.image)
             detail = viewable.detail
@@ -177,6 +214,15 @@ final class ViewerController: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard let drawable = view.currentDrawable else { return }
+        if section == .scenes {
+            guard let mesh = sceneMesh else { return }
+            let texture = drawable.texture
+            if depthTexture?.width != texture.width || depthTexture?.height != texture.height {
+                depthTexture = sceneRenderer.makeDepthTexture(width: texture.width, height: texture.height)
+            }
+            if let depthTexture { sceneRenderer.draw(mesh, camera: camera, into: texture, depth: depthTexture, presenting: drawable) }
+            return
+        }
         if let current {
             renderer.draw(current, into: drawable.texture, presenting: drawable)
         }

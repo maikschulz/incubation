@@ -162,11 +162,47 @@ enum Snapshot {
     /// Renders one bitmap from the game data to a PNG at its native size.
     @MainActor
     static func write(imageAt path: String, to output: String, data: GameData) throws {
+        if path.lowercased().hasSuffix(".3dw") { return try writeScene(at: path, to: output, data: data) }
+        if path.lowercased().contains("/objects/") { return try writeObject(at: path, to: output, data: data) }
         let image = try Viewable.load(path, from: data).image
         let renderer = try PaletteRenderer()
         let bytes = try renderer.renderToBytes(try renderer.upload(image), width: image.width, height: image.height)
         try writePNG(bgra: bytes, width: image.width, height: image.height, to: URL(fileURLWithPath: output))
         print("\(path) (\(image.width)x\(image.height)) -> \(output)")
+    }
+
+    /// Renders one object of a world's library: `WorldSet/World_D00/Objects/L010ED00.3DI`.
+    @MainActor
+    static func writeObject(at path: String, to output: String, data: GameData) throws {
+        guard let world = SceneLoader.worldSet(ofScenePath: path) else { throw GameDataError.fileNotFound(path) }
+        let name = String(path.split(separator: "/").last ?? "")
+        let prototype = try data.loadObjectLibrary(worldSet: world).prototype(named: name)
+        var mesh = RenderMesh()
+        mesh.append(prototype)
+        try render(mesh, to: output, label: "\(name): \(prototype.vertices.count) vertices, \(prototype.polygons.count) polygons")
+    }
+
+    @MainActor
+    private static func render(_ mesh: RenderMesh, to output: String, label: String) throws {
+        let renderer = try PaletteRenderer()
+        let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+        let gpuMesh = try scene.upload(mesh)
+        var camera = OrbitCamera.framing(gpuMesh)
+        // INCUBATION_VIEW="yaw,pitch" (radians) overrides the default three-quarter view, for inspection.
+        if let view = ProcessInfo.processInfo.environment["INCUBATION_VIEW"]?.split(separator: ",").compactMap({ Float($0) }), view.count == 2 {
+            camera.yaw = view[0]
+            camera.pitch = view[1]
+        }
+        let bytes = try scene.renderToBytes(gpuMesh, camera: camera, width: 1280, height: 800)
+        try writePNG(bgra: bytes, width: 1280, height: 800, to: URL(fileURLWithPath: output))
+        print("\(label) -> \(output)")
+    }
+
+    /// Renders a 3D scene from a fixed three-quarter view.
+    @MainActor
+    static func writeScene(at path: String, to output: String, data: GameData) throws {
+        let loaded = try SceneLoader.load(path, from: data)
+        try render(loaded.mesh, to: output, label: "\(path): \(loaded.objects) objects, \(loaded.polygons) polygons, \(loaded.skipped.count) skipped")
     }
 
     static func writePNG(bgra: [UInt8], width: Int, height: Int, to url: URL) throws {

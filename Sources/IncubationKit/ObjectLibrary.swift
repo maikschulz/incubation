@@ -1,0 +1,173 @@
+import Foundation
+
+public enum ObjectLibraryError: Error, Equatable, CustomStringConvertible {
+    case badDirectory(String)
+    case notFound(String)
+    case truncated(String)
+    /// Objects that do not follow the common layout (billboards and effects such as fire and panels).
+    case unsupportedLayout(String)
+
+    public var description: String {
+        switch self {
+        case .badDirectory(let reason): "bad object directory: \(reason)"
+        case .notFound(let name): "no object named \(name)"
+        case .truncated(let name): "object \(name) is truncated"
+        case .unsupportedLayout(let name): "object \(name) does not use the standard mesh layout"
+        }
+    }
+}
+
+/// One texture coordinate pair of a polygon corner, as stored (unscaled 16-bit values).
+public struct TextureCoordinate: Sendable, Equatable {
+    public let u: UInt16
+    public let v: UInt16
+}
+
+public struct Polygon: Sendable, Equatable {
+    /// Signed index of the polygon's plane in the object's plane list (the sign is the side).
+    public let planeID: Int
+    /// Distance of the plane from the origin, in object units.
+    public let planeDistance: Int
+    /// The record's type word: 16 for most polygons, also 8, 20, 28, 32. *Meaning unknown.*
+    public let kind: Int
+    /// A 16-bit RGB565 colour. Almost always a grey (a brightness), so the hue probably comes from the
+    /// texture; untextured it is a reasonable flat shade.
+    public let color: UInt16
+    /// The last 4 bytes of the record. Constant across an object in 96% of cases, so probably a
+    /// texture or material index. *Not yet confirmed.*
+    public let material: Int32
+    /// Indices into `Prototype.vertices`, in drawing order.
+    public let vertexIndices: [Int]
+    public let textureCoordinates: [TextureCoordinate]
+}
+
+/// A 3D object ("prototype", `*.3DI`): a vertex list and flat polygons. Vertices are signed 32-bit
+/// object-space coordinates in the scene's system (x right, y down, z forward).
+public struct Prototype: Sendable, Equatable {
+    public let name: String
+    public let radius: Int
+    public let boundsMin: SIMD3<Int32>
+    public let boundsMax: SIMD3<Int32>
+    public let vertices: [SIMD3<Int32>]
+    public let polygons: [Polygon]
+}
+
+/// The objects of one world: `WorldSet/World_<X>/Objects/prototyp.{din,bin}`.
+///
+/// `prototyp.din` is the directory: records of `u32 name length`, the name, a NUL, and a `u32` offset
+/// into `prototyp.bin`. An object ends where the next one starts. (The text `prototyp.dir` repeats the
+/// names; its last column is the object's bounding radius, not a size.)
+///
+/// An object, all little-endian and packed:
+///
+///     0x00  s32 radius, then s32 xmin xmax ymin ymax zmin zmax          (28 bytes)
+///     0x1c  a chunk table; for standard meshes the vertex count is the u16 at 0x52
+///     0x54  vertices: count * (s32 x, y, z)
+///     then  u16 k, k planes of (s16 x, y, z) unit normals in 2.14 fixed point, u16 polygon count
+///     then  polygon records, 18 + 6n bytes each:
+///             u16 type, s16 plane, s32 distance, u16 record length, u16 colour (RGB565), u16 n,
+///             n * u16 vertex index, n * (u16 u, u16 v), s32 material
+///     last  38 bytes: a BSP tree
+///
+/// Large objects (terrain chunks) interleave BSP nodes with the polygon lists, so polygons are located by
+/// scanning for records whose length is exactly `18 + 6n` and whose indices are valid; on the 17,234
+/// objects that follow the simple layout this finds exactly the same polygons as following it.
+public struct ObjectLibrary: Sendable {
+    public let names: [String]
+    private let offsets: [Int]
+    private let payload: Data
+
+    public init(directory: Data, payload: Data) throws {
+        let bytes = [UInt8](directory)
+        var names: [String] = []
+        var offsets: [Int] = []
+        var position = 0
+        while position < bytes.count {
+            guard position + 4 <= bytes.count else { throw ObjectLibraryError.badDirectory("record cut off") }
+            let length = Int(bytes[position]) | Int(bytes[position + 1]) << 8 | Int(bytes[position + 2]) << 16 | Int(bytes[position + 3]) << 24
+            position += 4
+            guard length > 0, length < 256, position + length + 5 <= bytes.count else { throw ObjectLibraryError.badDirectory("bad name length \(length)") }
+            names.append(String(decoding: bytes[position..<position + length], as: UTF8.self))
+            position += length + 1  // the NUL
+            let offset = Int(bytes[position]) | Int(bytes[position + 1]) << 8 | Int(bytes[position + 2]) << 16 | Int(bytes[position + 3]) << 24
+            position += 4
+            guard offset < payload.count, offsets.last.map({ offset > $0 }) ?? true else {
+                throw ObjectLibraryError.badDirectory("offsets are not increasing and inside the file")
+            }
+            offsets.append(offset)
+        }
+        self.names = names
+        self.offsets = offsets
+        self.payload = payload
+        self.index = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private let index: [String: Int]
+
+    public func contains(_ name: String) -> Bool { index[name] != nil }
+
+    public func prototype(named name: String) throws -> Prototype {
+        guard let i = index[name] else { throw ObjectLibraryError.notFound(name) }
+        let end = i + 1 < offsets.count ? offsets[i + 1] : payload.count
+        return try Self.parse(name: name, bytes: [UInt8](payload[(payload.startIndex + offsets[i])..<(payload.startIndex + end)]))
+    }
+
+    static func parse(name: String, bytes: [UInt8]) throws -> Prototype {
+        guard bytes.count >= 0x56 else { throw ObjectLibraryError.truncated(name) }
+        func s32(_ o: Int) -> Int32 {
+            Int32(bitPattern: UInt32(bytes[o]) | UInt32(bytes[o + 1]) << 8 | UInt32(bytes[o + 2]) << 16 | UInt32(bytes[o + 3]) << 24)
+        }
+        func u16(_ o: Int) -> Int { Int(bytes[o]) | Int(bytes[o + 1]) << 8 }
+
+        let radius = Int(s32(0))
+        let low = SIMD3<Int32>(s32(4), s32(12), s32(20))
+        let high = SIMD3<Int32>(s32(8), s32(16), s32(24))
+        let vertexCount = u16(0x52)
+        let vertexEnd = 0x54 + 12 * vertexCount
+        guard vertexCount > 0, vertexEnd <= bytes.count else { throw ObjectLibraryError.unsupportedLayout(name) }
+
+        var vertices: [SIMD3<Int32>] = []
+        vertices.reserveCapacity(vertexCount)
+        for i in 0..<vertexCount {
+            let v = SIMD3<Int32>(s32(0x54 + 12 * i), s32(0x58 + 12 * i), s32(0x5C + 12 * i))
+            // Real meshes keep every vertex inside their own bounding box; billboards do not.
+            guard v.x >= low.x - 1, v.x <= high.x + 1, v.y >= low.y - 1, v.y <= high.y + 1, v.z >= low.z - 1, v.z <= high.z + 1 else {
+                throw ObjectLibraryError.unsupportedLayout(name)
+            }
+            vertices.append(v)
+        }
+
+        var polygons: [Polygon] = []
+        var o = vertexEnd
+        while o + 14 <= bytes.count {
+            let n = u16(o + 12)
+            let length = u16(o + 8)
+            if (3...32).contains(n), length == 18 + 6 * n, o + length <= bytes.count {
+                let indices = (0..<n).map { u16(o + 14 + 2 * $0) }
+                if indices.allSatisfy({ $0 < vertexCount }) {
+                    let uvBase = o + 14 + 2 * n
+                    polygons.append(Polygon(
+                        planeID: Int(Int16(truncatingIfNeeded: u16(o + 2))),
+                        planeDistance: Int(s32(o + 4)),
+                        kind: u16(o),
+                        color: UInt16(u16(o + 10)),
+                        material: s32(o + length - 4),
+                        vertexIndices: indices,
+                        textureCoordinates: (0..<n).map { TextureCoordinate(u: UInt16(u16(uvBase + 4 * $0)), v: UInt16(u16(uvBase + 4 * $0 + 2))) }))
+                    o += length
+                    continue
+                }
+            }
+            o += 1
+        }
+        return Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: vertices, polygons: polygons)
+    }
+}
+
+extension GameData {
+    /// The objects of a world set such as "D00" (the folder `WorldSet/World_D00`).
+    public func loadObjectLibrary(worldSet: String) throws -> ObjectLibrary {
+        let folder = "WorldSet/World_\(worldSet)/Objects"
+        return try ObjectLibrary(directory: data(for: "\(folder)/prototyp.din"), payload: data(for: "\(folder)/prototyp.bin"))
+    }
+}
