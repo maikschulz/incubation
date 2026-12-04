@@ -814,7 +814,7 @@ windows, saving and loading, the network and instant-action entries. The battle 
 
 ### The battle screen's buttons, from the executable
 
-The side columns (`InitMapInterface` 0x450a80): slots 33 pixels apart from y = 66, left column x = 11..49, right column x = 594..632, nine
+The side columns (`InitMapInterface` 0x450a80): slots **31** pixels apart from y = 66 (the hit test `0x451240` divides `y - 66` by 31, `0x8421085`, over y = 66..345; an earlier note said 33, which put the lower icons out of their holes: the plate's nine holes start at y = 67 and are 31 apart), left column x = 11..49, right column x = 594..632, nine
 rows. Slot to command 0x451490, command to `mi.LIB` sprite (normal; the next is lit) 0x451a70, tooltips `Txtmod_h` 24-39 (0x451570's
 neighbour). Left column, top to bottom: remind position (sprite 6), recall position (8), save game (2), load game (4), briefing (14),
 undo last turn (33), undo mission (35), -, give up (16). Right column: overview map (20), free view (24), user view (26), unit view (28),
@@ -824,7 +824,7 @@ view, 4 user view, B briefing, G magnifier, T visible enemy. There are no camera
 not read (the game uses wheel = zoom and right-drag = turn). Some commands are only enabled in some states (the 0x43b2xx flags: campaign vs. mission,
 network, turn).
 
-The unit panel's action icons (`ui.LIB`, 0x472120): two rows of three at x = 407; row one is defense mode (sprite 2, tooltip 40, 2 AP),
+The unit panel's action icons (`ui.LIB`, 0x472120): two rows of three placed on the plate's recessed molds (measured on `plate_5.bmp`: 24 x 32 pixels, centres x = 417, 447, 478 and y = 397 and 443; the executable's own coordinates were not found); row one is defense mode (sprite 2, tooltip 40, 2 AP),
 heal (4, 43, 1 AP), change weapon mode (6, 42, 0 AP: cycles the unit's `+0x3f` through the weapons it carries); row two is stimulants
 (8, 41), rest (10, 44, all AP), use (12, 45). Facing is not an action: units turn by moving and aiming. Implemented: all but the weapon change
 (units have one weapon here), save/load, briefing and the undo commands.

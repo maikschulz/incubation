@@ -75,14 +75,14 @@ final class BattleScreen {
     // MARK: Buttons
 
     /// The side buttons are the executable's own (`InitMapInterface` 0x450a80; slot to command 0x451490, command to picture 0x451a70, to
-    /// tooltip `Txtmod_h` 24-39 at 0x451570): slots are 33 pixels apart from y = 66, the left column at x = 11 and the right one at
+    /// tooltip `Txtmod_h` 24-39 at 0x451570): slots are 31 pixels apart from y = 66 (the hit test at `0x451240` divides `y - 66` by 31 and takes y from 66 to 345; the plate's nine holes start at y = 67 and are 31 apart), the left column at x = 11 and the right one at
     /// x = 594; the pictures are `Libs/mi.LIB` sprites, the next one is the lit picture. The action buttons are `ui.LIB`, two rows of three
     /// at x = 407 (`0x472120`: defense, heal, change weapon / stimulants, rest, use; tooltips 40-45).
     private static func makeButtons() -> [Button] {
         var list: [Button] = []
         func side(_ column: Int, _ row: Int, _ name: String, _ sprite: Int, _ action: @escaping @MainActor (BattleScreen) -> Void,
                   on: (@MainActor (BattleScreen) -> Bool)? = nil) {
-            list.append(Button(name: name, rect: (column == 0 ? 11 : 594, 66 + 33 * row, 39, 33), library: "mi", sprite: sprite, action: action, isOn: on))
+            list.append(Button(name: name, rect: (column == 0 ? 11 : 594, 67 + 31 * row, 39, 31), library: "mi", sprite: sprite, action: action, isOn: on))
         }
         side(0, 0, "remind position", 6) { $0.remembered = $0.camera; $0.tell($0.assets.textModule("h")[26] ?? "") }
         side(0, 1, "recall position", 8) { screen in
@@ -106,7 +106,7 @@ final class BattleScreen {
         side(1, 6, "magnifier", 18, { $0.toggleMagnifier() }, on: { $0.beforeMagnifier != nil })
         side(1, 8, "next player", 12) { $0.session.confirm() }
         func action(_ i: Int, _ name: String, _ sprite: Int, _ run: @escaping @MainActor (BattleScreen) -> Void) {
-            list.append(Button(name: name, rect: (407 + 31 * (i % 3), i < 3 ? 384 : 424, 31, 38), library: "ui", sprite: sprite, action: run))
+            list.append(Button(name: name, rect: ([402, 432, 463][i % 3], i < 3 ? 378 : 424, 31, 38), library: "ui", sprite: sprite, action: run))
         }
         action(0, "defend", 2) { $0.session.defend() }
         action(1, "heal", 4) { $0.session.heal() }
@@ -595,7 +595,7 @@ final class BattleScreen {
         }
         // plate, soldier, fire points, hit points, gauge
         centred("uicons", 11, 88, 441)
-        centred("uicons", 12, 88, 428)
+        centred("uicons", 12, 93, 423)
         canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 411, style: .amber)
         canvas.draw(text: "\(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 61, y: 453, style: .bright)
         if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(8) { canvas.draw(lib.sprites[8], palette: palette, x: 134, y: 405) }
@@ -626,7 +626,7 @@ final class BattleScreen {
             canvas.draw(text: unit.ammunition == 255 ? "-" : "\(unit.ammunition)/\(maximum)", font: small, x: 262, y: 443, style: .bright)
         }
         centred("uicons", 17, 314, 446)
-        canvas.draw(text: "\(unit.actionPoints)", font: small, x: 314, y: 443, align: .center, style: .bright)
+        canvas.draw(text: "\(unit.actionPoints)", font: small, x: 314, y: 440, align: .center, style: .bright)
     }
 
     /// The picture of a weapon in `uweapons.LIB` (the fifth column of `SetWeaponInfo2`; it equals the weapon's number for the weapons of the first missions).
