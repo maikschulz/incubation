@@ -491,3 +491,12 @@ struct ItemInfoTextTests {
         }
     }
 }
+
+@Suite struct FacingCodeTests {
+    @Test func theExecutablesDirectionNumbersAreThePermutationOfTheNeighbourFunction() {
+        // `0x4308c0`: 0 is (x, y + 1), 1 (x - 1, y), 2 (x, y - 1), 3 (x + 1, y), 4 (x + 1, y - 1), 5 (x - 1, y + 1), 6 (x + 1, y + 1), 7 (x - 1, y - 1).
+        let deltas = (0..<8).map { Facing(engineCode: $0)!.delta }
+        #expect(deltas == [GridPoint(0, 1), GridPoint(-1, 0), GridPoint(0, -1), GridPoint(1, 0), GridPoint(1, -1), GridPoint(-1, 1), GridPoint(1, 1), GridPoint(-1, -1)])
+        #expect(Facing(engineCode: 8) == nil)
+    }
+}

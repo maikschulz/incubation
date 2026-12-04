@@ -7,6 +7,15 @@ public typealias GridPoint = SIMD2<Int>
 public enum Facing: Int, CaseIterable, Sendable, Codable {
     case north, northEast, east, southEast, south, southWest, west, northWest
 
+    /// The executable's numbering of directions, the one of the neighbour function `0x4308c0` and of a unit's facing byte (+0x46, which the walk `0x46e75f` sets to the direction of its step): 0 north (y + 1), 1 west, 2 south, 3 east,
+    /// 4 south-east, 5 north-west, 6 north-east, 7 south-west. The map's units start with such a code (+70).
+    public static let engineOrder: [Facing] = [.north, .west, .south, .east, .southEast, .northWest, .northEast, .southWest]
+
+    public init?(engineCode: Int) {
+        guard Self.engineOrder.indices.contains(engineCode) else { return nil }
+        self = Self.engineOrder[engineCode]
+    }
+
     public var delta: GridPoint {
         switch self {
         case .north: GridPoint(0, 1)
@@ -245,7 +254,7 @@ public struct GameState: Sendable {
             // It keeps its place in the list (the cells and the scripts name units by index) but is not on the field.
             let deadAtStart = unit.owner == .computer && unit.hitPoints == 0
             units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: deadAtStart ? nil : GridPoint(unit.x, unit.y),
-                                   facing: .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
+                                   facing: Facing(engineCode: unit.facingCode) ?? .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
                                    hitPoints: deadAtStart ? 0 : hitPoints, maxHitPoints: hitPoints, weaponID: unit.weapon, ammunition: unit.ammunition,
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))

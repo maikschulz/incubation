@@ -36,7 +36,7 @@ enum BriefingBackdrop {
                 guard state.units.indices.contains(index), state.units[index].position != nil, let name = catalogue.modelName(for: state.units[index], rules: rules), let model = try? data.loadCharacterModel(name) else { continue }
                 let cell = unit.y * built.map.width + unit.x
                 let ground = built.groundHeights?.indices.contains(cell) == true ? (built.groundHeights?[cell] ?? 0) : 0
-                let facing = Facing(rawValue: unit.facingCode) ?? .north
+                let facing = Facing(engineCode: unit.facingCode) ?? .north
                 let placement = CharacterModel.placement(x: Float(unit.x) * Battlefield.cellSize, z: Float(unit.y) * Battlefield.cellSize, yaw: Float(facing.rawValue) * .pi / 4, height: ground)
                 var animation: CharacterAnimation? = march
                 if case .human = unit.owner {} else { animation = data.loadCharacterAnimation(for: model, named: name, category: "S0", in: catalogue) }

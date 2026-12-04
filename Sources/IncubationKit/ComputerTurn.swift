@@ -190,8 +190,8 @@ extension GameState {
         units[index].orders.acted = true
     }
 
-    /// The exe's order of the eight neighbours (`0x4308c0`): 0 north, 1 west, 2 south, 3 east, 4 south-east, 5 north-west, 6 north-east, 7 south-west.
-    private static let neighbourOrder: [Facing] = [.north, .west, .south, .east, .southEast, .northWest, .northEast, .southWest]
+    /// The exe's order of the eight neighbours (`0x4308c0`).
+    private static let neighbourOrder = Facing.engineOrder
 
     /// The move step (`0x40a750(unit, goal, argument, class)`): builds the move map with the class's budget (the unit's points, twice them as a byte, 30, 50, 100 or 250; the 30 class lets the unit pass its own
     /// side's units), scans the cells in order for the goal, takes the standing cell that leaves the most of the budget, traces the path back (`MoveMap.trace`) and walks it as far as the unit's own points take it.
