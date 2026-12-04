@@ -190,7 +190,7 @@ final class UpgradeScreen {
            let text = assets.textModule("b")[area.text] {
             let width = Canvas.width(of: text, font: small)
             // A screenshot of the real one ("Unit to upgrade" over the unit): plain text without a box, its left edge at the pointer and its line just above the fingertip.
-            let x = min(pointer.x, 636 - width), y = max(pointer.y - 14, 2)
+            let x = max(0, min(pointer.x, 630 - width)), y = max(pointer.y - 14, 2)   // kept well inside the right edge
             canvas.draw(text: text, font: small, x: x, y: y, style: .bright)
         }
     }
