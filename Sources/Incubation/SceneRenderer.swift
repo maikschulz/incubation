@@ -525,16 +525,24 @@ extension SceneLoader {
             || !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
             scene = nil   // a set of props, not this map's ground: draw the cells instead
         }
+        // The map's own prop table is the scenery (and, in worlds E and F, the whole ground); the cells' numbers only guess at it (see `Battlefield.propScenery`).
+        let fromProps = !schematic && !map.props.isEmpty && objects != nil && ProcessInfo.processInfo.environment["INCUBATION_NOPROPS"] == nil
+        let heightCoded = Battlefield.usesHeightCodes(catalogue)
+        let propGround: RenderMesh? = fromProps && scene == nil && heightCoded ? objects.map { Battlefield.propScenery(map: map, objects: $0, ceiling: battlefieldCeiling) } : nil
         // With the scene as ground, things stand on the scene's floor, not on the schematic block of their cell's class.
-        let heights: [Float?] = scene.map { Battlefield.groundHeights(of: $0.mesh, map: map, minimumArea: Float(ProcessInfo.processInfo.environment["INCUBATION_MINAREA"] ?? "") ?? Battlefield.floorMinimumArea).map { $0 ?? 0 } }
+        let groundSource = scene?.mesh ?? propGround
+        let heights: [Float?] = groundSource.map { Battlefield.groundHeights(of: $0, map: map, minimumArea: Float(ProcessInfo.processInfo.environment["INCUBATION_MINAREA"] ?? "") ?? Battlefield.floorMinimumArea).map { $0 ?? 0 } }
             ?? Battlefield.cellTops(map: map, catalogue: catalogue).map { Optional($0) }
         if ProcessInfo.processInfo.environment["INCUBATION_HEIGHTS"] != nil, let heights = heights as [Float?]? {
             for y in stride(from: map.height - 1, through: 0, by: -1) { print((0..<map.width).map { String(format: "%4.0f", (heights[y * map.width + $0] ?? -1) / 100) }.joined(separator: " ")) }
         }
-        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil, includeUnits: !staticOnly, includeDoors: !staticOnly,
-                                     groundHeights: heights)
+        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil && propGround == nil, includeUnits: !staticOnly, includeDoors: !staticOnly,
+                                     groundHeights: heights, sceneryFromProps: fromProps)
+        if fromProps, let objects {
+            built.mesh.append(propGround ?? Battlefield.propScenery(map: map, objects: objects, ground: { heights[$0.y * map.width + $0.x] ?? 0 }, ceiling: battlefieldCeiling))
+        }
         if let scene { built.mesh.append(scene.mesh) }
-        built.statistics.groundFromScene = scene != nil
+        built.statistics.groundFromScene = scene != nil || propGround != nil
         return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights, catalogue)
     }
 }

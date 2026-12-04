@@ -21,6 +21,7 @@ final class PlaySession {
     private let map: LevelMap
     private let groundHeights: [Float?]?
     private let doorCells: [(index: Int, prototype: Prototype)]
+    private let doorProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue
     private var stage: FigureStage?
@@ -130,6 +131,7 @@ final class PlaySession {
         self.map = built.map
         self.groundHeights = built.groundHeights
         self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue)
+        self.doorProps = Battlefield.propDoors(map: built.map, objects: objects)
         let catalogue = try data.loadCharacterCatalogue()
         self.catalogue = catalogue
 
@@ -138,8 +140,9 @@ final class PlaySession {
         var pooled = built.mesh
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
-        // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply box) also bring their pictures.
-        if let objects { for name in ["A_BLIB.3DI", "A_BOX.3DI", "L101EX00.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
+        // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
+        if let objects { for name in ["A_BLIB.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
@@ -200,6 +203,10 @@ final class PlaySession {
         // While figures are still walking, the plates would describe a place they have not reached.
         var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights, cellPlates: plateCells)
         mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
+        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, isShut: { [state] prop in
+            let cell = prop.cell
+            return !(0..<state.width).contains(cell.x) || !(0..<state.height).contains(cell.y) || state.terrain[cell.y * state.width + cell.x] == 2
+        }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())
     }

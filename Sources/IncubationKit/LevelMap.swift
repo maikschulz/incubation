@@ -175,6 +175,8 @@ public struct LevelMap: Sendable, Equatable {
         public var x: Int, y: Int, z: Int
         /// The turn about the vertical, in 4096ths of a turn (the raw word, which can exceed a turn).
         public var yaw: Int
+        /// The turns about x and y (words +0x20 and +0x22).
+        public var tiltX = 0, tiltY = 0
         public var cell: GridPoint { GridPoint(x / 3200, y / 3200) }
     }
     public let props: [Prop]
@@ -307,7 +309,7 @@ public struct LevelMap: Sendable, Equatable {
         return (0..<capacity).compactMap { index in
             let base = start + index * record
             guard bytes[base + 0x40] != 0xCD, bytes[base + 0x41] != 0xCD, bytes[base + 0x40] != 0 else { return nil }
-            return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24))
+            return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24), tiltX: s16(base + 0x20), tiltY: s16(base + 0x22))
         }
     }
 

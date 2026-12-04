@@ -189,7 +189,7 @@ public enum Battlefield {
 
     public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?, catalogue: WorldCatalogue? = nil,
                             groundBlocks: Bool = true, includeUnits: Bool = true, includeDoors: Bool = true,
-                            groundHeights: [Float?]? = nil) -> (mesh: RenderMesh, statistics: Statistics) {
+                            groundHeights: [Float?]? = nil, sceneryFromProps: Bool = false) -> (mesh: RenderMesh, statistics: Statistics) {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
@@ -275,7 +275,7 @@ public enum Battlefield {
         func modelByHeight(_ height: Int) -> String? { (-1...1).lazy.compactMap { heightModels[height + $0]?.first }.first }
         /// Cells already covered by a big object placed from another cell of the same cluster.
         var claimed = [Bool](repeating: false, count: map.cells.count)
-        for y in 0..<map.height {
+        for y in 0..<map.height where !sceneryFromProps {
             cellLoop: for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
                 guard cell.objectNumber != 0 else { continue }
@@ -380,6 +380,72 @@ public enum Battlefield {
             }
         }
         return (mesh, stats)
+    }
+
+    // MARK: Props
+
+    /// The model a prop's object number names in a world's library: `L<number>E<world letter>00` below 100 (`L011EE00` in world E), `L<number>EX00` from 100 on (the crates, doors and hatches shared by all worlds); the first
+    /// model of that number if the exact name is not there (`L100EA00` and `L100EX00` are both doors).
+    public static func propModelName(number: Int, worldSet: String, objects: ObjectLibrary) -> String? {
+        let prefix = String(format: "L%03dE", number)
+        let exact = prefix + (number >= 100 ? "X" : String(worldSet.prefix(1))) + "00.3DI"
+        if objects.contains(exact) { return exact }
+        return objects.names.first { $0.hasPrefix(prefix) && $0.hasSuffix("00.3DI") }
+    }
+
+    /// The numbers of the props the play view animates itself: the supply crate and the two ammunition boxes (their lids, `overlay`).
+    static let crateNumbers: Set<Int> = [101, 115, 116]
+
+    /// Where a prop's model goes: its record's position (x, y, and z above `ground`), turned about the vertical by the record's word (4096 to a turn, the sense the crates' ring in `_C_126` fixes). Returns the vertex mapping to the
+    /// renderer's space (x right, y up, z forward).
+    static func propMapping(_ prop: LevelMap.Prop, ground: Float) -> (SIMD3<Int32>) -> SIMD3<Float> {
+        let turn = -Float(prop.yaw) * 2 * .pi / 4096
+        let (sine, cosine) = (sin(turn), cos(turn))
+        return { v in
+            let (x, y) = (Float(v.x), Float(v.y))
+            return SIMD3(Float(prop.x) + x * cosine - y * sine, ground + Float(prop.z) + Float(v.z), Float(prop.y) + x * sine + y * cosine)
+        }
+    }
+
+    /// The scenery the map's own prop table lists (up to 150 records, `LevelMap.Prop`): what stands on the floor, exactly where and how turned the designer put it. In the worlds E and F these props are the whole battlefield
+    /// (12-cell floors, walls, a long beam, buildings far off; the cells there only carry collision data). The crates and ammunition boxes (`overlay` draws them with their lids) and the models with moving parts (doors, hatches:
+    /// `propDoors`) are left out. `ground` is the floor under a cell, `ceiling` drops the polygons whose middle is above it (roofs, as for the level scenes).
+    public static func propScenery(map: LevelMap, objects: ObjectLibrary, ground: (GridPoint) -> Float = { _ in 0 }, ceiling: Float? = nil) -> RenderMesh {
+        var mesh = RenderMesh()
+        var models: [Int: Prototype?] = [:]
+        for prop in map.props where !crateNumbers.contains(prop.number) {
+            let model: Prototype?
+            if let known = models[prop.number] { model = known } else {
+                model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil ? nil : $0 }
+                models[prop.number] = model
+            }
+            guard let model else { continue }
+            let cell = prop.cell
+            let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
+            mesh.append(model, skippingAbove: ceiling, mapping: propMapping(prop, ground: floor))
+        }
+        return mesh
+    }
+
+    /// The props whose model has moving parts (doors, hatches), with the model: the play view draws them shut or open (`propDoorMesh`).
+    public static func propDoors(map: LevelMap, objects: ObjectLibrary?) -> [(prop: LevelMap.Prop, prototype: Prototype)] {
+        guard let objects else { return [] }
+        return map.props.compactMap { prop in
+            guard !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
+                  let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil, !prototype.polygons.isEmpty else { return nil }
+            return (prop, prototype)
+        }
+    }
+
+    /// The door props, each shut (its leaves across the opening) while `isShut` says so and open (the leaves retracted below the floor, as stored) otherwise.
+    public static func propDoorMesh(_ doors: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, ground: (GridPoint) -> Float = { _ in 0 }, isShut: (LevelMap.Prop) -> Bool) -> RenderMesh {
+        var mesh = RenderMesh()
+        for (prop, prototype) in doors {
+            let cell = prop.cell
+            let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
+            mesh.append(isShut(prop) ? prototype.closed() : prototype, mapping: propMapping(prop, ground: floor))
+        }
+        return mesh
     }
 
     // MARK: Doors

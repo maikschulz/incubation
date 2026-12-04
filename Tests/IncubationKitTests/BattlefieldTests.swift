@@ -259,6 +259,40 @@ extension BattlefieldTests {
         #expect(plain.closed() == plain, "only doors have a closed pose")
     }
 
+    @Test func theMapsPropTableIsTheSceneryAndWorldEsWholeGround() throws {
+        // A floor 3200 square (`L011EE00`), a crate and a door among the props of a world E map: the floor is placed where the record says and turned by it, the crate and the door are left to the play view.
+        let floor = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(3200, 0, 0), SIMD3(3200, 1600, 0), SIMD3(0, 1600, 0)], polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let crate = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(100, 0, 0), SIMD3(0, 100, 0)], polygons: [polygonRecord(indices: [0, 1, 2])])
+        let (directory, payload) = makeLibrary([("L011EE00.3DI", floor), ("L101EX00.3DI", crate), ("L100EX00.3DI", crate)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        #expect(Battlefield.propModelName(number: 11, worldSet: "E00", objects: library) == "L011EE00.3DI")
+        #expect(Battlefield.propModelName(number: 100, worldSet: "E00", objects: library) == "L100EX00.3DI")
+        #expect(Battlefield.propModelName(number: 12, worldSet: "E00", objects: library) == nil)
+        let base = map(width: 4, height: 4)
+        let props = [LevelMap.Prop(letter: 69, number: 11, x: 6400, y: 3200, z: 0, yaw: 1024), LevelMap.Prop(letter: 69, number: 101, x: 0, y: 0, z: 0, yaw: 0)]
+        let level = LevelMap(id: "_T_002", levelName: "Level05a", worldSet: "E00", width: 4, height: 4, cells: base.cells, units: [], props: props)
+        let mesh = Battlefield.propScenery(map: level, objects: library)
+        #expect(mesh.vertices.count == 4, "the floor only: the crate is the play view's")
+        // A quarter turn (1024 of 4096) takes the floor's x axis to the map's -y (the sense of the crates' ring): its corners fall on x 6400...6400 + 1600 and y 3200 - 3200...3200.
+        #expect(abs(mesh.boundsMin.x - 6400) < 1 && abs(mesh.boundsMax.x - 8000) < 1)
+        #expect(abs(mesh.boundsMin.z - 0) < 1 && abs(mesh.boundsMax.z - 3200) < 1 || abs(mesh.boundsMin.z - 3200) < 1 && abs(mesh.boundsMax.z - 6400) < 1)
+    }
+
+    @Test func aDoorPropIsShutOrOpenAsTheGameHasIt() throws {
+        let open = Prototype(name: "L100EX00.3DI", radius: 1, boundsMin: SIMD3(-1500, -100, 0), boundsMax: SIMD3(1500, 100, 3600),
+                             vertices: [SIMD3(-1500, 0, -3200), SIMD3(1500, 0, -3200), SIMD3(1500, 0, 400), SIMD3(-1500, 0, 400)],
+                             polygons: [Polygon(planeID: 0, planeDistance: 0, kind: 16, color: 0x3186, material: 0, vertexIndices: [0, 1, 2, 3],
+                                                textureCoordinates: [TextureCoordinate](repeating: TextureCoordinate(u: 0, v: 0), count: 4))],
+                             closedVertices: [SIMD3(-1500, 0, 0), SIMD3(1500, 0, 0), SIMD3(1500, 0, 3600), SIMD3(-1500, 0, 3600)])
+        let prop = LevelMap.Prop(letter: 69, number: 100, x: 3200, y: 3200, z: 0, yaw: 0)
+        let level = LevelMap(id: "_T_003", levelName: "Level05a", worldSet: "E00", width: 4, height: 4, cells: map(width: 4, height: 4).cells, units: [], props: [prop])
+        let shut = Battlefield.propDoorMesh([(prop, open)], map: level) { _ in true }
+        let retracted = Battlefield.propDoorMesh([(prop, open)], map: level) { _ in false }
+        #expect(shut.boundsMax.y == 3600 && shut.boundsMin.y == 0)
+        #expect(retracted.boundsMin.y == -3200 && retracted.boundsMax.y == 400)
+        #expect(shut.boundsMin.x == 3200 - 1500 && shut.boundsMax.x == 3200 + 1500)
+    }
+
     @Test func aRampThatCoversManyCellsIsPlacedOnceForTheWholeCluster() throws {
         // A 5 x 3 cell ramp (origin on the middle row's first cell) whose fifteen cells all carry its number.
         let catalogue = WorldCatalogue(text: "OBJ (\"BEAM\", \"Equipment\", \"a\");\nOBJ (\"RAMP\", \"Equipment\", \"Ramp\");")
