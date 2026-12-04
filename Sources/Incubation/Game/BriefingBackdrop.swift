@@ -13,10 +13,10 @@ enum BriefingBackdrop {
     static let (x, y, width, height) = (65, 57, 518, 306)
     /// The surface the scene is drawn to before it is doubled.
     static let surface = (width: 259, height: 153)
-    /// The animation's frame at the still: the flight's presents are 50 ms apart (the limiter `0x47f2e0(10, 20)` in the frame function `0x40b6f0`) and the animations run at 30 frames a second, so 1.5 frames a present.
-    /// *Assumed:* that the march starts with the flight (the units get their animation just before it).
-    static func marchFrame(flightFrames: Int, duration: Float) -> Float {
-        let frame = Float(max(flightFrames - 1, 0)) * 1.5
+    /// The animation's frame at the still: every present of the flight advances an animation by its speed in frames (`0x4055e0`: 1.0 for the march `P0_M2_000`, `0x405be8`; 2.0 for a stand animation, `0x40599c`), and the flight has `flightFrames` of them.
+    /// *Assumed:* that the animations start with the flight (the units get them just before it) and that the menu's own redraws add nothing.
+    static func marchFrame(flightFrames: Int, duration: Float, speed: Float = 1) -> Float {
+        let frame = Float(max(flightFrames - 1, 0)) * speed
         return duration > 0 ? frame.truncatingRemainder(dividingBy: duration) : frame
     }
 
@@ -32,7 +32,6 @@ enum BriefingBackdrop {
         if let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet), let march = try? data.loadCharacterAnimation("P0_M2_000"),
            let rules = try? data.loadRules(), let catalogue = try? data.loadCharacterCatalogue() {
             let state = GameState(map: built.map, rules: rules, squad: nil, loadouts: nil, names: nil, skills: nil, skillPoints: nil, script: nil)
-            let clock = Float(max(flight.count - 1, 0)) * 1.5
             for (index, unit) in built.map.units.enumerated() {
                 guard state.units.indices.contains(index), state.units[index].position != nil, let name = catalogue.modelName(for: state.units[index], rules: rules), let model = try? data.loadCharacterModel(name) else { continue }
                 let cell = unit.y * built.map.width + unit.x
@@ -41,7 +40,9 @@ enum BriefingBackdrop {
                 let placement = CharacterModel.placement(x: Float(unit.x) * Battlefield.cellSize, z: Float(unit.y) * Battlefield.cellSize, yaw: Float(facing.rawValue) * .pi / 4, height: ground)
                 var animation: CharacterAnimation? = march
                 if case .human = unit.owner {} else { animation = data.loadCharacterAnimation(for: model, named: name, category: "S0", in: catalogue) }
-                let frame = animation.map { $0.duration > 0 ? clock.truncatingRemainder(dividingBy: $0.duration) : 0 } ?? 0
+                var human = false
+                if case .human = unit.owner { human = true }
+                let frame = animation.map { marchFrame(flightFrames: flight.count, duration: $0.duration, speed: human ? 1 : 2) } ?? 0
                 figures.append(model.mesh(objects: objects, animation: animation, frame: frame, placement: placement, showsBanner: false))
             }
         }

@@ -53,6 +53,15 @@ public final class FigureStage {
     /// The pace of a character animation's own frames. *Not read:* `0x40b6f0` does not advance them (the Charisma engine does, inside the render); what the executable shows is that it sets the value 1.5 (`0x3fc00000`) on the animation
     /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
     public static let framesPerSecond: Double = 30
+    /// A standing figure plays its stand animation (`S0`) over and over: the animation setter `0x4055e0` gives the stand mode 100,000 repeats (`0x405992`) at speed 2.0 (`0x405999`...`0x4059a3`), where the move and fight modes get 6.0 and 1.5, and a speed is
+    /// frames to a draw (the length in draws is `0x405b26`: frames x 1/6 for the 6.0). With the frame function's 20 draws a second that is 40 frames a second: the soldiers turn a little left and right and move their arms (`P0_S0_000` is 90 frames, 2.25 s).
+    /// *Assumed:* that the waiting battle keeps drawing at the frame function's rate and that all figures start together.
+    public static let idleFramesPerSecond: Double = 2 * drawsPerSecond
+
+    /// The frame of a stand animation `duration` frames long at `now` seconds.
+    public static func idleFrame(at now: Double, duration: Float) -> Float {
+        duration > 0 ? Float((now * idleFramesPerSecond).truncatingRemainder(dividingBy: Double(duration))) : 0
+    }
     /// A step to the next cell takes 6 draws (`0x40ebb0`, `0x40ea30`).
     public static let walkSecondsPerCell = 6 / drawsPerSecond
     /// How fast a figure turns, radians a second.
@@ -597,6 +606,7 @@ public final class FigureStage {
             guard let actor = actors[figure.modelName] else { continue }
             var animation = actor.standing
             var frame: Float = 0
+            if figure.clip == nil, let standing = actor.standing { frame = Self.idleFrame(at: now, duration: standing.duration) }
             if let clip = figure.clip {
                 animation = clip.animation
                 frame = Float((now - clip.started) * Self.framesPerSecond)
