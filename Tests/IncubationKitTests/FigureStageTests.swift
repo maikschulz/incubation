@@ -153,6 +153,33 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(abs(seconds - 1.0) < 0.2)
     }
 
+    @Test func anAlienWalksOnlyBeforeEyesThatWouldSeeIt() throws {
+        let game = try started(units: [alien(x: 8, y: 0)])
+        let alienID = game.units.firstIndex { !$0.isHuman }!
+        let from = game.units[alienID].position!, to = GridPoint(from.x - 2, from.y)
+        func run(seenAt: @escaping (Int, GridPoint) -> Bool, shown: Bool = true) throws -> (instant: Bool, pov: Bool) {
+            let stage = try stage()
+            stage.reconcile(game, catalogue: catalogue)
+            stage.computerUnits = [alienID]
+            stage.eyeHeights = [alienID: 1600]
+            stage.seenAt = seenAt
+            stage.enemyMoveShown = shown
+            stage.enqueue([.moved(unit: alienID, path: [GridPoint(from.x - 1, from.y), to])])
+            _ = stage.advance(now: 0)
+            _ = stage.advance(now: 0.1)
+            let atEnd = stage.figures[alienID]?.x == Float(to.x) * Battlefield.cellSize
+            return (atEnd, stage.pointOfView != nil)
+        }
+        let unseen = try run { _, _ in false }
+        #expect(unseen.instant && !unseen.pov, "a move nobody could see happens at once")
+        let appears = try run { _, cell in cell == to }
+        #expect(!appears.instant && appears.pov, "an alien that comes into sight is shown from its own eyes")
+        let inSight = try run { _, _ in true }
+        #expect(!inSight.instant && !inSight.pov, "one that was in sight already is watched from where the camera stands")
+        let off = try run(seenAt: { _, _ in true }, shown: false)
+        #expect(off.instant && !off.pov, "with Enemy Move off nothing is shown")
+    }
+
     @Test func aKilledTargetFallsAndIsGone() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()

@@ -72,6 +72,8 @@ public final class FigureStage {
         var leg = 0
         var waypoints: [SIMD2<Float>] = []
         var fired = false
+        /// The walk of an alien that comes into sight is shown from its own eyes (`0x46e41b`).
+        var pov = false
         /// The shot's flying effects have been made; the hit lands at `impactAt` (seconds into the animation).
         var shotMade = false
         var impactAt = 0.2
@@ -173,6 +175,19 @@ public final class FigureStage {
             guard let figure = figures[unit], let actor = actors[figure.modelName] else { return nil }
             var active = Active(step: step, started: now, last: now)
             active.waypoints = [SIMD2(figure.x, figure.z)] + path.map { SIMD2(Float($0.x) * Battlefield.cellSize, Float($0.y) * Battlefield.cellSize) }
+            // The executable's rule for a computer unit's move (`0x46e220`): it is shown only while "Enemy Move" is on and the unit is in sight at the start or at the end; if it starts in sight the view stays as it is,
+            // if it starts out of sight and ends in sight the camera goes into its eyes; every other move happens without being shown.
+            if computerUnits.contains(unit), let seenAt, let end = path.last {
+                let size = Battlefield.cellSize
+                let origin = GridPoint(Int((figure.x / size).rounded()), Int((figure.z / size).rounded()))
+                let seenStart = seenAt(unit, origin), seenEnd = seenAt(unit, end)
+                if !enemyMoveShown || (!seenStart && !seenEnd) {
+                    active.waypoints = [SIMD2(Float(end.x) * size, Float(end.y) * size)]
+                    figures[unit]?.x = Float(end.x) * size; figures[unit]?.z = Float(end.y) * size
+                    return active
+                }
+                active.pov = !seenStart && seenEnd
+            }
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
         case .shoot(let attacker, _, _, _, _, _, _):
@@ -225,6 +240,9 @@ public final class FigureStage {
     public private(set) var computerProgress: (done: Int, total: Int)?
     /// The units that are not the player's, so their steps count towards `computerProgress`.
     public var computerUnits: Set<Int> = []
+    /// Whether the squad would see a computer unit on a cell, and the option "Enemy Move" (`Txtmod_h` 54): see `begin`.
+    public var seenAt: ((Int, GridPoint) -> Bool)?
+    public var enemyMoveShown = true
     private var computerTotal = 0, computerDone = 0
     /// The eye height (the unit type's height byte times 160) of the units whose walks are shown from their own eyes.
     public var eyeHeights: [Int: Float] = [:]
@@ -265,7 +283,7 @@ public final class FigureStage {
                 }
             }
             figures[unit] = figure
-            if let height = eyeHeights[unit] {
+            if active.pov, let height = eyeHeights[unit] {
                 let goal = active.waypoints[min(active.leg + 1, active.waypoints.count - 1)]
                 pointOfView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: SIMD3(goal.x, ground(goal.x, goal.y) + height - 160, goal.y))
             }

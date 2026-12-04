@@ -28,6 +28,8 @@ final class PlaySession {
     var cinematic: FigureStage.Cinematic? { stage?.cinematic }
     /// The eye and the aim of the camera while a seen alien walks (nil otherwise).
     var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
+    /// The option "Enemy Move" (`Txtmod_h` 54): whether the computer's moves are shown at all.
+    var enemyMoves = true { didSet { stage?.enemyMoveShown = enemyMoves } }
     /// Who earned experience with the latest attack, and how many points (nil when it earned none).
     var experienceNotice: (unit: Int, points: Int)? { stage?.experienceNotice }
     /// The sprite blobs of hits and kills to draw this frame.
@@ -203,6 +205,8 @@ final class PlaySession {
             return (unit.id, (large: type?.size == 1, species: type?.species ?? 1, height: Float((type?.height ?? 10) * 160)))
         })
         stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
+        stage.seenAt = { [state] id, cell in state.isSeen(id, at: cell) }
+        stage.enemyMoveShown = enemyMoves
         stage.enqueue(Array(state.happenings[mark...]))
     }
 

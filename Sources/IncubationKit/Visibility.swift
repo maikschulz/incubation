@@ -104,6 +104,16 @@ extension GameState {
         })
     }
 
+    /// Whether the squad would see a unit of the computer standing on `cell` (the executable asks this of the cell it leaves and the cell it enters, `0x4794b0`): a clear line from a soldier, or a Long Range Scan within 5 cells.
+    public func isSeen(_ unit: Int, at cell: GridPoint) -> Bool {
+        guard units.indices.contains(unit), objectHeights.isEmpty == false else { return false }
+        var probe = units[unit]
+        probe.position = cell
+        let eyes = watchers()
+        if isSeenByLine(probe, from: eyes) { return true }
+        return eyes.contains { $0.scan == 7 && Self.truncatedDistance($0.cell, cell) <= 5 }
+    }
+
     /// Wakes the aliens that wait to be seen: when a soldier has a clear line to one, its whole group (the computer units with
     /// the same group number) takes up its alert order and acts from now on (`0x47a810`).
     mutating func wakeSeenAliens() {

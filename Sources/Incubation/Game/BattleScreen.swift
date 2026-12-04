@@ -290,7 +290,7 @@ final class BattleScreen {
     // MARK: Event cameras
 
     /// The option "Enemy Move" (`Txtmod_h` 54): whether a seen alien's walk is shown through its eyes.
-    var showsEnemyMoves = true
+    var showsEnemyMoves = true { didSet { session.enemyMoves = showsEnemyMoves } }
 
     /// While a weapon's alert plays (`0x4104a0`) the eye circles the soldier: it starts 3200 to the north of him, 3200 above his body height, looks at his body height, and turns 100 angle
     /// units a frame (*assumed 4096 to the turn, so 40 frames are one turn*). While a seen alien walks (`0x46e41b`) the eye is on the alien at its body height, looking at where it goes
