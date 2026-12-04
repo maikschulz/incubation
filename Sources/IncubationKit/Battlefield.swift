@@ -86,7 +86,7 @@ public enum Battlefield {
         let span = gridHigh - gridLow
         let reach = high - low
         return low.x <= gridLow.x + slack && low.y <= gridLow.y + slack && high.x >= gridHigh.x - slack && high.y >= gridHigh.y - slack
-            && reach.x <= 5 * span.x && reach.y <= 5 * span.y
+            && reach.x <= 9 * span.x && reach.y <= 9 * span.y
     }
 
     public struct Statistics: Sendable, Equatable {

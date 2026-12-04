@@ -404,6 +404,11 @@ extension SceneLoader {
         // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
         let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
         var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
+        if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] != nil, !loaded.mesh.vertices.isEmpty {
+            let span = SIMD2(Float(map.width), Float(map.height)) * Battlefield.cellSize
+            let low = SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high = SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)
+            print("sceneinfo \(map.id) \(map.worldSet) reach \((high - low) / span) low \(low / span) high \(high / span)")
+        }
         if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_FORCE_SCENE"] == nil, loaded.mesh.vertices.isEmpty
             || !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
             scene = nil   // a set of props, not this map's ground: draw the cells instead

@@ -345,8 +345,8 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
 `_C_108`-`_C_114`, `_C_119` and more, 49 of 153) are sets of large parts ("Floor 1", "Hanging wall", "Facade",
 "Gargoyle"; a floor is 12 cells wide) spread over roughly a hundred times the grid's area, and placed on the grid they
 show as props floating in space. They are probably the game's in-engine cutscene sets, not battlefields.
-`Battlefield.sceneCovers` therefore accepts a scene as the ground only if it covers the grid and reaches no more than
-five grids beyond it; otherwise `--battlefield` and the play view draw the schematic coloured cell blocks (the label
+`Battlefield.sceneCovers` therefore accepts a scene as the ground only if it covers the grid and is no more than nine grids wide
+(the widest real ground, `_C_158`, is six, with a stray triangle far out; the narrowest of the E and F sets is thirteen); otherwise `--battlefield` and the play view draw the schematic coloured cell blocks (the label
 says `ground scene` or `ground cells`). What the real ground of those missions is, is not decoded: a render of the scene
 with the grid marked shows its parts scattered round an empty grid (it looks like a sky of distant buildings), and a
 correlation of the scene's horizontal polygons with the walkable cells found nothing.
