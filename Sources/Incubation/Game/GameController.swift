@@ -334,10 +334,10 @@ final class GameFlow {
     private func answerUpgradeRequest(of screen: UpgradeScreen, mission: String) {
         switch screen.takeRequest() {
         case .recruit: roster = screen.roster; openRecruit(mission)
-        case .itemList:
+        case .itemList(let weapons):
             roster = screen.roster
             if let rules = try? data.loadRules() {
-                phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
+                phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, weapons: weapons, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
             }
         case nil: break
         }
@@ -703,8 +703,6 @@ final class GameFlow {
         switch phase {
         case .title: phase = .menu
         case .prepare, .sequence: click(x: 0, y: 0)
-        case .upgrade(let screen, let mission):
-            if characters.lowercased() == "l" { screen.requestItemList(); answerUpgradeRequest(of: screen, mission: mission) }
         case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
         case .battle(let screen, _):
             if code == 53 { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }

@@ -134,10 +134,12 @@ final class ItemListScreen: MenuScreen {
     private let roster: Roster
     private let techLevel: Int
     private let backdrop: [UInt8]?
-    private var weapons = false
+    private var weapons: Bool
     private var offset = 0
 
-    init(assets: GameAssets, rules: GameRules, roster: Roster, techLevel: Int = 98, backdrop: [UInt8]? = nil) {
+    /// `weapons` is the list the window opens with (Select Weapon or Select Equipment); the button toggles.
+    init(assets: GameAssets, rules: GameRules, roster: Roster, techLevel: Int = 98, weapons: Bool = false, backdrop: [UInt8]? = nil) {
+        self.weapons = weapons
         self.rules = rules
         self.roster = roster
         self.techLevel = techLevel

@@ -21,11 +21,10 @@ final class UpgradeScreen {
     private var figureKey = ""
     private let renderer: SceneRenderer?
 
-    /// Another window the player asked for ("Select Unit" opens the recruit window; the item list is not behind the info button, which shows the item's text, but opens with the key L).
-    enum Request { case recruit, itemList }
+    /// Another window the player asked for: "Select Unit" opens the recruit window, "Select Weapon" and "Select Equipment" the item list (of weapons or of equipment; the list's own button toggles).
+    enum Request: Equatable { case recruit, itemList(weapons: Bool) }
     private var request: Request?
     func takeRequest() -> Request? { defer { request = nil }; return request }
-    func requestItemList() { request = .itemList }
 
     /// The info button (`UpGrade` icon 16): the right window shows the item's text from the data base instead of the turning item, and for a weapon its range, accuracy, damage and action points (a screenshot of the real one).
     private(set) var showsText = false
@@ -209,8 +208,8 @@ final class UpgradeScreen {
             switch id {
             case 19: return true
             case 4: request = .recruit
-            case 10: mode = .weapons; selected = items.first
-            case 11: mode = .equipment; selected = items.first
+            case 10: mode = .weapons; selected = items.first; request = .itemList(weapons: true)
+            case 11: mode = .equipment; selected = items.first; request = .itemList(weapons: false)
             case 0 where canBuy, 18: act()
             default: break
             }
