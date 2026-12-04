@@ -367,73 +367,42 @@ public struct GameState: Sendable {
 
     // MARK: Movement
 
-    /// The cost of one step onto `to` from a neighbouring cell, nil when it cannot be entered.
-    func stepCost(from: GridPoint, to: GridPoint, ignoring id: Int) -> Int? {
-        let step = to &- from
-        guard abs(step.x) <= 1, abs(step.y) <= 1, step != .zero else { return nil }
-        guard contains(to), isPassableTerrain(to) else { return nil }
-        if let occupant = unit(at: to), occupant.id != id { return nil }
-        let diagonal = step.x != 0 && step.y != 0
-        if diagonal {
-            guard isPassableTerrain(GridPoint(from.x + step.x, from.y)), isPassableTerrain(GridPoint(from.x, from.y + step.y)) else { return nil }
-        }
-        return (diagonal ? 2 : 1) + delay(at: to)
-    }
-
-    /// Every cell the unit can reach this turn with the cost in action points, and for each the cell it is
-    /// entered from (so paths can be read back). The unit's own cell is not included.
-    /// `budget` replaces the action points as the limit (the computer's move steps search with larger ones).
-    public func movementField(for id: Int, budget limit: Int? = nil) -> (cost: [GridPoint: Int], parent: [GridPoint: GridPoint]) {
-        guard units.indices.contains(id), let start = units[id].position, units[id].isAlive else { return ([:], [:]) }
-        var cost: [GridPoint: Int] = [start: 0]
-        var parent: [GridPoint: GridPoint] = [:]
-        var frontier: [GridPoint] = [start]
-        let budget = limit ?? units[id].actionPoints
-        while !frontier.isEmpty {
-            // The field is tiny (a handful of points), so a linear scan for the cheapest cell is fine.
-            let index = frontier.indices.min { cost[frontier[$0]]! < cost[frontier[$1]]! }!
-            let here = frontier.remove(at: index)
-            for facing in Facing.allCases {
-                let next = here &+ facing.delta
-                guard let step = stepCost(from: here, to: next, ignoring: id) else { continue }
-                let total = cost[here]! + step
-                guard total <= budget, total < (cost[next] ?? .max) else { continue }
-                cost[next] = total
-                parent[next] = here
-                if !frontier.contains(next) { frontier.append(next) }
+    /// Every cell the unit can reach this turn with the points it takes, from the executable's move map (`MoveMap`). The unit's own cell is not included.
+    public func reachableCells(for id: Int, budget limit: Int? = nil) -> [GridPoint: Int] {
+        guard let map = moveMap(for: id, budget: limit) else { return [:] }
+        var cost: [GridPoint: Int] = [:]
+        for y in 0..<height {
+            for x in 0..<width where map.reached[y * width + x] {
+                let p = GridPoint(x, y)
+                if p != map.origin { cost[p] = map.points - map.left[y * width + x] }
             }
         }
-        cost[start] = nil
-        return (cost, parent)
+        return cost
     }
 
-    public func reachableCells(for id: Int) -> [GridPoint: Int] { movementField(for: id).cost }
-
-    /// The cells walked to reach `target`, start excluded, nil when it is out of reach.
+    /// The cells walked to reach `target`, start excluded, nil when it is out of reach (the path of `MoveMap.trace`, cut where the unit's points end).
     public func path(for id: Int, to target: GridPoint) -> [GridPoint]? {
-        let field = movementField(for: id)
-        guard field.cost[target] != nil, let start = units[id].position else { return nil }
-        var path = [target]
-        while let previous = field.parent[path[0]], previous != start { path.insert(previous, at: 0) }
-        return path
+        guard let map = moveMap(for: id), map.isReached(target), target != map.origin, let traced = map.trace(to: target), traced.blocked == 0 else { return nil }
+        return traced.path
     }
 
-    /// Moves a unit along the cheapest path. It ends facing `facing`, or the way of its last step.
+    /// Moves a unit along the move map's path, paying 1 (2 for a diagonal step) plus the delay of each cell entered. It ends facing `facing`, or the way of its last step.
     public mutating func move(_ id: Int, to target: GridPoint, facing: Facing? = nil) throws {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
         guard units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
-        let field = movementField(for: id)
-        guard let price = field.cost[target], let path = path(for: id, to: target), let start = units[id].position else {
+        guard let map = moveMap(for: id), let start = units[id].position, map.isReached(target), target != start, let traced = map.trace(to: target), traced.blocked == 0 else {
             throw Failure.unreachable(target)
         }
-        let last = path.count > 1 ? path[path.count - 2] : start
-        units[id].position = target
-        units[id].actionPoints -= price
-        units[id].facing = facing ?? Facing(delta: target &- last) ?? units[id].facing
-        happenings.append(.moved(unit: id, path: path))
+        let walked = map.walk(traced.path, points: units[id].actionPoints)
+        guard let end = walked.cells.last else { throw Failure.unreachable(target) }
+        let last = walked.cells.count > 1 ? walked.cells[walked.cells.count - 2] : start
+        units[id].position = end
+        units[id].actionPoints = max(0, units[id].actionPoints - walked.price)
+        units[id].facing = facing ?? Facing(delta: end &- last) ?? units[id].facing
+        happenings.append(.moved(unit: id, path: walked.cells))
         wakeSeenAliens()
-        fire(.moveUnit(x: target.x, y: target.y, actionPoints: units[id].actionPoints, unit: id))
+        fire(.moveUnit(x: end.x, y: end.y, actionPoints: units[id].actionPoints, unit: id))
     }
 
     /// Turns a unit on the spot (also while deploying: the squad's facing is the player's choice).

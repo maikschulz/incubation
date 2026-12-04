@@ -6,6 +6,7 @@ private let rules = GameRules(script: """
     SetCtrlMapInfo (0, 0, 0, 0, "Undefined");
     SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
     SetCtrlMapInfo (2, 2, 255, 255, "Wall");
+    SetCtrlMapInfo (5, 5, 1, 0, "Debris");
     SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
     SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
@@ -17,7 +18,7 @@ private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
     var cells: [LevelMap.Cell] = []
     for line in rows.reversed() {
         for character in line {
-            let terrain: UInt8 = character == "#" ? 2 : character == "D" ? 1 : 0
+            let terrain: UInt8 = character == "#" ? 2 : character == "D" ? 1 : character == "," ? 5 : 0
             let points: UInt8 = character == "D" ? 1 : character == "S" ? 31 : 0   // S: a switch (a wall with use points)
             cells.append(LevelMap.Cell(terrainClass: character == "S" ? 2 : terrain, unitIndex: nil, objectWord: 0, actionPoints: points))
         }
@@ -244,10 +245,36 @@ private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, a
         #expect(moved.x > 6 && game.units[0].actionPoints >= 0, "it ran away along the field: \(moved)")
     }
 
-    @Test func theMoveMapCostsAStraightStepOneAndADiagonalTwo() throws {
+    @Test func theMoveMapIsAWaveOverFourNeighboursSoADiagonalCostsTwo() throws {
+        // Rows are written top to bottom: the soldier stands on the deployment cell (0, 0), the last line.
         let game = try started(["....", "D..."], units: [ordered(x: 3, y: 1, order: 8)], squad: [0], script: nil)
-        let field = AIGrid(game).field(from: GridPoint(0, 1), budget: 10, occupied: [Int](repeating: -1, count: 8), ignoring: 9)
-        #expect(field.cost[1 * 4 + 3] == 3 && field.cost[0 * 4 + 1] == 2 && field.cost[0 * 4 + 3] == 4, "\(field.cost)")
+        let map = try #require(game.moveMap(for: game.squad[0].id, budget: 10))
+        // The soldier's cell holds 10; each step leaves one less: (3, 0) is three steps away, (1, 1) two (a diagonal), (2, 1) three; the alien on (3, 1) blocks it.
+        #expect(map.left[0 * 4 + 3] == 10 - 3 && map.left[1 * 4 + 1] == 10 - 2 && map.left[1 * 4 + 2] == 10 - 3 && !map.reached[1 * 4 + 3], "\(map.left)")
+    }
+
+    @Test func theFirstWaveToACellKeepsItEvenWhenAWayRoundIsCheaper() throws {
+        // Debris (delay 1) along the soldier's row: the straight way keeps (3, 0), reached in the third wave, although the way round through row 1 would leave a point more.
+        let game = try started(["....", "D,,,"], units: [ordered(x: 3, y: 1, order: 8)], squad: [0], script: nil)
+        let map = try #require(game.moveMap(for: game.squad[0].id, budget: 10))
+        #expect(map.left[0 * 4 + 1] == 8 && map.left[0 * 4 + 2] == 6 && map.left[0 * 4 + 3] == 4, "each debris cell costs its delay and the step: \(map.left)")
+    }
+
+    @Test func aCellReachedWithNothingLeftStillCountsAsReached() throws {
+        let game = try started(["....", "D..."], units: [ordered(x: 3, y: 1, order: 8)], squad: [0], script: nil)
+        let map = try #require(game.moveMap(for: game.squad[0].id, budget: 2))
+        #expect(map.reached[0 * 4 + 1] && map.reached[0 * 4 + 2] && !map.reached[0 * 4 + 3], "two points: two cells on")
+        #expect(map.left[0 * 4 + 2] == 0 && map.reached[1 * 4 + 1], "the diagonal cell is two steps away")
+    }
+
+    @Test func theWalkPaysTwoForADiagonalAndTheDelayOfTheCellEntered() throws {
+        let game = try started(["....", "D,.."], units: [ordered(x: 3, y: 1, order: 8)], squad: [0], script: nil)
+        let map = try #require(game.moveMap(for: game.squad[0].id, budget: 10))
+        #expect(map.walk([GridPoint(1, 0)], points: 10).price == 2, "one step onto debris: 1 and its delay 1")
+        #expect(map.walk([GridPoint(1, 1)], points: 10).price == 2, "a diagonal step: 2")
+        #expect(map.walk([GridPoint(1, 1), GridPoint(2, 1)], points: 2).cells.count == 1, "the second step is not made with no points left")
+        let traced = try #require(map.trace(to: GridPoint(2, 1)))
+        #expect(traced.path.last == GridPoint(2, 1) && traced.blocked == 0, "\(traced.path)")
     }
 }
 
