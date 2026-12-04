@@ -42,12 +42,17 @@ public struct RenderMesh: Sendable, Equatable {
     /// floor tiles are thin along z and whose walls end exactly at the map edge along y), so the renderer
     /// gets `(x + dx, z - dy, y + dz)`; polygons are flat-shaded with the grey (or colour) stored in their colour word.
     public mutating func append(_ prototype: Prototype, at offset: SIMD3<Int> = .zero, skippingAbove ceiling: Float? = nil) {
+        append(prototype, skippingAbove: ceiling) { v in
+            // Object space is x right, y forward, z up; the scene offset is x right, y down, z forward.
+            SIMD3(Float(Int(v.x) + offset.x), Float(Int(v.z) - offset.y), Float(Int(v.y) + offset.z))
+        }
+    }
+
+    /// Appends `prototype` with every vertex (object space, x right, y forward, z up) mapped to renderer
+    /// space (x right, y up, z forward) by `map`; characters use this to place a part with its bone's transform.
+    public mutating func append(_ prototype: Prototype, skippingAbove ceiling: Float? = nil, mapping map: (SIMD3<Int32>) -> SIMD3<Float>) {
         for polygon in prototype.polygons {
-            let points = polygon.vertexIndices.map { index -> SIMD3<Float> in
-                let v = prototype.vertices[index]
-                // Object space is x right, y forward, z up; the scene offset is x right, y down, z forward.
-                return SIMD3(Float(Int(v.x) + offset.x), Float(Int(v.z) - offset.y), Float(Int(v.y) + offset.z))
-            }
+            let points = polygon.vertexIndices.map { map(prototype.vertices[$0]) }
             if let ceiling, points.reduce(0, { $0 + $1.y }) / Float(points.count) > ceiling { continue }
             // Newell's method: robust for any planar polygon, however it is wound.
             var normal = SIMD3<Float>(repeating: 0)

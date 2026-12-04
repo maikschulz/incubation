@@ -356,7 +356,7 @@ visible, and `INCUBATION_SCHEMATIC=1` brings back the old coloured per-cell bloc
   Open: the exact meaning of the colour tint and of the type word, transparency (colour-keyed sprites such
   as foliage and effect textures render opaque), and whether the engine mip-maps or filters the way the
   viewer does.
-* **Characters.** `.cho` names parts and a skeleton; `.cha` animations are undecoded.
+* **Characters** are decoded (section below).
 
 ## The schematic 3D battlefield
 
@@ -536,3 +536,57 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
 * **Default squad** (the real one comes from the campaign roster and purchases): Bratt with the Standard Assault
   Rifle, Standard Armor and a Small Medic Kit; Human Soldier (1) with the Advanced Combat Gun and Light Armor;
   Human Soldier (2) with the Light Combat Gun and a Light Stimulant.
+
+## Decoded: characters (`.cho` models, `.cha` animations)
+
+`CHData/Objects/*.cho` (115 models) and `CHData/Animations/*.cha` (113), plus the cutscenes' `Model_*.cho` and
+`Animation_*.cha` under `Video/` (237 and 245 files in all). They come from the **Charisma** engine linked into
+`Incubation.exe` (RTTI names `SkeletonDesc`, `KeyFramedAnimationDesc`, ...), exported from 3ds Max Character
+Studio bipeds, hence the `Bip01 ...` bone names (in German: Wirbelsäule, Becken, Bein, Fuß). Everything is
+little-endian; a string is a `u32` length and Latin-1 bytes. Implemented in `Character.swift`; every file in the
+game parses (a test pins 237 models, 245 animations and 7,246 tracks). Viewable with
+`incubation --character P0_001 P0_M0_001 6 out.png`.
+
+**Model (`.cho`)**
+
+    u32 1, "V100ModelDesc", u32 0, u32 part count
+    per part: "V100PartDesc", u16 0, mesh name (empty for a bone), u16 0, "V100Part", part name, u32 1, u16 0
+    u16 1, "SkeletonDesc", u16 1, u32 node count, "SkeletonNode"
+    per node: u16 0, name, parent name ("ROOT" for the first), 16 floats = a 4x4 matrix, row by row
+    u16 0, "V100Model", model name
+
+* A part's mesh is an object in the **world's** `prototyp.bin` (`P0_000_UNTERKOERPER`; every standard model's
+  parts exist in all nine worlds), so the skin textures come from that world's texture list. The skeleton node
+  with the part's name positions it. Banner poles are parts named `Wimpel`.
+* The node matrices have the **translation in the last column** and are applied as `parent * local`. Units are
+  1/16 vertex unit: a walk cycle moves the root 202 units, one 3,200-unit cell (a test pins it); a soldier is about
+  3,070 vertex units tall, nearly a cell, the same factor 16 as scene positions.
+* Skeleton space is the biped's: z up, the figure faces -y. Engine object space (x right, y forward, z up) is
+  reached by turning half a turn about z, (x, y, z) -> (-x, -y, z); then the right arm lands on +x for a figure
+  facing +y ("north").
+
+**Animation (`.cha`)**
+
+    u32 1, "KeyFramedAnimationDesc", u16 version (1; three older files use 0)
+    v1: u32 event count, events (f32 frame, name), u16 0     v0: u16 event count, events
+    u32 track count, per track:
+      "<Linear|Bezier><Vector|Rotation|Float>MovementDesc", u16 version (0: one more u16), u32 key count,
+      key class name, keys, trailer of 2, 4 or 6 bytes, u32 100, bone name, property, 6 bytes,
+      "...Movement", "<bone>.<property>", u32 3, u16 0
+    a copy of the skeleton, "KeyFramedAnimation", the model's name
+
+* **Keys** are `u16, f32 frame, values`: 3 floats (position), 4 (rotation, a quaternion x y z w), 9 (Bezier
+  position: value and two tangents) or 3 (Bezier float, used for `Visibility`). Properties are `Position`,
+  `Rotation matrix` and `Visibility`.
+* **Position keys are offsets** from the node's bind translation (a standing idle starts at 0, a walk's root
+  drifts 202 units); **a rotation key's matrix is the transpose** of the standard quaternion matrix, which is the
+  convention of the stored node matrices. **Frame 0 reproduces the bind pose** of the model to 1e-3 (a test),
+  which pins both rules.
+* Events: `BREAK` marks the frame a blow or shot lands. Durations: walks 20 frames (one cell), idles 90.
+* Names: `P0`...`P3` are the four human players' colours (the same set of 16 models in each: the model number is
+  the weapon the figure holds, `P0_001` for weapon 1...), `PC` the computer's aliens (the number is the unit
+  type's key letter, A = 0: Ray'Ther `PC_000`, the armoured Cy'Coo `PC_005` a flat dome, the War'Coo `PC_010` a
+  dome with a cannon), `PR` and `PS` special units, `P4` and `P5` named characters. Animation files are
+  `<family>_<category>_<model number>`: `S0`/`S1`/`S2` standing, `M0`/`M2` moving, `F0`/`F1` fighting, `J0` jumping.
+  The engine's own table that links unit types to models (`SetCharismaInfo`, `aCreateCHModelDescriptor`) is in the
+  executable and not decoded; the unit-type mapping above is inferred from the models' shapes.

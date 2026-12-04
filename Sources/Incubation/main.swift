@@ -23,6 +23,8 @@ do {
         if !script.unparsed.isEmpty { exit(1) }
     case .battlefield(let map, let output):
         try Snapshot.writeBattlefield(map: map, to: output, data: data)
+    case .character(let model, let animation, let frame, let output):
+        try Snapshot.writeCharacter(model: model, animation: animation == "-" ? nil : animation, frame: frame, to: output, data: data)
     case .play(let map, let output):
         try Snapshot.writePlay(map: map, to: output, data: data)
     case .checkAudio:

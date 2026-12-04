@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+import simd
+@testable import IncubationKit
+
+/// Builds the engine's serialised character files.
+private struct Writer {
+    var bytes: [UInt8] = []
+    mutating func u16(_ v: Int) { bytes += [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)] }
+    mutating func u32(_ v: Int) { bytes += (0..<4).map { UInt8(v >> (8 * $0) & 0xFF) } }
+    mutating func f32(_ v: Float) { u32(Int(v.bitPattern)) }
+    mutating func string(_ s: String) { u32(s.utf8.count); bytes += Array(s.utf8) }
+}
+
+/// A model with a root at height 100 and a child 10 units along its x axis, carrying the mesh "T_BLOCK".
+private func syntheticModel() -> Data {
+    var w = Writer()
+    w.u32(1); w.string("V100ModelDesc"); w.u32(0); w.u32(2)
+    for (mesh, name) in [("", "Root"), ("T_BLOCK", "Block")] {
+        w.string("V100PartDesc"); w.u16(0); w.string(mesh); w.u16(0); w.string("V100Part"); w.string(name); w.u32(1); w.u16(0)
+    }
+    w.u16(1); w.string("SkeletonDesc"); w.u16(1); w.u32(2); w.string("SkeletonNode")
+    func node(_ name: String, _ parent: String, _ rows: [[Float]]) {
+        w.u16(0); w.string(name); w.string(parent)
+        for row in rows { for v in row { w.f32(v) } }
+    }
+    node("Root", "ROOT", [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 100], [0, 0, 0, 1]])
+    node("Block", "Root", [[1, 0, 0, 10], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+    w.u16(0); w.string("V100Model"); w.string("T_000")
+    return Data(w.bytes)
+}
+
+private func syntheticAnimation(version: Int = 1) -> Data {
+    var w = Writer()
+    w.u32(1); w.string("KeyFramedAnimationDesc"); w.u16(version)
+    if version == 0 { w.u16(1) } else { w.u32(1) }
+    w.f32(20); w.string("BREAK")
+    if version != 0 { w.u16(0) }
+    w.u32(2)
+    func track(kind: String, key: String, property: String, bone: String, keys: [(Float, [Float])]) {
+        w.string(kind + "MovementDesc")
+        if version == 0 { w.u16(0); w.u16(2) } else { w.u16(1) }
+        w.u32(keys.count); w.string(key)
+        for (frame, values) in keys { w.u16(0); w.f32(frame); for v in values { w.f32(v) } }
+        if version == 0 { w.u16(0) } else { w.u32(3) }
+        w.u32(100); w.string(bone); w.string(property)
+        w.bytes += [UInt8](repeating: 0, count: 6)
+        w.string(kind + "Movement"); w.string("\(bone).\(property)"); w.u32(3); w.u16(0)
+    }
+    // The root rises by 40 over ten frames; the child turns a quarter about z (quaternion x y z w).
+    track(kind: "LinearVector", key: "LinearVectorKey", property: "Position", bone: "Root", keys: [(0, [0, 0, 0]), (10, [0, 0, 40])])
+    let h = Float(0.5).squareRoot()
+    track(kind: "LinearRotation", key: "LinearRotationKey", property: "Rotation matrix", bone: "Block", keys: [(0, [0, 0, 0, 1]), (10, [0, 0, h, h])])
+    w.string("SkeletonDesc")   // what follows is not read
+    return Data(w.bytes)
+}
+
+@Suite struct CharacterFormatTests {
+    @Test func readsPartsAndSkeleton() throws {
+        let model = try CharacterModel(data: syntheticModel())
+        #expect(model.name == "T_000")
+        #expect(model.parts == [.init(mesh: "", name: "Root"), .init(mesh: "T_BLOCK", name: "Block")])
+        #expect(model.nodes.map(\.name) == ["Root", "Block"] && model.nodes.map(\.parent) == [nil, "Root"])
+        // Stored row by row with the translation in the last column.
+        #expect(model.nodes[0].local.columns.3 == SIMD4(0, 0, 100, 1))
+        #expect(model.nodes[1].local.columns.3 == SIMD4(10, 0, 0, 1))
+    }
+
+    @Test func globalTransformsChainFromParents() throws {
+        let model = try CharacterModel(data: syntheticModel())
+        let globals = model.globalTransforms(animation: nil, frame: 0)
+        #expect(globals[1].columns.3 == SIMD4(10, 0, 100, 1))
+    }
+
+    @Test func readsAnimationsOfBothVersions() throws {
+        for version in [1, 0] {
+            let animation = try CharacterAnimation(data: syntheticAnimation(version: version))
+            #expect(animation.events == [.init(frame: 20, name: "BREAK")], "version \(version)")
+            #expect(animation.tracks.map(\.bone) == ["Root", "Block"] && animation.tracks.map(\.property) == [.position, .rotation])
+            #expect(animation.tracks[0].keys.count == 2 && animation.duration == 10)
+            #expect(animation.frame(ofEvent: "BREAK") == 20)
+        }
+    }
+
+    @Test func positionKeysAreOffsetsFromTheBindTranslation() throws {
+        let model = try CharacterModel(data: syntheticModel())
+        let animation = try CharacterAnimation(data: syntheticAnimation())
+        #expect(model.localTransforms(animation: animation, frame: 0)[0].columns.3.z == 100)
+        #expect(model.localTransforms(animation: animation, frame: 5)[0].columns.3.z == 120, "halfway: 100 + 20")
+        #expect(model.localTransforms(animation: animation, frame: 99)[0].columns.3.z == 140, "past the end the last key holds")
+    }
+
+    @Test func rotationKeysUseTheTransposedMatrix() throws {
+        let model = try CharacterModel(data: syntheticModel())
+        let animation = try CharacterAnimation(data: syntheticAnimation())
+        // A quarter turn about +z in the standard convention takes x to y; the stored convention is the transpose.
+        let local = model.localTransforms(animation: animation, frame: 10)[1]
+        #expect(abs(local.columns.0.x) < 1e-6 && abs(local.columns.0.y - -1) < 1e-6, "the first column is (0, -1, 0)")
+        #expect(local.columns.3 == SIMD4(10, 0, 0, 1), "the translation stays")
+        let halfway = model.localTransforms(animation: animation, frame: 5)[1]
+        #expect(abs(simd_length(SIMD3(halfway.columns.0.x, halfway.columns.0.y, halfway.columns.0.z)) - 1) < 1e-5, "interpolated rotations stay rotations")
+    }
+
+    @Test func rejectsTruncatedAndForeignFiles() {
+        let model = syntheticModel()
+        #expect(throws: CharacterError.self) { try CharacterModel(data: model.prefix(40)) }
+        #expect(throws: CharacterError.self) { try CharacterModel(data: Data([1, 2, 3])) }
+        #expect(throws: CharacterError.self) { try CharacterAnimation(data: syntheticAnimation().prefix(60)) }
+    }
+
+    @Test func charactersStandFacingNorthWithFeetOnTheGround() throws {
+        // A "foot" mesh under the block: one square polygon at z = 0 in object space, 1,600 units wide.
+        let objects = try ObjectLibrary(directory: makeLibrary([("T_BLOCK", makeObject(vertices: [SIMD3(-800, -800, 0), SIMD3(800, -800, 0), SIMD3(800, 800, 0), SIMD3(-800, 800, 0)],
+                                                                                   polygons: [polygonRecord(indices: [0, 1, 2, 3])]))]).directory,
+                                        payload: makeLibrary([("T_BLOCK", makeObject(vertices: [SIMD3(-800, -800, 0), SIMD3(800, -800, 0), SIMD3(800, 800, 0), SIMD3(-800, 800, 0)],
+                                                                                    polygons: [polygonRecord(indices: [0, 1, 2, 3])]))]).payload)
+        let model = try CharacterModel(data: syntheticModel())
+        let mesh = model.mesh(objects: objects)
+        #expect(mesh.vertices.count == 4)
+        // The block node sits (10, 0, 100) skeleton units up and along x: x = -10 * 16 (a half turn about z), y = 100 * 16.
+        let centre = mesh.vertices.map(\.position).reduce(SIMD3<Float>.zero, +) / 4
+        #expect(abs(centre.x - -160) < 1e-3 && abs(centre.y - 1600) < 1e-3 && abs(centre.z) < 1e-3)
+    }
+}
+
+/// Runs against the real install when it is present.
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct OriginalCharacterTests {
+    @Test func everyModelAndAnimationInTheGameParses() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var models = 0, animations = 0, tracks = 0
+        for path in try data.files(under: ".", extensions: ["cho"]) {
+            let model = try CharacterModel(data: data.data(for: path))
+            #expect(!model.nodes.isEmpty && model.parts.count >= model.nodes.count - 8, "\(path)")
+            models += 1
+        }
+        for path in try data.files(under: ".", extensions: ["cha"]) {
+            let animation = try CharacterAnimation(data: data.data(for: path))
+            tracks += animation.tracks.count
+            animations += 1
+        }
+        #expect(models == 237 && animations == 245)
+        #expect(tracks == 7246)
+    }
+
+    @Test func theFirstFrameOfAnAnimationIsTheBindPose() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let model = try data.loadCharacterModel("P0_000")
+        let animation = try data.loadCharacterAnimation("P0_S0_000")
+        let bind = model.localTransforms(animation: nil, frame: 0)
+        let first = model.localTransforms(animation: animation, frame: 0)
+        for (index, node) in model.nodes.enumerated() {
+            for column in 0..<4 {
+                let difference = simd_length(bind[index][column] - first[index][column])
+                #expect(difference < 2e-3, "\(node.name) column \(column): \(difference)")
+            }
+        }
+    }
+
+    @Test func aWalkCycleCoversOneCell() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let animation = try data.loadCharacterAnimation("P0_M0_000")
+        let root = try #require(animation.tracks.first { $0.bone == "Bip000" && $0.property == .position })
+        let end = try #require(root.keys.last?.values)
+        let distance = (end[0] * end[0] + end[1] * end[1]).squareRoot()
+        // A cell is 3,200 vertex units = 200 skeleton units at 16 to one.
+        #expect(abs(distance - 200) < 10, "\(distance)")
+        #expect(animation.duration == 20)
+    }
+
+    @Test func aStandingSoldierIsAboutThreeThousandUnitsTallAndFacesNorth() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let model = try data.loadCharacterModel("P0_000")
+        let objects = try data.loadObjectLibrary(worldSet: "A00")
+        let mesh = model.mesh(objects: objects)
+        #expect(mesh.vertices.count > 300)
+        #expect(mesh.boundsMin.y > -50 && mesh.boundsMin.y < 80, "feet on the ground: \(mesh.boundsMin.y)")
+        #expect(mesh.boundsMax.y > 2800 && mesh.boundsMax.y < 3300, "height \(mesh.boundsMax.y) width \(mesh.boundsMax.x - mesh.boundsMin.x) depth \(mesh.boundsMax.z - mesh.boundsMin.z)")
+        // The right arm is on the right (+x) of a figure facing +z.
+        let globals = model.globalTransforms(animation: nil, frame: 0)
+        let arm = try #require(model.nodeIndex(named: "Bip01 R Arm"))
+        #expect(-globals[arm].columns.3.y > 0 || -globals[arm].columns.3.x > 0)
+        let right = try #require(model.nodeIndex(named: "Bip01 R Bein")), left = try #require(model.nodeIndex(named: "Bip01 L Bein"))
+        #expect(-globals[right].columns.3.x > -globals[left].columns.3.x, "right leg to the right of the left leg")
+    }
+
+    @Test func everyStandardModelsPartsExistInTheWorldLibrary() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let objects = try data.loadObjectLibrary(worldSet: "A00")
+        var parts = 0
+        for name in try data.characterModelNames() where name.wholeMatch(of: /P[0-5C]_\d{3}/) != nil {
+            let model = try data.loadCharacterModel(name)
+            for part in model.parts where !part.mesh.isEmpty {
+                #expect(objects.contains(part.mesh), "\(name): \(part.mesh)")
+                parts += 1
+            }
+        }
+        #expect(parts > 1000)
+    }
+}

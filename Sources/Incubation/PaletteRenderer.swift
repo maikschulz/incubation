@@ -242,6 +242,21 @@ enum Snapshot {
         try render(built.mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars")
     }
 
+    /// A posed character from its model and animation files, textured from world set A00 (or
+    /// `INCUBATION_WORLD`), viewed from the front and above.
+    @MainActor
+    static func writeCharacter(model name: String, animation animationName: String?, frame: Float, to output: String, data: GameData) throws {
+        let world = ProcessInfo.processInfo.environment["INCUBATION_WORLD"] ?? "A00"
+        let model = try data.loadCharacterModel(name)
+        let animation = try animationName.map { try data.loadCharacterAnimation($0) }
+        let objects = try data.loadObjectLibrary(worldSet: world)
+        let mesh = model.mesh(objects: objects, animation: animation, frame: frame, showsBanner: true)
+        guard !mesh.vertices.isEmpty else { throw PaletteRenderer.Failure.setup("\(name) has no drawable parts in World_\(world)") }
+        let bounds = (mesh.boundsMin, mesh.boundsMax)
+        try render(mesh, textures: SceneLoader.textures(worldSet: world, from: data, using: mesh), to: output,
+                   label: "\(name) \(animationName ?? "bind pose") @\(frame): \(model.parts.count) parts, \(mesh.vertices.count) vertices, bounds \(bounds.0) ... \(bounds.1)")
+    }
+
     /// A scripted game session, drawn: the default squad is deployed and the mission started, the first
     /// soldier takes one step, and the position is rendered from above. Also
     /// verifies picking by projecting every cell's centre to the screen and back.

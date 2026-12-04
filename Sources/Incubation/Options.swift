@@ -22,13 +22,16 @@ struct Options {
         /// Deploy the default squad on a mission, start it, move the first soldier as far as it can go, and
         /// render the result to a PNG. Also checks that clicking any cell on screen picks that cell.
         case play(map: String, output: String)
+        /// Render a character model (`P0_000`) in an animation (`P0_M0_000`, or `-` for the bind pose) at a
+        /// frame to a PNG, textured from the world set (default A00).
+        case character(model: String, animation: String, frame: Float, output: String)
     }
 
     var dataRoot: URL
     var mode: Mode
 
     static let usage = """
-    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio | --units <map.lev> | --script <map.lev> | --battlefield <map.lev> <out.png> | --play <map.lev> <out.png>]
+    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio | --units <map.lev> | --script <map.lev> | --battlefield <map.lev> <out.png> | --play <map.lev> <out.png> | --character <model> <animation|-> <frame> <out.png>]
 
     The game folder defaults to $INCUBATION_DATA, then \(GameData.defaultRoot.path).
     """
@@ -50,6 +53,9 @@ struct Options {
             case "--check-audio": mode = .checkAudio
             case "--units": mode = .units(map: try next(argument))
             case "--script": mode = .script(map: try next(argument))
+            case "--character":
+                let model = try next(argument), animation = try next(argument), frame = Float(try next(argument)) ?? 0
+                mode = .character(model: model, animation: animation, frame: frame, output: try next(argument))
             case "--play": mode = .play(map: try next(argument), output: try next(argument))
             case "--battlefield": mode = .battlefield(map: try next(argument), output: try next(argument))
             case "-h", "--help": throw UsageError(description: usage)
