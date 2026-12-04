@@ -329,7 +329,8 @@ public enum Battlefield {
 
     /// The cells of a map that hold a door, with the object that stands there.
     public static func doorCells(map: LevelMap, objects: ObjectLibrary?, catalogue: WorldCatalogue?) -> [(index: Int, prototype: Prototype)] {
-        guard let objects else { return [] }
+        // (In worlds E and F the cell numbers are not objects at all.)
+        guard let objects, !usesHeightCodes(catalogue) else { return [] }
         return map.cells.indices.compactMap { index in
             let number = map.cells[index].objectNumber
             guard number != 0, let name = resolveObjectName(number: number, worldSet: map.worldSet, catalogue: catalogue, objects: objects),
