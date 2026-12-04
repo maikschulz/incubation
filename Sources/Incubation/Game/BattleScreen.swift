@@ -463,20 +463,18 @@ final class BattleScreen {
         let v = Self.viewport
         for spot in freeSpots {
             guard let p = spotPosition(spot), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { continue }
-            // A free spot is a small red disc (`mp.LIB` 53, 10 x 10) that blinks between its own brightness and a dimmer one (a screenshot of the first mission shows it dim and tiny); the spot under the pointer also
-            // shows four converging yellow arrows (48).
-            let dot = library.sprites[53]
-            canvas.draw(dot, palette: Int(now * 2.5) % 2 == 0 ? palette : Self.dimmed(palette, to: 0.45), x: p.x - dot.width / 2, y: p.y - dot.height / 2)
-            if spot == hoveredSpot {
+            // A free spot is a small red disc (`mp.LIB` 53, 10 x 10) that stays lit; the one under the pointer shows four converging yellow arrows (48) and blinks on and off (screenshots of the first mission: the spot
+            // inside the arrows is off, the others on).
+            let hovered = spot == hoveredSpot
+            if !hovered || Int(now * 2.5) % 2 == 0 {
+                let dot = library.sprites[53]
+                canvas.draw(dot, palette: palette, x: p.x - dot.width / 2, y: p.y - dot.height / 2)
+            }
+            if hovered {
                 let arrows = library.sprites[48]
                 canvas.draw(arrows, palette: palette, x: p.x - arrows.width / 2, y: p.y - arrows.height / 2)
             }
         }
-    }
-
-    /// A palette with every colour scaled by `factor` (the dim half of a blinking marker).
-    static func dimmed(_ palette: Palette, to factor: Float) -> Palette {
-        Palette(colors: palette.colors.map { RGBA8(r: UInt8(Float($0.r) * factor), g: UInt8(Float($0.g) * factor), b: UInt8(Float($0.b) * factor), a: $0.a) })
     }
 
     /// "Deploy your units" (`Txtmod_h` 123) in the middle of the picture while soldiers are left to place, "No Units To Deploy!" (133) when all are.
