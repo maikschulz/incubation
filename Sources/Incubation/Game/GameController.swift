@@ -42,6 +42,7 @@ final class GameFlow {
         case title
         case menu
         case briefing(mission: String, page: ScreenPainter.BriefingPage)
+        case control(mission: String, notice: String)
         case loading(mission: String, step: Int)
         case prepare(mission: String)
         case battle(BattleScreen, mission: String)
@@ -144,6 +145,11 @@ final class GameFlow {
             painter.mainMenu(on: canvas)
             if let font = assets.font(0), !notice.isEmpty { canvas.draw(text: notice, font: font, x: 320, y: 420, align: .center, style: .amber) }
         case .briefing(let mission, let page): painter.briefing(on: canvas, mission: mission, page: page)
+        case .control(let mission, let note):
+            let map = try? data.loadLevelMap("Missions/\(mission).lev")
+            painter.missionControl(on: canvas, mission: mission, placeFields: map?.deploymentCells.count ?? 0,
+                                   squad: min(map?.deploymentCells.count ?? 0, 4), equipmentPoints: 0)
+            if let font = assets.font(0), !note.isEmpty { canvas.draw(text: note, font: font, x: 320, y: 340, align: .center, style: .amber) }
         case .loading: painter.loading(on: canvas, progress: 0.4)
         case .prepare(let mission): painter.prepare(on: canvas, mission: mission)
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
@@ -219,9 +225,17 @@ final class GameFlow {
             sounds.play("click_2")
             switch id {
             case 0: sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu
-            case 1: sounds.stopAll(); phase = .loading(mission: mission, step: 0)
+            case 1: phase = .control(mission: mission, notice: "")
             case 2: phase = .briefing(mission: mission, page: .tips)
             default: phase = .briefing(mission: mission, page: .full)
+            }
+        case .control(let mission, _):
+            guard let id = buttonID(screen: "MainMenu", script: "b", x: x, y: y) else { return }
+            sounds.play("click_2")
+            switch id {
+            case 2: sounds.stopAll(); phase = .loading(mission: mission, step: 0)
+            case 4: sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu
+            default: phase = .control(mission: mission, notice: "Not available in this version.")
             }
         case .prepare:
             if let screen = pendingBattle, case .prepare(let mission) = phase { phase = .battle(screen, mission: mission); pendingBattle = nil }

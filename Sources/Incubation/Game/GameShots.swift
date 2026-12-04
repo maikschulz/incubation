@@ -13,6 +13,10 @@ enum GameShots {
             let parts = name.split(separator: ":").map(String.init)
             let page: ScreenPainter.BriefingPage = parts.count > 2 ? (parts[2] == "tips" ? .tips : .short) : .full
             painter.briefing(on: canvas, mission: parts.count > 1 ? parts[1] : "_C_100", page: page)
+        case "control":
+            let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
+            let map = try data.loadLevelMap("Missions/\(mission).lev")
+            painter.missionControl(on: canvas, mission: mission, placeFields: map.deploymentCells.count, squad: min(map.deploymentCells.count, 4), equipmentPoints: 0)
         case "loading": painter.loading(on: canvas, progress: 0.6)
         case "prepare": painter.prepare(on: canvas, mission: "_C_100")
         case "end": painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"))

@@ -126,6 +126,17 @@ struct ScreenPainter {
         }
     }
 
+    /// Mission control, between the briefing and the battle (`Menu_b.lcl` "MainMenu", texts of `Txtmod_b`): the squad's name, how many
+    /// grid positions the map has, the equipment points and the units in the squad, and the buttons to build the squad, deploy, save or end.
+    func missionControl(on canvas: Canvas, mission: String, placeFields: Int, squad: Int, equipmentPoints: Int, pressed: Set<Int> = []) {
+        if let image = assets.image("Graphics/GUI/plate_1.bmp") { canvas.draw(image) } else { canvas.clear() }
+        draw(screen: "MainMenu", script: "b", texts: "b", on: canvas,
+             overrides: [0: "Bratt", 3: String(placeFields), 6: String(equipmentPoints), 8: String(squad), 2005: ""], pressed: pressed)
+        if let font = assets.font(0), let number = mission.split(separator: "_").last {
+            canvas.draw(text: "\(assets.textModule("g")[11] ?? "Mission") \(number)", font: font, x: 190, y: 119, style: .amber)
+        }
+    }
+
     func mainMenu(on canvas: Canvas, pressed: Set<Int> = []) {
         title(on: canvas)
         draw(screen: "MainMenu", script: "a", on: canvas, pressed: pressed)
