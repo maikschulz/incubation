@@ -167,6 +167,18 @@ public struct LevelMap: Sendable, Equatable {
     /// game flags differently (those cells hold object numbers of 200 and up).
     public let objectHeights: [Int]
 
+    /// A prop: one of the up to 150 scene objects (crates, doors, hatches, levers, markers...) the game creates when the map is loaded (`0x404e30`, whose records are 66 bytes), listed in the table in front of the per-cell one
+    /// (`0x404c70` indexes it, `0x406f20` finds a record by position). Byte +0x40 is the world letter ('E') and +0x41 the model's object number (`L<number>E<letter>00`, or `L<number>EX00` from 100 on: 101 the
+    /// supply crate, 115 and 116 the ammunition boxes, 100 a door), +0x10, +0x14, +0x18 its position (3,200 a cell; z the origin of the model), and the words +0x20, +0x22, +0x24 its turns about x, y and the vertical, 4096 to a turn.
+    public struct Prop: Sendable, Equatable {
+        public var letter: UInt8, number: Int
+        public var x: Int, y: Int, z: Int
+        /// The turn about the vertical, in 4096ths of a turn (the raw word, which can exceed a turn).
+        public var yaw: Int
+        public var cell: GridPoint { GridPoint(x / 3200, y / 3200) }
+    }
+    public let props: [Prop]
+
     public func cell(x: Int, y: Int) -> Cell {
         cells[y * width + x]
     }
@@ -187,7 +199,7 @@ public struct LevelMap: Sendable, Equatable {
         "WorldSet/World_\(worldSet)/Worlds/\(levelName.uppercased()).3DW"
     }
 
-    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = []) {
+    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = [], props: [Prop] = []) {
         precondition(cells.count == width * height)
         self.id = id
         self.followUpMission = followUpMission
@@ -198,6 +210,7 @@ public struct LevelMap: Sendable, Equatable {
         self.cells = cells
         self.units = units
         self.objectHeights = objectHeights
+        self.props = props
     }
 
     public init(data: Data) throws {
@@ -281,6 +294,21 @@ public struct LevelMap: Sendable, Equatable {
         self.cells = cells
         self.units = units
         self.objectHeights = Self.heightTable(bytes, cellCount: cellCount, width: width)
+        self.props = Self.propTable(bytes)
+    }
+
+    /// The prop table: 150 records of 66 bytes ending where the per-cell table of 2,500 records of 70 begins; unused records are filled with 0xCD.
+    private static func propTable(_ bytes: [UInt8]) -> [Prop] {
+        let capacity = 150, record = 66
+        let start = bytes.count - tableCapacity * tableRecord - capacity * record
+        guard start > cellsOffset else { return [] }
+        func s32(_ o: Int) -> Int { Int(Int32(bitPattern: UInt32(bytes[o]) | UInt32(bytes[o + 1]) << 8 | UInt32(bytes[o + 2]) << 16 | UInt32(bytes[o + 3]) << 24)) }
+        func s16(_ o: Int) -> Int { Int(Int16(bitPattern: UInt16(bytes[o]) | UInt16(bytes[o + 1]) << 8)) }
+        return (0..<capacity).compactMap { index in
+            let base = start + index * record
+            guard bytes[base + 0x40] != 0xCD, bytes[base + 0x41] != 0xCD, bytes[base + 0x40] != 0 else { return nil }
+            return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24))
+        }
     }
 
     /// Records in the per-cell table at the end of the file, and their size.

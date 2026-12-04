@@ -440,17 +440,17 @@ public enum Battlefield {
         if state.phase == .deployment, cellPlates {
             for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
         }
-        // Supply boxes stand on the cells whose action points are 10...18 or 38...42 and stay after they are opened (`ExecuteUse` sets the points to 0): the catalogue's "Supply crate" (`L101EX00`, green, a body and
-        // a lid), as in the game's screenshots, which show an opened one with its lid up. The executable opens it by adding 20 to a word of the object record (+0x26) twenty times, 400 of 4096 to a turn (35 degrees), the
-        // first angle of the lid's part; the lid's own origin is its hinge corner. The crates in the screenshots lie at different angles (the ring of seven round a victory marker is not parallel); the map has no
-        // such field, so the angle here is made from the cell and is a stand-in.
-        if let crate = Self.supplyCrate(model("L101EX00.3DI")) {
-            for cell in state.supplyBoxCells {
-                let opened = state.cellPoints[cell.y * state.width + cell.x] == 0
-                let hash = UInt32(truncatingIfNeeded: cell.x &* 73_856_093 ^ cell.y &* 19_349_663)
-                let turn = Float(hash >> 8 & 0xFFFF) / 65536 * 2 * .pi
-                Self.append(crate, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), turn: turn, opened: opened, to: &mesh)
-            }
+        // The map's props that are crates: the supply crate (number 101, `L101EX00`: a body and a lid) on the cells of codes 10...18 and 38...42, the ammunition boxes (115, 116) on code 12. The table holds each one's
+        // place and turn (see `LevelMap.Prop`); a crate on a cell that was a box stays after it is opened, its lid up by the executable's 400 of 4096 (35 degrees: `0x410780` adds 20 twenty times to the lid's first angle
+        // word, +0x26, and never turns it back), the lid's own origin being its hinge corner. A prop lying on another one (the stacks) keeps its height above the lowest of the cell.
+        let crates = Dictionary(uniqueKeysWithValues: [101, 115, 116].compactMap { number in model(String(format: "L%03dEX00.3DI", number)).map { (number, $0) } })
+        let boxCells = Set(state.supplyBoxCells)
+        for prop in state.props where crates[prop.number] != nil {
+            let cell = prop.cell
+            guard state.supplyBoxCells.isEmpty || (0..<state.width).contains(cell.x) && (0..<state.height).contains(cell.y) else { continue }
+            let lowest = state.props.filter { $0.cell == cell && crates[$0.number] != nil }.map(\.z).min() ?? prop.z
+            let opened = boxCells.contains(cell) && state.cellPoints[cell.y * state.width + cell.x] == 0
+            Self.append(crates[prop.number]!, at: SIMD2(Float(prop.x), Float(prop.y)), ground: floor(cell) + Float(prop.z - lowest), turn: -Float(prop.yaw) * 2 * .pi / 4096, opened: opened, to: &mesh)
         }
         if let selected, state.units.indices.contains(selected) {
             if state.phase == .playing, state.side == .human, cellPlates {
@@ -701,28 +701,31 @@ public enum Battlefield {
         }
     }
 
-    /// A supply crate split into its body (the polygons on the first eight vertices) and its lid (the rest), with the lid's hinge: the lid's own origin is a corner of its underside, and it lies on the body's top
-    /// at the body's far (largest y) edge, its x from the body's smallest x.
+    /// A crate with a lid: the supply crate split into its body (the polygons on the first eight vertices) and its lid (the rest), the lid's own origin a corner of its underside, lying on the body's top at the body's
+    /// far (largest y) edge with its x from the body's smallest x. Models without that shape (the ammunition boxes) are one piece and do not open.
     struct SupplyCrate {
-        var body: Prototype, lid: Prototype
+        var body: Prototype, lid: Prototype?
         var hinge: SIMD3<Float>, base: Float
     }
 
     static func supplyCrate(_ prototype: Prototype?) -> SupplyCrate? {
-        guard let prototype, prototype.vertices.count > 8 else { return nil }
+        guard let prototype else { return nil }
+        let base = Float(prototype.boundsMin.z)
+        guard prototype.name.hasPrefix("L101"), prototype.vertices.count == 16 else { return SupplyCrate(body: prototype, lid: nil, hinge: .zero, base: base) }
         let bodyPolygons = prototype.polygons.filter { $0.vertexIndices.allSatisfy { $0 < 8 } }
         let lidPolygons = prototype.polygons.filter { $0.vertexIndices.allSatisfy { $0 >= 8 } }
-        guard !bodyPolygons.isEmpty, !lidPolygons.isEmpty else { return nil }
+        guard !bodyPolygons.isEmpty, !lidPolygons.isEmpty else { return SupplyCrate(body: prototype, lid: nil, hinge: .zero, base: base) }
         let body = prototype.vertices[0..<8]
         let hinge = SIMD3(Float(body.map(\.x).min()!), Float(body.map(\.y).max()!), Float(body.map(\.z).max()!))
         func part(_ polygons: [Polygon]) -> Prototype {
             Prototype(name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax, vertices: prototype.vertices, polygons: polygons)
         }
-        return SupplyCrate(body: part(bodyPolygons), lid: part(lidPolygons), hinge: hinge, base: Float(prototype.boundsMin.z))
+        return SupplyCrate(body: part(bodyPolygons), lid: part(lidPolygons), hinge: hinge, base: base)
     }
 
-    /// Stands a crate on the ground over a cell centre, turned about the vertical by `turn`, its lid shut or up by 35 degrees (turned about the hinge edge, the x axis of the lid's own origin).
-    static func append(_ crate: SupplyCrate, atCell center: SIMD2<Float>, ground: Float, turn: Float, opened: Bool, to mesh: inout RenderMesh) {
+    /// Stands a crate on the ground at a point, turned about the vertical by `turn`, its lid shut or up by 35 degrees (turned about the hinge edge, the x axis of the lid's own origin).
+    static func append(_ prototype: Prototype, at center: SIMD2<Float>, ground: Float, turn: Float, opened: Bool, to mesh: inout RenderMesh) {
+        guard let crate = supplyCrate(prototype) else { return }
         let (sine, cosine) = (sin(turn), cos(turn))
         let lift: Float = opened ? -400.0 / 4096 * 2 * .pi : 0
         let (lidSine, lidCosine) = (sin(lift), cos(lift))
@@ -731,9 +734,11 @@ public enum Battlefield {
             SIMD3(center.x + x * cosine - y * sine, ground + z - crate.base, center.y + x * sine + y * cosine)
         }
         mesh.append(crate.body) { v in place(Float(v.x), Float(v.y), Float(v.z)) }
-        mesh.append(crate.lid) { v in
-            let y = Float(v.y), z = Float(v.z)
-            return place(crate.hinge.x + Float(v.x), crate.hinge.y + y * lidCosine - z * lidSine, crate.hinge.z + y * lidSine + z * lidCosine)
+        if let lid = crate.lid {
+            mesh.append(lid) { v in
+                let y = Float(v.y), z = Float(v.z)
+                return place(crate.hinge.x + Float(v.x), crate.hinge.y + y * lidCosine - z * lidSine, crate.hinge.z + y * lidSine + z * lidCosine)
+            }
         }
     }
 

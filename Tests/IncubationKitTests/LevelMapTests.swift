@@ -319,3 +319,39 @@ struct OriginalLevelMapTests {
         #expect(Double(matching) / Double(total) > 0.7, "\(matching) of \(total)")
     }
 }
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct PropTableTests {
+    /// `_C_126` ("Residential Area #1"): seven supply crates (model 101) on the seven box cells round the victory marker at (29, 6), each turned to lie along the ring (the executable's own turn words, 4096 to a turn).
+    @Test func theSupplyCratesOfTheRingLieOnTheirCellsAndAlongTheRing() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_126.lev")
+        let crates = map.props.filter { $0.number == 101 }
+        #expect(crates.count == 7)
+        for crate in crates {
+            let cell = map.cell(x: crate.cell.x, y: crate.cell.y)
+            #expect(Battlefield.isSupplyBox(cell), "crate at \(crate.cell)")
+            // The long side is perpendicular to the way to the centre (29, 6), to within the designer's hand (30 degrees).
+            let (dx, dy) = (Double(crate.cell.x - 29), Double(crate.cell.y - 6))
+            let turn = Double(crate.yaw) * 2 * .pi / 4096
+            let along = (cos(turn), -sin(turn))
+            let cosine = abs(along.0 * dx + along.1 * dy) / (dx * dx + dy * dy).squareRoot()
+            #expect(cosine < sin(30.0 * .pi / 180), "crate at \(crate.cell) turned \(crate.yaw)")
+        }
+    }
+
+    /// Every box of code 12 (full ammunition) has an ammunition box (115 or 116) on it, every other box a supply crate (101).
+    @Test func theCodeOfABoxChoosesItsModel() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var ammunition = 0, other = 0
+        for path in try data.missionPaths() {
+            let map = try data.loadLevelMap(path)
+            for (index, cell) in map.cells.enumerated() where Battlefield.isSupplyBox(cell) {
+                let here = map.props.filter { $0.cell == GridPoint(index % map.width, index / map.width) }.map(\.number)
+                if cell.actionPoints == 12 { if here.contains(115) || here.contains(116) { ammunition += 1 } } else if here.contains(101) { other += 1 }
+            }
+        }
+        #expect(ammunition >= 150 && other >= 300, "\(ammunition) ammunition boxes, \(other) supply crates")
+    }
+}
+

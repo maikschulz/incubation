@@ -152,6 +152,8 @@ public struct GameState: Sendable {
     public internal(set) var cellPoints: [UInt8]
     /// The cells that held a supply box when the mission began (action points 10...18, or 38...42 for an item): the box stays in the picture after it is opened, its cell then reading 0.
     public let supplyBoxCells: [GridPoint]
+    /// The map's props (see `LevelMap.Prop`): the supply crates and ammunition boxes are drawn from these.
+    public let props: [LevelMap.Prop]
     /// The height table of the map (`LevelMap.objectHeights`), empty when it has none.
     /// The height of the obstacle in each cell (the cell's object word; `SetHeight` changes it). Empty when the map has no table.
     var objectHeights: [Int]
@@ -211,6 +213,7 @@ public struct GameState: Sendable {
         self.deploymentCells = map.deploymentCells
         self.terrain = map.cells.map(\.terrainClass)
         self.cellPoints = map.cells.map(\.actionPoints)
+        self.props = map.props
         self.supplyBoxCells = map.cells.enumerated().filter { (10...18).contains(Int($0.element.actionPoints)) || (38...42).contains(Int($0.element.actionPoints)) }
             .map { GridPoint($0.offset % map.width, $0.offset / map.width) }
         self.objectHeights = map.objectHeights
