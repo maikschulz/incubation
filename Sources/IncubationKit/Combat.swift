@@ -162,8 +162,42 @@ extension GameState {
             units[targetID].hitPoints -= dealt.damage
         }
         happenings.append(.shot(attacker: id, target: targetID, hit: true, killed: killed, melee: melee))
+        if killed { detonate(targetID, using: &generator) }
         if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
         return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
+    }
+
+    /// Damage an exploding barrel deals to each unit on its eight neighbouring cells. *A guess:* `Info.lcl` says only that a
+    /// special 12 unit "will be killed by the first attack and attacks the neighbour fields" (16: "attacks neighbour fields when
+    /// dying") and gives the barrels no weapon of their own (the placeholder of weapon 0 is a Light Combat Gun), so the strength
+    /// is a roll of 3...6, an explosive hit that armour reduces as usual.
+    static let explosionDamage = 3...6
+
+    /// A destroyed unit of special 12 or 16 attacks the cells around it. Other barrels and cases there go off in turn.
+    mutating func detonate<G: RandomNumberGenerator>(_ id: Int, using generator: inout G) {
+        guard let cell = units[id].position, let special = rules.unitTypes[units[id].typeID]?.special, special == 12 || special == 16 else { return }
+        eventLog.append("\(units[id].name) explodes")
+        for dy in -1...1 {
+            for dx in -1...1 where dx != 0 || dy != 0 {
+                let neighbour = cell &+ GridPoint(dx, dy)
+                guard contains(neighbour), let victim = units.firstIndex(where: { $0.isAlive && $0.position == neighbour }) else { continue }
+                guard units[victim].typeID != 35 else { continue }   // concrete blocks take nothing
+                let victimSpecial = rules.unitTypes[units[victim].typeID]?.special ?? 0
+                if victimSpecial == 12 || victimSpecial == 13 {
+                    units[victim].hitPoints = 0
+                } else {
+                    let armour = units[victim].frontArmour
+                    let absorbed = armour > 0 ? Int.random(in: (armour / 2)...armour, using: &generator) : 0
+                    let damage = max(0, Int.random(in: Self.explosionDamage, using: &generator) - absorbed)
+                    units[victim].hitPoints = max(0, units[victim].hitPoints - damage)
+                    if damage > 0, units[victim].isHuman, units[victim].firePoints > 0, units[victim].firePoints < 255 {
+                        units[victim].firePoints -= 1
+                        refreshLimits(of: victim)
+                    }
+                }
+                if !units[victim].isAlive { detonate(victim, using: &generator) }
+            }
+        }
     }
 
     /// Damage of one hit, from the defender's side of the original code (`0x46c960`):
