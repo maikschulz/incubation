@@ -340,6 +340,17 @@ struct PropTableTests {
         }
     }
 
+    /// The lids: the supply crate's lid lies on its body at (-1360, 640, 1280) (read from the record near the end of the model file, where the lid's vertices start at 8); the ammunition boxes' lids at (0, 560, 1360),
+    /// the last block of 32 and 48 vertices.
+    @Test func theCratesHaveTheirLidsAsParts() throws {
+        let library = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")
+        let crate = try library.prototype(named: "L101EX00.3DI"), small = try library.prototype(named: "L115EX00.3DI"), large = try library.prototype(named: "L116EX00.3DI")
+        #expect(crate.part == Prototype.Part(firstVertex: 8, offset: SIMD3(-1360, 640, 1280)))
+        #expect(small.part == Prototype.Part(firstVertex: 24, offset: SIMD3(0, 560, 1360)))
+        #expect(large.part == Prototype.Part(firstVertex: 40, offset: SIMD3(0, 560, 1360)))
+        #expect(try library.prototype(named: "A_BOX.3DI").part == nil)
+    }
+
     /// Every box of code 12 (full ammunition) has an ammunition box (115 or 116) on it, every other box a supply crate (101).
     @Test func theCodeOfABoxChoosesItsModel() throws {
         let data = try GameData(root: GameData.defaultRoot)

@@ -58,6 +58,15 @@ public struct Prototype: Sendable, Equatable {
     /// `vertices` is then the open door. Nil for everything else.
     public var closedVertices: [SIMD3<Int32>]? = nil
 
+    /// A moving part that turns about its own origin: the last block of vertices (from `firstVertex` on), whose coordinates are relative to its origin, which lies at `offset` in the object (the record
+    /// before the end of the file: the offset's three s32, the block's first vertex index, a count and a 0). The supply crate's lid and the ammunition boxes' lid are one; in the executable it is the first
+    /// moving part, whose angles are the record's words +0x26, +0x28, +0x2a (`0x410780` turns the first for a box's lid).
+    public struct Part: Sendable, Equatable {
+        public var firstVertex: Int
+        public var offset: SIMD3<Int32>
+    }
+    public var part: Part? = nil
+
     /// The same object with its door closed (itself when it has no door).
     public func closed() -> Prototype {
         guard let closedVertices else { return self }
@@ -218,6 +227,18 @@ public struct ObjectLibrary: Sendable {
             retracted = true
         }
         if retracted { prototype.closedVertices = closed }
+        if !retracted, blocks.count > 1, let last = blocks.last {
+            // The part record sits in the last 0x80 bytes: s32 x, y, z, then first vertex, count (1...12) and 0.
+            var at = max(vertexEnd, bytes.count - 0x80)
+            while at + 24 <= bytes.count {
+                let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
+                if Int(s32(at + 12)) == last.lowerBound, (1...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }) {
+                    prototype.part = Prototype.Part(firstVertex: last.lowerBound, offset: SIMD3(x, y, z))
+                    break
+                }
+                at += 1
+            }
+        }
         return prototype
     }
 }

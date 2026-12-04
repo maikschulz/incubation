@@ -701,8 +701,8 @@ public enum Battlefield {
         }
     }
 
-    /// A crate with a lid: the supply crate split into its body (the polygons on the first eight vertices) and its lid (the rest), the lid's own origin a corner of its underside, lying on the body's top at the body's
-    /// far (largest y) edge with its x from the body's smallest x. Models without that shape (the ammunition boxes) are one piece and do not open.
+    /// A crate with a lid: the body (the polygons not on the part's vertices) and the lid (the part: the last block of vertices, relative to its own origin, which lies at the part's offset in the object, the lid's
+    /// hinge corner). The supply crate and both ammunition boxes have one (`Prototype.part`); a model without it is one piece.
     struct SupplyCrate {
         var body: Prototype, lid: Prototype?
         var hinge: SIMD3<Float>, base: Float
@@ -711,16 +711,13 @@ public enum Battlefield {
     static func supplyCrate(_ prototype: Prototype?) -> SupplyCrate? {
         guard let prototype else { return nil }
         let base = Float(prototype.boundsMin.z)
-        guard prototype.name.hasPrefix("L101"), prototype.vertices.count == 16 else { return SupplyCrate(body: prototype, lid: nil, hinge: .zero, base: base) }
-        let bodyPolygons = prototype.polygons.filter { $0.vertexIndices.allSatisfy { $0 < 8 } }
-        let lidPolygons = prototype.polygons.filter { $0.vertexIndices.allSatisfy { $0 >= 8 } }
-        guard !bodyPolygons.isEmpty, !lidPolygons.isEmpty else { return SupplyCrate(body: prototype, lid: nil, hinge: .zero, base: base) }
-        let body = prototype.vertices[0..<8]
-        let hinge = SIMD3(Float(body.map(\.x).min()!), Float(body.map(\.y).max()!), Float(body.map(\.z).max()!))
-        func part(_ polygons: [Polygon]) -> Prototype {
+        guard let part = prototype.part else { return SupplyCrate(body: prototype, lid: nil, hinge: .zero, base: base) }
+        let bodyPolygons = prototype.polygons.filter { $0.vertexIndices.contains { $0 < part.firstVertex } }
+        let lidPolygons = prototype.polygons.filter { $0.vertexIndices.allSatisfy { $0 >= part.firstVertex } }
+        func piece(_ polygons: [Polygon]) -> Prototype {
             Prototype(name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax, vertices: prototype.vertices, polygons: polygons)
         }
-        return SupplyCrate(body: part(bodyPolygons), lid: part(lidPolygons), hinge: hinge, base: base)
+        return SupplyCrate(body: piece(bodyPolygons), lid: piece(lidPolygons), hinge: SIMD3(Float(part.offset.x), Float(part.offset.y), Float(part.offset.z)), base: base)
     }
 
     /// Stands a crate on the ground at a point, turned about the vertical by `turn`, its lid shut or up by 35 degrees (turned about the hinge edge, the x axis of the lid's own origin).
