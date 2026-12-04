@@ -56,12 +56,21 @@ public struct LevelMap: Sendable, Equatable {
         /// Index into `LevelMap.units` of the unit standing here, if any. Holds for about three
         /// quarters of the unit positions; the rest are recorded here as nil.
         public let unitIndex: Int?
-        /// *Unknown.* Nonzero in roughly one cell in five, and the non-zero cells trace wall- and
-        /// equipment-like shapes. Probably a placed scenery object: the low byte looks like a
-        /// rotation (0x40, 0x80, 0xA0, 0xD0 are common) and the second byte like an object number.
+        /// A placed scenery object, packed in the four bytes at +1. Non-zero in roughly one cell in five.
+        /// Byte 1 is an object number: every cell a script addresses with `Barrier` holds 12, every
+        /// `OpenPlantTube` cell holds 6, `FixedStatue` 28 (see `objectNumber`). Byte 0 varies per object
+        /// (0x80, 0x40, 0xD0, ...) and might be a rotation; that is not established. Bytes 2 and 3 are
+        /// almost always zero.
         public let objectWord: UInt32
-        /// *Unknown.* Zero in 97% of cells; scattered single cells otherwise.
-        public let marker: UInt8
+        /// The field's action points: the value the mission scripts read and write with `GetActPt` /
+        /// `SetActPt` for mission state and use-costs (100 and 101 are common). Non-zero in 86% of the
+        /// cells the scripts address, against 3% of all cells.
+        public let actionPoints: UInt8
+
+        /// The object number in `objectWord`'s second byte, 0 when the cell holds no object. Identifies
+        /// the kind of object (it matches the catalogue numbers of `WorldDesc` only partly, e.g. 3 is the
+        /// Elevator in world D).
+        public var objectNumber: Int { Int((objectWord >> 8) & 0xFF) }
     }
 
     /// Who controls a unit (`Info.lcl`: "Player").
@@ -172,7 +181,7 @@ public struct LevelMap: Sendable, Equatable {
         for index in 0..<cellCount {
             let base = Self.cellsOffset + index * Self.cellSize
             // Records are laid out as: flag(1) object(4) index(2) occupant(2) x(1) y(1)
-            //                          marker(1) 0(1) terrain(1) 0(1) padding(9)
+            //                          actionPoints(1) 0(1) terrain(1) 0(1) padding(9)
             let storedIndex = Int(bytes[base + 5]) | Int(bytes[base + 6]) << 8
             guard storedIndex == index else {
                 throw LevelMapError.badCell(index: index, reason: "records out of order (found cell \(storedIndex))")
@@ -185,7 +194,7 @@ public struct LevelMap: Sendable, Equatable {
                 terrainClass: bytes[base + 13],
                 unitIndex: occupant == 0xFFFF ? nil : occupant,
                 objectWord: UInt32(truncatingIfNeeded: word(base + 1)),
-                marker: bytes[base + 11]))
+                actionPoints: bytes[base + 11]))
         }
 
         var units: [Unit] = []
@@ -233,7 +242,7 @@ extension LevelMap {
     /// Not the game's own look.
     public func debugImage(cellSize: Int = 12) -> IndexedImage {
         // Palette: 0 grid, 1...5 terrain classes 0...4 (and beyond, clamped), 6 human unit, 7 object,
-        // 8 marker, 9 computer unit, 10 destroyable equipment
+        // 8 field with action points, 9 computer unit, 10 destroyable equipment
         var colors: [RGBA8] = [RGBA8(r: 20, g: 20, b: 24)]
         colors += [
             RGBA8(r: 150, g: 70, b: 60), RGBA8(r: 60, g: 140, b: 80), RGBA8(r: 200, g: 180, b: 60),
@@ -260,7 +269,7 @@ extension LevelMap {
                 let cell = self.cell(x: x, y: y)
                 fill(cellX: x, cellY: y, inset: 0, index: UInt8(1 + min(Int(cell.terrainClass), 4)))
                 if cell.objectWord != 0 { fill(cellX: x, cellY: y, inset: side / 3, index: 7) }
-                if cell.marker != 0 { fill(cellX: x, cellY: y, inset: side / 3, index: 8) }
+                if cell.actionPoints != 0 { fill(cellX: x, cellY: y, inset: side / 3, index: 8) }
             }
         }
         for unit in units {

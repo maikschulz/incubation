@@ -1,0 +1,205 @@
+import Foundation
+
+/// A mission's script (`Missions/<id>.lcl`): the event handlers that run the mission.
+///
+/// The engine runs one handler per event, chosen by the environment variable `_A_Calltype`:
+/// 1 next player, 2 move unit, 3 attack, 4 use, 5 next turn, 6 init map, 100+ dialogue. The file's
+/// leading rules (before the first label) are that dispatcher: `>EnvVarCmpNum(_A_Calltype,5); Goto(NextTurn); <`.
+///
+/// Syntax, on top of `LCLScript`'s statements:
+///
+///     :NextTurn;                        a section (label ends in ";" or ":")
+///     >EnvVarCmpNum (_B,1);             a rule starts with a ">" condition ...
+///      &EnvVarLowerNum (_B,11);         ... "&" adds an AND-ed condition, "|" an OR-ed one
+///     InsertUnit (255,50,"",2,0,19,29,7);   actions run when the conditions hold
+///     <                                 "<" ends the rule
+///     MoveCamera (1,2,3,4,5);           an action outside any rule always runs
+///     [END]                             ends the section
+///
+/// A rule, its conditions and `<` may share a line. `*` starts a comment (at the start of a line or
+/// after a statement), and so does a `#` at the start of a line (a disabled statement). Conditions are kept in order with their connector; how they combine (left to
+/// right is the natural reading) is for the interpreter to decide.
+public struct MissionScript: Sendable, Equatable {
+    public struct Command: Sendable, Equatable {
+        public let name: String
+        public let arguments: [LCLArgument]
+
+        public func number(at index: Int) -> Int? {
+            guard arguments.indices.contains(index), case .number(let value) = arguments[index] else { return nil }
+            return value
+        }
+
+        public func text(at index: Int) -> String? {
+            guard arguments.indices.contains(index) else { return nil }
+            switch arguments[index] {
+            case .text(let value): return value
+            case .number(let value): return String(value)
+            }
+        }
+
+        /// `Name(arg, arg)` with strings quoted.
+        public var source: String {
+            let list = arguments.map { argument -> String in
+                switch argument {
+                case .number(let value): String(value)
+                case .text(let value): value.contains(where: { !($0.isLetter || $0.isNumber || $0 == "_") }) || value.isEmpty ? "\"\(value)\"" : value
+                }
+            }
+            return "\(name)(\(list.joined(separator: ", ")))"
+        }
+    }
+
+    public struct Condition: Sendable, Equatable {
+        public enum Connector: Sendable, Equatable { case first, and, or }
+
+        public let connector: Connector
+        public let command: Command
+    }
+
+    public struct Rule: Sendable, Equatable {
+        public var conditions: [Condition]
+        public var actions: [Command]
+    }
+
+    public enum Item: Sendable, Equatable {
+        case rule(Rule)
+        /// An action outside any rule: it always runs.
+        case command(Command)
+    }
+
+    public struct Section: Sendable, Equatable {
+        /// "" for the leading dispatcher rules.
+        public let name: String
+        public var items: [Item]
+
+        public var rules: [Rule] { items.compactMap { if case .rule(let rule) = $0 { rule } else { nil } } }
+        public var commands: [Command] { items.compactMap { if case .command(let command) = $0 { command } else { nil } } }
+        /// Every action in the section, inside rules or not, in file order.
+        public var allActions: [Command] { items.flatMap { item -> [Command] in
+            switch item {
+            case .rule(let rule): rule.actions
+            case .command(let command): [command]
+            }
+        } }
+    }
+
+    public let sections: [Section]
+    /// Lines (or line remainders) the parser could not make sense of. Empty for every shipped script.
+    public let unparsed: [String]
+
+    public func section(named name: String) -> Section? {
+        sections.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    /// Every action in the script, in file order.
+    public var allActions: [Command] { sections.flatMap(\.allActions) }
+    public var allConditions: [Command] { sections.flatMap(\.rules).flatMap(\.conditions).map(\.command) }
+
+    /// The mission that follows, from `EnterNameOfNextMap ("_C_118");` in `:InitMap;`.
+    public var nextMission: String? {
+        allActions.first { $0.name == "EnterNameOfNextMap" }?.text(at: 0)
+    }
+
+    /// The music, from `CDTrackProgram ("6.5.3");`: CD track numbers separated by dots.
+    public var musicProgram: [Int] {
+        guard let text = allActions.first(where: { $0.name == "CDTrackProgram" })?.text(at: 0) else { return [] }
+        return text.split(separator: ".").compactMap { Int($0) }
+    }
+
+    public init(text: String) {
+        var sections: [Section] = [Section(name: "", items: [])]
+        var openRule: Rule?
+        var unparsed: [String] = []
+
+        func closeRule() {
+            if let rule = openRule { sections[sections.count - 1].items.append(.rule(rule)) }
+            openRule = nil
+        }
+
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            // Files begin with a \u{01} byte before "[LCL]"; skip control characters along with blanks.
+            var rest = rawLine.drop { $0 == " " || $0 == "\t" || ($0.asciiValue ?? 0xFF) < 0x20 }
+            // "*" starts a comment; so does "#", which the authors used to disable a statement.
+            if rest.isEmpty || rest.first == "*" || rest.first == "#" { continue }
+            if rest.hasPrefix("[") {
+                let tag = rest.prefix { $0 != "]" }.dropFirst().lowercased()
+                if tag == "end" { closeRule() }
+                continue  // "[LCL]" and "[END]"
+            }
+
+            while true {
+                rest = rest.drop { $0 == " " || $0 == "\t" || $0 == ";" }
+                guard let first = rest.first, first != "*" else { break }
+
+                if first == "<" {
+                    closeRule()
+                    rest = rest.dropFirst()
+                } else if first == ":" {
+                    let label = rest.dropFirst().prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+                    closeRule()
+                    sections.append(Section(name: String(label), items: []))
+                    rest = rest.dropFirst(1 + label.count)
+                    if rest.first == ";" || rest.first == ":" { rest = rest.dropFirst() }
+                } else {
+                    let connector: Condition.Connector? = switch first {
+                    case ">": .first
+                    case "&": .and
+                    case "|": .or
+                    default: nil
+                    }
+                    var body = connector == nil ? rest : rest.dropFirst().drop { $0 == " " || $0 == "\t" }
+                    let name = body.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+                    body = body.dropFirst(name.count).drop { $0 == " " || $0 == "\t" }
+                    guard !name.isEmpty, body.first == "(", let (arguments, remainder) = LCLScript.parseArguments(body.dropFirst()) else {
+                        unparsed.append(String(rest))
+                        break
+                    }
+                    let command = Command(name: String(name), arguments: arguments)
+                    if let connector {
+                        if connector == .first { closeRule() }
+                        var rule = openRule ?? Rule(conditions: [], actions: [])
+                        rule.conditions.append(Condition(connector: connector, command: command))
+                        openRule = rule
+                    } else if openRule != nil {
+                        openRule?.actions.append(command)
+                    } else {
+                        sections[sections.count - 1].items.append(.command(command))
+                    }
+                    rest = remainder
+                }
+            }
+        }
+        closeRule()
+        self.sections = sections.filter { !$0.name.isEmpty || !$0.items.isEmpty }
+        self.unparsed = unparsed
+    }
+
+    /// The script as indented text, for reading.
+    public func outline() -> String {
+        var lines: [String] = []
+        for section in sections {
+            lines.append(section.name.isEmpty ? "(dispatcher)" : ":\(section.name)")
+            for item in section.items {
+                switch item {
+                case .command(let command):
+                    lines.append("  \(command.source)")
+                case .rule(let rule):
+                    for condition in rule.conditions {
+                        let prefix = switch condition.connector { case .first: "if  "; case .and: "and "; case .or: "or  " }
+                        lines.append("  \(prefix)\(condition.command.source)")
+                    }
+                    for action in rule.actions { lines.append("      \(action.source)") }
+                }
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+extension GameData {
+    /// The script of a mission map, e.g. `Missions/_C_117.lev` -> `Missions/_C_117.lcl`.
+    public func loadMissionScript(forMap mapPath: String) throws -> MissionScript {
+        let scriptPath = (mapPath as NSString).deletingPathExtension + ".lcl"
+        return MissionScript(text: LCLScript.decode(try data(for: scriptPath)))
+    }
+}

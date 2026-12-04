@@ -57,12 +57,17 @@ public enum LCLScript {
         var rest = trimmed.dropFirst(name.count).drop { $0 == " " || $0 == "\t" }
         guard rest.first == "(" else { return nil }
         rest = rest.dropFirst()
+        guard let (arguments, _) = parseArguments(rest) else { return nil }
+        return LCLStatement(name: String(name), arguments: arguments)
+    }
 
+    /// Reads arguments up to the closing `)`, given the text just after the opening `(`. Returns the
+    /// arguments and the text after the `)`, or nil when the parenthesis is never closed.
+    static func parseArguments(_ text: Substring) -> (arguments: [LCLArgument], remainder: Substring)? {
         var arguments: [LCLArgument] = []
         var current = ""
         var inQuotes = false
         var wasQuoted = false
-        var closed = false
 
         func finishArgument() {
             let token = current.trimmingCharacters(in: .whitespaces)
@@ -77,7 +82,10 @@ public enum LCLScript {
             wasQuoted = false
         }
 
-        for character in rest {
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+            index = text.index(after: index)
             if inQuotes {
                 if character == "\"" { inQuotes = false } else { current.append(character) }
             } else if character == "\"" {
@@ -88,12 +96,11 @@ public enum LCLScript {
                 finishArgument()
             } else if character == ")" {
                 finishArgument()
-                closed = true
-                break
+                return (arguments, text[index...])
             } else if !wasQuoted {
                 current.append(character)
             }
         }
-        return closed ? LCLStatement(name: String(name), arguments: arguments) : nil
+        return nil
     }
 }

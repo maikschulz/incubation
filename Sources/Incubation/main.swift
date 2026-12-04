@@ -16,6 +16,11 @@ do {
         try Snapshot.write(imageAt: image, to: output, data: data)
     case .units(let map):
         print(try data.loadLevelMap(map).unitReport(rules: try data.loadRules()))
+    case .script(let map):
+        let script = try data.loadMissionScript(forMap: map)
+        print(script.outline())
+        for line in script.unparsed { FileHandle.standardError.write(Data("unparsed: \(line)\n".utf8)) }
+        if !script.unparsed.isEmpty { exit(1) }
     case .checkAudio:
         exit(try AudioCheck.run(data: data) ? 0 : 1)
     case .viewer:
