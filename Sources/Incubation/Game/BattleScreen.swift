@@ -82,7 +82,7 @@ final class BattleScreen {
         var list: [Button] = []
         func side(_ column: Int, _ row: Int, _ name: String, _ sprite: Int, _ action: @escaping @MainActor (BattleScreen) -> Void,
                   on: (@MainActor (BattleScreen) -> Bool)? = nil) {
-            list.append(Button(name: name, rect: (column == 0 ? 11 : 594, 67 + 31 * row, 39, 31), library: "mi", sprite: sprite, action: action, isOn: on))
+            list.append(Button(name: name, rect: (column == 0 ? 11 : 594, 66 + 31 * row, 39, 31), library: "mi", sprite: sprite, action: action, isOn: on))
         }
         side(0, 0, "remind position", 6) { $0.remembered = $0.camera; $0.tell($0.assets.textModule("h")[26] ?? "") }
         side(0, 1, "recall position", 8) { screen in
@@ -548,10 +548,21 @@ final class BattleScreen {
     private var inMode3: Bool { (session.cinematic != nil && session.cinematic?.skillLevels == nil && session.cinematic?.healAmount == nil) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
 
     private func drawButtons(on canvas: Canvas) {
+        // The side slots with no function (the eighth of each column always) show the blank button, `mi.LIB` 31 (`0x451dbe`: a slot that answers -1 draws sprite 0x1f); the executable draws a slot's picture at its top-left corner.
+        if let (library, palette) = assets.library("mi"), library.sprites.indices.contains(31) {
+            for column in 0..<2 where !buttons.contains(where: { $0.library == "mi" && $0.rect.x == (column == 0 ? 11 : 594) && $0.rect.y == 66 + 31 * 7 }) {
+                canvas.draw(library.sprites[31], palette: palette, x: column == 0 ? 11 : 594, y: 66 + 31 * 7)
+            }
+        }
         for button in buttons {
             guard let (library, palette) = assets.library(button.library), button.sprite + 1 < library.sprites.count else { continue }
             let sprite = library.sprites[button.sprite + (lit == button.name || hoveredButton == button.name || button.isOn?(self) == true || (button.name == "grid" && showGrid) ? 1 : 0)]
-            canvas.draw(sprite, palette: palette, x: button.rect.x + (button.rect.width - sprite.width) / 2, y: button.rect.y + (button.rect.height - sprite.height) / 2)
+            if button.library == "mi" { canvas.draw(sprite, palette: palette, x: button.rect.x, y: button.rect.y) }
+            else {
+                // The hand's picture sits off-centre in its sprite: nudged so that it is in the middle of its mold.
+                let nudge = button.name == "use" ? (-3, -1) : (0, 0)
+                canvas.draw(sprite, palette: palette, x: button.rect.x + (button.rect.width - sprite.width) / 2 + nudge.0, y: button.rect.y + (button.rect.height - sprite.height) / 2 + nudge.1)
+            }
         }
     }
 
@@ -596,8 +607,8 @@ final class BattleScreen {
         // plate, soldier, fire points, hit points, gauge
         centred("uicons", 11, 88, 441)
         centred("uicons", 12, 93, 423)
-        canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 411, style: .amber)
-        canvas.draw(text: "\(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 61, y: 453, style: .bright)
+        canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 408, style: .amber)
+        canvas.draw(text: "\(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 61, y: 447, style: .bright)
         if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(8) { canvas.draw(lib.sprites[8], palette: palette, x: 134, y: 405) }
         // weapon
         canvas.draw(text: weapon?.name ?? "-", font: small, x: 197, y: 403, style: .bright)

@@ -815,7 +815,7 @@ windows, saving and loading, the network and instant-action entries. The battle 
 ### The battle screen's buttons, from the executable
 
 The side columns (`InitMapInterface` 0x450a80): slots **31** pixels apart from y = 66 (the hit test `0x451240` divides `y - 66` by 31, `0x8421085`, over y = 66..345; an earlier note said 33, which put the lower icons out of their holes: the plate's nine holes start at y = 67 and are 31 apart), left column x = 11..49, right column x = 594..632, nine
-rows. Slot to command 0x451490, command to `mi.LIB` sprite (normal; the next is lit) 0x451a70, tooltips `Txtmod_h` 24-39 (0x451570's
+rows; the draw loop (`0x451d50`) puts each slot's picture at its top-left corner (x, 66 + 31 * row) and, for a slot that answers -1 (the eighth of each column always, others by game state), draws `mi.LIB` sprite 31, the blank button. Slot to command 0x451490, command to `mi.LIB` sprite (normal; the next is lit) 0x451a70, tooltips `Txtmod_h` 24-39 (0x451570's
 neighbour). Left column, top to bottom: remind position (sprite 6), recall position (8), save game (2), load game (4), briefing (14),
 undo last turn (33), undo mission (35), -, give up (16). Right column: overview map (20), free view (24), user view (26), unit view (28),
 jump to the next unit (10), jump to a visible enemy (22), magnifying glass (18), -, next player (12). Hot keys: 1 overview, 2 unit view, 3 free
