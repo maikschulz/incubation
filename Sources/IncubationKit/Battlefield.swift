@@ -158,6 +158,7 @@ public enum Battlefield {
             for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
                 guard cell.objectNumber != 0 else { continue }
+                if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIP"].flatMap({ Int($0) }), skip == cell.objectNumber { continue }
                 let ground = tops[y * map.width + x]
                 let name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects)
                 if let objects, let name, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {

@@ -127,13 +127,14 @@ public struct ObjectLibrary: Sendable {
         let high = SIMD3<Int32>(s32(8), s32(16), s32(24))
         /// The vertices if `count` of them start at `start` and all lie inside the object's bounding box. (Real meshes keep
         /// every vertex inside their own box; billboards and the like do not.)
-        func vertices(at start: Int, count: Int) -> [SIMD3<Int32>]? {
+        func vertexBlock(at start: Int, count: Int, margin: SIMD3<Int32> = .zero) -> [SIMD3<Int32>]? {
             guard count > 0, start + 12 * count <= bytes.count else { return nil }
             var result: [SIMD3<Int32>] = []
             result.reserveCapacity(count)
             for i in 0..<count {
                 let v = SIMD3<Int32>(s32(start + 12 * i), s32(start + 12 * i + 4), s32(start + 12 * i + 8))
-                guard v.x >= low.x - 1, v.x <= high.x + 1, v.y >= low.y - 1, v.y <= high.y + 1, v.z >= low.z - 1, v.z <= high.z + 1 else { return nil }
+                guard v.x >= low.x - 1 - margin.x, v.x <= high.x + 1 + margin.x, v.y >= low.y - 1 - margin.y, v.y <= high.y + 1 + margin.y,
+                      v.z >= low.z - 1 - margin.z, v.z <= high.z + 1 + margin.z else { return nil }
                 result.append(v)
             }
             return result
@@ -142,20 +143,33 @@ public struct ObjectLibrary: Sendable {
         // Standard meshes keep the vertex count at 0x52. Doors, hatches and bridges have a longer chunk table (one record
         // per moving part); it ends in 0xFFFF and the count, so the vertices start after the first such marker that is
         // followed by a run of vertices inside the bounding box.
-        var found = vertices(at: 0x54, count: u16(0x52))
+        var found = vertexBlock(at: 0x54, count: u16(0x52))
         var vertexStart = 0x54
         if found == nil {
             var marker = 0x1c
             while found == nil, marker + 4 <= min(bytes.count, 0x400) {
-                if u16(marker) == 0xFFFF, let candidate = vertices(at: marker + 4, count: u16(marker + 2)) {
+                if u16(marker) == 0xFFFF, let candidate = vertexBlock(at: marker + 4, count: u16(marker + 2)) {
                     found = candidate
                     vertexStart = marker + 4
                 }
                 marker += 1
             }
         }
-        guard let vertices = found else { throw ObjectLibraryError.unsupportedLayout(name) }
-        let vertexEnd = vertexStart + 12 * vertices.count
+        guard var vertices = found else { throw ObjectLibraryError.unsupportedLayout(name) }
+        var vertexEnd = vertexStart + 12 * vertices.count
+        if vertexStart != 0x54 {
+            // Such an object keeps its parts' vertices in blocks one after another, each behind a small plane table
+            // (u16 k, k planes, u16 count); the polygons number the vertices across all of them. A moving part (a door leaf) may
+            // lie outside the object's box in the pose stored here, so these blocks get a box's width of slack.
+            while vertexEnd + 2 <= bytes.count {
+                let planes = u16(vertexEnd)
+                let countAt = vertexEnd + 2 + 6 * planes
+                guard (1...16).contains(planes), countAt + 2 <= bytes.count,
+                      let block = vertexBlock(at: countAt + 2, count: u16(countAt), margin: high &- low) else { break }
+                vertices += block
+                vertexEnd = countAt + 2 + 12 * block.count
+            }
+        }
 
         var polygons: [Polygon] = []
         var o = vertexEnd

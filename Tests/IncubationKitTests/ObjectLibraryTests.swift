@@ -250,9 +250,10 @@ struct OriginalObjectTests {
 
     @Test func doorsHatchesAndBridgesAreMeshes() throws {
         let data = try GameData(root: GameData.defaultRoot)
-        for (world, name) in [("A00", "L100EA00.3DI"), ("D00", "L004ED00.3DI"), ("D00", "L026ED00.3DI")] {
+        // The vertices of these objects come in blocks (the door's frame, then the leaf's parts); the polygons span all of them.
+        for (world, name, polygons, vertices) in [("A00", "L100EA00.3DI", 16, 28), ("D00", "L004ED00.3DI", 11, 16), ("D00", "L026ED00.3DI", 30, 56)] {
             let prototype = try data.loadObjectLibrary(worldSet: world).prototype(named: name)
-            #expect(prototype.polygons.count >= 4, "\(name): \(prototype.polygons.count) polygons, \(prototype.vertices.count) vertices")
+            #expect(prototype.polygons.count == polygons && prototype.vertices.count == vertices, "\(name): \(prototype.polygons.count) polygons, \(prototype.vertices.count) vertices")
         }
     }
 
