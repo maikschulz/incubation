@@ -44,6 +44,40 @@ public enum MainMapCamera {
     }
 }
 
+/// Dragging the main map with the right mouse button, as the executable does it (`0x455520` reads the pointer's movement since the last frame while the right button is held in the map's mode, `0x4558f0` applies it, once a frame).
+///
+/// The eye turns about the **vertical axis through the target** (the middle of the city): the vector from the target to the eye, in the ground plane, is rotated by an angle kept in 4096 units to the turn (`0x4039a0`, which
+/// builds a matrix from the angle words (0, 0, angle) and applies it; Eng3d's `_E3D_init_matrix_RzRxRy` with this call turns (x, y) to (x cos a + y sin a, -x sin a + y cos a), so a positive angle carries +x towards -y), the eye keeps its height and its
+/// distance from the axis, and the target does not move. The angle grows by a *swing*: the pointer's horizontal movement times 2 if that is larger in size than the last swing, otherwise half (towards 0) of the last swing, so the map goes on turning
+/// for a while when the button is let go (every frame, with or without a movement). The pointer's vertical movement times -50 (up raises it) is added to the eye's height, which stays between -9600 and 19200.
+public struct MainMapOrbit: Equatable {
+    /// The turn so far, in 4096ths of a turn.
+    public private(set) var angle = 0
+    /// How fast it turns (angle units a frame).
+    public private(set) var swing = 0
+    /// The eye's height.
+    public private(set) var height: Int
+
+    public init(height: Float) { self.height = Int(height) }
+
+    /// One frame (25 a second assumed) with the pointer's movement since the last one, in pixels of the 640 x 480 screen.
+    public mutating func step(dx: Int, dy: Int) {
+        let wanted = 2 * dx
+        swing = abs(wanted) > abs(swing) ? wanted : swing / 2
+        angle += swing
+        height = min(max(height - 50 * dy, -9600), 19200)
+    }
+
+    public var isMoving: Bool { swing != 0 }
+
+    /// The eye for the campaign step's own eye `base` (x, height, z): turned about the axis through `MainMapCamera.target`, at the current height.
+    public func eye(base: SIMD3<Float>) -> SIMD3<Float> {
+        let turn = Float(angle & 0xfff) / 4096 * 2 * .pi
+        let x = base.x - MainMapCamera.target.x, z = base.z - MainMapCamera.target.z
+        return SIMD3(MainMapCamera.target.x + x * cos(turn) + z * sin(turn), Float(height), MainMapCamera.target.z - x * sin(turn) + z * cos(turn))
+    }
+}
+
 /// The window and lens of the battle's 3D picture, from the executable: the engine's surface is 520 x 340 pixels (`0x40b4d0`) shown at (60, 34), and its focal length is the width
 /// times 10 / 13 (`0x403460`), exactly 400, which gives a vertical field of view of 2 atan(170 / 400).
 public enum BattleView {

@@ -200,7 +200,14 @@ enum GameShots {
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let parts = name.split(separator: ":").map(String.init)
             let screen = try MainMapScreen(assets: assets, renderer: scene, campaign: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, step: parts.count > 2 ? Int(parts[2]) ?? 1 : 1, done: [])
+            // mainmap:<campaign>:<step>:drag=<dx>,<dy> holds the right button and moves the pointer that far in the first frame, then lets go and runs `frames=<n>` more (default 20).
             screen.draw(on: canvas, now: 0)
+            if let drag = parts.first(where: { $0.hasPrefix("drag=") }) {
+                let v = drag.dropFirst(5).split(separator: ",").compactMap { Float($0) }
+                screen.rightDrag(dx: v.first ?? 0, dy: v.count > 1 ? v[1] : 0)
+                let frames = parts.first(where: { $0.hasPrefix("frames=") }).flatMap { Int($0.dropFirst(7)) } ?? 20
+                for frame in 1...frames { screen.draw(on: canvas, now: Double(frame) / 25) }
+            }
         case "loadsave":
             // loadsave:load|save[:hover=<slot>] shows the window over the main menu (with an empty folder of saves).
             let parts = name.split(separator: ":").map(String.init)

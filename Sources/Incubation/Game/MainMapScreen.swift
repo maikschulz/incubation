@@ -22,6 +22,12 @@ final class MainMapScreen: MenuScreen {
     private(set) var hovered: Int?
     private var picture: [UInt8]?
     private var camera: OrbitCamera
+    private let renderer: SceneRenderer
+    private var gpu: GPUMesh?
+    /// Dragging with the right button turns the eye about the city's middle (`MainMapOrbit`): the movement since the last frame, the frame's clock, and the turn.
+    private var orbit = MainMapOrbit(height: 0)
+    private var pendingDrag = (x: Float(0), y: Float(0))
+    private var lastFrame: Double?
     init(assets: GameAssets, renderer: SceneRenderer, campaign: Int, step: Int, done: Set<Int>) throws {
         table = CampaignTable.standard
         names = (try? TextModule(text: LCLScript.decode(assets.data.data(for: "DATA/TXT/English/GUI/Campaign.lcl")))) ?? TextModule(text: "")
@@ -40,8 +46,11 @@ final class MainMapScreen: MenuScreen {
         self.step = step
         self.done = done
         camera = Self.camera(step: step)
+        self.renderer = renderer
+        orbit = MainMapOrbit(height: MainMapCamera.eye(step: step).y)
         super.init(assets: assets)
         let gpu = try renderer.upload(built.mesh, textures: built.textures)
+        self.gpu = gpu
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
         let v = Self.viewport
         picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
@@ -89,7 +98,34 @@ final class MainMapScreen: MenuScreen {
         return (Self.viewport.x + Int((ndc.x + 1) / 2 * Float(Self.viewport.width)), Self.viewport.y + Int((1 - ndc.y) / 2 * Float(Self.viewport.height)))
     }
 
+    /// The pointer moved with the right button held: the movement in screen pixels (collected for the next frame, as the executable reads it once a frame).
+    func rightDrag(dx: Float, dy: Float) { pendingDrag.x += dx; pendingDrag.y += dy }
+
+    /// Runs the executable's frames (25 a second) up to `now`: each takes the pointer's movement since the last and turns the eye (`MainMapOrbit.step`); the picture is drawn again when the eye moved.
+    private func stepCamera(now: Double) {
+        guard let last = lastFrame else { lastFrame = now; return }
+        var frames = min(Int((now - last) * 25), 5)
+        guard frames > 0 else { return }
+        lastFrame = last + Double(frames) / 25
+        var moved = false
+        while frames > 0 {
+            let before = orbit
+            let (ix, iy) = (Int(pendingDrag.x), Int(pendingDrag.y))
+            pendingDrag = (pendingDrag.x - Float(ix), pendingDrag.y - Float(iy))
+            orbit.step(dx: ix, dy: iy)
+            moved = moved || orbit != before
+            frames -= 1
+        }
+        guard moved, let gpu else { return }
+        let eye = orbit.eye(base: MainMapCamera.eye(step: step))
+        camera.fixed = (eye: eye, target: MainMapCamera.target)
+        camera.fitClipping(center: gpu.center, radius: gpu.radius)
+        let v = Self.viewport
+        picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
+    }
+
     override func draw(on canvas: Canvas, now: Double) {
+        stepCamera(now: now)
         background("plate_3", on: canvas)
         let v = Self.viewport
         if let picture { canvas.draw(bgra: picture, width: v.width, height: v.height, x: v.x, y: v.y) }

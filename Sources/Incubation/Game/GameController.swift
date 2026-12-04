@@ -658,6 +658,7 @@ final class GameFlow {
     func scroll(_ amount: Float) { if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true } }
     func drag(dx: Float, dy: Float) { if case .battle(let screen, _) = phase { screen.drag(dx: dx, dy: dy); dirty = true } }
     func pan(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float) {
+        if case .screen(let screen, _, _) = phase, let map = screen as? MainMapScreen { map.rightDrag(dx: pixelsX, dy: pixelsY); dirty = true; return }
         guard case .battle(let screen, _) = phase else { return }
         screen.rightDrag(x: x, y: y, pixelsX: pixelsX, pixelsY: pixelsY, turnX: turnX, turnY: turnY)
         dirty = true
