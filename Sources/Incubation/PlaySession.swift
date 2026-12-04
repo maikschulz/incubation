@@ -87,7 +87,7 @@ final class PlaySession {
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, groundHeights: groundHeights)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights)
         mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())
@@ -140,8 +140,9 @@ final class PlaySession {
         case .playing:
             if let selected {
                 let unit = state.units[selected]
+                let unseen = state.unseenUnits
                 let targets = state.units.compactMap { target -> String? in
-                    guard target.isAlive, !target.isHuman, let preview = state.attackPreview(attacker: selected, target: target.id) else { return nil }
+                    guard target.isAlive, !target.isHuman, !unseen.contains(target.id), let preview = state.attackPreview(attacker: selected, target: target.id) else { return nil }
                     return "\(target.name) \(preview.hitChance)%"
                 }
                 let aim = targets.isEmpty ? "" : " · click a yellow target to fire (\(targets.joined(separator: ", ")))"
@@ -184,6 +185,7 @@ final class PlaySession {
             case .playing:
                 guard let selected else { return }
                 if let target = state.unit(at: cell) {
+                    guard !state.unseenUnits.contains(target.id) else { message = "you cannot see anything there"; return }
                     var generator = SystemRandomNumberGenerator()
                     let result = try state.attack(selected, target: target.id, using: &generator)
                     message = result.hit

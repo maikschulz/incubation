@@ -356,7 +356,7 @@ public enum Battlefield {
     /// computer's red, with a small nose showing the facing), scenery units such as barrels, the cells the
     /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
     /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
-    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [],
+    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [], unseenUnits unseen: Set<Int> = [],
                                groundHeights: [Float?]? = nil) -> RenderMesh {
         var mesh = RenderMesh()
         let size = cellSize
@@ -389,7 +389,7 @@ public enum Battlefield {
                 }
             }
             if state.phase == .playing, state.side == .human, state.units[selected].isHuman {
-                for target in state.units where target.isAlive && !target.isHuman {
+                for target in state.units where target.isAlive && !target.isHuman && !unseen.contains(target.id) {
                     guard let position = target.position, state.attackPreview(attacker: selected, target: target.id) != nil else { continue }
                     plate(position, radius: 0.5, height: 70, color: SIMD3(1, 0.85, 0.1))
                 }
