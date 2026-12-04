@@ -376,6 +376,9 @@ extension CharacterModel {
                 for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 3 }
             } else if hangsOffBiped(index) {
                 for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 4 }
+            } else {
+                // A set piece is one-sided (mode 5): seen from outside, the tunnel's roof is not there. A figure is not: its limbs are open sleeves and show their inside.
+                for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 5 }
             }
         }
         return mesh

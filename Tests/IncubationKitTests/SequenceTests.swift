@@ -68,7 +68,7 @@ struct CutSceneTests {
     }
 
     @Test func aFiguresBlackIsSeeThroughAndASetPiecesIsNot() throws {
-        // Shot 5: the alien's picture is an atlas drawn on black (its claws), keyed out like the engine's Glide chroma key (mode 4); the tunnel around it is solid (mode 0).
+        // Shot 5: the alien's picture is an atlas drawn on black (its claws), keyed out like the engine's Glide chroma key (mode 4); the tunnel around it is solid and one-sided (mode 5).
         let scene = try data.loadCutScene("Seq_1")
         let shot = scene.shots[4]
         let alien = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 30, only: ["Hand_L01", "Kopf01", "Bauch01"])
@@ -76,7 +76,7 @@ struct CutSceneTests {
         #expect(alien.vertices.allSatisfy { $0.clampsEdges == 4 })
         let tunnel = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 30, only: ["tunnel_korpus"])
         #expect(!tunnel.vertices.isEmpty)
-        #expect(tunnel.vertices.allSatisfy { $0.clampsEdges == 0 })
+        #expect(tunnel.vertices.allSatisfy { $0.clampsEdges == 5 })
     }
 
     @Test func theTunnelRoofFacesAwayFromTheCameraAboveIt() throws {

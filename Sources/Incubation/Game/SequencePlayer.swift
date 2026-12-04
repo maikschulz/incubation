@@ -34,9 +34,6 @@ final class SequencePlayer {
     }
 
     func render(shot: CutScene.Shot, frame: Float, width: Int, height: Int) -> [UInt8]? {
-        // The renderer is shared with the battle and the menus, which draw both sides of every polygon.
-        renderer.cullsBackFaces = true
-        defer { renderer.cullsBackFaces = false }
         let mesh = shot.mesh(objects: scene.objects, frame: frame)
         if ProcessInfo.processInfo.environment["INCUBATION_SEQINFO"] != nil {
             let names = shot.model.nodes.map(\.name).joined(separator: ",")

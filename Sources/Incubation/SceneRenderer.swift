@@ -140,8 +140,6 @@ final class SceneRenderer {
     /// The scene's fixed exposure (the original's pictures are dark by design; the viewer and the menus' backdrops use 1.6 to keep detail readable, the battle 1.0: measured against a real screenshot of the same mission, 1.6 was 1.55 times too bright).
     static let defaultExposure: Float = 1.6
     var exposure: Float = SceneRenderer.defaultExposure
-    /// Draw only the faces that look at the camera (the cut-scenes); the level, the viewer and the figures draw both sides.
-    var cullsBackFaces = false
 
     static let depthFormat = MTLPixelFormat.depth32Float
 
@@ -282,8 +280,8 @@ final class SceneRenderer {
         var viewProjection = camera.viewProjection(aspect: Float(color.width) / Float(color.height), sceneRadius: mesh.radius)
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depthState)
-        // The cut-scenes cull back faces, as the original does (the camera above the tunnel sees the soldiers through its roof): polygons are wound clockwise seen from the front.
-        encoder.setCullMode(cullsBackFaces ? .back : .none)
+        // Polygons are wound clockwise seen from the front; a vertex in mode 5 (a cut-scene's set piece) is only drawn from there, see the fragment function.
+        encoder.setCullMode(.none)
         encoder.setFrontFacing(.clockwise)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
         var exposureValue = exposure
@@ -367,7 +365,9 @@ final class SceneRenderer {
                                    texture2d_array<float> pictures [[texture(0)]],
                                    sampler pictureSampler [[sampler(0)]],
                                    sampler clampedSampler [[sampler(1)]],
-                                   constant float& exposure [[buffer(0)]]) {
+                                   constant float& exposure [[buffer(0)]],
+                                   bool frontFacing [[front_facing]]) {
+        if (in.clampEdges == 5 && !frontFacing) { discard_fragment(); }
         float3 light = normalize(float3(-0.4, 0.8, -0.5));
         float shade = 0.4 + 0.6 * abs(dot(normalize(in.normal), light));
         float3 base = saturate(in.color * 1.7);
@@ -388,7 +388,7 @@ final class SceneRenderer {
                 base = saturate(picture * exposure);
             }
         }
-        if (in.clampEdges != 0 && in.clampEdges != 4) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
+        if (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
         return float4(base * shade, alpha);
     }
     """
