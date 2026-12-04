@@ -43,3 +43,11 @@ public enum MainMapCamera {
         presets.first { $0.steps.contains(step) }?.eye ?? standard
     }
 }
+
+/// The window and lens of the battle's 3D picture, from the executable: the engine's surface is 520 x 340 pixels (`0x40b4d0`) shown at (60, 34), and its focal length is the width
+/// times 10 / 13 (`0x403460`), exactly 400, which gives a vertical field of view of 2 atan(170 / 400).
+public enum BattleView {
+    public static let window = (x: 60, y: 34, width: 520, height: 340)
+    public static var focalLength: Float { Float(window.width) * 10 / 13 }
+    public static var verticalFieldOfView: Float { 2 * atan(Float(window.height) / 2 / focalLength) }
+}

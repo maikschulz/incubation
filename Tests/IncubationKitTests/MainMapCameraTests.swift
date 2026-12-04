@@ -21,3 +21,10 @@ import simd
         #expect(abs(MainMapCamera.verticalFieldOfView - 0.7336) < 0.001)
     }
 }
+
+@Suite struct BattleViewTests {
+    @Test func theBattleLensFollowsItsWindow() {
+        #expect(BattleView.focalLength == 400)
+        #expect(abs(BattleView.verticalFieldOfView - 0.8035) < 0.001)
+    }
+}

@@ -7,7 +7,7 @@ import simd
 /// at the bottom), the 3D battlefield in its window, and the play session behind it. Coordinates are those of the 640 x 480 screen.
 @MainActor
 final class BattleScreen {
-    static let viewport = (x: 58, y: 36, width: 524, height: 336)
+    static let viewport = BattleView.window
 
     struct Button {
         let name: String
@@ -47,6 +47,7 @@ final class BattleScreen {
         self.renderer = renderer
         session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer, squad: squad, loadouts: loadouts, names: names, skills: skills)
         camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
+        camera.fieldOfView = BattleView.verticalFieldOfView
         let view = Self.view(direction: 0)
         camera.yaw = view.yaw
         camera.pitch = view.pitch

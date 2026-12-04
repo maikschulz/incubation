@@ -1011,6 +1011,12 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   artefacts of the wrong camera. The camera-rotation function (`0x4558f0`) turns the eye round the target by an angle in `[0x510c50]`; the game's keys for it are not decoded here. **The sky** is an octagon of eight tall faces; lit by their
   normals they differed in brightness (a seam where two meet) and the repeating texture sampler bled an edge line, so it is drawn unlit and with clamped textures.
 
+### The battle view's window and lens (the executable)
+
+* The engine's surface for the battle is **520 x 340** pixels (`0x40b4d0`: `[0x4fae94]` = 0x208, `[0x4fae98]` = 0x154; half that in the low-resolution mode), shown at **(60, 34)** (`[0x4faeb4]`, `[0x4faeb8]`). The focal length is the
+  width times 10 / 13 (`0x403460`; the double at `0x4b1010`), **exactly 400**, so the vertical field of view is 2 atan(170 / 400) = **0.8035** (the guess of 0.8 was nearly right; the window was 58, 36, 524 x 336). The main map
+  uses the same relation in its own 518 x 306 window at (65, 57) (`0x40b6b0` sets 259 x 153 at (65, 57) for the half-resolution surface).
+
 ### The opening screens (the executable)
 
 * The first screen is the Glide driver's **3dfx splash** (the game's `ENG3DFX.DLL` imports `grSplash`; Glide loads `3DfxSpl.dll`, `3DfxSpl2.dll` or `3DfxSpl3.dll` for the card). Their resources: `ANIM` (978,550 bytes: "3Dfx Splash
