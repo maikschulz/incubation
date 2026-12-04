@@ -155,6 +155,8 @@ final class PlaySession {
 
     /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.
     var isAnimating: Bool { stage?.isBusy ?? false }
+    /// True while hidden aliens' markers are on the field: they turn, so the picture is redrawn every frame.
+    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) }
 
     /// Units with a character model are drawn as that character; the rest (scenery, models that did not
     /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
@@ -163,6 +165,7 @@ final class PlaySession {
         // Aliens none of the soldiers sees are not drawn; the ones near enough are marked on the floor.
         let unseen = state.unseenUnits, marked = state.markedUnits
         if let stage {
+            stage.hiddenMarkers = marked.compactMap { state.units[$0].position }
             stage.reconcile(state, catalogue: catalogue, hiding: unseen)
             drawn = Set(stage.figures.keys)
         }
@@ -181,7 +184,11 @@ final class PlaySession {
 
     /// Plays the animations on to `now`. Returns true while something is still moving.
     func advance(now: Double) -> Bool {
-        guard let stage, stage.isBusy else { return false }
+        guard let stage else { return false }
+        guard stage.isBusy else {
+            if !stage.hiddenMarkers.isEmpty { redrawFigures(now: now) }   // the markers turn
+            return false
+        }
         if stage.advance(now: now) {
             redrawFigures(now: now)
             return true

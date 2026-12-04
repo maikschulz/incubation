@@ -504,6 +504,24 @@ public final class FigureStage {
 
     // MARK: Drawing
 
+    /// The cells of the aliens no soldier sees but a scanner detects. Each shows the model `A_BLIB.3DI`, which turns: a detected unit's character is switched to the blip (`0x479370` sets its draw mode 3) and the loop at `0x407160`
+    /// adds 50 angle units (of 4096 to a turn) to its rotation every frame. Frames are taken as 25 a second.
+    public var hiddenMarkers: [GridPoint] = []
+
+    private func appendHiddenMarkers(to mesh: inout RenderMesh, now: Double) {
+        guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
+        let angle = Float((now * 25).rounded(.down)) * 50 * 2 * .pi / 4096
+        let (c, s) = (cos(angle), sin(angle))
+        let size = Battlefield.cellSize
+        for cell in hiddenMarkers {
+            let (cx, cz) = (Float(cell.x) * size, Float(cell.y) * size)
+            let base = ground(cx, cz)
+            let start = mesh.vertices.count
+            mesh.append(blip) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z), cz + Float(v.x) * s + Float(v.y) * c) }
+            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+        }
+    }
+
     /// Every figure posed at `now`: playing clips, otherwise standing.
     /// The height of the floor at renderer (x, z), for maps whose floors are not all level (`Battlefield.groundHeights`).
     public var ground: (Float, Float) -> Float = { _, _ in 0 }
@@ -527,6 +545,7 @@ public final class FigureStage {
         }
         blobs.advance(to: now)
         appendBlobModels(to: &mesh)
+        appendHiddenMarkers(to: &mesh, now: now)
         return mesh
     }
 }

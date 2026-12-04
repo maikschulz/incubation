@@ -156,6 +156,14 @@ final class SceneRenderer {
         descriptor.fragmentFunction = library.makeFunction(name: "scene_fragment")
         descriptor.colorAttachments[0].pixelFormat = colorFormat
         descriptor.depthAttachmentPixelFormat = Self.depthFormat
+        // Blending is on for the pictures whose black is see-through (the hidden alien's marker, `clampsEdges` 2): their fragments carry an alpha; every other one is opaque.
+        descriptor.colorAttachments[0].isBlendingEnabled = true
+        descriptor.colorAttachments[0].rgbBlendOperation = .add
+        descriptor.colorAttachments[0].alphaBlendOperation = .add
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
+        descriptor.colorAttachments[0].destinationAlphaBlendFactor = .zero
 
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .less
@@ -351,15 +359,23 @@ final class SceneRenderer {
         float3 light = normalize(float3(-0.4, 0.8, -0.5));
         float shade = 0.4 + 0.6 * abs(dot(normalize(in.normal), light));
         float3 base = saturate(in.color * 1.7);
+        float alpha = 1.0;
         if (in.texture >= 0) { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
         if (in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) {
             float3 picture = (in.clampEdges != 0 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
             base = saturate(picture * saturate(in.color * 2.0) * 1.6);
+            // A picture drawn on black (the effect sheets) is added to what lies behind it: black is see-through, bright parts show.
+            if (in.clampEdges == 2) {
+                float lum = max(picture.r, max(picture.g, picture.b));
+                if (lum < 0.04) { discard_fragment(); }
+                alpha = saturate(lum * 3.0);
+                base = saturate(picture * 1.6);
+            }
         }
         if (in.clampEdges != 0) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
-        return float4(base * shade, 1.0);
+        return float4(base * shade, alpha);
     }
     """
 }

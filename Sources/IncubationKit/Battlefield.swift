@@ -436,10 +436,7 @@ public enum Battlefield {
             let base = floor(position)
             if hidden.contains(unit.id) {
                 // The game marks an alien no soldier sees with a green spike standing in a green ring: its own model `A_BLIB`.
-                if let blip = model("A_BLIB.3DI") {
-                    place(blip, atCell: c, ground: base, in: &mesh)
-                    continue
-                }
+                if model("A_BLIB.3DI") != nil { continue }   // the stage draws it, turning (`FigureStage.hiddenMarkers`)
                 let green = SIMD3<Float>(0.15, 0.95, 0.3)
                 // An octagonal ring of green light on the floor, and a thin spike rising from its middle.
                 let (inner, outer): (Float, Float) = (size * 0.16, size * 0.24), y = base + 95
