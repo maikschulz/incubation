@@ -17,7 +17,7 @@ enum BriefingBackdrop {
     /// *Assumed:* that the march starts with the flight (the units get their animation just before it).
     static func marchFrame(flightFrames: Int, duration: Float) -> Float {
         let frame = Float(max(flightFrames - 1, 0)) * 1.5
-        return duration > 0 ? frame.truncatingRemainder(dividingBy: duration) : 0
+        return duration > 0 ? frame.truncatingRemainder(dividingBy: duration) : frame
     }
 
     /// BGRA bytes ready to draw, or nil if the level cannot be built. Takes a moment (it loads the level's scene and textures).
@@ -26,19 +26,23 @@ enum BriefingBackdrop {
         let path = (try? data.cameraPath(forMap: "Missions/\(mission).lcl")) ?? []
         let flight = UpgradeFlight.frames(path: path)
 
-        // The squad: the map's units of player 0, in the march.
+        // The map's units: those of player 0 in the march (the routine gives them `P0_M2_000`), the others (the aliens of place 4) standing in their own animation.
         var pooled = built.mesh
         var figures: [RenderMesh] = []
-        if let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet), let march = try? data.loadCharacterAnimation("P0_M2_000") {
-            for unit in built.map.units {
-                guard case .human = unit.owner else { continue }
-                let name = [String(format: "P0_%03d", unit.weapon), "P0_000"].first { (try? data.loadCharacterModel($0)) != nil }
-                guard let name, let model = try? data.loadCharacterModel(name) else { continue }
-                let index = unit.y * built.map.width + unit.x
-                let ground = built.groundHeights?.indices.contains(index) == true ? (built.groundHeights?[index] ?? 0) : 0
+        if let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet), let march = try? data.loadCharacterAnimation("P0_M2_000"),
+           let rules = try? data.loadRules(), let catalogue = try? data.loadCharacterCatalogue() {
+            let state = GameState(map: built.map, rules: rules, squad: nil, loadouts: nil, names: nil, skills: nil, skillPoints: nil, script: nil)
+            let clock = Float(max(flight.count - 1, 0)) * 1.5
+            for (index, unit) in built.map.units.enumerated() {
+                guard state.units.indices.contains(index), state.units[index].position != nil, let name = catalogue.modelName(for: state.units[index], rules: rules), let model = try? data.loadCharacterModel(name) else { continue }
+                let cell = unit.y * built.map.width + unit.x
+                let ground = built.groundHeights?.indices.contains(cell) == true ? (built.groundHeights?[cell] ?? 0) : 0
                 let facing = Facing(rawValue: unit.facingCode) ?? .north
                 let placement = CharacterModel.placement(x: Float(unit.x) * Battlefield.cellSize, z: Float(unit.y) * Battlefield.cellSize, yaw: Float(facing.rawValue) * .pi / 4, height: ground)
-                figures.append(model.mesh(objects: objects, animation: march, frame: marchFrame(flightFrames: flight.count, duration: march.duration), placement: placement, showsBanner: false))
+                var animation: CharacterAnimation? = march
+                if case .human = unit.owner {} else { animation = data.loadCharacterAnimation(for: model, named: name, category: "S0", in: catalogue) }
+                let frame = animation.map { $0.duration > 0 ? clock.truncatingRemainder(dividingBy: $0.duration) : 0 } ?? 0
+                figures.append(model.mesh(objects: objects, animation: animation, frame: frame, placement: placement, showsBanner: false))
             }
         }
         for figure in figures { pooled.append(figure) }
