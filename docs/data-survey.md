@@ -784,3 +784,29 @@ posed exactly as a battle figure is.
   (`aSeqPlayer.cpp`, `aStartSeqPlayer`, `aSetSeqPlayerVideoPart`). The game therefore plays `Seq_1` when a campaign starts and `Extro` after
   the last mission; the others can be played with `--game-script "sequence Seq_4"`. The sound track of the scenes (`extro.wav`, speech)
   is not in the data folder under that name; the unit voices in `Waves/Speech/<1-9,A>/` are not cut-scene speech.
+
+## The game's screens (`Sources/Incubation/Game/`)
+
+The flow (`GameFlow`) is title → main menu → (new campaign: intro cut-scene `Seq_1`) → briefing → mission control → loading → "prepare
+for battle" → battle → report → next briefing or, after the last mission, the `Extro` cut-scene. Everything on the screens comes from the
+install, not from code:
+
+| Screen | Background | Layout | Texts |
+|---|---|---|---|
+| Title | `Graphics/Title.bmp` | none | none ("Press any key" is mine) |
+| Main menu | `Graphics/Title.bmp` | `DATA/GUI/Menu_a.lcl` `MainMenu` | `Txtmod_a` |
+| Briefing | `GUI/plate_3.bmp` | `Menu_b.lcl` `Briefing`, pictures from `Briefing/<mission>` | `Txtmod_b`, the briefing file |
+| Mission control | `GUI/plate_1.bmp` | `Menu_b.lcl` `MainMenu` | `Txtmod_b` (10, 12, 13, 18-25, 83-90) |
+| Loading | `Graphics/MsgScr.bmp` | none | `Txtmod_h` 0 |
+| Prepare for battle | `GUI/plate_2.bmp` | none | `Txtmod_g` |
+| Report | `GUI/plate_4.bmp` (lost: `plate_2`) | `Menu_c.lcl` `MainMenu` | `Txtmod_d` |
+| Battle | `GUI/plate_5.bmp` | slots measured from the plate | `mi.LIB`, `ui.LIB`, `uicons.LIB` |
+
+Button size is 27 + 20·width + 18 pixels (`buttons.LIB` left cap, middle tiles, right cap). Text uses the `GUI` font libraries by the
+script's font id, sprite index = character code - 0x20.
+
+Not done: the `UpGrade` window (`plate_6.bmp`: unit, weapon and equipment choice with equipment points; the campaign roster and the
+points a mission earns are not in the data, so "Build squad" says it is unavailable), `Recruit`, `ItemList`, `Map` and `SlideShow`
+windows, saving and loading, the network and instant-action entries. The battle screen's button assignment is mine (the interface code
+behind `InitUnitInterface` 0x4710e0 and `InitMapInterface` 0x450a80 has not been read). Which cut-scene belongs to which mission is
+not known (see "Cut-scenes"), so only the intro and the extro are played automatically.
