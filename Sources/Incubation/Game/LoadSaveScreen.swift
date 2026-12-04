@@ -20,8 +20,8 @@ final class LoadSaveScreen: MenuScreen {
         super.init(assets: assets)
     }
 
-    private static let rowHeight = 30
-    private static let top = 80
+    private static let rowHeight = 28
+    private static let top = 64
 
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
@@ -35,7 +35,7 @@ final class LoadSaveScreen: MenuScreen {
                 formatter.dateFormat = "yyyy-MM-dd HH:mm"
                 label = "\(game.title)   \(formatter.string(from: game.savedAt))"
             }
-            painter.field(on: canvas, text: label, x: 80, y: y, width: 15, height: 26, font: 0, selected: games[slot] != nil)
+            painter.field(on: canvas, text: label, x: 80, y: y, width: 15, height: 24, font: 0, selected: games[slot] != nil)
         }
         painter.button(on: canvas, text: texts[0] ?? "Exit", x: 232, y: 402, width: 6)
         drawNotice(on: canvas, y: 384)
