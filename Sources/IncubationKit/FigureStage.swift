@@ -47,8 +47,9 @@ public final class FigureStage {
         public let loops: Bool
     }
 
-    /// What the figures do at the pace of the original's animation frames (a guess: the files carry none).
-    public static let framesPerSecond: Double = 30
+    /// The pace of the animation frames. The executable's frame function (`0x40b6f0`, which every animation, effect and camera sequence of the battle runs through) waits for its frame with `0x47f2e0 (10, 20)`: at least 1000 / 20 = 50 ms
+    /// from the last (and no wait at all once a frame is 100 ms late), so **20 frames a second** (the main map's loop asks for 25, the idle interface loop `0x41a980` for 30). *Assumed:* that a figure's animation frame is one of these frames.
+    public static let framesPerSecond: Double = 20
     /// How fast a figure turns, radians a second.
     public static let turnRate: Float = 9
     /// How long a killed figure takes to fall, seconds.
@@ -255,7 +256,7 @@ public final class FigureStage {
     private var computerTotal = 0, computerDone = 0
     /// The eye height (the unit type's height byte times 160) of the units whose walks are shown from their own eyes.
     public var eyeHeights: [Int: Float] = [:]
-    /// What the camera shows is one frame in 25 a second (a guess, like the cut-scenes').
+    /// What the camera shows is one frame of the battle's frame function, 20 a second (see `framesPerSecond`).
     public static let cinematicFrames = 40
     /// Called with the name of a sound at the moment the stage starts something that makes one.
     public var onSound: ((String) -> Void)?
@@ -266,9 +267,9 @@ public final class FigureStage {
         active.last = now
         switch active.step {
         case .found:
-            return (now - active.started) * 25 < Double(Self.cinematicFrames)
+            return (now - active.started) * Self.framesPerSecond < Double(Self.cinematicFrames)
         case .alert, .skillUp, .heal:
-            let progress = Float((now - active.started) * 25 / Double(Self.cinematicFrames))
+            let progress = Float((now - active.started) * Self.framesPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
         case .walk(let unit, _):
@@ -521,12 +522,12 @@ public final class FigureStage {
     // MARK: Drawing
 
     /// The cells of the aliens no soldier sees but a scanner detects. Each shows the model `A_BLIB.3DI`, which turns: a detected unit's character is switched to the blip (`0x479370` sets its draw mode 3) and the loop at `0x407160`
-    /// adds 50 angle units (of 4096 to a turn) to its rotation every frame. Frames are taken as 25 a second.
+    /// adds 50 angle units (of 4096 to a turn) to its rotation every frame (20 a second).
     public var hiddenMarkers: [GridPoint] = []
 
     private func appendHiddenMarkers(to mesh: inout RenderMesh, now: Double) {
         guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
-        let angle = Float((now * 25).rounded(.down)) * 50 * 2 * .pi / 4096
+        let angle = Float((now * Self.framesPerSecond).rounded(.down)) * 50 * 2 * .pi / 4096
         let (c, s) = (cos(angle), sin(angle))
         let size = Battlefield.cellSize
         for cell in hiddenMarkers {

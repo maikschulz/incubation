@@ -149,8 +149,8 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.figures[soldier]?.x == Float(start.x + 3) * Battlefield.cellSize)
         #expect(abs((stage.figures[soldier]?.yaw ?? 0) - .pi / 2) < 1e-4, "walking east it faces east")
         #expect(stage.figures[soldier]?.clip == nil)
-        // The synthetic walk cycle is ten frames: three cells at 30 frames a second take a second.
-        #expect(abs(seconds - 1.0) < 0.2)
+        // The synthetic walk cycle is ten frames: three cells at 20 frames a second (the battle's frame function, `0x47f2e0 (10, 20)`) take a second and a half.
+        #expect(abs(seconds - 1.5) < 0.2)
     }
 
     @Test func anAlienWalksOnlyBeforeEyesThatWouldSeeIt() throws {
@@ -255,7 +255,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let stage = try stage()
         stage.enqueue([.found(unit: 0, message: 2)])
         #expect(stage.advance(now: 0) && stage.eventMessage == 2)
-        #expect(stage.advance(now: 1.5), "the window is still up after 1.5 s (40 frames at 25 a second are 1.6 s)")
-        #expect(!stage.advance(now: 1.7) && stage.eventMessage == nil)
+        #expect(stage.advance(now: 1.9), "the window is still up after 1.9 s (40 frames at 20 a second are 2 s)")
+        #expect(!stage.advance(now: 2.1) && stage.eventMessage == nil)
     }
 }

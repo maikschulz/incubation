@@ -28,8 +28,8 @@ public struct BlobSystem {
         public var axis = SIMD3<Float>(0, 1, 0)   // type 1 (a beam piece): the way its long side lies
     }
 
-    /// A tick of the blob engine in seconds (*a guess*: one per frame at 25 frames a second).
-    public static let tick = 1.0 / 25
+    /// A tick of the blob engine in seconds: one per frame of the battle's frame function, 20 a second (`0x47f2e0 (10, 20)` in `0x40b6f0`; the earlier guess was 25).
+    public static let tick = 1.0 / 20
 
     public private(set) var blobs: [Blob] = []
     private var seed: UInt64
