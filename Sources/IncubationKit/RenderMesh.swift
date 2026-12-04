@@ -11,7 +11,7 @@ public struct MeshVertex: Sendable, Equatable {
     public var color: SIMD3<Float>
     public var uv: SIMD2<Float> = .zero
     public var texture: Int32 = -1
-    /// 1: the picture is sampled clamped to its edges (the sky box, whose faces must not bleed into each other), 2: the same, black see-through (effect sheets), 3: repeated but not lit (a planet), 0: repeated and lit.
+    /// 1: the picture is sampled clamped to its edges (the sky box, whose faces must not bleed into each other), 2: the same, black see-through (effect sheets), 3: repeated but not lit (a planet), 4: repeated and lit with black see-through (a character's picture, an atlas drawn on black), 0: repeated and lit.
     public var clampsEdges: Int32 = 0
 
     public init(position: SIMD3<Float>, normal: SIMD3<Float>, color: SIMD3<Float>, uv: SIMD2<Float> = .zero, texture: Int32 = -1) {

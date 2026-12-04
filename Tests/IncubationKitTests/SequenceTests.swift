@@ -67,6 +67,18 @@ struct CutSceneTests {
         #expect(rest.vertices.filter { $0.clampsEdges == 3 }.count == planet.vertices.count)
     }
 
+    @Test func aFiguresBlackIsSeeThroughAndASetPiecesIsNot() throws {
+        // Shot 5: the alien's picture is an atlas drawn on black (its claws), keyed out like the engine's Glide chroma key (mode 4); the tunnel around it is solid (mode 0).
+        let scene = try data.loadCutScene("Seq_1")
+        let shot = scene.shots[4]
+        let alien = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 30, only: ["Hand_L01", "Kopf01", "Bauch01"])
+        #expect(!alien.vertices.isEmpty)
+        #expect(alien.vertices.allSatisfy { $0.clampsEdges == 4 })
+        let tunnel = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 30, only: ["tunnel_korpus"])
+        #expect(!tunnel.vertices.isEmpty)
+        #expect(tunnel.vertices.allSatisfy { $0.clampsEdges == 0 })
+    }
+
     @Test func theTunnelRoofFacesAwayFromTheCameraAboveIt() throws {
         // Shot 7 looks straight down at the two soldiers from above the tunnel's roof. The original draws only faces that look at the camera, so the roof (seen from its outside) must be
         // back-facing and the floor under the soldiers front-facing; drawing both sides put the roof's picture in front of them.

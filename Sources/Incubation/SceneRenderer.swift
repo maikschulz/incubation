@@ -379,6 +379,8 @@ final class SceneRenderer {
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
             base = saturate(picture * saturate(in.color * 2.0) * exposure);
             // A picture drawn on black (the effect sheets) is added to what lies behind it: black is see-through, bright parts show.
+            // A character's atlas (mode 4): its black is the chroma key, so the gaps between the claws show what lies behind.
+            if (in.clampEdges == 4 && max(picture.r, max(picture.g, picture.b)) < 0.02) { discard_fragment(); }
             if (in.clampEdges == 2) {
                 float lum = max(picture.r, max(picture.g, picture.b));
                 if (lum < 0.04) { discard_fragment(); }
@@ -386,7 +388,7 @@ final class SceneRenderer {
                 base = saturate(picture * exposure);
             }
         }
-        if (in.clampEdges != 0) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
+        if (in.clampEdges != 0 && in.clampEdges != 4) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
         return float4(base * shade, alpha);
     }
     """

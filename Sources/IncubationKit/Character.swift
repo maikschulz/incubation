@@ -312,6 +312,18 @@ extension CharacterModel {
         return locals
     }
 
+    /// Whether a node has an ancestor named like a biped bone (`Bip01 Pelvis`): a figure's part, not a set piece.
+    func hangsOffBiped(_ index: Int) -> Bool {
+        var current = nodes[index].parent
+        var steps = 0
+        while let name = current, steps < 64 {
+            if name.hasPrefix("Bip") { return true }
+            current = nodeIndex(named: name).flatMap { nodes[$0].parent }
+            steps += 1
+        }
+        return false
+    }
+
     /// The model-space transform of every node (parents before children, as stored).
     public func globalTransforms(animation: CharacterAnimation?, frame: Float, inPlace: Bool = false) -> [simd_float4x4] {
         let locals = localTransforms(animation: animation, frame: frame, inPlace: inPlace)
@@ -356,7 +368,15 @@ extension CharacterModel {
                 return SIMD3(p.x, p.y, p.z)
             }
             // A planet is one picture wrapped round a coarse ball whose polygons carry no tint (colour 0): lit per polygon it shows every facet, so it is drawn unlit (mode 3: no shading, the picture repeats).
-            if part.name.lowercased().contains("planet") { for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 3 } }
+            let planet = part.name.lowercased().contains("planet")
+            // Black is the see-through colour of a figure's picture: the pictures are atlases drawn on black (the alien's claws on the sheet of al040000), and the engine's Glide driver sets its chroma key to 0 for
+            // such polygons (ENG3DFX.DLL 0x4029c0: grChromakeyMode(1), grChromakeyValue(0)). *Which* polygons it does this for was not found: a stage's own walls (the tunnel) have plenty of black and must stay
+            // solid, so the rule used is that the part hangs off a biped (an ancestor called `Bip...`), which every figure does and no set piece does. Mode 4: lit, black see-through.
+            if planet {
+                for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 3 }
+            } else if hangsOffBiped(index) {
+                for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 4 }
+            }
         }
         return mesh
     }
