@@ -153,6 +153,14 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.cellPoints[5] == 77 && game.scriptVariables[2] == 77)
     }
 
+    @Test func openingsAndPlatformsAskForTheirSounds() throws {
+        let opening = script(next: ">EnvVarCmpNum(_B,2);\nOpenTube(2,1);\nOpenDoor(3,1);\nPlatform(5,1,3,1);\nElevator(1,1,1,1,1);\n<")
+        var game = try started(["..#####...", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: opening)
+        #expect(game.soundCues.isEmpty)
+        try game.endTurn()
+        #expect(Array(game.soundCues.prefix(3)) == ["tube", "door", "platform"] && game.soundCues.contains("elevator"))
+    }
+
     @Test func usingAnObjectCostsAPointAndRunsTheUseHandler() throws {
         // The soldier at (0, 0) faces east to a switch at (1, 0) with 31 use points.
         let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,31);\nSetVarNum(_G,9);\n<")

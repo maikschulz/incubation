@@ -148,6 +148,9 @@ public struct GameState: Sendable {
     var runtime = ScriptRuntime()
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
     public internal(set) var eventLog: [String] = []
+    /// Names of sound files (`Waves/<name>.wav`) the rules want heard, in order; the UI drains them. The names are the ones the
+    /// executable loads for the matching sequences (`door.wav`, `tube.wav`, `platform.wav`, `lever.wav`...).
+    public internal(set) var soundCues: [String] = []
     /// What happened to the units, in order, for an interface to play back: it sees the state after the fact
     /// and from here learns the way there.
     public internal(set) var happenings: [Happening] = []

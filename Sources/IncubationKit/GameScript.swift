@@ -194,6 +194,7 @@ extension GameState {
         case "OpenTube", "OpenPlantTube", "OpenDoor", "OpenFrontDoor", "CrushWall":
             // The animation is skipped; what matters to play is that the cell can be entered afterwards.
             let point = GridPoint(number(command, 0), number(command, 1))
+            soundCues.append(["OpenTube": "tube", "OpenPlantTube": "planttube", "CrushWall": "crushwall"][command.name] ?? "door")
             if contains(point), !isPassableTerrain(point) {
                 setTerrain(at: point, to: 1)
                 // An opened door or wall no longer blocks the line of sight (*assumed*: the original's open sequences do not show where they do it).
@@ -208,6 +209,7 @@ extension GameState {
             let point = GridPoint(number(command, 1), number(command, 2))
             set(target, contains(point) && objectHeights.indices.contains(point.y * width + point.x) ? objectHeights[point.y * width + point.x] / 160 : 0)
         case "Platform":
+            soundCues.append("platform")
             movePlatform(centre: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), distance: number(command, 3))
 
         case "InsertUnit", "InsertUnitWithGroup":
@@ -222,6 +224,8 @@ extension GameState {
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "LinkChrWithGroup", "Spores", "FallingSpores",
              "ParaBombs", "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Elevator", "FootBridge",
              "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "GetTurn", "SetAmmoForUnit":
+            if let cue = ["Elevator": "elevator", "FootBridge": "bridge", "FootBridge2": "bridge", "Bridge": "drawbridge", "Barrier": "lbarrier",
+                          "FireCircle": "firecircle"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1
         default:
             runtime.unknownCommands.insert(command.name)
@@ -317,6 +321,7 @@ extension GameState {
         units[id].actionPoints -= 1
         var generator = SystemRandomNumberGenerator()
         openSupplyBox(at: cell, by: id, using: &generator)
+        if (36...37).contains(Int(cellPoints[cell.y * width + cell.x])) || (34...35).contains(Int(cellPoints[cell.y * width + cell.x])) { soundCues.append("lever") }
         fire(.use(x: cell.x, y: cell.y, cellPoints: Int(cellPoints[cell.y * width + cell.x])))
         resolveOutcome()
     }

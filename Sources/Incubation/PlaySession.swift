@@ -119,11 +119,14 @@ final class PlaySession {
             if line.contains("explodes") { onSound?("explosion") } else if line.contains("finds") || line.contains("trains") || line.contains("gains") { onSound?("box") }
         }
         loggedEvents = state.eventLog.count
+        for cue in state.soundCues.suffix(state.soundCues.count - min(playedCues, state.soundCues.count)) { onSound?(cue) }
+        playedCues = state.soundCues.count
         guard let stage else { return }
         stage.enqueue(Array(state.happenings[mark...]))
     }
 
     private var loggedEvents = 0
+    private var playedCues = 0
 
     /// The sounds of what the state did: footsteps by kind of unit, the weapon's own sound (`SetWeaponInfo2`) for a shot or a blow, a
     /// ricochet for a miss, the cry of a killed alien.
