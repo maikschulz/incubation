@@ -145,6 +145,17 @@ private let noRules = GameRules(script: "")
                 "one post, on the free end cell 4 (the cell against the edge has none): \(xs)")
     }
 
+    @Test func aSceneIsTheGroundOnlyIfItCoversTheGridWithoutSprawling() {
+        let field = map(width: 20, height: 20)   // cells centred at 3,200 * cell: -1,600 ... 62,400
+        // Level01e: floor, walls and roof span the grid exactly.
+        #expect(Battlefield.sceneCovers(field, low: SIMD2(-1600, -1600), high: SIMD2(62400, 62400)))
+        // A level with its surroundings (sky, neighbouring halls), a few grids wide.
+        #expect(Battlefield.sceneCovers(field, low: SIMD2(-60800, -131200), high: SIMD2(188800, 150000)))
+        // World E's level scenes: props spread over many times the grid (cutscene sets), and a scene that misses it.
+        #expect(!Battlefield.sceneCovers(field, low: SIMD2(-897_798, -895_677), high: SIMD2(821_586, 791_186)))
+        #expect(!Battlefield.sceneCovers(field, low: SIMD2(100_000, 100_000), high: SIMD2(160_000, 160_000)))
+    }
+
     @Test func aCellNumberIsAPositionInTheCatalogueAndOtherwiseAnLNumber() throws {
         let catalogue = WorldCatalogue(text: "OBJ (\"L040EA00.3DI\", \"Equipment\", \"a\");\nOBJ (\"L043EA00.3DI\", \"Equipment\", \"b\");")
         let object = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1)], polygons: [polygonRecord(indices: [0, 1, 2])])

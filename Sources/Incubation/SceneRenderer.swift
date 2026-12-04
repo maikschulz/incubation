@@ -402,9 +402,14 @@ extension SceneLoader {
         // The real level scene is the ground, with its roof and tall walls left out so the view from above
         // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
         let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
-        let scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
+        var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
+        if let loaded = scene, loaded.mesh.vertices.isEmpty
+            || !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
+            scene = nil   // a set of props, not this map's ground: draw the cells instead
+        }
         var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil, includeUnits: !staticOnly)
         if let scene { built.mesh.append(scene.mesh) }
+        built.statistics.groundFromScene = scene != nil
         return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh))
     }
 }

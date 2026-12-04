@@ -328,6 +328,14 @@ factor about a third do. (An early version of the renderer, and a first attempt 
 added raw positions to vertices and so placed every chunk at 1/16 of its offset.) The scripts' world
 coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 200 per cell.
 
+**Not every scene is a ground.** The scenes of World_E00 and World_F00 (the `Level05*` maps: `_C_102`-`_C_104`,
+`_C_108`-`_C_114`, `_C_119` and more, 49 of 153) are sets of large parts ("Floor 1", "Hanging wall", "Facade",
+"Gargoyle"; a floor is 12 cells wide) spread over roughly a hundred times the grid's area, and placed on the grid they
+show as props floating in space. They are probably the game's in-engine cutscene sets, not battlefields.
+`Battlefield.sceneCovers` therefore accepts a scene as the ground only if it covers the grid and reaches no more than
+five grids beyond it; otherwise `--battlefield` and the play view draw the schematic coloured cell blocks (the label
+says `ground scene` or `ground cells`). What the real ground of those missions is, is not decoded.
+
 **The scene is the map's ground.** A map's `levelName` and world select the scene, and the scene covers the
 grid exactly: **cell (cx, cy) is centred at (3,200 cx, 3,200 cy)** in scene space, so the grid spans
 -1,600 ... 62,400 for 20 cells (floor tiles, boundary walls and roof of `Level01e` span just that). This replaces

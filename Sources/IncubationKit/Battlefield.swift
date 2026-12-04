@@ -69,12 +69,28 @@ public enum Battlefield {
     /// cannot simply be stood on one cell (the Elevator, object 3, is 11 cells long).
     static let largestPlacedObject: Float = 4 * cellSize
 
+    /// Whether a level scene whose polygons span `low` ... `high` (x and z, scene units) can be the ground of `map`: the
+    /// scene of a battlefield covers its grid, cell (cx, cy) centred at (3,200 cx, 3,200 cy), and reaches no more than a few
+    /// grids beyond it (the surroundings: sky, other halls). The scenes of world E and F's levels are not like that: they
+    /// are sets of props spread over a hundred times the area (the game's in-engine cutscenes, most likely).
+    public static func sceneCovers(_ map: LevelMap, low: SIMD2<Float>, high: SIMD2<Float>) -> Bool {
+        let gridLow = SIMD2<Float>(repeating: -cellSize / 2)
+        let gridHigh = SIMD2(Float(map.width), Float(map.height)) * cellSize - cellSize / 2
+        let slack = cellSize
+        let span = gridHigh - gridLow
+        let reach = high - low
+        return low.x <= gridLow.x + slack && low.y <= gridLow.y + slack && high.x >= gridHigh.x - slack && high.y >= gridHigh.y - slack
+            && reach.x <= 5 * span.x && reach.y <= 5 * span.y
+    }
+
     public struct Statistics: Sendable, Equatable {
         public var sceneryPlaced = 0
         public var sceneryMissing = 0
         public var sceneryTooLarge = 0
         public var unitsWithModels = 0
         public var unitsAsPillars = 0
+        /// Whether the ground is the level's own scene (set by the loader) rather than the schematic cell blocks.
+        public var groundFromScene = false
     }
 
     public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?, catalogue: WorldCatalogue? = nil,
