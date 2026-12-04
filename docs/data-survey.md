@@ -917,3 +917,9 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **Deployment.** The cells to deploy on are red spots (`mp.LIB` 53). The one under the pointer is marked with four converging yellow arrows (`mp.LIB` 48) and its spot **blinks** (two graphics: spot and
   arrows; the blink rate, here 2.5 Hz, is a guess). "Deploy your units" is written in the middle of the picture (y about 63), not in the panel, and the top bar stays empty. The real deployment camera
   looks straight down (*not done yet*: ours is the tilted gameplay camera).
+
+* **Battle top bar and overview map** (screenshot). The top bar of the battle screen names the button under the pointer with its tooltip (`Txtmod_h` 24-46, e.g. 38 "Overview map"), the button lights
+  up as under a hover, and the bar is empty otherwise. The messages in the middle of the picture are `Txtmod_h` 123 "Deploy your units" while soldiers are left to place and 133 "No Units To Deploy!"
+  when all are placed. **Overview map** (button 20, key 1): the viewport goes black and the field is shown from straight above in a square of about 224 pixels at (208, 91), without the plates and
+  figures; soldiers are red dots with a white rim, aliens green markers (`mp.LIB` 32; also the ones the squad has not seen). A yellow ring with converging yellow arrows (`mp.LIB` 37 and 48) is also
+  on the real map; what it marks is not known (not drawn).

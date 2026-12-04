@@ -28,7 +28,6 @@ final class BattleScreen {
     var onLoad: (() -> Void)?
     var onBriefing: (() -> Void)?
     private var remembered: OrbitCamera?
-    private var beforeOverview: OrbitCamera?
     private var beforeMagnifier: Float?
     private(set) var notice = ""
     private var noticeUntil = 0.0
@@ -64,6 +63,12 @@ final class BattleScreen {
         camera.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
     }
 
+    /// The tooltip (`Txtmod_h`) each button shows in the top bar while the pointer is on it.
+    static let tooltips: [String: Int] = [
+        "remind position": 26, "recall position": 27, "save game": 24, "load game": 25, "briefing": 31, "undo turn": 39, "undo mission": 46, "give up": 29,
+        "overview map": 38, "free view": 36, "user view": 35, "unit view": 34, "next unit": 30, "visible enemy": 37, "magnifier": 32, "next player": 28,
+        "defend": 40, "heal": 43, "weapon mode": 42, "stimulant": 41, "rest": 44, "use": 45]
+
     // MARK: Buttons
 
     /// The side buttons are the executable's own (`InitMapInterface` 0x450a80; slot to command 0x451490, command to picture 0x451a70, to
@@ -89,7 +94,7 @@ final class BattleScreen {
         side(0, 5, "undo turn", 33) { $0.session.undoTurn() ? () : $0.tell("Nothing to undo yet.") }
         side(0, 6, "undo mission", 35) { $0.session.undoMission() ? () : $0.tell("Nothing to undo yet.") }
         side(0, 8, "give up", 16) { $0.onGiveUp?() }
-        side(1, 0, "overview map", 20, { $0.toggleOverview() }, on: { $0.beforeOverview != nil })
+        side(1, 0, "overview map", 20, { $0.toggleOverview() }, on: { $0.overview })
         side(1, 1, "free view", 24, { $0.viewMode = .free }, on: { $0.viewMode == .free })
         side(1, 2, "user view", 26, { $0.viewMode = .user }, on: { $0.viewMode == .user })
         side(1, 3, "unit view", 28, { $0.viewMode = .unit }, on: { $0.viewMode == .unit })
@@ -114,14 +119,9 @@ final class BattleScreen {
         noticeUntil = CACurrentMediaTime() + 3
     }
 
-    private func toggleOverview() {
-        if let saved = beforeOverview { camera = saved; beforeOverview = nil; return }
-        beforeOverview = camera
-        camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
-        camera.yaw = 0.35
-        camera.pitch = 1.1
-        viewMode = .free
-    }
+    /// The overview map (button 20, key 1): the viewport goes black and the whole map is shown from above in a small picture, with the soldiers as red dots and the aliens as green markers.
+    private func toggleOverview() { overview.toggle() }
+    private(set) var overview = false
 
     private func toggleMagnifier() {
         if let saved = beforeMagnifier { camera.distance = saved; beforeMagnifier = nil } else { beforeMagnifier = camera.distance; camera.distance *= 0.4 }
@@ -202,6 +202,8 @@ final class BattleScreen {
 
     /// The deployment cell under the pointer, while the squad is being placed.
     private(set) var hoveredSpot: GridPoint?
+    /// The button under the pointer: lit, and its tooltip is in the top bar.
+    private(set) var hoveredButton: String?
     /// True while the squad is placed: the pointer is the hand over the whole screen then (screenshot of the real game).
     var isDeploying: Bool { session.state.phase == .deployment }
 
@@ -219,7 +221,8 @@ final class BattleScreen {
 
     /// The mouse moved to (x, y): the red spot within reach of it gets the yellow arrows and starts to blink.
     func hover(x: Int, y: Int) {
-        guard isDeploying else { hoveredSpot = nil; return }
+        hoveredButton = buttons.first { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height }?.name
+        guard isDeploying, !overview else { hoveredSpot = nil; return }
         hoveredSpot = freeSpots.first { spot in
             guard let p = spotPosition(spot) else { return false }
             return abs(p.x - x) <= 14 && abs(p.y - y) <= 14
@@ -228,7 +231,7 @@ final class BattleScreen {
 
     /// The red spots (`mp.LIB` 53) of the cells to deploy on; the one under the pointer blinks on and off and shows four converging yellow arrows (48).
     private func drawSpots(on canvas: Canvas, now: Double) {
-        guard isDeploying, let (library, palette) = assets.library("mp"), library.sprites.count > 53 else { return }
+        guard isDeploying, !overview, let (library, palette) = assets.library("mp"), library.sprites.count > 53 else { return }
         let v = Self.viewport
         for spot in freeSpots {
             guard let p = spotPosition(spot), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { continue }
@@ -242,14 +245,54 @@ final class BattleScreen {
                 canvas.draw(arrows, palette: palette, x: p.x - arrows.width / 2, y: p.y - arrows.height / 2)
             }
         }
-        if let font = assets.font(0) { canvas.draw(text: "Deploy your units", font: font, x: 320, y: 63, align: .center, style: .bright) }
+    }
+
+    /// "Deploy your units" (`Txtmod_h` 123) in the middle of the picture while soldiers are left to place, "No Units To Deploy!" (133) when all are.
+    private func drawDeployText(on canvas: Canvas) {
+        guard isDeploying, let font = assets.font(0) else { return }
+        let left = session.state.squad.contains { $0.position == nil }
+        canvas.draw(text: assets.textModule("h")[left ? 123 : 133] ?? "", font: font, x: 320, y: 63, align: .center, style: .bright)
+    }
+
+    /// The overview picture: the field from straight above in a square of 224 pixels (as in the real game), then the markers.
+    private func drawOverview(on canvas: Canvas) {
+        let state = session.state, size = 224, left = 208, top = 91
+        var view = OrbitCamera()
+        let extent = Float(max(state.width, state.height)) * Battlefield.cellSize
+        view.target = SIMD3(Float(state.width - 1) * Battlefield.cellSize / 2, 0, Float(state.height - 1) * Battlefield.cellSize / 2)
+        view.yaw = 0
+        view.pitch = .pi / 2 - 0.001
+        view.distance = extent / 2 / tan(view.fieldOfView / 2) * 1.0
+        if let bytes = try? renderer.renderToBytes([session.field], camera: view, width: size, height: size) { canvas.draw(bgra: bytes, width: size, height: size, x: left, y: top) }
+        guard let (library, palette) = assets.library("mp"), library.sprites.count > 32 else { return }
+        let hidden = state.unseenUnits
+        for unit in state.units where unit.isAlive {
+            guard let cell = unit.position, unit.owner != .equipment else { continue }
+            let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
+            guard let p = view.screenPoint(of: world, width: size, height: size, sceneRadius: session.field.radius) else { continue }
+            let x = left + Int(p.x.rounded()), y = top + Int(p.y.rounded())
+            if unit.isHuman {
+                // a red dot with a white rim
+                for dy in -5...5 { for dx in -5...5 {
+                    let d = dx * dx + dy * dy
+                    if d <= 25 { canvas.setPixel(x: x + dx, y: y + dy, d > 16 ? RGBA8(r: 235, g: 235, b: 235) : RGBA8(r: 215, g: 20, b: 40)) }
+                } }
+            } else if unit.owner == .computer {
+                _ = hidden
+                let sprite = library.sprites[32]
+                canvas.draw(sprite, palette: palette, x: x - sprite.width / 2, y: y - sprite.height / 2)
+            }
+        }
     }
 
     // MARK: Drawing
 
     func draw(on canvas: Canvas, now: Double) {
         let v = Self.viewport
-        if let bytes = try? renderer.renderToBytes(session.meshes, camera: camera, width: v.width, height: v.height) {
+        if overview {
+            canvas.fill(x: v.x, y: v.y, width: v.width, height: v.height, RGBA8(r: 0, g: 0, b: 0))
+            drawOverview(on: canvas)
+        } else if let bytes = try? renderer.renderToBytes(session.meshes, camera: camera, width: v.width, height: v.height) {
             canvas.draw(bgra: bytes, width: v.width, height: v.height, x: v.x, y: v.y)
         }
         if let frame = assets.image("Graphics/GUI/plate_5.bmp") {
@@ -258,6 +301,7 @@ final class BattleScreen {
             drawFrame(frame, on: canvas)
         }
         drawSpots(on: canvas, now: now)
+        drawDeployText(on: canvas)
         drawButtons(on: canvas)
         drawPanel(on: canvas)
         drawRadar(on: canvas)
@@ -276,7 +320,7 @@ final class BattleScreen {
     private func drawButtons(on canvas: Canvas) {
         for button in buttons {
             guard let (library, palette) = assets.library(button.library), button.sprite + 1 < library.sprites.count else { continue }
-            let sprite = library.sprites[button.sprite + (lit == button.name || button.isOn?(self) == true || (button.name == "grid" && showGrid) ? 1 : 0)]
+            let sprite = library.sprites[button.sprite + (lit == button.name || hoveredButton == button.name || button.isOn?(self) == true || (button.name == "grid" && showGrid) ? 1 : 0)]
             canvas.draw(sprite, palette: palette, x: button.rect.x + (button.rect.width - sprite.width) / 2, y: button.rect.y + (button.rect.height - sprite.height) / 2)
         }
     }
@@ -284,9 +328,11 @@ final class BattleScreen {
     private func drawTitleBar(on canvas: Canvas) {
         guard let font = assets.font(0) else { return }
         let note = CACurrentMediaTime() < noticeUntil ? notice : ""
-        canvas.draw(text: !note.isEmpty ? note : session.message.isEmpty ? (isDeploying ? "" : session.headline.split(separator: "·").first.map(String.init) ?? "") : session.message,
-                    font: font, x: 80, y: 8, style: .normal)
-        canvas.draw(text: "\(session.state.turn)", font: font, x: 612, y: 8, align: .right, style: .bright)
+        // The top bar names the button under the pointer (`Txtmod_h` 24-46); a notice or a message of the rules takes its place for a while.
+        var tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && beforeMagnifier != nil ? 33 : $0] } ?? ""
+        if tip.isEmpty { tip = session.message }
+        canvas.draw(text: !note.isEmpty ? note : tip, font: font, x: 60, y: 8, style: .bright)
+        if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 612, y: 8, align: .right, style: .bright) }
     }
 
     private func drawPanel(on canvas: Canvas) {

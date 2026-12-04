@@ -567,7 +567,12 @@ final class GameFlow {
         var hand = id != nil
         if case .briefing = phase { hand = true }
         if case .screen(_, .briefingView, _) = phase { hand = true }
-        if case .battle(let screen, _) = phase { screen.hover(x: x, y: y); if screen.isDeploying { hand = true } }
+        if case .battle(let screen, _) = phase {
+            let before = screen.hoveredButton
+            screen.hover(x: x, y: y)
+            if screen.hoveredButton != nil, screen.hoveredButton != before { sounds.play("click_1") }
+            if screen.isDeploying { hand = true }
+        }
         if case .screen(let screen, _, _) = phase {
             let before = (screen as? MainMapScreen)?.hovered
             hand = screen.hover(x: x, y: y) || hand
