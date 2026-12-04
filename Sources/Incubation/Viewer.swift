@@ -270,13 +270,18 @@ final class ViewerController: NSObject, MTKViewDelegate {
         let family = String(name.split(separator: "_")[0])
         let animationFamily = ["P1", "P2", "P3"].contains(family) ? "P0" : family
         let names = (try data.characterAnimationNames()).filter { $0.hasPrefix(animationFamily + "_") }.sorted()
-        let standing = characterCatalogue.animationName(model: name, category: "S0")
         let loaded: [CharacterAnimation?] = [nil] + names.map { try? data.loadCharacterAnimation($0) }
+        // The standing animation to start with: the first of the model's candidates that fits its skeleton.
+        let standing = characterCatalogue.animationNames(model: name, category: "S0").first { candidate in
+            names.firstIndex(of: candidate).flatMap { loaded[$0 + 1] }?.fits(model) ?? false
+        }
         let first = (standing.flatMap { names.firstIndex(of: $0) }.map { $0 + 1 }) ?? 0
+        // Animations made for another skeleton are listed but marked: they twist this model.
+        let labels = zip(names, loaded.dropFirst()).map { name, animation in animation?.fits(model) == false ? "\(name) (other skeleton)" : name }
         let bind = model.mesh(objects: objects, showsBanner: true)
         let textures = SceneLoader.textures(worldSet: "A00", from: data, using: bind)
         let uploaded = try sceneRenderer.upload(bind, textures: textures)
-        character = CharacterShow(model: model, objects: objects, names: ["(bind pose)"] + names, animations: loaded, index: first,
+        character = CharacterShow(model: model, objects: objects, names: ["(bind pose)"] + labels, animations: loaded, index: first,
                                   textures: uploaded.textures, started: CACurrentMediaTime())
         sceneMesh = uploaded
         camera = .framing(uploaded)

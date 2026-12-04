@@ -110,6 +110,17 @@ func syntheticAnimation(version: Int = 1, travel: Bool = false) -> Data {
         #expect(abs(turned.x - -1000) < 1e-3, "facing east, the head ends up to the west")
     }
 
+    @Test func animationsForAnotherSkeletonWithDummyBonesDoNotFit() throws {
+        let model = try CharacterModel(data: syntheticModel())
+        #expect(try CharacterAnimation(data: syntheticAnimation()).fits(model))
+        let foreign = CharacterAnimation(tracks: [.init(bone: "Dummy01", property: .rotation, keys: []), .init(bone: "Root", property: .position, keys: [])],
+                                         events: [], duration: 1)
+        #expect(!foreign.fits(model))
+        let fewerBones = CharacterAnimation(tracks: [.init(bone: "Banner", property: .rotation, keys: []), .init(bone: "Bip01 R Arm1", property: .rotation, keys: [])],
+                                            events: [], duration: 1)
+        #expect(fewerBones.fits(model), "tracks for bones a model lacks move nothing, and are harmless")
+    }
+
     @Test func rotationKeysUseTheTransposedMatrix() throws {
         let model = try CharacterModel(data: syntheticModel())
         let animation = try CharacterAnimation(data: syntheticAnimation())
@@ -202,6 +213,33 @@ struct OriginalCharacterTests {
         #expect(-globals[arm].columns.3.y > 0 || -globals[arm].columns.3.x > 0)
         let right = try #require(model.nodeIndex(named: "Bip01 R Bein")), left = try #require(model.nodeIndex(named: "Bip01 L Bein"))
         #expect(-globals[right].columns.3.x > -globals[left].columns.3.x, "right leg to the right of the left leg")
+    }
+
+    @Test func onlyWholeCharactersAreListed() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let names = try data.characterModelNames()
+        #expect(names.allSatisfy { $0.split(separator: "_").count == 2 }, "no PC_S0_002 (meshes no world has), PC_ArmL_011 or _OLD files")
+        #expect(names.count == 102)
+    }
+
+    @Test func everyChosenAnimationFitsItsModelAndTheBrokenStandsAreSkipped() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let catalogue = try data.loadCharacterCatalogue()
+        for name in try data.characterModelNames() where name.wholeMatch(of: /P[0-3]_\d{3}|PC_\d{3}/) != nil {
+            let model = try data.loadCharacterModel(name)
+            for category in ["S0", "M0", "F0"] {
+                let animation = data.loadCharacterAnimation(for: model, named: name, category: category, in: catalogue)
+                #expect(animation != nil, "\(name) \(category)")
+                #expect(animation?.fits(model) ?? true)
+            }
+        }
+        // P0_S0_004 and P0_S0_007 move Dummy bones the models lack and twist the body; the soldiers stand as P0_000 does.
+        for number in ["004", "007"] {
+            let model = try data.loadCharacterModel("P0_\(number)")
+            #expect(!(try data.loadCharacterAnimation("P0_S0_\(number)")).fits(model))
+            let standing = try #require(data.loadCharacterAnimation(for: model, named: "P0_\(number)", category: "S0", in: catalogue))
+            #expect(standing == (try data.loadCharacterAnimation("P0_S0_000")))
+        }
     }
 
     @Test func everyStandardModelsPartsExistInTheWorldLibrary() throws {

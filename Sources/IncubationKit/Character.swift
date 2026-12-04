@@ -180,6 +180,12 @@ public struct CharacterAnimation: Sendable, Equatable {
     /// The last key frame of any track.
     public let duration: Float
 
+    init(tracks: [Track], events: [Event], duration: Float) {
+        self.tracks = tracks
+        self.events = events
+        self.duration = duration
+    }
+
     public init(data: Data) throws {
         var reader = CharacterReader(data)
         guard try reader.u32("version") == 1 else { throw CharacterError.unexpected("version") }
@@ -333,10 +339,11 @@ extension CharacterModel {
     /// forward, z up, so skeleton (x, y, z) becomes (-x, -y, z).
     public func mesh(objects: ObjectLibrary, animation: CharacterAnimation? = nil, frame: Float = 0,
                      placement: simd_float4x4 = matrix_identity_float4x4, showsBanner: Bool = false,
-                     inPlace: Bool = false) -> RenderMesh {
+                     inPlace: Bool = false, only: Set<String>? = nil) -> RenderMesh {
         let globals = globalTransforms(animation: animation, frame: frame, inPlace: inPlace)
         var mesh = RenderMesh()
         for part in parts where !part.mesh.isEmpty {
+            guard only == nil || only!.contains(part.name) else { continue }
             guard showsBanner || !part.name.uppercased().contains("WIMPEL"),
                   isVisible(part.name, animation: animation, frame: frame),
                   let index = nodeIndex(named: part.name), let prototype = try? objects.prototype(named: part.mesh) else { continue }
@@ -386,11 +393,13 @@ extension GameData {
         try CharacterAnimation(data: data(for: "CHData/Animations/\(name).cha"))
     }
 
-    /// Model names (`P0_000`, `PC_003`...), skipping the template `Model` and `_OLD` leftovers.
+    /// Model names (`P0_000`, `PC_003`...). Files with more than one underscore (`PC_S0_002`, `PC_ArmL_011`,
+    /// `P4_000_OLD`) are not characters: they name meshes that no world contains or detached limbs. The
+    /// template `Model` is skipped too.
     public func characterModelNames() throws -> [String] {
         try files(under: "CHData/Objects", extensions: ["cho"]).compactMap { path in
             let name = String(path.split(separator: "/").last!.dropLast(4))
-            return name == "Model" || name.hasSuffix("_OLD") ? nil : name
+            return name.split(separator: "_").count == 2 ? name : nil
         }
     }
 

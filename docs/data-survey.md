@@ -596,6 +596,18 @@ family (20 frames a second is a guess; a walk cycle is one cell). In play mode a
 character, standing on the first frame of its stand animation and turned to its facing; the default squad's
 weapons choose their models, aliens use `PC_<key letter>`.
 
+**Files that are not characters or do not fit.** Of the 114 `.cho` files only 102 are characters: `PC_S0_002`,
+`PC_S0_006`, `PC_S0_007`, `PC_S0_010`, `PC_F0_005`, `PC_F0_010` and `PC_M0_008` name meshes (`PC_S0_002_ZYLINDER01`...)
+that no world library contains, `PC_ArmL_011` and `PC_ArmR_011` are detached limbs, `Model` is a template and the
+`_OLD` files are leftovers; the viewer lists only models with exactly one underscore. The standing animations
+`P0_S0_004` and `P0_S0_007` (and the blow `P0_F1_002`) drive `Dummy01`...`Dummy03` bones that the models lack and
+set the body parts' rotations directly; applied to `P0_004`/`P0_007` they twist torso and legs apart. Those two
+models have no `M0` or `F0` of their own either, so they stand, walk and fight with the `000` animations
+(`CharacterAnimation.fits`; the viewer marks such animations "other skeleton"). Bones a model lacks otherwise
+(`P0_013` has fewer arm bones, the pennant is `Banner` in animations and `Wimpel` in models) are harmless.
+`INCUBATION_ONLY=<part,...>` and `INCUBATION_PARTS=1` make `--character` draw only some parts and print every
+part's bounds.
+
 **Playback.** `GameState` changes at once; `FigureStage` plays the change back. The state records `happenings`
 (a walk's path, a shot with its outcome) and the stage shows them one after the other:
 

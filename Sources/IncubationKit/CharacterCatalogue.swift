@@ -38,20 +38,45 @@ public struct CharacterCatalogue: Sendable {
         }
     }
 
-    /// The animation of a category (`S0`, `M0`, `F0`...) for a model, nil if its family has none.
-    ///
-    /// With `exact`, only the model's own animation counts (no fallback to `000` or another model's).
-    public func animationName(model: String, category: String, exact: Bool = false) -> String? {
+    /// The animations that may play for a model in a category (`S0`, `M0`, `F0`...), best first: the model's
+    /// own, the family's `000`, then any of the family's. All human players share the `P0` animations.
+    public func animationNames(model: String, category: String, exact: Bool = false) -> [String] {
         let parts = model.split(separator: "_")
-        guard parts.count == 2 else { return nil }
+        guard parts.count == 2 else { return [] }
         let family = parts[0] == "P1" || parts[0] == "P2" || parts[0] == "P3" ? "P0" : String(parts[0])
-        if exact { return animations.contains("\(family)_\(category)_\(parts[1])") ? "\(family)_\(category)_\(parts[1])" : nil }
-        for candidate in ["\(family)_\(category)_\(parts[1])", "\(family)_\(category)_000"] where animations.contains(candidate) { return candidate }
-        return animations.sorted().first { $0.hasPrefix("\(family)_\(category)_") }
+        let own = "\(family)_\(category)_\(parts[1])"
+        if exact { return animations.contains(own) ? [own] : [] }
+        let preferred = [own, "\(family)_\(category)_000"].filter { animations.contains($0) }
+        let others = animations.sorted().filter { $0.hasPrefix("\(family)_\(category)_") && !preferred.contains($0) }
+        return preferred + others
+    }
+
+    /// The first animation of a category by `animationNames`, whether or not it fits the model.
+    public func animationName(model: String, category: String, exact: Bool = false) -> String? {
+        animationNames(model: model, category: category, exact: exact).first
+    }
+}
+
+extension CharacterAnimation {
+    /// Whether the animation suits a model. A few files (the standing animations of `P0_004` and `P0_007`, the
+    /// blow of `P0_F1_002`) were made for a skeleton with `Dummy01`...`Dummy03` bones the model does not have;
+    /// they rotate the body parts directly and twist the model when applied. Other bones a model lacks (some
+    /// models have fewer arm bones, the pennant is `Banner` here and `Wimpel` there) are harmless: their
+    /// tracks move nothing.
+    public func fits(_ model: CharacterModel) -> Bool {
+        !tracks.contains { $0.bone.hasPrefix("Dummy") && model.nodeIndex(named: $0.bone) == nil }
     }
 }
 
 extension GameData {
+    /// The best animation of a category that fits the model (see `CharacterAnimation.fits`), loaded.
+    public func loadCharacterAnimation(for model: CharacterModel, named modelName: String, category: String, in catalogue: CharacterCatalogue, exact: Bool = false) -> CharacterAnimation? {
+        for name in catalogue.animationNames(model: modelName, category: category, exact: exact) {
+            if let animation = try? loadCharacterAnimation(name), animation.fits(model) { return animation }
+        }
+        return nil
+    }
+
     public func loadCharacterCatalogue() throws -> CharacterCatalogue {
         CharacterCatalogue(models: try characterModelNames(), animations: try characterAnimationNames())
     }

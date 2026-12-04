@@ -34,14 +34,14 @@ final class PlaySession {
         var pooled = built.mesh
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
-            func load(_ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
-                catalogue.animationName(model: name, category: category, exact: exact).flatMap { try? data.loadCharacterAnimation($0) }
+            func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
+                data.loadCharacterAnimation(for: model, named: name, category: category, in: catalogue, exact: exact)
             }
             for unit in state.units {
                 guard let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] == nil,
                       let model = try? data.loadCharacterModel(name) else { continue }
-                let actor = FigureStage.Actor(model: model, standing: load(name, "S0"), walking: load(name, "M0"),
-                                              fighting: load(name, "F0"), striking: load(name, "F1", exact: true))
+                let actor = FigureStage.Actor(model: model, standing: load(model, name, "S0"), walking: load(model, name, "M0"),
+                                              fighting: load(model, name, "F0"), striking: load(model, name, "F1", exact: true))
                 actors[name] = actor
                 pooled.append(model.mesh(objects: objects, animation: actor.standing, frame: 0))
             }

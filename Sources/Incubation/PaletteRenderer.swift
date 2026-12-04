@@ -250,9 +250,16 @@ enum Snapshot {
         let model = try data.loadCharacterModel(name)
         let animation = try animationName.map { try data.loadCharacterAnimation($0) }
         let objects = try data.loadObjectLibrary(worldSet: world)
-        let mesh = model.mesh(objects: objects, animation: animation, frame: frame, showsBanner: true)
+        let only = ProcessInfo.processInfo.environment["INCUBATION_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        let mesh = model.mesh(objects: objects, animation: animation, frame: frame, showsBanner: true, only: only)
         guard !mesh.vertices.isEmpty else { throw PaletteRenderer.Failure.setup("\(name) has no drawable parts in World_\(world)") }
         let bounds = (mesh.boundsMin, mesh.boundsMax)
+        if ProcessInfo.processInfo.environment["INCUBATION_PARTS"] != nil {
+            for part in model.parts where !part.mesh.isEmpty {
+                let single = model.mesh(objects: objects, animation: animation, frame: frame, showsBanner: true, only: [part.name])
+                print("  \(part.name) (\(part.mesh)): \(single.vertices.count) vertices, \(single.boundsMin) ... \(single.boundsMax)")
+            }
+        }
         try render(mesh, textures: SceneLoader.textures(worldSet: world, from: data, using: mesh), to: output,
                    label: "\(name) \(animationName ?? "bind pose") @\(frame): \(model.parts.count) parts, \(mesh.vertices.count) vertices, bounds \(bounds.0) ... \(bounds.1)")
     }
