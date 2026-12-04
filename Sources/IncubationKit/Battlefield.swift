@@ -222,7 +222,7 @@ public enum Battlefield {
                     }
                     let extent = prototype.boundsMax &- prototype.boundsMin
                     let c = center(x: x, y: y, in: map)
-                    if isAreaObject(prototype) {
+                    if isAreaObject(prototype) || (Float(max(extent.x, extent.y)) > largestPlacedObject && Float(max(extent.x, extent.y)) <= 30 * cellSize) {
                         // A ramp, hangar or crate tower covers many cells that all carry its number: one copy per cluster.
                         if !claimed[y * map.width + x] {
                             placeArea(prototype, cellX: x, cellY: y, number: cell.objectNumber, in: map, ground: ground, claimed: &claimed, mesh: &mesh)
@@ -445,6 +445,7 @@ public enum Battlefield {
     /// an end of a straight piece that faces open ground is closed with a copy of `wallCap`.
     /// An object wider than a cell and a half in both directions: ramps, hangars, platforms, crate towers. The cells under it all
     /// hold its number, so it is placed once for the whole cluster (`placeArea`), not once per cell like the pieces of a wall.
+    /// A long thin piece (a rail, a beam, a wall of more than four cells) is placed that way too.
     static func isAreaObject(_ prototype: Prototype) -> Bool {
         let extent = prototype.boundsMax &- prototype.boundsMin
         return Float(min(extent.x, extent.y)) >= 1.75 * cellSize
@@ -464,8 +465,12 @@ public enum Battlefield {
         for quarter in 0..<4 {
             let corners = [turned(Float(lo.x), Float(lo.y), quarter), turned(Float(hi.x), Float(lo.y), quarter),
                            turned(Float(lo.x), Float(hi.y), quarter), turned(Float(hi.x), Float(hi.y), quarter)]
-            let (x0, x1) = (corners.map(\.x).min()!, corners.map(\.x).max()!)
-            let (y0, y1) = (corners.map(\.y).min()!, corners.map(\.y).max()!)
+            /// A piece thinner than a cell counts as one cell wide, centred on its middle.
+            func span(_ values: [Float]) -> (Float, Float) {
+                let (low, high) = (values.min()!, values.max()!)
+                return high - low < size ? ((low + high) / 2 - size / 2, (low + high) / 2 + size / 2) : (low, high)
+            }
+            let (x0, x1) = span(corners.map(\.x)), (y0, y1) = span(corners.map(\.y))
             // Origins (in cells) whose footprint contains this cell's centre.
             for ox in Int((Float(cellX) - x1 / size).rounded(.up))...Int((Float(cellX) - x0 / size).rounded(.down)) {
                 for oy in Int((Float(cellY) - y1 / size).rounded(.up))...Int((Float(cellY) - y0 / size).rounded(.down)) {
