@@ -19,6 +19,8 @@ struct Options {
         case script(map: String)
         /// Render the schematic 3D battlefield of one mission map to a PNG.
         case battlefield(map: String, output: String)
+        /// Render one of the game's screens (`title`, `menu`, `briefing:<mission>`, ...) to a PNG.
+        case screen(name: String, output: String)
         /// Deploy the default squad on a mission, start it, move the first soldier as far as it can go, and
         /// render the result to a PNG. Also checks that clicking any cell on screen picks that cell.
         case play(map: String, output: String)
@@ -58,6 +60,7 @@ struct Options {
                 mode = .character(model: model, animation: animation, frame: frame, output: try next(argument))
             case "--play": mode = .play(map: try next(argument), output: try next(argument))
             case "--battlefield": mode = .battlefield(map: try next(argument), output: try next(argument))
+            case "--screen": mode = .screen(name: try next(argument), output: try next(argument))
             case "-h", "--help": throw UsageError(description: usage)
             default: throw UsageError(description: "unknown argument \(argument)\n\n\(usage)")
             }

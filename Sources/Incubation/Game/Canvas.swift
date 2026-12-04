@@ -1,0 +1,92 @@
+import CoreGraphics
+import Foundation
+import IncubationKit
+
+/// The game's 640 x 480 screen as pixels (BGRA, opaque), composed in software: bitmaps, sprites from the libraries, text in the game's
+/// fonts. The 3D battlefield is rendered separately and copied into its window.
+final class Canvas {
+    static let width = 640, height = 480
+    private(set) var pixels = [UInt8](repeating: 0, count: width * height * 4)
+
+    func clear(_ color: RGBA8 = RGBA8(r: 0, g: 0, b: 0)) {
+        for i in 0..<(Self.width * Self.height) { set(index: i, color) }
+    }
+
+    private func set(index: Int, _ c: RGBA8) {
+        pixels[index * 4] = c.b; pixels[index * 4 + 1] = c.g; pixels[index * 4 + 2] = c.r; pixels[index * 4 + 3] = 255
+    }
+
+    func fill(x: Int, y: Int, width w: Int, height h: Int, _ color: RGBA8) {
+        for yy in max(y, 0)..<min(y + h, Self.height) { for xx in max(x, 0)..<min(x + w, Self.width) { set(index: yy * Self.width + xx, color) } }
+    }
+
+    /// Draws an indexed bitmap (index `transparent`, when given, is left out) with its top left corner at (x, y).
+    func draw(_ image: IndexedImage, x: Int = 0, y: Int = 0, transparent: UInt8? = nil) {
+        for row in 0..<image.height {
+            let yy = y + row
+            guard (0..<Self.height).contains(yy) else { continue }
+            for column in 0..<image.width {
+                let xx = x + column
+                guard (0..<Self.width).contains(xx) else { continue }
+                let index = image.pixels[row * image.width + column]
+                if index == transparent { continue }
+                set(index: yy * Self.width + xx, image.palette.colors[Int(index)])
+            }
+        }
+    }
+
+    /// Draws a sprite of a library: index 0 is transparent, and the sprite's anchor is the point (x, y) it is drawn at.
+    func draw(_ sprite: Sprite, palette: Palette, x: Int, y: Int, anchored: Bool = false) {
+        let left = x - (anchored ? Int(sprite.anchorX) : 0), top = y - (anchored ? Int(sprite.anchorY) : 0)
+        for row in 0..<sprite.height {
+            let yy = top + row
+            guard (0..<Self.height).contains(yy) else { continue }
+            for column in 0..<sprite.width {
+                let xx = left + column
+                guard (0..<Self.width).contains(xx) else { continue }
+                let index = sprite.pixels[row * sprite.width + column]
+                if index == 0 { continue }
+                set(index: yy * Self.width + xx, palette.colors[Int(index)])
+            }
+        }
+    }
+
+    /// Draws 2-colour glyph sprites (pixel 1 in `main`, pixel 2 in `edge`).
+    func draw(glyph: Sprite, x: Int, y: Int, main: RGBA8, edge: RGBA8) {
+        for row in 0..<glyph.height {
+            let yy = y + row
+            guard (0..<Self.height).contains(yy) else { continue }
+            for column in 0..<glyph.width {
+                let xx = x + column
+                guard (0..<Self.width).contains(xx) else { continue }
+                switch glyph.pixels[row * glyph.width + column] {
+                case 1: set(index: yy * Self.width + xx, main)
+                case 2: set(index: yy * Self.width + xx, edge)
+                default: break
+                }
+            }
+        }
+    }
+
+    /// Copies BGRA pixels (a rendered 3D view) with their top left corner at (x, y).
+    func draw(bgra: [UInt8], width w: Int, height h: Int, x: Int, y: Int) {
+        for row in 0..<h {
+            let yy = y + row
+            guard (0..<Self.height).contains(yy) else { continue }
+            for column in 0..<w {
+                let xx = x + column
+                guard (0..<Self.width).contains(xx) else { continue }
+                let source = (row * w + column) * 4, target = (yy * Self.width + xx) * 4
+                pixels[target] = bgra[source]; pixels[target + 1] = bgra[source + 1]; pixels[target + 2] = bgra[source + 2]; pixels[target + 3] = 255
+            }
+        }
+    }
+
+    func cgImage() -> CGImage? {
+        let data = Data(pixels) as CFData
+        guard let provider = CGDataProvider(data: data) else { return nil }
+        return CGImage(width: Self.width, height: Self.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: Self.width * 4,
+                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+}
