@@ -579,6 +579,15 @@ the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtu
 
 Every shipped mission script (160 of them) runs through three turns in a test with no unknown command.
 
+* **Not run (counts over all scripts):** `Barrier(x, y, d, 90, 91, 90|91)` 157 (laser barriers: a tower id 90 or 91 at a cell),
+  `Platform(x, y, d, n)` 122, `GroundUnit` 98, `Elevator(x, y, state, id)` 58, `RoofUnit` 49, `FootBridge2` 31, `SetHeight` 31,
+  `FootBridge` 7: they move scenery and change what can be crossed, so missions that need a platform or a barrier to be
+  moved (`_C_105`, `_C_107`, `_C_115`, `_C_155` ... `_C_160`) cannot be finished here. For `Platform` the fourth number is a length
+  and the third a direction: of the 24 ways to name north, south, east and west by 0...3, the best fit (81% of the cells
+  from (x, y) along the direction for n cells are holes or deep holes) is 0 north (-y), 1 west (-x), 2 south (+y), 3 east
+  (+x). The calls come in pairs that alternate between two layouts (`_C_105`'s terminals at (16, 5), (20, 21), (19, 21),
+  (15, 28) toggle the pairs with their action points 34 and 35), which fits bridges and lifts across the shafts of that map, but
+  which cells each one makes passable, and when, is not settled.
 * **Registers.** Variables are fifteen registers `A`...`O` and the environment another fifteen; only the letter
   after the first underscore counts (`_E_com` and `_E_computer` are the same register, the rest is a comment).
   Conditions combine left to right with their `&`/`|` connectors (the natural reading, unverified).
