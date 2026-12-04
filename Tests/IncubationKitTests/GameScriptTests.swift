@@ -1,0 +1,270 @@
+import Foundation
+import Testing
+@testable import IncubationKit
+
+private let rules = GameRules(script: """
+    SetCtrlMapInfo (0, 0, 0, 0, "Undefined");
+    SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
+    SetCtrlMapInfo (2, 2, 255, 255, "Wall");
+    SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
+    SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
+    SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (23, "Sgt. Bratt", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    """)
+
+private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
+    var cells: [LevelMap.Cell] = []
+    for line in rows.reversed() {
+        for character in line {
+            let terrain: UInt8 = character == "#" ? 2 : character == "D" ? 1 : 0
+            let points: UInt8 = character == "D" ? 1 : character == "S" ? 31 : 0   // S: a switch (a wall with use points)
+            cells.append(LevelMap.Cell(terrainClass: character == "S" ? 2 : terrain, unitIndex: nil, objectWord: 0, actionPoints: points))
+        }
+    }
+    return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: rows[0].count, height: rows.count, cells: cells, units: units)
+}
+
+private func alien(x: Int, y: Int, group: Int = 0) -> LevelMap.Unit {
+    var record = [UInt8](repeating: 0, count: 91)
+    record[78] = UInt8(group)
+    return LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 2, firePoints: 255,
+                         frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: record)
+}
+
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// The skeleton every shipped script shares: a dispatcher on `_A_Calltype` and the usual handlers.
+private func script(next: String = "", player: String = "", use: String = "") -> MissionScript {
+    MissionScript(text: """
+        [LCL]
+        >EnvVarCmpNum(_A_Calltype,1); Goto(NextPlayer); <
+        >EnvVarCmpNum(_A_Calltype,4); Goto(Use); <
+        >EnvVarCmpNum(_A_Calltype,5); Goto(NextTurn); <
+        >EnvVarCmpNum(_A_Calltype,6); Goto(InitMap); <
+        :Use;
+        \(use)
+        :NextTurn;
+        \(next)
+        :NextPlayer;
+        GetUnits(_A_p0,0);
+        GetUnits(_E_com,255);
+        SetGameControl(0,0);
+        SetGameControl(4,0);
+        >VarCmpNum(_A_p0,0);
+        |HeroKilled(0);
+        SetGameControl(4,1);
+        <
+        >VarCmpNum(_E_computer,0);
+        SetGameControl(0,1);
+        <
+        \(player)
+        :InitMap;
+        EnterNameOfNextMap(_C_101);
+        [END]
+        """)
+}
+
+private func started(_ rows: [String], units: [LevelMap.Unit] = [], squad: [Int]? = nil, script: MissionScript?) throws -> GameState {
+    var game = GameState(map: map(rows, units: units), rules: rules, squad: squad, script: script)
+    for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+    try game.startMission()
+    return game
+}
+
+private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".", count: 29)]
+
+@Suite struct GameScriptTests {
+    @Test func theInitHandlerRunsAndNamesTheNextMission() {
+        let game = GameState(map: map(far), rules: rules, script: script())
+        #expect(game.nextMission == "_C_101")
+        #expect(game.unknownScriptCommands.isEmpty)
+    }
+
+    @Test func variablesAreRegistersNamedByTheirLetter() throws {
+        // _E_com and _E_computer are the same variable, so the second rule sees the first one's count.
+        var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: script())
+        try game.endTurn()
+        #expect(game.scriptVariables[0] == 1, "one human in _A")
+        #expect(game.scriptVariables[4] == 1, "one computer unit in _E")
+        #expect(game.scriptGameControl[0] == 0 && game.scriptGameControl[4] == 0)
+    }
+
+    @Test func noComputerUnitsLeftWinsTheMission() throws {
+        var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: script())
+        game.units[1].hitPoints = 0   // the alien (unit 0) is the first unit; unit 1 is the soldier -> kill unit 0 instead
+        game.units[1].hitPoints = 5
+        game.units[0].hitPoints = 0
+        try game.endTurn()
+        #expect(game.phase == .finished(.won))
+        #expect(throws: GameState.Failure.wrongPhase) { try game.endTurn() }
+    }
+
+    @Test func losingTheSquadOrTheHeroLosesTheMission() throws {
+        var dead = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: script())
+        dead.units[1].hitPoints = 0
+        try dead.endTurn()
+        #expect(dead.phase == .finished(.lost))
+
+        let twoCells = [String(repeating: ".", count: 30), "DD" + String(repeating: ".", count: 28)]
+        var hero = try started(twoCells, units: [alien(x: 29, y: 1)], squad: [23, 0], script: script())
+        let bratt = try #require(hero.units.first { $0.typeID == 23 })
+        hero.units[bratt.id].hitPoints = 0
+        try hero.endTurn()
+        #expect(hero.phase == .finished(.lost), "Bratt dead, a soldier alive")
+    }
+
+    @Test func nextTurnHandlersInsertUnitsOnTheirTurn() throws {
+        let inserting = script(next: ">EnvVarCmpNum(_B,3);\nInsertUnit(255,50,\"\",0,0,20,1,2);\n<")
+        var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: inserting)
+        let before = game.units.count
+        try game.endTurn()   // turn 2 begins
+        #expect(game.units.count == before)
+        try game.endTurn()   // turn 3 begins: the handler runs with _B = 3
+        #expect(game.units.count == before + 1)
+        let added = try #require(game.units.last)
+        #expect(added.name == "Ray'Ther" && added.position == GridPoint(20, 1) && added.facing == .east)
+    }
+
+    @Test func insertedUnitsTakeTheNearestFreeCell() throws {
+        var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
+        let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)
+        let id = try #require(inserted)
+        #expect(game.units[id].position != GridPoint(20, 1) && game.units[id].group == 7)
+        let p = try #require(game.units[id].position)
+        #expect(max(abs(p.x - 20), abs(p.y - 1)) == 1)
+    }
+
+    @Test func opensChangeTerrainAndActionPointsAreReadAndWritten() throws {
+        let opening = script(next: ">EnvVarCmpNum(_B,2);\nOpenTube(2,1);\nSetCtrlMapType(3,1,1);\nSetActPt(5,0,77);\nGetActPt(_C_x,5,0);\n<")
+        var game = try started(["..#####...", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: opening)
+        #expect(!game.isPassableTerrain(GridPoint(2, 1)) && !game.isPassableTerrain(GridPoint(3, 1)))
+        try game.endTurn()
+        #expect(game.isPassableTerrain(GridPoint(2, 1)) && game.isPassableTerrain(GridPoint(3, 1)))
+        #expect(game.cellPoints[5] == 77 && game.scriptVariables[2] == 77)
+    }
+
+    @Test func usingAnObjectCostsAPointAndRunsTheUseHandler() throws {
+        // The soldier at (0, 0) faces east to a switch at (1, 0) with 31 use points.
+        let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,31);\nSetVarNum(_G,9);\n<")
+        var game = try started(["DS........"], squad: [0], script: handler)
+        let id = game.squad[0].id
+        #expect(throws: GameState.Failure.nothingToUse) { try game.use(id) }   // facing north
+        try game.turn(id, to: .east)
+        try game.use(id)
+        #expect(game.units[id].actionPoints == 2)
+        #expect(game.scriptVariables[6] == 9, "the handler saw the cell and its points")
+    }
+
+    @Test func groupsAreCountedAndTestedByPosition() throws {
+        let counting = script(next: "GetUnitsInGroup(_L,5);\nGetUnitsInArea(_M,255,0,0,10,5);\n>GroupOnField(5,4,1);\nSetVarNum(_N,1);\n<")
+        var game = try started(far, units: [alien(x: 4, y: 1, group: 5), alien(x: 29, y: 1)], squad: [0], script: counting)
+        try game.endTurn()
+        #expect(game.scriptVariables[11] == 1, "one unit in group 5")
+        #expect(game.scriptVariables[12] == 1, "one computer unit in the area")
+        #expect(game.scriptVariables[13] == 1)
+    }
+
+    @Test func unknownCommandsAreReportedNotIgnored() throws {
+        let odd = script(next: "ReverseTheUniverse(1,2);")
+        var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: odd)
+        try game.endTurn()
+        #expect(game.unknownScriptCommands == ["ReverseTheUniverse"])
+    }
+}
+
+@Suite struct ComputerTurnTests {
+    @Test func aWakingAlienWalksTowardTheSquadAndAttacks() throws {
+        var game = try started(["...........", "D.........."], units: [alien(x: 9, y: 1)], squad: [0], script: nil)
+        let soldier = game.squad[0].id
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].position != GridPoint(9, 1), "it came closer")
+        try game.endTurn(using: &rng)   // within reach of the claws now
+        #expect(game.eventLog.contains { $0.hasPrefix("Ray'Ther") }, "and attacked once it was next to the soldier: \(game.eventLog)")
+        #expect(game.units[soldier].hitPoints <= 5)
+    }
+
+    @Test func aFarAlienStaysAsleep() throws {
+        var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: nil)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].position == GridPoint(29, 1) && game.eventLog.isEmpty)
+    }
+
+    @Test func anIdleSquadEventuallyLosesToAnAlien() throws {
+        var game = try started(["..........", "D........."], units: [alien(x: 7, y: 1)], squad: [0], script: nil)
+        var rng = Seeded(state: 42)
+        var turns = 0
+        while game.phase == .playing, turns < 40 {
+            try game.endTurn(using: &rng)
+            turns += 1
+        }
+        #expect(game.phase == .finished(.lost), "after \(turns) turns")
+        #expect(turns < 15, "claws do 1 or 2 against 5 hit points")
+    }
+
+    @Test func aSoldierWhoShootsFirstCanKillTheAlien() throws {
+        var game = try started(["...........", "D.........."], units: [alien(x: 7, y: 1)], squad: [0], script: nil)
+        let soldier = game.squad[0].id
+        var rng = Seeded(state: 5)
+        var shots = 0
+        while game.units[0].isAlive, game.units[soldier].actionPoints > 0, shots < 3 {
+            _ = try? game.attack(soldier, target: 0, using: &rng)
+            shots += 1
+        }
+        try game.endTurn(using: &rng)
+        // Either the alien died, or the game moved on with it alive; both are legitimate, but the rules ran.
+        #expect(game.phase == .finished(.won) || game.units[0].isAlive)
+    }
+}
+
+/// Runs against the real install when it is present.
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct OriginalScriptRunTests {
+    @Test func everyMissionScriptRunsThroughThreeTurnsWithoutUnknownCommands() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules()
+        var unknown: Set<String> = []
+        var missions = 0
+        for path in try data.missionPaths() {
+            guard let script = try? data.loadMissionScript(forMap: path) else { continue }
+            var game = GameState(map: try data.loadLevelMap(path), rules: rules, script: script)
+            for (index, soldier) in game.squad.enumerated() where soldier.position == nil && !game.deploymentCells.isEmpty {
+                try game.place(soldier.id, at: game.deploymentCells[min(index, game.deploymentCells.count - 1)])
+            }
+            _ = try? game.startMission()
+            var rng = Seeded(state: 3)
+            for _ in 0..<3 where game.phase == .playing { try game.endTurn(using: &rng) }
+            unknown.formUnion(game.unknownScriptCommands)
+            missions += 1
+        }
+        #expect(missions > 100)
+        #expect(unknown.isEmpty, "unknown commands: \(unknown.sorted())")
+    }
+
+    @Test func theFirstMissionPlaysOutWithAnIdleSquad() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules(),
+                             script: try data.loadMissionScript(forMap: "Missions/_C_100.lev"))
+        #expect(game.nextMission == "_C_101")
+        #expect(game.squad.map(\.typeID) == [23, 0, 1], "Bratt and two soldiers on the three deployment cells")
+        for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        let start = game.units.filter { $0.owner == .computer }.compactMap(\.position)
+        var rng = Seeded(state: 11)
+        for _ in 0..<60 where game.phase == .playing { try game.endTurn(using: &rng) }
+        let now = game.units.filter { $0.owner == .computer && $0.isAlive }.compactMap(\.position)
+        #expect(start != now, "the aliens moved")
+        #expect(game.phase == .finished(.lost), "nobody defends the squad")
+    }
+}

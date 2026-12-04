@@ -147,6 +147,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "n" where section == .play: session?.nextUnit(); refreshPlay()
+            case "u" where section == .play: session?.use(); refreshPlay()
             case "q" where section == .play: session?.rotate(by: -1); refreshPlay()
             case "e" where section == .play: session?.rotate(by: 1); refreshPlay()
             case "s": playRandomSound()

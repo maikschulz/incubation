@@ -20,7 +20,7 @@ final class PlaySession {
         self.renderer = renderer
         self.field = try renderer.upload(built.mesh, textures: built.textures)
         self.objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-        self.state = GameState(map: built.map, rules: try data.loadRules())
+        self.state = GameState(map: built.map, rules: try data.loadRules(), script: try? data.loadMissionScript(forMap: mapPath))
         selected = state.squad.first?.id
         refresh()
     }
@@ -40,6 +40,10 @@ final class PlaySession {
         case .deployment:
             let placed = state.squad.filter { $0.position != nil }.count
             text = "Deployment \(placed)/\(state.squad.count): click a red cell to place \(name) · Q/E turn · N next unit · Return starts"
+        case .finished(let outcome):
+            text = outcome == .won
+                ? "Mission accomplished\(state.nextMission.map { " — next: \($0)" } ?? "")"
+                : "Mission failed — the squad is lost"
         case .playing:
             if let selected {
                 let unit = state.units[selected]
@@ -48,7 +52,8 @@ final class PlaySession {
                     return "\(target.name) \(preview.hitChance)%"
                 }
                 let aim = targets.isEmpty ? "" : " · click a yellow target to fire (\(targets.joined(separator: ", ")))"
-                text = "Turn \(state.turn): \(unit.name) AP \(unit.actionPoints)/\(unit.maxActionPoints) HP \(unit.hitPoints)/\(unit.maxHitPoints) · click a pale cell to move\(aim) · Q/E turn · N next · Return ends turn"
+                let use = state.usableCell(for: selected) != nil ? " · U uses the object ahead" : ""
+                text = "Turn \(state.turn): \(unit.name) AP \(unit.actionPoints)/\(unit.maxActionPoints) HP \(unit.hitPoints)/\(unit.maxHitPoints) · click a pale cell to move\(aim)\(use) · Q/E turn · N next · Return ends turn"
             } else {
                 text = "Turn \(state.turn): click a unit · Return ends turn"
             }
@@ -76,6 +81,8 @@ final class PlaySession {
                 guard let target else { return }
                 try state.place(target, at: cell)
                 selected = state.squad.first { $0.position == nil }?.id ?? target
+            case .finished:
+                return
             case .playing:
                 guard let selected else { return }
                 if let target = state.unit(at: cell) {
@@ -91,6 +98,19 @@ final class PlaySession {
         } catch {
             message = "\(error)"
         }
+    }
+
+    /// U: use the object in front of the selected unit.
+    func use() {
+        guard let selected else { return }
+        message = ""
+        do {
+            try state.use(selected)
+            message = "used"
+        } catch {
+            message = "\(error)"
+        }
+        refresh()
     }
 
     func nextUnit() {
@@ -113,10 +133,14 @@ final class PlaySession {
     func confirm() {
         message = ""
         do {
+            let logged = state.eventLog.count
             switch state.phase {
             case .deployment: try state.startMission()
             case .playing: try state.endTurn()
+            case .finished: break
             }
+            let news = state.eventLog[logged...]
+            if !news.isEmpty { message = news.suffix(3).joined(separator: "; ") + (news.count > 3 ? " …" : "") }
         } catch {
             message = "\(error)"
         }

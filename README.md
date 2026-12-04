@@ -24,7 +24,7 @@ Needs a Swift 6 toolchain on Apple Silicon (the Command Line Tools are enough; X
 
 The game folder is `--data <path>`, else `$INCUBATION_DATA`, else `~/Games/incubation-original/app`.
 
-Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps / 3D scenes / 3D battlefields / **play** (drag to orbit, scroll to zoom), in the play section: click a red cell to deploy the squad, `Return` to start, click a unit and then a pale cell to move it (1 action point per step, 2 per diagonal), click a yellow-marked alien to fire (the title shows each target's chance), `Q` `E` turn, `N` next unit, `Return` ends the turn; `S` random sound effect, `M` next music track, `.` stop audio.
+Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps / 3D scenes / 3D battlefields / **play** (drag to orbit, scroll to zoom), in the play section: click a red cell to deploy the squad, `Return` to start, click a unit and then a pale cell to move it (1 action point per step, 2 per diagonal), click a yellow-marked alien to fire (the title shows each target's chance), `Q` `E` turn, `U` use the object ahead, `N` next unit, `Return` ends the turn; `S` random sound effect, `M` next music track, `.` stop audio.
 
 Headless checks (no window needed):
 

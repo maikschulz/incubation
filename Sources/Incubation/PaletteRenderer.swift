@@ -288,6 +288,11 @@ enum Snapshot {
         } else {
             print("no alien in range of \(soldier.name)")
         }
+        for round in 1...3 {
+            session.confirm()
+            print("after turn \(round): \(session.message.isEmpty ? "(quiet)" : session.message)")
+        }
+        print(session.headline)
         let bytes = try scene.renderToBytes(session.meshes, camera: camera, width: width, height: height)
         try writePNG(bgra: bytes, width: width, height: height, to: URL(fileURLWithPath: output))
         print("\(path) -> \(output)")

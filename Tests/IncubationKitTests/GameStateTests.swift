@@ -134,7 +134,8 @@ private func started(_ rows: [String], units: [LevelMap.Unit] = []) throws -> Ga
     }
 
     @Test func endingTheTurnRestoresActionPointsAndCountsTurns() throws {
-        var game = try started([".....", "D...."])
+        // A sleeping alien far away keeps the mission going.
+        var game = try started([String(repeating: ".", count: 24), "D" + String(repeating: ".", count: 23)], units: [alien(x: 23, y: 1)])
         let id = game.squad[0].id
         try game.move(id, to: GridPoint(3, 0))
         #expect(game.units[id].actionPoints == 0 && game.turn == 1)

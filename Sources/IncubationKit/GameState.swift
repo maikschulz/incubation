@@ -46,10 +46,14 @@ public enum Facing: Int, CaseIterable, Sendable {
 /// (no squeezing round a wall corner), turning on the spot is free, and a unit that ends its move may face
 /// any way.
 public struct GameState: Sendable {
+    public enum Outcome: Sendable, Equatable { case won, lost }
+
     public enum Phase: Sendable, Equatable {
         /// The squad is being placed on the deployment cells.
         case deployment
         case playing
+        /// The mission is over: the script's win or lose condition came true.
+        case finished(Outcome)
     }
 
     public enum Side: Sendable, Equatable { case human, computer }
@@ -78,6 +82,8 @@ public struct GameState: Sendable {
         public var firePoints: Int
         /// Ids of `GameRules.equipment` carried.
         public var equipment: [Int]
+        /// The AI group (record byte +78): scripts count and test units by it. 0 for none.
+        public var group: Int = 0
 
         public var isAlive: Bool { hitPoints > 0 }
         public var isHuman: Bool { if case .human = owner { true } else { false } }
@@ -91,6 +97,7 @@ public struct GameState: Sendable {
         case notAllDeployed
         case unreachable(GridPoint)
         case notYourUnit(Int)
+        case nothingToUse
 
         public var description: String {
             switch self {
@@ -101,6 +108,7 @@ public struct GameState: Sendable {
             case .notAllDeployed: "place the whole squad first"
             case .unreachable(let p): "(\(p.x), \(p.y)) cannot be reached with the action points left"
             case .notYourUnit(let id): "unit \(id) is not on the human side"
+            case .nothingToUse: "nothing to use in front of the unit"
             }
         }
     }
@@ -110,33 +118,44 @@ public struct GameState: Sendable {
     public let rules: GameRules
     public let missionID: String
     public let deploymentCells: [GridPoint]
-    private let delays: [UInt8]
-    let coverByCell: [Int]
+    /// The terrain class of every cell, row-major. Scripts change it (opening doors and tubes).
+    public internal(set) var terrain: [UInt8]
+    /// Every cell's action points: the numbers scripts read and write for mission state, and that tell which
+    /// cells can be used.
+    public internal(set) var cellPoints: [UInt8]
     public internal(set) var units: [Combatant]
-    public private(set) var phase: Phase = .deployment
-    public private(set) var side: Side = .human
-    public private(set) var turn = 1
+    public internal(set) var phase: Phase = .deployment
+    public internal(set) var side: Side = .human
+    public internal(set) var turn = 1
+    let script: MissionScript?
+    var runtime = ScriptRuntime()
+    /// What happened, in order: moves of the computer, script messages. The interface reads from here.
+    public internal(set) var eventLog: [String] = []
+
+    /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).
+    public static let heroTypeID = 23
 
     /// The default squad: the first human unit types, one per deployment cell (at most four). The real
     /// game takes the squad from the campaign roster, which is not in the data.
     public static func defaultSquad(for map: LevelMap, rules: GameRules) -> [Int] {
-        let humans = rules.unitTypes.values.filter { $0.player <= 3 && $0.name.hasPrefix("Human Soldier") }.map(\.id).sorted()
-        return Array(humans.prefix(min(map.deploymentCells.count, 4)))
+        // Missions that place their own humans need no squad; otherwise Bratt leads, followed by soldiers.
+        guard !map.units.contains(where: { if case .human = $0.owner { true } else { false } }) else { return [] }
+        let soldiers = rules.unitTypes.values.filter { $0.player <= 3 && $0.name.hasPrefix("Human Soldier") }.map(\.id).sorted()
+        let leader = rules.unitTypes[heroTypeID] != nil ? [heroTypeID] : []
+        return Array((leader + soldiers).prefix(min(map.deploymentCells.count, 4)))
     }
 
     /// Starts a mission: the map's own units (aliens, scenery) in place and `squad` (unit type ids) waiting
     /// to be deployed.
-    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil) {
+    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, script: MissionScript? = nil) {
         self.width = map.width
         self.height = map.height
         self.rules = rules
         self.missionID = map.id
         self.deploymentCells = map.deploymentCells
-        self.delays = map.cells.map { cell in
-            UInt8(truncatingIfNeeded: rules.terrainClasses[Int(cell.terrainClass)]?.delay ?? 0)
-        }
-
-        self.coverByCell = map.cells.map { rules.terrainClasses[Int($0.terrainClass)]?.cover ?? 0 }
+        self.terrain = map.cells.map(\.terrainClass)
+        self.cellPoints = map.cells.map(\.actionPoints)
+        self.script = script
 
         var units: [Combatant] = []
         for unit in map.units {
@@ -146,7 +165,7 @@ public struct GameState: Sendable {
                                    facing: .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
                                    hitPoints: hitPoints, maxHitPoints: hitPoints, weaponID: unit.weapon, ammunition: unit.ammunition,
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
-                                   equipment: unit.equipment))
+                                   equipment: unit.equipment, group: unit.group))
         }
         for typeID in squad ?? Self.defaultSquad(for: map, rules: rules) {
             guard let type = rules.unitTypes[typeID] else { continue }
@@ -159,6 +178,7 @@ public struct GameState: Sendable {
                                    rearArmour: type.rearArmour == 255 ? 0 : type.rearArmour, firePoints: 3, equipment: []))
         }
         self.units = units
+        fire(.initMap)
     }
 
     public var squad: [Combatant] { units.filter(\.isHuman) }
@@ -174,7 +194,7 @@ public struct GameState: Sendable {
 
     /// Terrain delay of a cell: 0 open, 1 debris, 255 impassable.
     public func delay(at point: GridPoint) -> Int {
-        contains(point) ? Int(delays[point.y * width + point.x]) : 255
+        contains(point) ? rules.terrainClasses[Int(terrain[point.y * width + point.x])]?.delay ?? 0 : 255
     }
 
     public func isPassableTerrain(_ point: GridPoint) -> Bool { delay(at: point) < 255 }
@@ -204,6 +224,7 @@ public struct GameState: Sendable {
         guard phase == .deployment else { throw Failure.wrongPhase }
         guard isSquadDeployed else { throw Failure.notAllDeployed }
         phase = .playing
+        fire(.nextTurn)
     }
 
     // MARK: Movement
@@ -271,6 +292,7 @@ public struct GameState: Sendable {
         units[id].position = target
         units[id].actionPoints -= price
         units[id].facing = facing ?? Facing(delta: target &- last) ?? units[id].facing
+        fire(.moveUnit(x: target.x, y: target.y, actionPoints: units[id].actionPoints, unit: id))
     }
 
     /// Turns a unit on the spot (also while deploying: the squad's facing is the player's choice).
@@ -281,13 +303,30 @@ public struct GameState: Sendable {
 
     // MARK: Turns
 
-    /// Ends the human turn. The computer's side does nothing yet (its moves come from the mission scripts,
-    /// which are not run), so the next turn begins at once with every unit's action points restored.
+    /// Ends the human turn: the script's "next player" handler runs (win and lose conditions), then the
+    /// computer's units act (`ComputerTurn`), its "next player" handler runs, and the next turn begins with
+    /// every unit's action points restored and the script's "next turn" handler.
     public mutating func endTurn() throws {
+        var generator = SystemRandomNumberGenerator()
+        try endTurn(using: &generator)
+    }
+
+    public mutating func endTurn<G: RandomNumberGenerator>(using generator: inout G) throws {
         guard phase == .playing else { throw Failure.wrongPhase }
+        fire(.nextPlayer(player: 0))
+        resolveOutcome()
+        guard phase == .playing else { return }
+
         side = .computer
+        runComputerTurn(using: &generator)
+        fire(.nextPlayer(player: 255))
+        resolveOutcome()
+        side = .human
+        guard phase == .playing else { return }
+
         turn += 1
         for index in units.indices where units[index].isAlive { units[index].actionPoints = units[index].maxActionPoints }
-        side = .human
+        fire(.nextTurn)
+        resolveOutcome()
     }
 }

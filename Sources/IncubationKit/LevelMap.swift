@@ -133,6 +133,15 @@ public struct LevelMap: Sendable, Equatable {
         public let equipment: [Int]
         /// The full 91-byte record. Orders and scripts, and a few more bytes, are not decoded yet.
         public let record: [UInt8]
+
+        /// The AI group (+78): scripts count and test units by it (`GetUnitsInGroup`, `GroupOnField`). Confirmed
+        /// by the first mission with a group condition, `_C_104`, whose Gore'Ther has group 5, the group its win
+        /// condition waits on; 57 of the 61 group numbers the scripts mention occur in their maps' records.
+        public var group: Int { record.count > 78 ? Int(record[78]) : 0 }
+
+        /// The start direction code (+70): small numbers 0...7 for aliens, 0 for humans. The engine's
+        /// numbering of directions (a permutation of the compass) is not mapped.
+        public var facingCode: Int { record.count > 70 ? Int(record[70]) : 0 }
     }
 
     public let id: String

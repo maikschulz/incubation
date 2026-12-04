@@ -438,9 +438,8 @@ A first playable slice, headless and tested; the viewer's last Tab section ("pla
 * **Assumptions not in the manual:** no diagonal step past an impassable orthogonal neighbour; turning on the
   spot is free; units block each other's cells; facing after a move is the direction of the last step unless
   chosen.
-* **Not implemented yet:** the computer's turn (no moves; the next turn starts at once), defense mode, using
-  objects, resting, stimulants, weapon heat, area weapons and second weapon modes, the mission scripts' events and
-  win/lose conditions.
+* **Not implemented yet:** defense mode, resting, stimulants, weapon heat, area weapons and second weapon modes,
+  equipment, experience, the original's alien AI, animations.
 
 ## Combat (`Combat.swift`), worked out from `Incubation.exe`
 
@@ -474,3 +473,39 @@ the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtu
   attack kinds with damage 70%/50%/100 (`0x50`...`0x55`: splash, ground fire), and the dice for a hit: the game's
   roll is not known, a shot here hits when `random(1...100) <= chance`.
 * **Soldiers' armour is 0 here:** their type says 255 ("none"); armour comes from equipment (not in the slice).
+
+## Mission scripts run (`GameScript.swift`) and the computer's turn (`ComputerTurn.swift`)
+
+Every shipped mission script (160 of them) runs through three turns in a test with no unknown command.
+
+* **Registers.** Variables are fifteen registers `A`...`O` and the environment another fifteen; only the letter
+  after the first underscore counts (`_E_com` and `_E_computer` are the same register, the rest is a comment).
+  Conditions combine left to right with their `&`/`|` connectors (the natural reading, unverified).
+* **Events** (`_A_Calltype`, the dispatcher before the first label jumps to a section by `Goto`): 1 next
+  player (B = turn, C = player), 2 move unit (B, C = new cell, E = action points left, F = unit), 3 attack (B, C =
+  cell), 4 use (B, C = cell, D = its action points), 5 next turn (B = turn), 6 init map. The slice raises init at
+  load, next turn at the start of every turn (including the first), next player after each side's moves, move
+  and attack after those actions, use when a unit uses something.
+* **Outcome.** `SetGameControl(0, 1)` means player 0 has won, `(4, 1)` the computer has; each "next player"
+  handler first clears both, counts units with `GetUnits(var, player)` (255 = computer) and sets them again
+  (`VarCmpNum(_A, 0) or HeroKilled(0)` -> lost; no computer units, or a unit on a goal cell -> won). Other
+  indexes (11, ...) are mission flags. `HeroKilled` is Sergeant Bratt (type 23), the squad leader whose death
+  fails the mission (the manual says so), so the default squad is Bratt and soldiers.
+* **Groups.** Unit record byte **+78 is the AI group** that `GetUnitsInGroup` and `GroupOnField` test; 57 of the 61
+  group numbers the scripts mention occur in their maps' records. Byte +70 holds small direction codes for
+  aliens (0 for humans), the start facing in the engine's own numbering (a permutation of the compass whose
+  ring order is 4, 2, 7, 1, 5, 0, 6, 3, from the neighbour tables at `0x46a930`/`0x46a9a0`); not mapped, so aliens
+  start facing north. Some missions place the human squad in the map itself (`_C_104`).
+* **Cells.** A cell's action points hold mission state (`GetActPt`/`SetActPt`; cell (0, 0) is the usual
+  counter) and, on blocked cells, the cost of using them (31, 70, ...). `OpenTube`, `OpenDoor`, `OpenFrontDoor`,
+  `OpenPlantTube` and `CrushWall` make a blocked cell enterable (class 1), `SetCtrlMapType` sets a class, and
+  `InsertUnit` puts a unit on or beside a cell (the last argument is the facing; `InsertUnitWithGroup`'s is the
+  group). Skipped as animation or presentation: cameras, music, fire, statues, platforms, elevators, bridges,
+  heights (`Barrier` too; whether it opens or closes a barrier is unknown).
+* **Use** (`U`): the unit uses the blocked cell in front of it if its action points are 2...99 (a switch or
+  hatch), for one action point; the script's use handler does the rest. *A guess for the hand icon's rule.*
+* **The computer's turn is a stand-in, not the original AI** (that is in the engine and the units' orders, not
+  decoded): each alien within 12 cells of a human wakes (`alertDistance`), shoots the human it hits best, else
+  walks to the reachable cell nearest the nearest human and shoots if it got in range. Each alien shoots at
+  most once a turn (an assumption; claws cost one action point and a unit has six). With an idle squad the first
+  mission is lost in three turns.

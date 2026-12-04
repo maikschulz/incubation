@@ -1,0 +1,291 @@
+import Foundation
+
+/// The script engine's registers: 15 variables `A`...`O` that scripts keep between events (the rest of a
+/// name such as `_A_p0` or `_E_com` is only a comment, so `_E_com` and `_E_computer` are the same variable),
+/// 15 environment variables the engine sets for each event, and the game-control flags that decide the
+/// mission's outcome.
+struct ScriptRuntime: Sendable, Equatable {
+    var variables = [Int](repeating: 0, count: 26)
+    var environment = [Int](repeating: 0, count: 26)
+    /// `SetGameControl(index, value)`: index 0 means "player 0 has won", 4 "the computer has won"; other
+    /// indexes (11, ...) are mission-specific flags.
+    var gameControl: [Int: Int] = [:]
+    var nextMission: String?
+    var turnLimit: Int?
+    /// Script commands the interpreter does not know (empty for every shipped script).
+    var unknownCommands: Set<String> = []
+    /// Commands that only animate or move the camera, counted for the log of what was skipped.
+    var skipped: [String: Int] = [:]
+}
+
+/// The events the engine raises (`_A_Calltype`), with the environment variables each sets.
+enum ScriptEvent {
+    case initMap
+    /// B = turn, C = player that moved.
+    case nextPlayer(player: Int)
+    /// B = x, C = y of the new position, D = height, E = action points left, F = unit.
+    case moveUnit(x: Int, y: Int, actionPoints: Int, unit: Int)
+    /// B = x, C = y of the attacked cell.
+    case attack(x: Int, y: Int)
+    /// B = x, C = y of the used cell, D = its action points.
+    case use(x: Int, y: Int, cellPoints: Int)
+    /// B = turn.
+    case nextTurn
+}
+
+extension GameState {
+    /// The mission script's variables as a name-free list, for tests and the interface.
+    public var scriptVariables: [Int] { Array(runtime.variables.prefix(15)) }
+    public var scriptGameControl: [Int: Int] { runtime.gameControl }
+    /// The map the script says comes next (`EnterNameOfNextMap`).
+    public var nextMission: String? { runtime.nextMission ?? script?.nextMission }
+    public var unknownScriptCommands: Set<String> { runtime.unknownCommands }
+
+    // MARK: Running events
+
+    mutating func fire(_ event: ScriptEvent) {
+        guard let script, let dispatcher = script.section(named: "") else { return }
+        runtime.environment = [Int](repeating: 0, count: 26)
+        switch event {
+        case .initMap: runtime.environment[0] = 6
+        case .nextPlayer(let player): runtime.environment[0] = 1; runtime.environment[1] = turn; runtime.environment[2] = player
+        case .moveUnit(let x, let y, let points, let unit):
+            runtime.environment[0] = 2; runtime.environment[1] = x; runtime.environment[2] = y
+            runtime.environment[4] = points; runtime.environment[5] = unit
+        case .attack(let x, let y): runtime.environment[0] = 3; runtime.environment[1] = x; runtime.environment[2] = y
+        case .use(let x, let y, let points): runtime.environment[0] = 4; runtime.environment[1] = x; runtime.environment[2] = y; runtime.environment[3] = points
+        case .nextTurn: runtime.environment[0] = 5; runtime.environment[1] = turn
+        }
+        _ = run(dispatcher, script: script, depth: 0)
+    }
+
+    /// Runs a section's items; true when a `Goto` ended the handler.
+    private mutating func run(_ section: MissionScript.Section, script: MissionScript, depth: Int) -> Bool {
+        for item in section.items {
+            switch item {
+            case .command(let command):
+                if perform(command, script: script, depth: depth) { return true }
+            case .rule(let rule):
+                guard holds(rule.conditions) else { continue }
+                for action in rule.actions where perform(action, script: script, depth: depth) { return true }
+            }
+        }
+        return false
+    }
+
+    /// Conditions combine left to right with their connectors (the natural reading; the original's order of
+    /// evaluation is not known).
+    private mutating func holds(_ conditions: [MissionScript.Condition]) -> Bool {
+        var result = true
+        for (index, condition) in conditions.enumerated() {
+            let value = evaluate(condition.command)
+            if index == 0 { result = value } else if condition.connector == .or { result = result || value } else { result = result && value }
+        }
+        return result
+    }
+
+    // MARK: Arguments
+
+    private func registerIndex(_ argument: LCLArgument?) -> Int? {
+        guard case .text(let name)? = argument, name.count >= 2, name.first == "_",
+              let letter = name.dropFirst().first?.uppercased().unicodeScalars.first, letter.value >= 65, letter.value <= 90 else { return nil }
+        return Int(letter.value) - 65
+    }
+
+    private func number(_ command: MissionScript.Command, _ index: Int) -> Int { command.number(at: index) ?? 0 }
+
+    private func owner(ofPlayer player: Int) -> LevelMap.Owner {
+        LevelMap.Owner(rawValue: UInt8(truncatingIfNeeded: player))
+    }
+
+    // MARK: Conditions
+
+    private mutating func evaluate(_ command: MissionScript.Command) -> Bool {
+        func compare(_ register: [Int], _ comparison: (Int, Int) -> Bool) -> Bool {
+            guard let index = registerIndex(command.arguments.first) else { return false }
+            return comparison(register[index], number(command, 1))
+        }
+        switch command.name {
+        case "EnvVarCmpNum": return compare(runtime.environment, ==)
+        case "EnvVarGreaterNum": return compare(runtime.environment, >)
+        case "EnvVarLowerNum": return compare(runtime.environment, <)
+        case "VarCmpNum": return compare(runtime.variables, ==)
+        case "VarGreaterNum": return compare(runtime.variables, >)
+        case "VarLowerNum": return compare(runtime.variables, <)
+        case "VarCmpVar":
+            guard let a = registerIndex(command.arguments.first), let b = registerIndex(command.arguments.dropFirst().first) else { return false }
+            return runtime.variables[a] == runtime.variables[b]
+        case "UnitOnField":
+            let owner = owner(ofPlayer: number(command, 0))
+            return units.contains { $0.isAlive && $0.owner == owner && $0.position == GridPoint(number(command, 1), number(command, 2)) }
+        case "NoUnitOnField":
+            return unit(at: GridPoint(number(command, 0), number(command, 1))) == nil
+        case "GroupOnField":
+            return units.contains { $0.isAlive && $0.group == number(command, 0) && $0.position == GridPoint(number(command, 1), number(command, 2)) }
+        case "HeroKilled":
+            let owner = owner(ofPlayer: number(command, 0))
+            let heroes = units.filter { $0.typeID == Self.heroTypeID && $0.owner == owner }
+            return !heroes.isEmpty && heroes.allSatisfy { !$0.isAlive }
+        case "CheckCurrentTurn":
+            return turn >= number(command, 0) && turn <= number(command, 1)
+        default:
+            runtime.unknownCommands.insert(command.name)
+            return false
+        }
+    }
+
+    // MARK: Actions
+
+    /// Performs one action; true when it was a `Goto` (the handler ends there).
+    private mutating func perform(_ command: MissionScript.Command, script: MissionScript, depth: Int) -> Bool {
+        func set(_ register: Int?, _ value: Int) { if let register { runtime.variables[register] = value } }
+        let target = registerIndex(command.arguments.first)
+
+        switch command.name {
+        case "Goto":
+            if depth < 8, let label = command.text(at: 0), let section = script.section(named: label) {
+                _ = run(section, script: script, depth: depth + 1)
+            }
+            return true
+
+        case "SetGameControl": runtime.gameControl[number(command, 0)] = number(command, 1)
+        case "SetTurnControl": runtime.turnLimit = number(command, 0)
+        case "EnterNameOfNextMap": runtime.nextMission = command.text(at: 0)
+
+        case "SetVarNum": set(target, number(command, 1))
+        case "VarAddNum": if let target { set(target, runtime.variables[target] + number(command, 1)) }
+        case "VarSubNum": if let target { set(target, runtime.variables[target] - number(command, 1)) }
+        case "SetVarVar", "VarAddVar", "VarSubVar":
+            if let target, let source = registerIndex(command.arguments.dropFirst().first) {
+                let value = runtime.variables[source]
+                switch command.name {
+                case "SetVarVar": set(target, value)
+                case "VarAddVar": set(target, runtime.variables[target] + value)
+                default: set(target, runtime.variables[target] - value)
+                }
+            }
+        case "SetVarRandom": set(target, Int.random(in: 0...max(0, number(command, 1))))
+
+        case "GetUnits":
+            let owner = owner(ofPlayer: number(command, 1))
+            set(target, units.filter { $0.isAlive && $0.owner == owner }.count)
+        case "GetUnitsInGroup":
+            set(target, units.filter { $0.isAlive && $0.group == number(command, 1) }.count)
+        case "GetUnitsInArea":
+            let owner = owner(ofPlayer: number(command, 1))
+            let (x0, x1) = (min(number(command, 2), number(command, 4)), max(number(command, 2), number(command, 4)))
+            let (y0, y1) = (min(number(command, 3), number(command, 5)), max(number(command, 3), number(command, 5)))
+            set(target, units.filter { unit in
+                guard unit.isAlive, unit.owner == owner, let p = unit.position else { return false }
+                return (x0...x1).contains(p.x) && (y0...y1).contains(p.y)
+            }.count)
+        case "GetActPt":
+            let point = GridPoint(number(command, 1), number(command, 2))
+            set(target, contains(point) ? Int(cellPoints[point.y * width + point.x]) : 0)
+        case "SetActPt":
+            let point = GridPoint(number(command, 0), number(command, 1))
+            if contains(point) { cellPoints[point.y * width + point.x] = UInt8(truncatingIfNeeded: number(command, 2)) }
+        case "GetCtrlMapType":
+            let point = GridPoint(number(command, 1), number(command, 2))
+            set(target, contains(point) ? Int(terrain[point.y * width + point.x]) : 0)
+        case "SetCtrlMapType":
+            setTerrain(at: GridPoint(number(command, 0), number(command, 1)), to: UInt8(truncatingIfNeeded: number(command, 2)))
+
+        case "OpenTube", "OpenPlantTube", "OpenDoor", "OpenFrontDoor", "CrushWall":
+            // The animation is skipped; what matters to play is that the cell can be entered afterwards.
+            let point = GridPoint(number(command, 0), number(command, 1))
+            if contains(point), !isPassableTerrain(point) { setTerrain(at: point, to: 1) }
+
+        case "InsertUnit", "InsertUnitWithGroup":
+            let withGroup = command.name == "InsertUnitWithGroup"
+            insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "",
+                       at: GridPoint(number(command, 5), number(command, 6)),
+                       facing: withGroup ? .north : Facing(rawValue: number(command, 7) % 8) ?? .north,
+                       group: withGroup ? number(command, 7) : 0)
+
+        // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
+        case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
+             "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "LinkChrWithGroup", "Spores", "FallingSpores",
+             "ParaBombs", "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Platform", "Elevator", "FootBridge",
+             "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "SetHeight", "GetHeight", "GetTurn", "SetAmmoForUnit":
+            runtime.skipped[command.name, default: 0] += 1
+        default:
+            runtime.unknownCommands.insert(command.name)
+        }
+        return false
+    }
+
+    private mutating func setTerrain(at point: GridPoint, to type: UInt8) {
+        guard contains(point) else { return }
+        terrain[point.y * width + point.x] = type
+    }
+
+    // MARK: Units appearing
+
+    /// Puts a new unit on the map at, or as near as possible to, `point`. Returns its id, nil if there is
+    /// no free cell within three steps.
+    @discardableResult
+    mutating func insertUnit(player: Int, typeID: Int, name: String, at point: GridPoint, facing: Facing, group: Int) -> Int? {
+        guard let type = rules.unitTypes[typeID] else { return nil }
+        var spot: GridPoint?
+        search: for radius in 0...3 {
+            for dy in -radius...radius {
+                for dx in -radius...radius where max(abs(dx), abs(dy)) == radius {
+                    let candidate = point &+ GridPoint(dx, dy)
+                    if contains(candidate), isPassableTerrain(candidate), unit(at: candidate) == nil { spot = candidate; break search }
+                }
+            }
+        }
+        guard let spot else { return nil }
+        let weapon = rules.weapons[type.defaultWeapon]
+        let armour = { (value: Int) in value == 255 ? 0 : value }
+        var combatant = Combatant(id: units.count, name: name.isEmpty ? type.name : name, typeID: typeID, owner: owner(ofPlayer: player),
+                                  position: spot, facing: facing, maxActionPoints: type.movementPoints, actionPoints: type.movementPoints,
+                                  hitPoints: type.hitPoints, maxHitPoints: type.hitPoints, weaponID: type.defaultWeapon,
+                                  ammunition: weapon?.ammunition ?? 0, frontArmour: armour(type.frontArmour), rearArmour: armour(type.rearArmour),
+                                  firePoints: type.firePoints == 255 ? 255 : 3, equipment: [])
+        combatant.group = group
+        units.append(combatant)
+        return combatant.id
+    }
+
+    // MARK: Using objects
+
+    /// The cell a unit would use: the one in front of it, if it holds something usable. Cells the scripts
+    /// address with action points between 2 and 99 and that are blocked terrain (the switches, levers and
+    /// hatches that `Use` handlers test) count as usable. *A guess:* the original's rule for the hand icon is
+    /// not known.
+    public func usableCell(for id: Int) -> GridPoint? {
+        guard units.indices.contains(id), units[id].isAlive, let position = units[id].position else { return nil }
+        let front = position &+ units[id].facing.delta
+        guard contains(front), !isPassableTerrain(front) else { return nil }
+        let points = Int(cellPoints[front.y * width + front.x])
+        return (2..<100).contains(points) ? front : nil
+    }
+
+    /// Uses the object in front of the unit for one action point; the script's `Use` handler does the rest.
+    public mutating func use(_ id: Int) throws {
+        guard phase == .playing else { throw Failure.wrongPhase }
+        guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        guard let cell = usableCell(for: id) else { throw Failure.nothingToUse }
+        guard units[id].actionPoints >= 1 else { throw AttackFailure.notEnoughActionPoints }
+        units[id].actionPoints -= 1
+        fire(.use(x: cell.x, y: cell.y, cellPoints: Int(cellPoints[cell.y * width + cell.x])))
+        resolveOutcome()
+    }
+
+    // MARK: Outcome
+
+    /// After a script's "next player" handler the game-control flags say who has won. Without a script the
+    /// plain rules apply: lost when no human is left, won when no computer unit is.
+    mutating func resolveOutcome() {
+        guard phase == .playing else { return }
+        if script != nil {
+            if runtime.gameControl[4] == 1 { phase = .finished(.lost) } else if runtime.gameControl[0] == 1 { phase = .finished(.won) }
+        } else {
+            let humans = units.contains { $0.isAlive && $0.isHuman }
+            let computer = units.contains { $0.isAlive && $0.owner == .computer }
+            if !humans { phase = .finished(.lost) } else if !computer { phase = .finished(.won) }
+        }
+    }
+}

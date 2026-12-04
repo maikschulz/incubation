@@ -78,7 +78,7 @@ extension GameState {
     }
 
     func coverValue(at point: GridPoint) -> Int {
-        coverByCell[point.y * width + point.x]
+        rules.terrainClasses[Int(terrain[point.y * width + point.x])]?.cover ?? 0
     }
 
     // MARK: Hit chance and damage
@@ -107,7 +107,12 @@ extension GameState {
     public mutating func attack<G: RandomNumberGenerator>(_ id: Int, target targetID: Int, using generator: inout G) throws -> AttackResult {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
-        guard units.indices.contains(targetID), units[targetID].isAlive, units[id].owner != units[targetID].owner else { throw AttackFailure.notAvailable }
+        return try shoot(id, at: targetID, using: &generator)
+    }
+
+    /// One shot by any unit, whichever side; the checks for whose turn it is are the callers'.
+    mutating func shoot<G: RandomNumberGenerator>(_ id: Int, at targetID: Int, using generator: inout G) throws -> AttackResult {
+        guard units.indices.contains(id), units.indices.contains(targetID), units[targetID].isAlive, units[id].owner != units[targetID].owner else { throw AttackFailure.notAvailable }
         guard let weapon = rules.weapons[units[id].weaponID] else { throw AttackFailure.notAvailable }
         guard let preview = attackPreview(attacker: id, target: targetID) else {
             // Distinguish the two reasons for the message.
@@ -127,6 +132,7 @@ extension GameState {
 
         // The game's own roll is not known; a shot hits when a roll of 1...100 is within the chance.
         guard Int.random(in: 1...100, using: &generator) <= preview.hitChance else {
+            if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
             return AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
         }
         let dealt = Self.resolveDamage(weapon: weapon, attacker: units[id], defender: units[targetID], rules: rules, using: &generator)
@@ -137,6 +143,7 @@ extension GameState {
         } else {
             units[targetID].hitPoints -= dealt.damage
         }
+        if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
         return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
     }
 
