@@ -130,6 +130,8 @@ public struct GameState: Sendable {
     /// Every cell's action points: the numbers scripts read and write for mission state, and that tell which
     /// cells can be used.
     public internal(set) var cellPoints: [UInt8]
+    /// The height table of the map (`LevelMap.objectHeights`), empty when it has none.
+    let objectHeights: [Int]
     public internal(set) var units: [Combatant]
     public internal(set) var phase: Phase = .deployment
     public internal(set) var side: Side = .human
@@ -175,6 +177,7 @@ public struct GameState: Sendable {
         self.deploymentCells = map.deploymentCells
         self.terrain = map.cells.map(\.terrainClass)
         self.cellPoints = map.cells.map(\.actionPoints)
+        self.objectHeights = map.objectHeights
         self.script = script
 
         var units: [Combatant] = []

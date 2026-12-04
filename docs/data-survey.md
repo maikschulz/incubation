@@ -531,6 +531,16 @@ the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtu
   roll is not known, a shot here hits when `random(1...100) <= chance`.
 * **Soldiers' armour is 0 here:** their type says 255 ("none"); armour comes from equipment (not in the slice).
 
+* **Exploding barrels (a guess):** `Info.lcl` says special 12 "will be killed by the first attack and attacks the neighbour
+  fields" (16: "when dying"), but gives barrels no weapon (weapon 0 is a placeholder). A destroyed barrel here hits the
+  eight cells around it for 3...6 (armour counts), and barrels and cases there go off or break in turn
+  (`GameState.detonate`). The `Parabomb` unit has a real weapon (`ParaBomb`, explosive, damage 100, range 1) that is not used.
+* **Sight (`Visibility.swift`, a guess in its numbers):** a soldier sees an alien within 14 cells when the straight line over
+  the cells between, from eyes at 0.9 of the unit type's height to 0.6 of the target's, clears every wall cell's height
+  from the per-cell table. The original draws an alien nobody sees as a green spike in a ring on the floor (a screenshot
+  of `_C_101`); `GameState.hiddenUnits` lists them and the play view marks them so. Combat's own cover and
+  blocked-line test still use the terrain classes.
+
 ## Mission scripts run (`GameScript.swift`) and the computer's turn (`ComputerTurn.swift`)
 
 Every shipped mission script (160 of them) runs through three turns in a test with no unknown command.

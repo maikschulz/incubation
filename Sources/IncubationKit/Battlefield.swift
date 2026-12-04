@@ -236,7 +236,7 @@ public enum Battlefield {
     /// computer's red, with a small nose showing the facing), scenery units such as barrels, the cells the
     /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
     /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
-    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = []) -> RenderMesh {
+    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = []) -> RenderMesh {
         var mesh = RenderMesh()
         let size = cellSize
 
@@ -273,6 +273,14 @@ public enum Battlefield {
         for unit in state.units where unit.isAlive && !drawnElsewhere.contains(unit.id) {
             guard let position = unit.position else { continue }
             let c = SIMD2(Float(position.x) * size, Float(position.y) * size)
+            if hidden.contains(unit.id) {
+                // The game marks an alien no soldier sees with a green spike standing in a green ring.
+                let green = SIMD3<Float>(0.15, 0.95, 0.3)
+                plate(position, radius: 0.22, height: 90, color: green * 0.6)
+                plate(position, radius: 0.12, height: 100, color: green)
+                mesh.appendBox(min: SIMD3(c.x - 45, 100, c.y - 45), max: SIMD3(c.x + 45, 3200, c.y + 45), color: green)
+                continue
+            }
             if unit.owner == .equipment, let objects, let model = state.rules.unitTypes[unit.typeID]?.modelFile,
                let prototype = try? objects.prototype(named: model), !prototype.polygons.isEmpty {
                 place(prototype, atCell: c, ground: 0, in: &mesh)

@@ -91,10 +91,10 @@ public final class FigureStage {
 
     /// Brings the figures in line with the state. While a playback runs only figures that are missing are
     /// added, so the ones being animated keep the place the picture last showed them at.
-    public func reconcile(_ state: GameState, catalogue: CharacterCatalogue) {
+    public func reconcile(_ state: GameState, catalogue: CharacterCatalogue, hiding hidden: Set<Int> = []) {
         let playing = isBusy
         var seen: Set<Int> = []
-        for unit in state.units where unit.isAlive {
+        for unit in state.units where unit.isAlive && !hidden.contains(unit.id) {
             guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
             seen.insert(unit.id)
             if playing, figures[unit.id] != nil { continue }

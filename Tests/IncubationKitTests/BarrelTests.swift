@@ -65,3 +65,36 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
         #expect(game.eventLog.filter { $0 == "Barrel explodes" }.count == 2)
     }
 }
+
+@Suite struct VisibilityTests {
+    private func map(wallAt wall: Int?) -> LevelMap {
+        let cells = (0..<(12 * 3)).map { index in
+            LevelMap.Cell(terrainClass: index == (wall.map { 12 + $0 } ?? -1) ? 2 : 1, unitIndex: nil, objectWord: 0, actionPoints: index == 0 ? 1 : 0)
+        }
+        var heights = [Int](repeating: 0, count: 36)
+        if let wall { heights[12 + wall] = 3280 }
+        return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: 12, height: 3, cells: cells, units: [alien(x: 9, y: 1)], objectHeights: heights)
+    }
+
+    private func started(_ map: LevelMap) throws -> GameState {
+        var game = GameState(map: map, rules: rules, squad: [0])
+        #expect(game.hiddenUnits.isEmpty, "everything is shown while the squad is placed")
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        game.units[game.squad[0].id].position = GridPoint(3, 1)
+        return game
+    }
+
+    @Test func anAlienBehindATwoMetreWallIsHiddenAndOneInTheOpenIsNot() throws {
+        let open = try started(map(wallAt: nil))
+        #expect(open.hiddenUnits.isEmpty)
+        let walled = try started(map(wallAt: 6))
+        #expect(walled.hiddenUnits == [walled.units.firstIndex { $0.typeID == 50 }!])
+    }
+
+    @Test func aWallTheScriptHasOpenedNoLongerHidesAnything() throws {
+        var game = try started(map(wallAt: 6))
+        game.terrain[12 + 6] = 1
+        #expect(game.hiddenUnits.isEmpty)
+    }
+}
