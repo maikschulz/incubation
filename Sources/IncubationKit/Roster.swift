@@ -4,12 +4,12 @@ import Foundation
 ///
 /// The campaign's own start is in the executable (`CreateUnitPoolForCampaign` 0x478710, which fills the unit pool at 0x51f2a0 with three soldiers whose names
 /// are `Txtmod_h` 60-62): Bratt (type 23: light weapon 1, leadership 2), West (medical 2) and Maxon (heavy weapon 1). *Assumed:* the points a campaign starts with
-/// (the executable's start value was not found), the soldiers' unit types other than Bratt's (their type byte is left 0, `Human Soldier (1)`), what a recruit costs,
-/// and the limits below.
+/// (the executable's start value was not found), the soldiers' unit types other than Bratt's (their type byte is left 0, `Human Soldier (1)`, which is also the type of 388 of the
+/// maps' 440 human units) and what a recruit costs.
 public struct Roster: Sendable, Equatable, Codable {
     public static let startingPoints = 150
-    /// Most pieces of equipment one soldier carries (a guess).
-    public static let equipmentSlots = 4
+    /// Most pieces of equipment one soldier carries: seven, the most any of the 600 human units in the maps carries (the skill requirements limit it in practice).
+    public static let equipmentSlots = 7
 
     public var types: [Int]
     public var names: [String]

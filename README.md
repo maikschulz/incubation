@@ -36,6 +36,7 @@ Headless checks (no window needed):
     swift run incubation --snapshot WorldSet/World_A00/Textures /tmp/sheet.png      # all textures of a world (or .../Textures/<name>)
     swift run incubation --screen briefing:_C_100 /tmp/b.png           # a game screen: title, menu, briefing:<m>, loading, prepare, end, battle:<m>, seq:<folder>:<shot>:<frame>
     swift run incubation --game-script "key x;click 320,150;tick 3;shot /tmp/s.png;quit"   # the game's flow without a window; also `sequence Seq_4 5`
+    swift run incubation --screen leveloptions /tmp/l.png              # also: arena, campaign, credits, slideshow, map:<m>, recruit, itemlist, upgrade:<m>, control:<m>
     swift run incubation --check-audio                                   # decode every shipped WAV/Ogg file
 
 ## Layout

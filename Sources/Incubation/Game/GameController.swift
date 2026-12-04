@@ -88,6 +88,9 @@ final class GameFlow {
     private var roster: Roster?
     /// The settings of the instant-action game being played (nil in a campaign).
     private var instant: InstantAction?
+    /// 1 for Human City (`_C_100`), 2 for the wilderness campaign (`_C_140`). The executable's campaign switch (0x450950) also decides how cut-scenes show: full screen in
+    /// the first, in a framed window (`plate_7.bmp`, 518 x 306 at 65, 57) in the second (0x456ff8-0x457063), and whether a soldier pool is made (the second has none).
+    private var campaign = 1
     private let saves = SaveStore.standard
 
     init(data: GameData, sound: Bool = true) throws {
@@ -181,7 +184,10 @@ final class GameFlow {
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
         case .end(let won, _, _): painter.missionEnd(on: canvas, won: won)
         case .sequence(let player, let started, _):
-            if let bytes = player.render(at: now - started, width: Canvas.width, height: Canvas.height) {
+            if campaign == 2, instant == nil {
+                if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) }
+                if let bytes = player.render(at: now - started, width: 518, height: 306) { canvas.draw(bgra: bytes, width: 518, height: 306, x: 65, y: 57) }
+            } else if let bytes = player.render(at: now - started, width: Canvas.width, height: Canvas.height) {
                 canvas.draw(bgra: bytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
             }
         }
@@ -375,7 +381,8 @@ final class GameFlow {
         case (_, .none): break
         case (.campaign, .back), (.arena, .back), (.credits, .back): sounds.playMusic(program: [2]); phase = .menu
         case (.campaign, .custom(let mission)):
-            roster = nil; instant = nil
+            roster = mission == "_C_140" ? Roster(squad: [], points: 0) : nil; instant = nil
+            campaign = mission == "_C_140" ? 2 : 1
             if mission == "_C_100" { startSequence("Seq_1", then: .briefing(mission: mission)) } else { startBriefing(mission) }
         case (.arena, .ok):
             var options = InstantAction(map: "")

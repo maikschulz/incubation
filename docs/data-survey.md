@@ -798,7 +798,7 @@ install, not from code:
 | Screen | Background | Layout | Texts |
 |---|---|---|---|
 | Title | `Graphics/Title.bmp` | none | none ("Press any key" is mine) |
-| Main menu | `Graphics/Title.bmp` | `DATA/GUI/Menu_a.lcl` `MainMenu` | `Txtmod_a` |
+| Main menu | `GUI/plate_4.bmp` (the red soldier) | `DATA/GUI/Menu_a.lcl` `MainMenu` | `Txtmod_a` |
 | Briefing | `GUI/plate_3.bmp` | `Menu_b.lcl` `Briefing`, pictures from `Briefing/<mission>` | `Txtmod_b`, the briefing file |
 | Mission control | `GUI/plate_1.bmp` | `Menu_b.lcl` `MainMenu` | `Txtmod_b` (10, 12, 13, 18-25, 83-90) |
 | Loading | `Graphics/MsgScr.bmp` | none | `Txtmod_h` 0 |
@@ -806,14 +806,14 @@ install, not from code:
 | Report | `GUI/plate_4.bmp` (lost: `plate_2`) | `Menu_c.lcl` `MainMenu` | `Txtmod_d` |
 | Battle | `GUI/plate_5.bmp` | slots measured from the plate | `mi.LIB`, `ui.LIB`, `uicons.LIB` |
 
-Button size is 27 + 20·width + 18 pixels (`buttons.LIB` left cap, middle tiles, right cap). Text uses the `GUI` font libraries by the
+Button size is 27 + 31·(width - 2) + 18 pixels (`buttons.LIB`: left cap, `width - 2` middle tiles, right cap, from the executable's draw routine 0x43a030). Text uses the `GUI` font libraries by the
 script's font id, sprite index = character code - 0x20.
 
 Build squad (`UpGrade`, `plate_6.bmp`, `UpgradeScreen.swift`) is in: the six slots of the middle column show the weapons (`uweapons.LIB`, sprite =
 weapon id, ids 0-16) or the equipment (`uequip.LIB`, sprite = the `SetEquipInfo` icon column), the right panel turns the selected item
 (`Libs/Items/item_w<id>.LIB` / `item_e<id>.LIB` are its rotation frames) with range, accuracy, damage and action points, and Buy Item / Undo
 move equipment points. *Assumed, because the campaign state is not in the data:* a new campaign starts with 150 points and the first
-mission's default squad, a soldier carries at most 4 pieces of equipment, skill and tech-level limits are not applied, "Decorate unit" is
+mission's default squad, a soldier carries at most 7 pieces of equipment (the most any human unit in the maps has), skill limits are not applied (the tech level is, in instant action), "Decorate unit" is
 left out, and points found in a won mission are added to the pool. Not done: `Recruit`, `ItemList`, `Map` and `SlideShow`
 windows, saving and loading, the network and instant-action entries. The battle screen's buttons are the executable's (see below), but their effects are only partly implemented. Which cut-scene belongs to which mission is
 not known (see "Cut-scenes"), so only the intro and the extro are played automatically.
@@ -834,3 +834,37 @@ The unit panel's action icons (`ui.LIB`, 0x472120): two rows of three at x = 407
 heal (4, 43, 1 AP), change weapon mode (6, 42, 0 AP: cycles the unit's `+0x3f` through the weapons it carries); row two is stimulants
 (8, 41), rest (10, 44, all AP), use (12, 45). Facing is not an action: units turn by moving and aiming. Implemented: all but the weapon change
 (units have one weapon here), save/load, briefing and the undo commands.
+
+### Menus and windows, second pass (checked against the executable)
+
+**Read in the executable.**
+* *Plates.* The start-up code (0x44bcc1-0x44c330) shows `BlueByte.bmp`, `title.bmp` (the game-intro window of `Menu_a`, with its "Start Game" text at 290, 420), `credits.bmp`
+  (the credits window), then loads `GUI/plate_4.bmp` and selects `Menu_a` window 7, the main menu: the diagonal buttons stand on the red soldier, `title.bmp` is only the
+  splash. `plate_1` backs window 12 (`ArenaMode`, the instant-action players) and the first window (0); `plate_2` the report; `plate_3` the briefing; `plate_6` `UpGrade`
+  (window 2); `plate_7` the cut-scene window (`Menu_b` 8). The report (`Menu_c`) was drawn on `plate_4` by mistake before.
+* *Buttons* (`aPrintGadget` 0x43a030): left cap (sprite 0), `width - 2` tiles (sprite 2), right cap (sprite 1), pressed 3/5/4; 27 + 31 tiles + 18 pixels. The script's
+  x and y are added to the window origin (`GUI_SetWindow`, 0, 0), so they are screen coordinates. Input fields and list rows are 32 pixels per unit of width (the layouts add up that way).
+  `GUI_SetIcon (id, n, x, y)` draws sprite `n` of `Libs/buttons.LIB` (30/32 up/down triangles, 44 the info icon, 48/50 small ones, 52 a red cross, 54 the `$` of the recruit window).
+  The "Library" argument of the other gadgets is a font handle (0x50b26c, `font_0..3`); the style numbers of fields (6) and rows (12, 18, 24) were not read.
+* *The campaign.* The "start campaign" function (0x450950) loads `_C_100`, sets two flags (0x509ee8 = 1, 0x509ee9 = campaign 1) and creates the unit pool
+  (`CreateUnitPoolForCampaign` 0x478710, argument 1). The same function has a second branch for `_C_140` (campaign 2, argument 2 = **no pool**), chosen by a flag the
+  start-up sets from a file test (0x509a40). The `Campaign` window of `Menu_a` (buttons 10 and 11) dispatches to the same two maps (0x44e6f9); its texts are commented out in
+  `Txtmod_a` here (300-304 are the credits' now), so the window is offered from the commented strings.
+* *The squad.* The pool has 30 slots of the 91-byte unit record; a new campaign fills three: Bratt (type 23, light weapon 1, leadership 2), West (medical 2) and Maxon
+  (heavy weapon 1), named by `Txtmod_h` 60-62. The type byte of West and Maxon is not set (0, `Human Soldier (1)`).
+* *Cut-scenes.* A flag (0x510d48) chooses the window: full screen in campaign 1, a framed window on `plate_7` (65, 57, 518 x 306) in campaign 2. The ids of the sequence
+  player include 16 (0x10): the end, `ship.bmp` with `extro.wav` (0x457430-0x457529), which is the slide show here. `%s_%d.bmp` is the screenshot writer, not a slide show.
+* *Strings.* `Txtmod_b` 35-43 (the map window's legend) and `Txtmod_a` 300-304 are commented out in this install. Everything else the windows use is live.
+
+**From the data, not the executable.** The map list of "Level Options" is the `_M_` (multiplayer, mostly empty maps) and `_O_` maps; names are `Mission.lcl` numbered by the
+map's number. A human unit carries up to seven items (600 units: 0 to 7), so seven is the squad's limit. The `[Infos]` part of a briefing file (`{:B0}`) is the "Infos about the map".
+
+**Assumed (not found in the executable).**
+* the starting equipment points (campaign: 150, instant action: 500), the defaults of skill points (0), technical level (9) and time limit (none); what mercenary mode,
+  solitaire mode, cooperative mode and skill points do (they are stored and shown only); the technical level is applied as the highest tech level of weapons and equipment;
+* the unit pool's contents beyond the three: the recruit window's five kinds are `Human Soldier (1)-(4)` and three named characters (22, 25, 26), the five candidates are made
+  from a fixed formula, and a recruit costs 40 + 25 per skill level (double for commanders); a hired soldier joins the squad if there is a grid position;
+* the layout of the load/save window (`loadsave.LIB` was not read), the save format (JSON in `~/Library/Application Support/Incubation/Saves`, not the original's
+  `Work/Saves/_n_.sav`), and that a save made during a battle returns to the start of that mission;
+* "Undo last turn" and "Undo mission" restore the state at the start of the turn and of the mission (the original's rule was not read);
+* which dialogue and sequence follows which mission (see "Cut-scenes"), the exact scroll speed of the credits, hot-seat and network players (only player 1 plays), play by mail.
