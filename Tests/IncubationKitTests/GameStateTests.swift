@@ -410,6 +410,28 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
         #expect(burning.suffix(3).allSatisfy { abs($0.position.x - 2 * Battlefield.cellSize) <= 400 && abs($0.position.z - Battlefield.cellSize) <= 400 })
     }
 
+    @Test func aBattleSavedInTheMiddleComesBackAsItWas() throws {
+        var game = try started([".....", ".....", "D...."])
+        let id = game.squad[0].id
+        try game.move(id, to: GridPoint(2, 0))
+        game.setCellPoints(GridPoint(1, 1), to: 71)
+        let before = game.snapshot
+        // Through the file the save is: JSON and back.
+        let data = try JSONEncoder().encode(SaveGame(title: "Battle", mission: "_T_001", roster: Roster(squad: [], points: 0), battle: before))
+        let loaded = try #require(try JSONDecoder().decode(SaveGame.self, from: data).battle)
+        #expect(loaded == before)
+        var fresh = try started([".....", ".....", "D...."])
+        let restored = fresh.restore(loaded)
+        #expect(restored)
+        #expect(fresh.units == game.units && fresh.turn == game.turn && fresh.phase == .playing && fresh.cellPoints == game.cellPoints && fresh.terrain == game.terrain)
+        #expect(fresh.units[id].position == GridPoint(2, 0) && fresh.units[id].actionPoints == game.units[id].actionPoints)
+        // Another mission's snapshot is refused and changes nothing.
+        var other = loaded
+        other.missionID = "_X_999"
+        let refused = !fresh.restore(other)
+        #expect(refused && fresh.units == game.units)
+    }
+
     @Test func facingFromAVectorAndNeighbours() {
         #expect(Facing.nearest(to: GridPoint(0, 3)) == .north)
         #expect(Facing.nearest(to: GridPoint(2, 2)) == .northEast)

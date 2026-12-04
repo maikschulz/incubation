@@ -4,7 +4,7 @@ import Foundation
 public typealias GridPoint = SIMD2<Int>
 
 /// One of the eight directions a unit can face. `north` is towards larger rows (up the screen).
-public enum Facing: Int, CaseIterable, Sendable {
+public enum Facing: Int, CaseIterable, Sendable, Codable {
     case north, northEast, east, southEast, south, southWest, west, northWest
 
     public var delta: GridPoint {
@@ -46,9 +46,9 @@ public enum Facing: Int, CaseIterable, Sendable {
 /// (no squeezing round a wall corner), turning on the spot is free, and a unit that ends its move may face
 /// any way.
 public struct GameState: Sendable {
-    public enum Outcome: Sendable, Equatable { case won, lost }
+    public enum Outcome: Sendable, Equatable, Codable { case won, lost }
 
-    public enum Phase: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable, Codable {
         /// The squad is being placed on the deployment cells.
         case deployment
         case playing
@@ -56,9 +56,9 @@ public struct GameState: Sendable {
         case finished(Outcome)
     }
 
-    public enum Side: Sendable, Equatable { case human, computer }
+    public enum Side: Sendable, Equatable, Codable { case human, computer }
 
-    public struct Combatant: Sendable, Equatable, Identifiable {
+    public struct Combatant: Sendable, Equatable, Identifiable, Codable {
         /// Position in `GameState.units`.
         public let id: Int
         public internal(set) var name: String
@@ -266,6 +266,37 @@ public struct GameState: Sendable {
 
     /// The equipment points the supply boxes have added to the player's pool (spent in the upgrade screens, which are not here).
     public internal(set) var equipmentPoints = 0
+
+
+    /// What changes while a mission is played, for a save taken during the battle: the units, the phase, the turn, the cells' terrain and action points and heights, the script's variables and flags. The map, the rules and the
+    /// script come from the mission's files again when the game is loaded.
+    public struct Snapshot: Sendable, Equatable, Codable {
+        var missionID: String
+        var terrain: [UInt8], cellPoints: [UInt8], objectHeights: [Int]
+        var units: [Combatant]
+        var phase: Phase
+        var side: Side
+        var turn: Int
+        var difficulty: Int
+        var runtime: ScriptRuntime
+        var equipmentPoints: Int
+    }
+
+    public var snapshot: Snapshot {
+        Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
+                 runtime: runtime, equipmentPoints: equipmentPoints)
+    }
+
+    /// Puts a saved battle back on a state made from the same mission's files; false (and nothing changed) if the snapshot is of another mission or map.
+    @discardableResult
+    public mutating func restore(_ snapshot: Snapshot) -> Bool {
+        guard snapshot.missionID == missionID, snapshot.terrain.count == terrain.count, snapshot.cellPoints.count == cellPoints.count, snapshot.objectHeights.count == objectHeights.count else { return false }
+        terrain = snapshot.terrain; cellPoints = snapshot.cellPoints; objectHeights = snapshot.objectHeights
+        units = snapshot.units; phase = snapshot.phase; side = snapshot.side; turn = snapshot.turn; difficulty = snapshot.difficulty
+        runtime = snapshot.runtime; equipmentPoints = snapshot.equipmentPoints
+        happenings = []; soundCues = []
+        return true
+    }
 
     public var squad: [Combatant] { units.filter(\.isHuman) }
 

@@ -327,6 +327,9 @@ final class GameFlow {
         dirty = true
     }
 
+    /// A battle read from a save, put back once the mission's files are loaded (`loadBattle`).
+    private var savedBattle: GameState.Snapshot?
+
     private func loadBattle(_ mission: String) {
         do {
             // The roster follows the campaign; a map with fewer grid positions takes the first soldiers, and a map that places its own soldiers takes none.
@@ -339,6 +342,8 @@ final class GameFlow {
                                           squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
                                           names: kept.map { Array($0.names.prefix(places)) }, skills: kept.map { Array($0.skills.prefix(places)) },
                                           skillPoints: kept.map { Array($0.skillPoints.prefix(places)) })
+            let resumed = savedBattle.map { screen.session.restore($0) } ?? false
+            savedBattle = nil
             screen.onSave = { [weak self, weak screen] in
                 guard let self, let screen else { return }
                 self.openLoadSave(.save, back: self.phase, mission: mission, screen: screen)
@@ -360,8 +365,7 @@ final class GameFlow {
                 self.dirty = true
             }
             battleFinished = false
-            phase = .prepare(mission: mission)
-            pendingBattle = screen
+            if resumed { phase = .battle(screen, mission: mission) } else { phase = .prepare(mission: mission); pendingBattle = screen }
             let program = (try? data.loadMissionScript(forMap: "Missions/\(mission).lev"))?.musicProgram ?? []
             sounds.playMusic(program: program.isEmpty ? [4] : program)
         } catch {
@@ -549,7 +553,7 @@ final class GameFlow {
             ensureRoster(mission)
             if let roster {
                 let names = data.loadMissionNames()
-                current = SaveGame(title: "\(names.name(of: mission)) (\(mission.dropFirst()))", mission: mission, roster: roster, instant: instant)
+                current = SaveGame(title: "\(names.name(of: mission)) (\(mission.dropFirst()))", mission: mission, roster: roster, instant: instant, battle: screen?.session.state.snapshot)
             }
         }
         let window = LoadSaveScreen(assets: assets, mode: mode, store: saves, current: current)
@@ -604,7 +608,9 @@ final class GameFlow {
             roster = game.roster; instant = game.instant
             campaign = game.roster.campaign == 2 ? 2 : 1
             sounds.stopAll()
-            if game.mission.isEmpty { openMainMap() } else { startBriefing(game.mission) }
+            if game.mission.isEmpty { openMainMap() }
+            else if let battle = game.battle { savedBattle = battle; phase = .loading(mission: game.mission, step: 0) }   // back into the battle that was saved
+            else { startBriefing(game.mission) }
         case (_, .back), (_, .ok): phase = back
         default: break
         }

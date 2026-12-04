@@ -4,7 +4,7 @@ import Foundation
 /// name such as `_A_p0` or `_E_com` is only a comment, so `_E_com` and `_E_computer` are the same variable),
 /// 15 environment variables the engine sets for each event, and the game-control flags that decide the
 /// mission's outcome.
-struct ScriptRuntime: Sendable, Equatable {
+struct ScriptRuntime: Sendable, Equatable, Codable {
     var variables = [Int](repeating: 0, count: 26)
     var environment = [Int](repeating: 0, count: 26)
     /// `SetGameControl(index, value)`: index 0 means "player 0 has won", 4 "the computer has won"; other

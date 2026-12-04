@@ -178,6 +178,16 @@ final class PlaySession {
     var figureMesh: GPUMesh? { figures }
     var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (figures.map { [$0] } ?? []) }
 
+    /// Puts a saved battle back (`GameState.Snapshot`) and redraws: the figures stand where the state has them.
+    @discardableResult
+    func restore(_ snapshot: GameState.Snapshot) -> Bool {
+        guard state.restore(snapshot) else { return false }
+        stage?.skip()
+        selected = state.squad.first(where: \.isAlive)?.id
+        refresh()
+        return true
+    }
+
     /// Headless pictures: sets a cell's action points and redraws (the planted entry point's fire, for one).
     func setCellPoints(_ cell: GridPoint, to points: Int) {
         state.setCellPoints(cell, to: points)

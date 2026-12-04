@@ -260,6 +260,39 @@ struct OriginalScriptRunTests {
         #expect(unknown.isEmpty, "unknown commands: \(unknown.sorted())")
     }
 
+    /// A battle saved between the entry points comes back with the script's own state: after the file and a fresh state, the third pack still wins the mission.
+    @Test func aSavedBattleKeepsTheMissionScriptsProgress() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        func fresh() throws -> GameState {
+            var game = GameState(map: try data.loadLevelMap("Missions/_C_110.lev"), rules: try data.loadRules(), script: try data.loadMissionScript(forMap: "Missions/_C_110.lev"))
+            for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+            try game.startMission()
+            return game
+        }
+        var game = try fresh()
+        let tubes = [GridPoint(8, 7), GridPoint(8, 16), GridPoint(1, 23)]
+        let soldier = game.squad[0].id
+        game.units[soldier].equipment.append(Loadout.Item.explosionPack)
+        func plant(_ tube: GridPoint, in game: inout GameState) throws {
+            game.units[soldier].position = tube &+ GridPoint(0, -1)
+            game.units[soldier].facing = .north
+            game.units[soldier].actionPoints = 9
+            try game.use(soldier)
+        }
+        try plant(tubes[0], in: &game)
+        try plant(tubes[1], in: &game)
+        let file = try JSONEncoder().encode(game.snapshot)
+        var loaded = try fresh()
+        let restored = loaded.restore(try JSONDecoder().decode(GameState.Snapshot.self, from: file))
+        #expect(restored && loaded.units == game.units && loaded.scriptVariables == game.scriptVariables)
+        try plant(tubes[2], in: &loaded)
+        loaded.units[soldier].position = GridPoint(17, 24)
+        var rng = Seeded(state: 1)
+        try loaded.endTurn(using: &rng)
+        #expect(loaded.phase == .finished(.won))
+        #expect(file.count < 200_000, "a battle's save stays small")
+    }
+
     /// `_C_110`: "destroy the entry points" and reach the flak. The scripts read 71 at the three tubes with `GetActPt`; an explosion pack makes a cell of 70 into 71 (`ExecuteUse` case 70).
     @Test func explosionPacksOnTheThreeEntryPointsWinMission110() throws {
         let data = try GameData(root: GameData.defaultRoot)

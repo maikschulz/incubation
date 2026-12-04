@@ -3,7 +3,7 @@ import Foundation
 /// A saved game: where the campaign (or the instant-action game) stands at the start of a mission, and the squad.
 ///
 /// The executable writes its in-memory state to `Work/Saves/_<n>_.sav` (and `PBM\`, `Scenario\`; the format is that memory dump and was not read). These files are
-/// this program's own, JSON in a folder of the user's, and a save taken during a battle returns to the start of that mission: the battle's state is not stored.
+/// this program's own, JSON in a folder of the user's, and a save taken during a battle keeps the battle (`GameState.Snapshot`: units, turn, cells, script variables), and one made at the main map or before a mission has begun the mission from its briefing.
 public struct SaveGame: Sendable, Equatable, Codable {
     public var title: String
     public var savedAt: Date
@@ -11,13 +11,16 @@ public struct SaveGame: Sendable, Equatable, Codable {
     public var mission: String
     public var roster: Roster
     public var instant: InstantAction?
+    /// The battle in progress, when the game was saved in one (nil for a save at the main map or before the mission begins).
+    public var battle: GameState.Snapshot?
 
-    public init(title: String, savedAt: Date = Date(), mission: String, roster: Roster, instant: InstantAction? = nil) {
+    public init(title: String, savedAt: Date = Date(), mission: String, roster: Roster, instant: InstantAction? = nil, battle: GameState.Snapshot? = nil) {
         self.title = title
         self.savedAt = savedAt
         self.mission = mission
         self.roster = roster
         self.instant = instant
+        self.battle = battle
     }
 }
 

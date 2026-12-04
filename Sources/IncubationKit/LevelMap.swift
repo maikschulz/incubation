@@ -75,7 +75,7 @@ public struct LevelMap: Sendable, Equatable {
     }
 
     /// Who controls a unit (`Info.lcl`: "Player").
-    public enum Owner: Sendable, Equatable {
+    public enum Owner: Sendable, Equatable, Codable {
         /// Human player 1...4 (stored as 0...3).
         case human(player: Int)
         /// Destroyable scenery such as barrels and cases (252).

@@ -863,7 +863,7 @@ map's number. A human unit carries up to seven items (600 units: 0 to 7), so sev
 * the unit pool's contents beyond the three: the recruit window's five kinds are `Human Soldier (1)-(4)` and three named characters (22, 25, 26), the five candidates are made
   from a fixed formula, and a recruit costs 40 + 25 per skill level (double for commanders); a hired soldier joins the squad if there is a grid position;
 * the layout of the load/save window (`loadsave.LIB` was not read), the save format (JSON in `~/Library/Application Support/Incubation/Saves`, not the original's
-  `Work/Saves/_n_.sav`), and that a save made during a battle returns to the start of that mission;
+  `Work/Saves/_n_.sav`), and that a save made during a battle keeps the battle (`GameState.Snapshot`: units, turn, cells, script variables; whether the original did is not known) and loading it goes straight back in, without the briefing and the deployment screen (the wiring in the app is not covered by a test: the saves are the user's own folder);
 * "Undo last turn" and "Undo mission" restore the state at the start of the turn and of the mission (the original's rule was not read);
 * which dialogue and sequence follows which mission (see "Cut-scenes"), the exact scroll speed of the credits, hot-seat and network players (only player 1 plays), play by mail.
 
