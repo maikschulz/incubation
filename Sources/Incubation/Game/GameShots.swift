@@ -9,7 +9,7 @@ enum GameShots {
         switch name.split(separator: ":").first.map(String.init) ?? name {
         case "protoinfo":
             let library = try data.loadObjectLibrary(worldSet: "A00")
-            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI"] {
+            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_LASERG.3DI", "A_BLASER.3DI", "A_PLSMA1.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI"] {
                 if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax); if name == "A_CROSS.3DI" { print(p.vertices) } } else { print(name, "missing") }
             }
         case "fxtex":

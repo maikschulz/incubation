@@ -91,7 +91,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         var generator = SystemRandomNumberGenerator()
         var tries = 0
         while game.units[target].hitPoints > 0, tries < 60 {
-            game.units[shooter].actionPoints = game.units[shooter].maxActionPoints
+            game.units[shooter].actionPoints = game.units[shooter].maxActionPoints; game.units[shooter].heat = 0
             _ = try? game.attack(shooter, target: target, using: &generator)
             tries += 1
         }

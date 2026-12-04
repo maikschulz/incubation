@@ -98,7 +98,7 @@ public struct BlobSystem {
     /// `Blob_CreateTracerBullet` (`0x4247c0`; every number below was read except where marked): `count` bullets, the i-th `i * spacing` ticks late (the rifles' call has spacing 1), each a model `A_LINE5.3DI`
     /// (a rod 1600 long, type 15) that leaves at **2240 world units a tick**: the direction comes from `0x46d400`, which divides the horizontal parts by the larger of them (so the longer axis is 1 and the
     /// other the ratio) and gives the height part as the height difference over the horizontal distance; each velocity part is `2240 * direction + rand`, the sideways ones from -160 to 320 and the vertical one from
-    /// -80 to 160 (three `rand` calls). Its life is the larger horizontal difference / 2240 less one, at least one tick. Each tick the rod moves and leaves a ring flash behind it (`0x423720`, the type-15 tick at
+    /// -80 to 160 (three `rand` calls). Its life is the larger horizontal difference / 2240 less one, at least one tick. On its last tick the rod makes a ring flash where it ends (`0x423720`, the type-15 tick at
     /// `0x420734`: row 1 of `anim`, size 5...15 x 160, 8 ticks). At the muzzle each bullet makes an orange puff (row 0, size 10, 8 ticks) a fifth of a velocity ahead, and a spent case `A_CASE.3DI` (type 11, life 20: moves by
     /// its velocity, falls 100 a tick, turns 10 units a tick) a third of a velocity behind, thrown sideways at 128 and up at 320 plus 0...160. Returns the ticks the first bullet takes to arrive.
     /// *Not read:* the muzzle and aim heights (`0x42c660` places the muzzle from the model's attachment point), and which side the cases fly to.
@@ -178,7 +178,8 @@ public struct BlobSystem {
                 blob.spin += turn
             case 15:
                 blob.position += blob.velocity
-                spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 1, size: random(5, 15) * 160, life: 8))
+                // On its last tick (the life byte, +0x45, has run down to 0) it makes the ring flash of its arrival (`0x42075d`).
+                if blob.life == 0 { spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 1, size: random(5, 15) * 160, life: 8)) }
             case 11:
                 blob.spin += 10 * 2 * .pi / 4096
                 blob.position += blob.velocity
