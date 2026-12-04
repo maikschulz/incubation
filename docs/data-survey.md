@@ -1007,6 +1007,28 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   (53 and 11) have no surface under them with that offset, so their heights are fitted guesses. **The sky** is an octagon of eight tall faces; lit by their normals they differed in brightness (a seam where two meet) and the repeating
   texture sampler bled an edge line, so the sky is drawn unlit and with clamped textures.
 
+### Which weapon makes which effect (the executable; decoded, not yet drawn)
+
+The shot animation is one large function (`0x40c3a0`...`0x40e0aa`) with two switches on the weapon's id (`SetWeaponInfo` first column):
+
+* **The shot** (jump table `0x40e524`, byte map `0x40e5a4`, ids 2-47): *tracer bullets* (`Blob_CreateTracerBullet`, `0x4247c0`) for the Standard Assault Rifle (2), Sniper Rifle (3), Heavy Machine Gun (5), Rapid Fire (6) with size 10, for the
+  Combot Weapon (12) as two shots, for the Rapid Fire in a burst (41) in a random count, and for every id without an entry (0 and 1, the combat guns, with size 5); `Blob_CreateDoubleFire` (`0x424d20`) for the Double Fire (4);
+  `Blob_CreateFlameStream` (`0x427c80`, 4 or 10) for the Flame Throwers (7, 40); `Blob_CreateGrenade` (`0x425ca0`, `0x426070`) for the Mine Throwers (8, 42) and the Multi-target Destroyers (11, 44, several in a random count);
+  `Blob_CreateSpidyMines` (`0x426b70`) for the Enhanced Mine Throwers (13, 46); `Blob_CreateLaser` (`0x426f90`, `0x427410`, `0x428200`, `0x428570`) for the lasers (10, 45, 47, 14); `Blob_CreateNeedles` (`0x424250`) for the
+  Light Plasma Gun (16); `Blob_CreateSporeCannon` (`0x4268b0`) for the Spore Cannon (25), `Blob_CreateSpores` (`0x420a50`) for Spores (22), `Blob_CreateFlash` (`0x425810`, `0x427810`) for the Spike Gun (26) and the Plasma Gun
+  (43); the Sting Thrower (23) and the Shock Weapon (29) use tracer variants (`0x425400`, `0x423d80`); the Plasma Gun (9) a random count of `0x4264a0`. Explosives (17) make a fire explosion, sparks, a second explosion and a shock wave
+  at once. No effect: claws and bayonets (15, 20, 21, 27, 30-32), the mines (36, 37).
+* **The impact** (jump table `0x40e5d4`, byte map `0x40e614`, ids 7-46): Flame Thrower (7, 40): fire marks on the cell and its eight neighbours (`0x42f840`); Mine Thrower (8) and Mine (37): `Blob_CreateFireExplosion`
+  (`0x429a80`), `SparkingPlug` (`0x42acf0`) and `Explosion2` (`0x4295d0`); ParaBomb (36): `ShockWave` (`0x422b80`) and a fire explosion; Plasma Gun (9): a random count of `PlasmaExplosion2` (`0x42af10`); Plasma Gun
+  (43): `PlasmaBallImpact` (`0x4294e0`); Enhanced Laser Gun (14): `LaserHit2` (`0x42a9d0`) at the unit; Multi-target Destroyer (44): `FireWheel` (`0x4228f0`); the spore and sting weapons (23, 25, 26):
+  `SporeExplosion` (`0x429f40`); (42, 46): `LandingDust` (`0x4227c0`). Every other weapon leaves nothing on the cell (the unit's own hit effect, blood, still comes from `0x40dc50`).
+* **The unit's death by kind** (`0x40dc50`, the kind of damage in `[esp + 0x1c]`, the unit type's size byte +0x74 (1 = large) and species byte +0x72 (3 = machine)): kind 2 (fire) gives `FireDeath` (`0x42b1d0`) only;
+  kinds 0 and 3 give for a large unit BloodFlood mode 2 and FlyingDebris (a machine a fire explosion of size 2 instead), for a small one `UnitSplatter` (a machine a fire explosion); kind 1 (projectile) gives for a large unit
+  BloodFlood mode 2 and a fire explosion of size 2 (a machine only the explosion), for a small unit the small kill (a machine the explosion); a hit gives BloodFlood mode 1 (mode 0 for the others) and FlyingDebris.
+* **FireExplosion** (`0x429a80`, cell x, cell y, size): for 9 steps (counter 0, 2 ... 16) it makes 3 sprite blobs of `anim` each (type 50, life 8, row 0 (orange) for the first five steps and row 2 (dark red) after),
+  at the cell's centre plus a random -1600...3200 sideways in both directions, 960 higher with every step plus a random 0...1600, and a random 5...15 plus the counter as their last argument (a delay or a size: *which was not settled*).
+  The other creators are not read. The game draws none of these yet.
+
 ### The opening screens (the executable)
 
 * The first screen is the Glide driver's **3dfx splash** (the game's `ENG3DFX.DLL` imports `grSplash`; Glide loads `3DfxSpl.dll`, `3DfxSpl2.dll` or `3DfxSpl3.dll` for the card). Their resources: `ANIM` (978,550 bytes: "3Dfx Splash
