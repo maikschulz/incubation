@@ -811,6 +811,22 @@ script's font id, sprite index = character code - 0x20.
 
 Not done: the `UpGrade` window (`plate_6.bmp`: unit, weapon and equipment choice with equipment points; the campaign roster and the
 points a mission earns are not in the data, so "Build squad" says it is unavailable), `Recruit`, `ItemList`, `Map` and `SlideShow`
-windows, saving and loading, the network and instant-action entries. The battle screen's button assignment is mine (the interface code
-behind `InitUnitInterface` 0x4710e0 and `InitMapInterface` 0x450a80 has not been read). Which cut-scene belongs to which mission is
+windows, saving and loading, the network and instant-action entries. The battle screen's buttons are the executable's (see below), but their effects are only partly implemented. Which cut-scene belongs to which mission is
 not known (see "Cut-scenes"), so only the intro and the extro are played automatically.
+
+### The battle screen's buttons, from the executable
+
+The side columns (`InitMapInterface` 0x450a80): slots 33 pixels apart from y = 66, left column x = 11..49, right column x = 594..632, nine
+rows. Slot to command 0x451490, command to `mi.LIB` sprite (normal; the next is lit) 0x451a70, tooltips `Txtmod_h` 24-39 (0x451570's
+neighbour). Left column, top to bottom: remind position (sprite 6), recall position (8), save game (2), load game (4), briefing (14),
+undo last turn (33), undo mission (35), -, give up (16). Right column: overview map (20), free view (24), user view (26), unit view (28),
+jump to the next unit (10), jump to a visible enemy (22), magnifying glass (18), -, next player (12). Hot keys: 1 overview, 2 unit view, 3 free
+view, 4 user view, B briefing, G magnifier, T visible enemy. There are no camera tilt / rotate / zoom buttons; the cursor tooltips 20-23
+("set viewing direction / camera position / camera height / centre camera on unit") name the mouse's camera modes, whose gestures are
+not read (the game uses wheel = zoom and right-drag = turn). Some commands are only enabled in some states (the 0x43b2xx flags: campaign vs. mission,
+network, turn).
+
+The unit panel's action icons (`ui.LIB`, 0x472120): two rows of three at x = 407; row one is defense mode (sprite 2, tooltip 40, 2 AP),
+heal (4, 43, 1 AP), change weapon mode (6, 42, 0 AP: cycles the unit's `+0x3f` through the weapons it carries); row two is stimulants
+(8, 41), rest (10, 44, all AP), use (12, 45). Facing is not an action: units turn by moving and aiming. Implemented: all but the weapon change
+(units have one weapon here), save/load, briefing and the undo commands.

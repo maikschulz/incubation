@@ -1,5 +1,6 @@
 import Foundation
 import IncubationKit
+import QuartzCore
 import simd
 
 /// The battle screen: the frame of `Graphics/GUI/plate_5.bmp` (side columns of buttons, the unit panel, the action buttons and the radar
@@ -14,7 +15,21 @@ final class BattleScreen {
         let library: String
         let sprite: Int            // the normal picture; the next one is the lit one
         let action: @MainActor (BattleScreen) -> Void
+        /// Whether the button shows its lit picture while held (a mode that is on).
+        var isOn: (@MainActor (BattleScreen) -> Bool)? = nil
     }
+
+    /// How the camera follows the action (the three view buttons): on the selected unit, where the player put it, or free.
+    enum ViewMode { case unit, user, free }
+    var viewMode = ViewMode.unit
+    /// Called when the player gives up the mission.
+    var onGiveUp: (() -> Void)?
+    private var remembered: OrbitCamera?
+    private var beforeOverview: OrbitCamera?
+    private var beforeMagnifier: Float?
+    private(set) var notice = ""
+    private var noticeUntil = 0.0
+    private var enemyCursor = 0
 
     let session: PlaySession
     let assets: GameAssets
@@ -39,6 +54,7 @@ final class BattleScreen {
 
     /// Centres the view on the selected unit (or the first deployment cell).
     func focusOnSelection() {
+        guard viewMode == .unit else { return }
         let cell = session.selected.flatMap { session.state.units[$0].position } ?? session.state.deploymentCells.first
         guard let cell else { return }
         camera.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
@@ -46,36 +62,80 @@ final class BattleScreen {
 
     // MARK: Buttons
 
-    /// The slots of `plate_5.bmp`: nine in each side column, six at the bottom right. The pictures are from `Libs/mi.LIB` (the side
-    /// buttons, a normal and a lit one each) and `Libs/ui.LIB` (the actions). *Which button does what is chosen here:* the original's
-    /// assignment is in its interface code, which has not been read.
+    /// The side buttons are the executable's own (`InitMapInterface` 0x450a80; slot to command 0x451490, command to picture 0x451a70, to
+    /// tooltip `Txtmod_h` 24-39 at 0x451570): slots are 33 pixels apart from y = 66, the left column at x = 11 and the right one at
+    /// x = 594; the pictures are `Libs/mi.LIB` sprites, the next one is the lit picture. The action buttons are `ui.LIB`, two rows of three
+    /// at x = 407 (`0x472120`: defense, heal, change weapon / stimulants, rest, use; tooltips 40-45).
     private static func makeButtons() -> [Button] {
         var list: [Button] = []
-        func side(_ column: Int, _ row: Int, _ name: String, _ sprite: Int, _ action: @escaping @MainActor (BattleScreen) -> Void) {
-            list.append(Button(name: name, rect: (column == 0 ? 14 : 598, 63 + 32 * row, 32, 30), library: "mi", sprite: sprite, action: action))
+        func side(_ column: Int, _ row: Int, _ name: String, _ sprite: Int, _ action: @escaping @MainActor (BattleScreen) -> Void,
+                  on: (@MainActor (BattleScreen) -> Bool)? = nil) {
+            list.append(Button(name: name, rect: (column == 0 ? 11 : 594, 66 + 33 * row, 39, 33), library: "mi", sprite: sprite, action: action, isOn: on))
         }
-        side(0, 0, "tilt up", 4) { $0.camera.pitch = min($0.camera.pitch + 0.12, 1.45) }
-        side(0, 1, "tilt down", 2) { $0.camera.pitch = max($0.camera.pitch - 0.12, 0.25) }
-        side(0, 2, "rotate left", 33) { $0.camera.yaw -= 0.2 }
-        side(0, 3, "rotate right", 35) { $0.camera.yaw += 0.2 }
-        side(0, 4, "zoom in", 18) { $0.camera.zoom(by: 0.85) }
-        side(0, 5, "zoom out", 6) { $0.camera.zoom(by: 1.18) }
-        side(0, 8, "leave", 16) { _ in }
-        side(1, 0, "grid", 20) { $0.showGrid.toggle() }
-        side(1, 1, "next unit", 10) { $0.session.nextUnit() }
-        side(1, 2, "unit list", 14) { $0.session.nextUnit() }
-        side(1, 8, "end turn", 12) { $0.session.confirm() }
+        func unavailable(_ text: Int) -> @MainActor (BattleScreen) -> Void { { $0.tell("\($0.assets.textModule("h")[text] ?? "") - not available") } }
+        side(0, 0, "remind position", 6) { $0.remembered = $0.camera; $0.tell($0.assets.textModule("h")[26] ?? "") }
+        side(0, 1, "recall position", 8) { screen in
+            if let saved = screen.remembered { screen.camera = saved; screen.viewMode = .user } else { screen.tell(screen.assets.textModule("h")[27] ?? "") }
+        }
+        side(0, 2, "save game", 2, unavailable(24))
+        side(0, 3, "load game", 4, unavailable(25))
+        side(0, 4, "briefing", 14, unavailable(31))
+        side(0, 5, "undo turn", 33, unavailable(39))
+        side(0, 6, "undo mission", 35, unavailable(46))
+        side(0, 8, "give up", 16) { $0.onGiveUp?() }
+        side(1, 0, "overview map", 20, { $0.toggleOverview() }, on: { $0.beforeOverview != nil })
+        side(1, 1, "free view", 24, { $0.viewMode = .free }, on: { $0.viewMode == .free })
+        side(1, 2, "user view", 26, { $0.viewMode = .user }, on: { $0.viewMode == .user })
+        side(1, 3, "unit view", 28, { $0.viewMode = .unit }, on: { $0.viewMode == .unit })
+        side(1, 4, "next unit", 10) { $0.session.nextUnit(); $0.viewMode = .unit }
+        side(1, 5, "visible enemy", 22) { $0.jumpToVisibleEnemy() }
+        side(1, 6, "magnifier", 18, { $0.toggleMagnifier() }, on: { $0.beforeMagnifier != nil })
+        side(1, 8, "next player", 12) { $0.session.confirm() }
         func action(_ i: Int, _ name: String, _ sprite: Int, _ run: @escaping @MainActor (BattleScreen) -> Void) {
-            list.append(Button(name: name, rect: (408 + 31 * (i % 3), i < 3 ? 384 : 424, 28, 34), library: "ui", sprite: sprite, action: run))
+            list.append(Button(name: name, rect: (407 + 31 * (i % 3), i < 3 ? 384 : 424, 31, 38), library: "ui", sprite: sprite, action: run))
         }
         action(0, "defend", 2) { $0.session.defend() }
         action(1, "heal", 4) { $0.session.heal() }
-        action(2, "turn left", 6) { $0.session.rotate(by: -1) }
+        action(2, "weapon mode", 6) { $0.tell(($0.assets.textModule("h")[42] ?? "") + " - only one weapon in this version") }
         action(3, "stimulant", 8) { $0.session.stimulant() }
         action(4, "rest", 10) { $0.session.rest() }
         action(5, "use", 12) { $0.session.use() }
         return list
     }
+
+    func tell(_ text: String) {
+        notice = text
+        noticeUntil = CACurrentMediaTime() + 3
+    }
+
+    private func toggleOverview() {
+        if let saved = beforeOverview { camera = saved; beforeOverview = nil; return }
+        beforeOverview = camera
+        camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
+        camera.yaw = 0.35
+        camera.pitch = 1.1
+        viewMode = .free
+    }
+
+    private func toggleMagnifier() {
+        if let saved = beforeMagnifier { camera.distance = saved; beforeMagnifier = nil } else { beforeMagnifier = camera.distance; camera.distance *= 0.4 }
+    }
+
+    /// Centres the camera on the next alien the squad can see (or has detected), one after the other.
+    private func jumpToVisibleEnemy() {
+        let state = session.state
+        let hidden = state.unseenUnits.subtracting(state.markedUnits)
+        let seen = state.units.filter { $0.isAlive && $0.owner == .computer && $0.position != nil && !hidden.contains($0.id) }
+        guard !seen.isEmpty, let cell = seen[enemyCursor % seen.count].position else { tell(assets.textModule("h")[37] ?? ""); return }
+        enemyCursor += 1
+        camera.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
+        viewMode = .user
+    }
+
+    /// The mouse wheel zooms, a drag turns and tilts the view (the executable's cursor tooltips, `Txtmod_h` 20-23, name viewing direction,
+    /// camera position, height and centring; the exact gestures are not read, these are the usual ones).
+    func scroll(_ amount: Float) { camera.zoom(by: amount > 0 ? 0.9 : 1.1); viewMode = viewMode == .unit ? .user : viewMode }
+    func drag(dx: Float, dy: Float) { camera.orbit(dx: dx, dy: dy); viewMode = viewMode == .unit ? .user : viewMode }
 
     // MARK: Input
 
@@ -107,9 +167,18 @@ final class BattleScreen {
         case "\r": session.confirm()
         case "a": camera.yaw -= 0.2
         case "s": camera.yaw += 0.2
+        case "w": camera.pitch = min(camera.pitch + 0.1, 1.45)
+        case "x": camera.pitch = max(camera.pitch - 0.1, 0.25)
         case "+", "=": camera.zoom(by: 0.85)
         case "-": camera.zoom(by: 1.18)
-        case "g": showGrid.toggle()
+        case "v": showGrid.toggle()
+        // The executable's own hot keys (0x451240): 1 overview map, 2 unit view, 3 free view, 4 user view, G magnifier, T next visible enemy.
+        case "1": toggleOverview()
+        case "2": viewMode = .unit
+        case "3": viewMode = .free
+        case "4": viewMode = .user
+        case "g": toggleMagnifier()
+        case "t": jumpToVisibleEnemy()
         default: break
         }
         focusOnSelection()
@@ -153,14 +222,15 @@ final class BattleScreen {
     private func drawButtons(on canvas: Canvas) {
         for button in buttons {
             guard let (library, palette) = assets.library(button.library), button.sprite + 1 < library.sprites.count else { continue }
-            let sprite = library.sprites[button.sprite + (lit == button.name || (button.name == "grid" && showGrid) ? 1 : 0)]
+            let sprite = library.sprites[button.sprite + (lit == button.name || button.isOn?(self) == true || (button.name == "grid" && showGrid) ? 1 : 0)]
             canvas.draw(sprite, palette: palette, x: button.rect.x + (button.rect.width - sprite.width) / 2, y: button.rect.y + (button.rect.height - sprite.height) / 2)
         }
     }
 
     private func drawTitleBar(on canvas: Canvas) {
         guard let font = assets.font(0) else { return }
-        canvas.draw(text: session.message.isEmpty ? session.headline.split(separator: "·").first.map(String.init) ?? "" : session.message,
+        let note = CACurrentMediaTime() < noticeUntil ? notice : ""
+        canvas.draw(text: !note.isEmpty ? note : session.message.isEmpty ? session.headline.split(separator: "·").first.map(String.init) ?? "" : session.message,
                     font: font, x: 80, y: 8, style: .normal)
         canvas.draw(text: "\(session.state.turn)", font: font, x: 612, y: 8, align: .right, style: .bright)
     }

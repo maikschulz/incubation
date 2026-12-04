@@ -6,6 +6,8 @@ import IncubationKit
 final class GameView: NSView {
     var onClick: (@MainActor (Int, Int) -> Void)?
     var onKey: (@MainActor (NSEvent) -> Void)?
+    var onScroll: (@MainActor (Float) -> Void)?
+    var onDrag: (@MainActor (Float, Float) -> Void)?
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
 
@@ -31,6 +33,10 @@ final class GameView: NSView {
     @MainActor override func mouseDown(with event: NSEvent) {
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onClick?(x, y) }
     }
+
+    @MainActor override func scrollWheel(with event: NSEvent) { onScroll?(Float(event.scrollingDeltaY)) }
+    @MainActor override func rightMouseDragged(with event: NSEvent) { onDrag?(Float(event.deltaX), Float(-event.deltaY)) }
+    @MainActor override func otherMouseDragged(with event: NSEvent) { onDrag?(Float(event.deltaX), Float(-event.deltaY)) }
 
     @MainActor override func keyDown(with event: NSEvent) { onKey?(event) }
 }
@@ -180,6 +186,13 @@ final class GameFlow {
         do {
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer)
             screen.session.onSound = { [weak self] name in self?.sounds.play(name) }
+            screen.onGiveUp = { [weak self] in
+                guard let self else { return }
+                self.battleFinished = true
+                self.sounds.stopMusic()
+                self.phase = .end(won: false, mission: mission, next: nil)
+                self.dirty = true
+            }
             battleFinished = false
             phase = .prepare(mission: mission)
             pendingBattle = screen
@@ -259,6 +272,9 @@ final class GameFlow {
         sounds.playBriefing(mission: mission)
     }
 
+    func scroll(_ amount: Float) { if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true } }
+    func drag(dx: Float, dy: Float) { if case .battle(let screen, _) = phase { screen.drag(dx: dx, dy: dy); dirty = true } }
+
     func key(_ characters: String, code: UInt16 = 0) {
         dirty = true
         switch phase {
@@ -290,6 +306,8 @@ final class GameController: NSObject {
         window.contentAspectRatio = NSSize(width: 4, height: 3)
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
+        view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }
+        view.onDrag = { [weak self] dx, dy in self?.flow.drag(dx: dx, dy: dy) }
         view.onKey = { [weak self] event in self?.flow.key(event.charactersIgnoringModifiers ?? "", code: event.keyCode) }
         flow.onFrame = { [weak self] image in self?.view.show(image) }
         flow.onQuit = { NSApp.terminate(nil) }
