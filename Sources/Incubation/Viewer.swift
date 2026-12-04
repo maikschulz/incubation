@@ -47,7 +47,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let view: ViewerView
     let window: NSWindow
 
-    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes, battlefields, play }
+    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes, battlefields, play, characters }
 
     private let bitmapPaths: [String]
     private let libraryPaths: [String]
@@ -56,10 +56,25 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let sceneRenderer: SceneRenderer
     private var sceneMesh: GPUMesh?
     private var session: PlaySession?
+    /// The character being shown: its model, the animations of its family (the first entry is the bind pose),
+    /// and what is needed to rebuild its mesh every frame.
+    private struct CharacterShow {
+        let model: CharacterModel
+        let objects: ObjectLibrary
+        let names: [String]
+        var animations: [CharacterAnimation?]
+        var index: Int
+        var textures: MTLTexture?
+        let started: CFTimeInterval
+    }
+    private var character: CharacterShow?
+    private let characterNames: [String]
+    private let characterCatalogue: CharacterCatalogue
+    private static let animationRate: Double = 20
     private var camera = OrbitCamera()
     private var depthTexture: MTLTexture?
     private var section = Section.bitmaps
-    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0, .battlefields: 0, .play: 0]
+    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0, .battlefields: 0, .play: 0, .characters: 0]
     private let soundPaths: [String]
     private let musicPaths: [String]
     private var detail: String?
@@ -85,6 +100,8 @@ final class ViewerController: NSObject, MTKViewDelegate {
         mapPaths = try data.missionPaths()
         scenePaths = Self.distinctScenes(try data.scenePaths(), in: data)
         sceneRenderer = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+        characterNames = try data.characterModelNames()
+        characterCatalogue = try data.loadCharacterCatalogue()
         soundPaths = try data.files(under: ".", extensions: ["wav"])
         musicPaths = try data.files(under: "music", extensions: ["ogg"])
         guard !bitmapPaths.isEmpty, !libraryPaths.isEmpty, !mapPaths.isEmpty, !scenePaths.isEmpty else {
@@ -137,9 +154,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
         switch event.keyCode {
         case 123: step(by: -1)   // left arrow
         case 124: step(by: 1)    // right arrow
+        case 126 where section == .characters: stepAnimation(by: -1)   // up arrow
+        case 125 where section == .characters: stepAnimation(by: 1)    // down arrow
         case 48:                 // tab
             let all = Section.allCases
             section = all[(all.firstIndex(of: section)! + 1) % all.count]
+            updateRunLoop()
             showImage()
         case 36 where section == .play:   // return
             session?.confirm()
@@ -162,7 +182,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         }
     }
 
-    private var is3D: Bool { section == .scenes || section == .battlefields || section == .play }
+    private var is3D: Bool { section == .scenes || section == .battlefields || section == .play || section == .characters }
 
     private var paths: [String] {
         switch section {
@@ -171,6 +191,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         case .maps: mapPaths
         case .scenes: scenePaths
         case .battlefields, .play: mapPaths
+        case .characters: characterNames
         }
     }
     private var position: Int {
@@ -187,6 +208,11 @@ final class ViewerController: NSObject, MTKViewDelegate {
         let path = paths[position]
         do {
             session = nil
+            character = nil
+            if section == .characters {
+                try showCharacter(named: path)
+                return
+            }
             if section == .play {
                 let play = try PlaySession(mapPath: path, data: data, renderer: sceneRenderer)
                 session = play
@@ -236,6 +262,62 @@ final class ViewerController: NSObject, MTKViewDelegate {
         view.setNeedsDisplay(view.bounds)
     }
 
+    // MARK: Characters
+
+    private func showCharacter(named name: String) throws {
+        let model = try data.loadCharacterModel(name)
+        let objects = try data.loadObjectLibrary(worldSet: "A00")
+        let family = String(name.split(separator: "_")[0])
+        let animationFamily = ["P1", "P2", "P3"].contains(family) ? "P0" : family
+        let names = (try data.characterAnimationNames()).filter { $0.hasPrefix(animationFamily + "_") }.sorted()
+        let standing = characterCatalogue.animationName(model: name, category: "S0")
+        let loaded: [CharacterAnimation?] = [nil] + names.map { try? data.loadCharacterAnimation($0) }
+        let first = (standing.flatMap { names.firstIndex(of: $0) }.map { $0 + 1 }) ?? 0
+        let bind = model.mesh(objects: objects, showsBanner: true)
+        let textures = SceneLoader.textures(worldSet: "A00", from: data, using: bind)
+        let uploaded = try sceneRenderer.upload(bind, textures: textures)
+        character = CharacterShow(model: model, objects: objects, names: ["(bind pose)"] + names, animations: loaded, index: first,
+                                  textures: uploaded.textures, started: CACurrentMediaTime())
+        sceneMesh = uploaded
+        camera = .framing(uploaded)
+        camera.yaw = 3.5   // from the front: the models face +z
+        camera.pitch = 0.25
+        current = nil
+        detail = nil
+        status = ""
+        updateRunLoop()
+        updateTitle()
+        view.setNeedsDisplay(view.bounds)
+    }
+
+    private func stepAnimation(by delta: Int) {
+        guard var show = character else { return }
+        show.index = (show.index + delta + show.names.count) % show.names.count
+        character = CharacterShow(model: show.model, objects: show.objects, names: show.names, animations: show.animations, index: show.index,
+                                  textures: show.textures, started: CACurrentMediaTime())
+        updateTitle()
+    }
+
+    /// The mesh of the current character animation at the current time.
+    private func characterMesh() -> GPUMesh? {
+        guard let show = character else { return nil }
+        let animation = show.animations[show.index]
+        var frame: Float = 0
+        if let animation, animation.duration > 0 {
+            frame = Float((CACurrentMediaTime() - show.started) * Self.animationRate).truncatingRemainder(dividingBy: animation.duration)
+        }
+        let mesh = show.model.mesh(objects: show.objects, animation: animation, frame: frame, showsBanner: true)
+        return mesh.vertices.isEmpty ? nil : try? sceneRenderer.upload(mesh, sharing: show.textures)
+    }
+
+    /// Characters animate, so that section redraws continuously; the others draw on demand.
+    private func updateRunLoop() {
+        let animating = section == .characters
+        view.isPaused = !animating
+        view.enableSetNeedsDisplay = !animating
+        view.preferredFramesPerSecond = 30
+    }
+
     private func refreshPlay() {
         updateTitle()
         view.setNeedsDisplay(view.bounds)
@@ -278,6 +360,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
     }
 
     private func updateTitle() {
+        if section == .characters, let show = character {
+            let animation = show.animations[show.index]
+            window.title = "Incubation – \(paths[position]) · \(show.names[show.index])" + (animation.map { " (\(Int($0.duration)) frames)" } ?? "")
+                + "  [\(position + 1)/\(paths.count)]  ← → model · ↑ ↓ animation"
+            return
+        }
         if section == .play, let session {
             window.title = "Incubation – \(paths[position]) [\(position + 1)/\(paths.count)]  " + session.headline
             return
@@ -300,7 +388,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         guard let drawable = view.currentDrawable else { return }
         if is3D {
             guard let mesh = sceneMesh else { return }
-            let meshes = section == .play ? (session?.meshes ?? [mesh]) : [mesh]
+            let meshes = section == .play ? (session?.meshes ?? [mesh]) : [characterMesh() ?? mesh]
             let texture = drawable.texture
             if depthTexture?.width != texture.width || depthTexture?.height != texture.height {
                 depthTexture = sceneRenderer.makeDepthTexture(width: texture.width, height: texture.height)

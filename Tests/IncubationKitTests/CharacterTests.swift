@@ -198,3 +198,40 @@ struct OriginalCharacterTests {
         #expect(parts > 1000)
     }
 }
+
+@Suite struct CharacterCatalogueTests {
+    private let rules = GameRules(script: """
+        SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+        SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+        SetUnitInfo (52, "Dec'Ther", "A.3DI", 255, 7, 1, 255, 0, 0, 22, 0, 1, 1, 0, 10, "C");
+        SetUnitInfo (30, "Barrel", "A_BARAL1.3DI", 252, 0, 1, 255, 0, 0, 0, 12, 2, 0, 0, 20, "#");
+        """)
+    private let catalogue = CharacterCatalogue(models: ["P0_000", "P0_001", "P2_000", "P2_001", "PC_000", "PC_002"],
+                                               animations: ["P0_S0_000", "P0_S0_001", "P0_M0_000", "PC_S0_002", "PC_M0_000"])
+
+    private func unit(type: Int, owner: LevelMap.Owner, weapon: Int = 0) -> GameState.Combatant {
+        GameState.Combatant(id: 0, name: "u", typeID: type, owner: owner, position: GridPoint(0, 0), facing: .north, maxActionPoints: 3,
+                            actionPoints: 3, hitPoints: 5, maxHitPoints: 5, weaponID: weapon, ammunition: 7, frontArmour: 0, rearArmour: 0,
+                            firePoints: 3, equipment: [])
+    }
+
+    @Test func humansUseTheirPlayersModelForTheirWeapon() {
+        #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 1), weapon: 1), rules: rules) == "P0_001")
+        #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 3), weapon: 1), rules: rules) == "P2_001")
+        #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 3), weapon: 9), rules: rules) == "P2_000", "no such weapon model: the plain one")
+    }
+
+    @Test func aliensUseTheirKeyLetter() {
+        #expect(catalogue.modelName(for: unit(type: 50, owner: .computer), rules: rules) == "PC_000")
+        #expect(catalogue.modelName(for: unit(type: 52, owner: .computer), rules: rules) == "PC_002", "C is the third letter")
+        #expect(catalogue.modelName(for: unit(type: 30, owner: .equipment), rules: rules) == nil, "barrels are objects")
+    }
+
+    @Test func animationsFollowTheFamilyAndFallBack() {
+        #expect(catalogue.animationName(model: "P0_001", category: "S0") == "P0_S0_001")
+        #expect(catalogue.animationName(model: "P2_001", category: "S0") == "P0_S0_001", "every human player shares the P0 animations")
+        #expect(catalogue.animationName(model: "P0_001", category: "M0") == "P0_M0_000", "falls back to 000")
+        #expect(catalogue.animationName(model: "PC_002", category: "S0") == "PC_S0_002")
+        #expect(catalogue.animationName(model: "PC_002", category: "F0") == nil)
+    }
+}

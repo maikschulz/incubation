@@ -14,21 +14,56 @@ final class PlaySession {
     private(set) var message = ""
     private let objects: ObjectLibrary?
     private let renderer: SceneRenderer
+    private let catalogue: CharacterCatalogue
+    /// Characters by model name, with the standing animation whose first frame is shown.
+    private var characters: [String: (model: CharacterModel, standing: CharacterAnimation?)] = [:]
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
+        let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
+        let state = GameState(map: built.map, rules: try data.loadRules(), script: try? data.loadMissionScript(forMap: mapPath))
         self.renderer = renderer
-        self.field = try renderer.upload(built.mesh, textures: built.textures)
-        self.objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-        self.state = GameState(map: built.map, rules: try data.loadRules(), script: try? data.loadMissionScript(forMap: mapPath))
+        self.objects = objects
+        self.state = state
+        self.catalogue = try data.loadCharacterCatalogue()
+
+        // Load the character of every unit type in play and pool their meshes with the battlefield's, so one
+        // texture array holds every picture the battlefield and the figures use.
+        var pooled = built.mesh
+        if let objects {
+            for unit in state.units {
+                guard let name = catalogue.modelName(for: unit, rules: state.rules), characters[name] == nil,
+                      let model = try? data.loadCharacterModel(name) else { continue }
+                let standing = catalogue.animationName(model: name, category: "S0").flatMap { try? data.loadCharacterAnimation($0) }
+                characters[name] = (model, standing)
+                pooled.append(model.mesh(objects: objects, animation: standing, frame: 0))
+            }
+        }
+        self.field = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
         selected = state.squad.first?.id
         refresh()
     }
 
     var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) }
 
+    /// Units with a character model are drawn as that character, standing, turned to their facing; the rest
+    /// (scenery, models that did not load) as the overlay's objects and pillars.
     private func refresh() {
-        overlay = try? renderer.upload(Battlefield.overlay(state: state, selected: selected, objects: objects))
+        var drawn: Set<Int> = []
+        var figures = RenderMesh()
+        if let objects {
+            for unit in state.units where unit.isAlive {
+                guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules),
+                      let character = characters[name] else { continue }
+                let banner = unit.equipment.contains(Loadout.Item.banner)
+                figures.append(character.model.mesh(objects: objects, animation: character.standing, frame: 0,
+                                                    placement: CharacterModel.placement(at: position, facing: unit.facing), showsBanner: banner))
+                drawn.insert(unit.id)
+            }
+        }
+        var mesh = Battlefield.overlay(state: state, selected: selected, objects: objects, skippingUnits: drawn)
+        mesh.append(figures)
+        overlay = try? renderer.upload(mesh, sharing: field.textures)
     }
 
     // MARK: Text

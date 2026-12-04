@@ -153,6 +153,13 @@ final class SceneRenderer {
         return texture
     }
 
+    /// Uploads a mesh that uses the textures of one already uploaded (the frames of an animation).
+    func upload(_ mesh: RenderMesh, sharing textures: MTLTexture?) throws -> GPUMesh {
+        let uploaded = try upload(mesh)
+        return GPUMesh(vertices: uploaded.vertices, indices: uploaded.indices, indexCount: uploaded.indexCount,
+                       center: uploaded.center, radius: uploaded.radius, textures: textures)
+    }
+
     func upload(_ mesh: RenderMesh, textures: [DecodedTexture] = []) throws -> GPUMesh {
         guard !mesh.vertices.isEmpty,
               let vertices = device.makeBuffer(bytes: mesh.vertices, length: MemoryLayout<MeshVertex>.stride * mesh.vertices.count),

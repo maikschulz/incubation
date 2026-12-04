@@ -346,6 +346,17 @@ extension CharacterModel {
         return mesh
     }
 
+    /// Where a unit's character stands: the centre of a map cell on the floor, turned to its facing (renderer
+    /// space; the model faces +z, north, and a turn clockwise seen from above takes it east).
+    public static func placement(at cell: GridPoint, facing: Facing) -> simd_float4x4 {
+        let angle = Float(facing.rawValue) * .pi / 4
+        let (s, c) = (sin(angle), cos(angle))
+        let yaw = simd_float4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(0, 0, 0, 1)))
+        var move = matrix_identity_float4x4
+        move.columns.3 = SIMD4(Float(cell.x) * Battlefield.cellSize, 0, Float(cell.y) * Battlefield.cellSize, 1)
+        return move * yaw
+    }
+
     /// Skeleton space to engine object space: a half turn about z.
     static let skeletonToEngine = simd_float4x4(diagonal: SIMD4(-1, -1, 1, 1))
     /// Engine object space (x right, y forward, z up) to the renderer (x right, y up, z forward).

@@ -590,3 +590,9 @@ game parses (a test pins 237 models, 245 animations and 7,246 tracks). Viewable 
   `<family>_<category>_<model number>`: `S0`/`S1`/`S2` standing, `M0`/`M2` moving, `F0`/`F1` fighting, `J0` jumping.
   The engine's own table that links unit types to models (`SetCharismaInfo`, `aCreateCHModelDescriptor`) is in the
   executable and not decoded; the unit-type mapping above is inferred from the models' shapes.
+
+**Characters in the viewer and the game.** The viewer's last section animates a model through any animation of its
+family (20 frames a second is a guess; a walk cycle is one cell). In play mode a unit with a model is drawn as its
+character, standing on the first frame of its stand animation and turned to its facing; the default squad's
+weapons choose their models, aliens use `PC_<key letter>`. Animations on moving and shooting are not played yet
+(units still move instantly); the `BREAK` event frame of fight animations marks where a hit would land.
