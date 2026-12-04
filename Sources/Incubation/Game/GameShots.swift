@@ -305,6 +305,10 @@ enum GameShots {
                 screen.session.debugFound(message: spec.first.flatMap { Int($0) } ?? 2, later: spec.count > 1 ? Double(spec[1]) ?? 0.5 : 0.5)
                 screen.advance(now: 100 + (spec.count > 1 ? Double(spec[1]) ?? 0.5 : 0.5))
             }
+            // battle:<mission>:info=<unit index> turns the magnifier on and opens the information window of that unit (the pointer at (330, 440)).
+            if let part = parts.first(where: { $0.hasPrefix("info=") }), let index = Int(part.dropFirst(5)), screen.session.state.units.indices.contains(index) {
+                screen.openInfo(for: screen.session.state.units[index], at: (330, 440))
+            }
             // battle:<mission>:heal@<seconds> shows the cross circle, the message and the camera of a heal for the selected soldier.
             for part in parts where part.hasPrefix("heal") {
                 let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5

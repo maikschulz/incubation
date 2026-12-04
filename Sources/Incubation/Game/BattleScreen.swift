@@ -30,7 +30,12 @@ final class BattleScreen {
     var onLoad: (() -> Void)?
     var onBriefing: (() -> Void)?
     private var remembered: OrbitCamera?
-    private var beforeMagnifier: Float?
+    /// The magnifier (command 13, `0x45391c`: a flag at `0x5106cc` the button and the key G toggle, with the pointer turning into `mouse.LIB` 10 and back): while it is on, a click in the picture on a visible alien
+    /// (`0x432ab0`: the cell's unit belongs to the computer and its visible state is 0) opens the window of the data base text (`info`); clicks elsewhere in the picture do nothing; the buttons still work.
+    private(set) var magnifier = false
+    /// The open information window: the name and the wrapped lines.
+    private var info: (title: String, lines: [String])?
+    private var pointer: (x: Int, y: Int)?
     private(set) var notice = ""
     private var noticeUntil = 0.0
     private var enemyCursor = 0
@@ -164,7 +169,7 @@ final class BattleScreen {
         side(1, 3, "unit view", 28, { $0.viewMode = .firstPerson }, on: { $0.viewMode == .firstPerson })
         side(1, 4, "next unit", 10) { $0.session.nextUnit() }
         side(1, 5, "visible enemy", 22) { $0.jumpToVisibleEnemy() }
-        side(1, 6, "magnifier", 18, { $0.toggleMagnifier() }, on: { $0.beforeMagnifier != nil })
+        side(1, 6, "magnifier", 18, { $0.toggleMagnifier() }, on: { $0.magnifier })
         side(1, 8, "next player", 12) { $0.session.confirm() }
         func action(_ i: Int, _ name: String, _ sprite: Int, _ run: @escaping @MainActor (BattleScreen) -> Void) {
             list.append(Button(name: name, rect: ([402, 432, 463][i % 3], i < 3 ? 378 : 424, 31, 38), library: "ui", sprite: sprite, action: run))
@@ -191,7 +196,35 @@ final class BattleScreen {
     var onVerdictClick: (() -> Void)?
 
     private func toggleMagnifier() {
-        if let saved = beforeMagnifier { camera.distance = saved; beforeMagnifier = nil } else { beforeMagnifier = camera.distance; camera.distance *= 0.4 }
+        magnifier.toggle()
+    }
+
+    /// The window of a visible alien (`0x432b20`: the file `Data`, x = 230, y = 200, 180 wide; the section is the unit type's key letter and `0`, else `**`; the title is the unit's name), its text wrapped at the width less 8.
+    private func showInfo(at cell: GridPoint) {
+        let state = session.state
+        guard let unit = state.unit(at: cell), unit.owner == .computer, unit.isAlive, !state.unseenUnits.contains(unit.id) else { return }
+        openInfo(for: unit)
+    }
+
+    /// Opens the window for a unit (headless pictures use it without the visibility test).
+    func openInfo(for unit: GameState.Combatant, at point: (x: Int, y: Int)? = nil) {
+        if let point { pointer = point }
+        magnifier = true
+        let state = session.state
+        guard let font = assets.font(0) else { return }
+        let key = state.rules.unitTypes[unit.typeID]?.key ?? ""
+        let texts = assets.dataTexts
+        guard let section = texts[tag: key + "0"] ?? texts[tag: "**"] else { return }
+        var lines: [String] = []
+        for part in section {
+            var line = ""
+            for word in part.text.split(separator: " ", omittingEmptySubsequences: true) {
+                let candidate = line.isEmpty ? String(word) : line + " " + word
+                if Canvas.width(of: candidate, font: font) > 172, !line.isEmpty { lines.append(line); line = String(word) } else { line = candidate }
+            }
+            lines.append(line)
+        }
+        info = (unit.name, lines)
     }
 
     /// Centres the camera on the next alien the squad can see (or has detected), one after the other.
@@ -213,6 +246,7 @@ final class BattleScreen {
     /// Holding the right button in the free view (the squad is placed from it) moves the map with the pointer: the ground point that was under it stays under it.
     /// In the other views the right button turns the view as before.
     func rightDrag(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float) {
+        if info != nil { info = nil; return }
         guard viewMode == .free, !overview else { drag(dx: turnX, dy: turnY); return }
         let v = Self.viewport
         let aspect = Float(v.width) / Float(v.height)
@@ -233,12 +267,15 @@ final class BattleScreen {
     /// A click at screen coordinates: a button, or a cell of the battlefield.
     func click(x: Int, y: Int, now: Double) {
         if verdict != nil { onVerdictClick?(); return }
+        // A press of either button first closes an open window and does nothing else (`0x41bc8a`, `0x41bbe7`: `0x43f130` answers 1).
+        if info != nil { info = nil; return }
         if let button = buttons.first(where: { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height && slotAvailable($0.name) }) {
             lit = button.name; litUntil = now + 0.15
             button.action(self)
             focusOnSelection()
             return
         }
+        if magnifier, inViewport(x, y) { if let cell = cell(atX: x, y: y) { showInfo(at: cell) }; return }
         guard let cell = cell(atX: x, y: y) else { if inViewport(x, y) { session.click(cell: nil); focusOnSelection() }; return }
         // A press on a cell the selected soldier can walk to starts the choice of the direction he will face there; the move happens when the button is released.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
@@ -274,6 +311,7 @@ final class BattleScreen {
     }
 
     func key(_ characters: String) {
+        if info != nil { info = nil; return }      // any key closes the window and is not used otherwise (`0x41b9a9`)
         switch characters.lowercased() {
         // The cursor keys turn the view by one of its four directions (0x452960: the binary's key codes 8 and 10 step it one way and the other; which is which is assumed).
         case "\u{F702}": turnView(increment: true, now: CACurrentMediaTime())
@@ -447,6 +485,7 @@ final class BattleScreen {
 
     /// The mouse moved to (x, y): the red spot within reach of it gets the yellow arrows and starts to blink.
     func hover(x: Int, y: Int) {
+        pointer = (x, y)
         hoveredButton = buttons.first { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height && slotAvailable($0.name) }?.name
         hoveredCell = session.state.phase == .playing && !overview && facingCell == nil ? cell(atX: x, y: y) : nil
         if facingCell != nil { updateFacing(x: x, y: y) }
@@ -547,6 +586,8 @@ final class BattleScreen {
         drawExperienceNotice(on: canvas)
         drawSkillNotice(on: canvas)
         drawEventWindow(on: canvas)
+        drawInfoWindow(on: canvas)
+        drawMagnifierCursor(on: canvas)
         if inMode3 {
             drawMode3(alert: session.cinematic, on: canvas)
             return
@@ -581,6 +622,25 @@ final class BattleScreen {
             canvas.draw(text: line.text, font: line.heading ? heading : small, x: 230, y: 202 + 12 * index,
                         style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
         }
+    }
+
+    /// The window of the magnifier (kind 2 of `0x43ed15`, case `0x43ed47`, built by `0x43e850`): a pane 186 wide from (224, 176) as high as the text plus 20 (`0x43f2b0` with the letter `'G'`: only the green of the picture behind it), a one pixel
+    /// green outline (0x0320, `0x43f4c0`) from (225, 176), 184 x (height + 19), the name at (230, 192) in the second font (white on 0x632c, `0x439610`) and the text from there on as in the box message window. The text's height is
+    /// 12 x (lines + 1).
+    private func drawInfoWindow(on canvas: Canvas) {
+        guard !overview, let info, let small = assets.font(0), let heading = assets.font(1) else { return }
+        let height = 12 * (info.lines.count + 1)
+        canvas.keep(channel: .green, x: 224, y: 176, width: 186, height: height + 20)
+        canvas.outline(x: 225, y: 176, width: 184, height: height + 19, RGBA8(r: 0, g: 100, b: 0))
+        let style = TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99))
+        canvas.draw(text: info.title, font: heading, x: 230, y: 182, style: style)
+        for (index, line) in info.lines.enumerated() where !line.isEmpty { canvas.draw(text: line, font: small, x: 230, y: 202 + 12 * index, style: style) }
+    }
+
+    /// The pointer while the magnifier is on (`0x45f030` with 10: the cursor picture 10 of `mouse.LIB`).
+    private func drawMagnifierCursor(on canvas: Canvas) {
+        guard magnifier, let pointer, let (library, palette) = assets.library("mouse"), library.sprites.indices.contains(10) else { return }
+        canvas.draw(library.sprites[10], palette: palette, x: pointer.x, y: pointer.y, anchored: true)
     }
 
     /// "increased skill level n" (`Txtmod_h` 3 and the number, format `%s %d` at `0x41038c`) while the camera circles the soldier (`0x410190`): centred at x = 320 (the surface's half width plus 60), y = 84 (`0x40bb30`),
@@ -672,7 +732,7 @@ final class BattleScreen {
         guard let font = assets.font(0) else { return }
         let note = CACurrentMediaTime() < noticeUntil ? notice : ""
         // The top bar names the button under the pointer (`Txtmod_h` 24-46); a notice or a message of the rules takes its place for a while.
-        var tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && beforeMagnifier != nil ? 33 : $0] } ?? ""
+        var tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && magnifier ? 33 : $0] } ?? ""
         if tip.isEmpty { tip = session.message }
         canvas.draw(text: !note.isEmpty ? note : tip, font: font, x: 60, y: 8, style: .bright)
         if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 554, y: 8, align: .center, style: .bright) }     // centred in the box at the bar's right end (screenshots)

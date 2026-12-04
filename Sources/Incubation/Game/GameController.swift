@@ -15,6 +15,15 @@ final class GameView: NSView {
     /// Called when the mouse button goes up.
     var onRelease: (@MainActor (Int, Int) -> Void)?
     private var showsHand = false
+    /// Whether the game draws the pointer itself (the magnifier's cursor), so the system's is blank.
+    var hidesPointer: (@MainActor () -> Bool)?
+    private var pointerHidden = false
+    private static let blankCursor = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)), hotSpot: .zero)
+
+    @MainActor private func updateCursor() {
+        let hidden = hidesPointer?() ?? false
+        if hidden != pointerHidden { pointerHidden = hidden; (hidden ? Self.blankCursor : (showsHand ? NSCursor.pointingHand : NSCursor.arrow)).set() }
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -25,7 +34,8 @@ final class GameView: NSView {
     @MainActor override func mouseMoved(with event: NSEvent) {
         guard let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) else { return }
         let hand = onMove?(x, y) ?? false
-        if hand != showsHand { showsHand = hand; (hand ? NSCursor.pointingHand : NSCursor.arrow).set() }
+        if hand != showsHand { showsHand = hand; if !pointerHidden { (hand ? NSCursor.pointingHand : NSCursor.arrow).set() } }
+        updateCursor()
     }
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -38,6 +48,7 @@ final class GameView: NSView {
         layer?.contentsGravity = .resizeAspect
         layer?.magnificationFilter = .linear
         layer?.contents = image
+        updateCursor()
     }
 
     /// The canvas position under a point of the view (nil outside the picture).
@@ -651,6 +662,9 @@ final class GameFlow {
         return hand
     }
 
+    /// The battle draws the pointer itself while the magnifier is on.
+    var hidesPointer: Bool { if case .battle(let screen, _) = phase { return screen.magnifier }; return false }
+
     func release(x: Int, y: Int) {
         if case .battle(let screen, _) = phase { screen.release(x: x, y: y); dirty = true }
     }
@@ -696,6 +710,7 @@ final class GameController: NSObject {
         window.contentAspectRatio = NSSize(width: 4, height: 3)
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
+        view.hidesPointer = { [weak self] in self?.flow.hidesPointer ?? false }
         view.onMove = { [weak self] x, y in self?.flow.hover(x: x, y: y) ?? false }
         view.onRelease = { [weak self] x, y in self?.flow.release(x: x, y: y) }
         view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }

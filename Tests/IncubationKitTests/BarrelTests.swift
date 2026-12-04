@@ -218,4 +218,13 @@ struct OriginalVisibilityTests {
         #expect(messages[12]?.map(\.text) == ["Examine...", "", "Found Explosion Pack"])
         #expect(messages[0] == nil)
     }
+
+    @Test func theDataBaseTextsAreFoundByTheirTwoCharacterTag() {
+        let text = "\u{1}\r\nData Base\r\n\r\nCy'Coo{:F0}{§0}\r\nThis opponent is tough.{*}\r\n\r\n{:**}{§0}\r\nNo information available.{*}\r\nBanner{:H1}{§0}\r\nTurns unit into a squad leader.{*}\r\nA2{:A2}{§0}\r\n-Simple weapon@\r\n-Short range@\r\nLow impact.{*}"
+        let texts = EventMessages(text: text)
+        #expect(texts[tag: "F0"]?.map(\.text) == ["This opponent is tough."])
+        #expect(texts[tag: "**"]?.map(\.text) == ["No information available."])
+        #expect(texts[tag: "H1"] != nil && texts[tag: "Z0"] == nil)
+        #expect(texts[tag: "A2"]?.map(\.text) == ["-Simple weapon", "-Short range", "Low impact."], "an @ ends a line")
+    }
 }

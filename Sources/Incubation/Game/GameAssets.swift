@@ -46,6 +46,8 @@ final class GameAssets {
     }
 
     /// The messages shown when a box is opened (`Info/Events.txt`).
+    /// The data base texts the magnifier shows (`Info/Data.txt`).
+    lazy var dataTexts: EventMessages = (try? data.loadDataTexts()) ?? EventMessages(text: "")
     lazy var eventMessages: EventMessages = (try? data.loadEventMessages()) ?? EventMessages(text: "")
 
     func textModule(_ letter: String) -> TextModule {

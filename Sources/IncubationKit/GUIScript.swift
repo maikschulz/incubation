@@ -99,6 +99,11 @@ extension GameData {
         EventMessages(text: LCLScript.decode(try data(for: "DATA/TXT/English/Info/Events.txt")))
     }
 
+    /// The data base texts of `DATA/TXT/English/Info/Data.txt`, shown by the magnifier.
+    public func loadDataTexts() throws -> EventMessages {
+        EventMessages(text: LCLScript.decode(try data(for: "DATA/TXT/English/Info/Data.txt")))
+    }
+
     /// The GUI script `DATA/GUI/Menu_<letter>.lcl`.
     public func loadGUIScript(_ letter: String) throws -> GUIScript {
         GUIScript(text: LCLScript.decode(try data(for: "DATA/GUI/Menu_\(letter).lcl")))

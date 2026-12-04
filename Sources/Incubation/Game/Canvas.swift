@@ -35,12 +35,12 @@ final class Canvas {
                 let i = (yy * Self.width + xx) * 4
                 let blue = pixels[i] & 0xf8, red = pixels[i + 2] & 0xf8
                 pixels[i] = channel == .blue ? blue : 0
-                pixels[i + 1] = 0
+                pixels[i + 1] = channel == .green ? pixels[i + 1] & 0xfc : 0
                 pixels[i + 2] = channel == .red ? red : 0
             }
         }
     }
-    enum Channel { case red, blue }
+    enum Channel { case red, green, blue }
 
     /// A one pixel rectangle outline from (x, y) to (x + w, y + h) inclusive (`0x43f4c0`).
     func outline(x: Int, y: Int, width w: Int, height h: Int, _ color: RGBA8) {
