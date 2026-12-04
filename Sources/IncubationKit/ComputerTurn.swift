@@ -49,15 +49,18 @@ extension GameState {
         }.min { $0.distance < $1.distance }
     }
 
-    /// Fires at the human it has the best chance against (ties: the one with fewest hit points). True if it shot.
+    /// The class the attack map gives a target by the chance to hit it (`0x42ff30`, the default case, which writes the kind 0x1e...0x22 on the target's cell): up to 20, up to 50, up to 70, up to 90, above.
+    static func chanceClass(_ chance: Int) -> Int { chance <= 20 ? 0 : chance <= 50 ? 1 : chance <= 70 ? 2 : chance <= 90 ? 3 : 4 }
+
+    /// Fires at the target the executable's attack step picks (`0x40a440`): of the humans it can hit (a chance above 0) the one in the highest class of chance, and among equals the *last* one in
+    /// the unit list (the scan replaces its choice on every entry that is not lower). True if it shot.
     private mutating func shootBestTarget<G: RandomNumberGenerator>(_ index: Int, using generator: inout G) -> Bool {
-        var best: (id: Int, chance: Int, hitPoints: Int)?
+        var best: (id: Int, rank: Int)?
         for human in units where human.isAlive && human.isHuman {
             guard let preview = attackPreview(attacker: index, target: human.id), units[index].actionPoints >= preview.actionPointCost,
-                  units[index].ammunition > 0 else { continue }
-            if best == nil || preview.hitChance > best!.chance || (preview.hitChance == best!.chance && human.hitPoints < best!.hitPoints) {
-                best = (human.id, preview.hitChance, human.hitPoints)
-            }
+                  units[index].ammunition > 0, preview.hitChance > 0 else { continue }
+            let rank = Self.chanceClass(preview.hitChance)
+            if best == nil || rank >= best!.rank { best = (human.id, rank) }
         }
         guard let best, let result = try? shoot(index, at: best.id, using: &generator) else { return false }
         let name = units[index].name, target = units[best.id].name

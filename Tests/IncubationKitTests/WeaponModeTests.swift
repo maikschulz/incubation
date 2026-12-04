@@ -133,3 +133,10 @@ struct WeaponModeTests {
         #expect(Facing.nearest(to: GridPoint(-3, -3)) == .southWest && Facing.nearest(to: GridPoint(-5, 0)) == .west && Facing.nearest(to: GridPoint(0, -2)) == .south)
     }
 }
+
+@Suite struct AttackMapClassTests {
+    /// `0x42ff30` writes 0x1e for a chance up to 20, 0x1f up to 50, 0x20 up to 70, 0x21 up to 90 and 0x22 above; the computer's attack step takes the highest.
+    @Test func theComputerRanksTargetsByClassesOfChance() {
+        #expect([0, 20, 21, 50, 51, 70, 71, 90, 91, 100].map(GameState.chanceClass) == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+    }
+}
