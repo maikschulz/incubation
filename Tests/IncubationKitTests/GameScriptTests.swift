@@ -190,6 +190,58 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
     }
 }
 
+/// An alien with an AI order (record bytes +71 order, +72 its argument, +73 the alert order, +74 its argument, +78 the group).
+private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, alertArg: Int = 0, group: Int = 0) -> LevelMap.Unit {
+    var record = [UInt8](repeating: 0, count: 91)
+    record[71] = UInt8(order); record[72] = UInt8(arg); record[73] = UInt8(alert); record[74] = UInt8(alertArg); record[78] = UInt8(group)
+    return LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 2, firePoints: 255,
+                         frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: record)
+}
+
+@Suite struct AIOrderTests {
+    @Test func aHunterFarAwayWalksAllItsPointsTowardTheSquadAtOnce() throws {
+        var game = try started(far, units: [ordered(x: 29, y: 1, order: 0)], squad: [0], script: nil)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].position == GridPoint(23, 1), "six straight steps toward the soldier at (0, 1): \(String(describing: game.units[0].position))")
+    }
+
+    @Test func aTurnCountdownWaitsThenTakesTheAlertOrder() throws {
+        var game = try started(far, units: [ordered(x: 29, y: 1, order: 5, arg: 1, alert: 0)], squad: [0], script: nil)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].orders.order == 5 && game.units[0].orders.arg == 0 && game.units[0].position == GridPoint(29, 1), "one turn counted down")
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].orders.order == 0, "the count is out: it hunts")
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].position != GridPoint(29, 1))
+    }
+
+    @Test func aRangeWaiterWakesItsGroupWhenASoldierIsCloseEnough() throws {
+        let units = [ordered(x: 12, y: 1, order: 6, arg: 9, alert: 0, group: 3), ordered(x: 29, y: 1, order: 6, arg: 9, alert: 0, group: 3)]
+        var game = try started(far, units: units, squad: [0], script: nil)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].orders.order == 6 && game.units[1].orders.order == 6, "the soldier at (0, 0) is 12 cells away, the range 9")
+        try game.move(game.squad[0].id, to: GridPoint(3, 0))
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].orders.order == 0 && game.units[1].orders.order == 0, "9 cells away is in range: the whole group wakes, however far the other is")
+    }
+
+    @Test func aHolderStaysWhereItIsAndShootsWhatComesNear() throws {
+        var game = try started(["...........", "D.........."], units: [ordered(x: 9, y: 1, order: 7)], squad: [0], script: nil)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].position == GridPoint(9, 1))
+    }
+
+    @Test func theMoveMapCostsAStraightStepOneAndADiagonalTwo() throws {
+        let game = try started(["....", "D..."], units: [ordered(x: 3, y: 1, order: 8)], squad: [0], script: nil)
+        let field = AIGrid(game).field(from: GridPoint(0, 1), budget: 10, occupied: [Int](repeating: -1, count: 8), ignoring: 9)
+        #expect(field.cost[1 * 4 + 3] == 3 && field.cost[0 * 4 + 1] == 2 && field.cost[0 * 4 + 3] == 4, "\(field.cost)")
+    }
+}
+
 @Suite struct ComputerTurnTests {
     @Test func aWakingAlienWalksTowardTheSquadAndAttacks() throws {
         var game = try started(["...........", "D.........."], units: [alien(x: 9, y: 1)], squad: [0], script: nil)
@@ -202,8 +254,13 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.units[soldier].hitPoints <= 5)
     }
 
-    @Test func aFarAlienStaysAsleep() throws {
-        var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: nil)
+    @Test func aWaitingAlienStaysAsleepHoweverFarOrNear() throws {
+        var waiting = alien(x: 29, y: 1)
+        var record = [UInt8](repeating: 0, count: 91)
+        record[71] = 8
+        waiting = LevelMap.Unit(name: waiting.name, index: 0, typeID: waiting.typeID, owner: .computer, x: 29, y: 1, movementPoints: 6, hitPoints: 2, firePoints: 255,
+                                frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: record)
+        var game = try started(far, units: [waiting], squad: [0], script: nil)
         var rng = Seeded(state: 1)
         try game.endTurn(using: &rng)
         #expect(game.units[0].position == GridPoint(29, 1) && game.eventLog.isEmpty)

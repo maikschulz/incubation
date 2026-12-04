@@ -199,6 +199,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
     @Test func aDefendingUnitFiresAtAnAlienThatComesIntoRange() throws {
         var state = try game(units: [alien(x: 12, y: 1)])
         let bratt = state.squad[0].id
+        state.units[0].hitPoints = 60   // it must live through the fire for the turn to go on
         try state.turn(bratt, to: .east)
         try state.defend(bratt)
         var rng = Seeded(state: 8)

@@ -58,6 +58,13 @@ public struct GameState: Sendable {
 
     public enum Side: Sendable, Equatable, Codable { case human, computer }
 
+    /// What steers a computer unit: its order (0 hunts, 8 waits, ...), the order's argument, the order and argument it takes when it is seen or its count runs out, and the flag
+    /// the move and attack steps set (`+0x39`) that makes the order end the unit's turn.
+    public struct AIOrders: Sendable, Equatable, Codable {
+        public var order = 0, arg = 0, alertOrder = 0, alertArg = 0
+        public var acted = false
+    }
+
     public struct Combatant: Sendable, Equatable, Identifiable, Codable {
         /// Position in `GameState.units`.
         public let id: Int
@@ -84,8 +91,17 @@ public struct GameState: Sendable {
         public var equipment: [Int]
         /// The AI group (record byte +78): scripts count and test units by it. 0 for none.
         public var group: Int = 0
-        /// False for an alien that waits until a soldier sees it (orders 5, 6 and 8 of the record): it neither moves nor shoots.
-        public internal(set) var awake = true
+        /// The computer unit's AI order (record bytes +0x47...+0x4a, `ComputerTurn`); nil for a soldier (and in saves from before the orders were played).
+        public internal(set) var ai: AIOrders?
+        public var orders: AIOrders { get { ai ?? AIOrders() } set { ai = newValue } }
+        /// False for an alien that waits to be seen (orders 5, 6 and 8): setting it true gives the unit the order its alert byte names (`0x47a810`), false makes it wait.
+        public internal(set) var awake: Bool {
+            get { !GameState.waitingOrders.contains(orders.order) }
+            set {
+                if newValue { if !awake { orders.order = orders.alertOrder; orders.arg = orders.alertArg } }
+                else { orders.order = 8 }
+            }
+        }
         /// Skill levels, which the supply boxes raise (to at most 6).
         public internal(set) var skills = Skills()
         /// Enemies this soldier has put out of action in the mission, and the experience they carried (`SetUnitInfo`'s experience column).
@@ -234,7 +250,9 @@ public struct GameState: Sendable {
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))
             units[units.count - 1].skills = unit.skills
-            if unit.owner == .computer { units[units.count - 1].awake = !Self.waitingOrders.contains(unit.order) }
+            if unit.owner == .computer {
+                units[units.count - 1].ai = AIOrders(order: unit.order, arg: unit.orderArgument, alertOrder: unit.alertOrder, alertArg: unit.alertArgument)
+            }
         }
         for (slot, typeID) in (squad ?? Self.defaultSquad(for: map, rules: rules)).enumerated() {
             guard let type = rules.unitTypes[typeID] else { continue }
@@ -364,12 +382,13 @@ public struct GameState: Sendable {
 
     /// Every cell the unit can reach this turn with the cost in action points, and for each the cell it is
     /// entered from (so paths can be read back). The unit's own cell is not included.
-    public func movementField(for id: Int) -> (cost: [GridPoint: Int], parent: [GridPoint: GridPoint]) {
+    /// `budget` replaces the action points as the limit (the computer's move steps search with larger ones).
+    public func movementField(for id: Int, budget limit: Int? = nil) -> (cost: [GridPoint: Int], parent: [GridPoint: GridPoint]) {
         guard units.indices.contains(id), let start = units[id].position, units[id].isAlive else { return ([:], [:]) }
         var cost: [GridPoint: Int] = [start: 0]
         var parent: [GridPoint: GridPoint] = [:]
         var frontier: [GridPoint] = [start]
-        let budget = units[id].actionPoints
+        let budget = limit ?? units[id].actionPoints
         while !frontier.isEmpty {
             // The field is tiny (a handful of points), so a linear scan for the cheapest cell is fine.
             let index = frontier.indices.min { cost[frontier[$0]]! < cost[frontier[$1]]! }!

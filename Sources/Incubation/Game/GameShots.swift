@@ -89,6 +89,24 @@ enum GameShots {
                 let near = (-1...1).flatMap { tops[Int(w) + $0] ?? [] }
                 print("word", w, "number", w >> 8, "cells", count, "models with that top:", near.prefix(6))
             }
+        case "aisim":
+            // aisim:<mission>:<turns> ends that many turns of an idle squad and prints what the computer's side did each turn.
+            let parts = name.split(separator: ":").map(String.init)
+            let id = parts.count > 1 ? parts[1] : "_C_100", turns = parts.count > 2 ? Int(parts[2]) ?? 3 : 3
+            let map = try data.loadLevelMap("Missions/\(id).lev")
+            var state = GameState(map: map, rules: try data.loadRules(), script: try? data.loadMissionScript(forMap: "Missions/\(id).lev"))
+            for (index, soldier) in state.squad.enumerated() where index < state.deploymentCells.count { try? state.place(soldier.id, at: state.deploymentCells[index]) }
+            try? state.startMission()
+            var random = SystemRandomNumberGenerator()
+            for turn in 1...turns where state.phase == .playing {
+                let before = state.units.map(\.position)
+                let started = CFAbsoluteTimeGetCurrent()
+                try? state.endTurn(using: &random)
+                let moved = state.units.indices.filter { $0 < before.count && before[$0] != state.units[$0].position && !state.units[$0].isHuman }.count
+                let orders = Dictionary(grouping: state.units.filter { !$0.isHuman && $0.isAlive }, by: { $0.orders.order }).mapValues(\.count).sorted { $0.key < $1.key }
+                print("turn", turn, String(format: "%.0f ms", (CFAbsoluteTimeGetCurrent() - started) * 1000), "aliens moved", moved, "orders", orders,
+                      "soldiers", state.squad.map { "\($0.hitPoints)" }.joined(separator: "/"), "log", state.eventLog.count, state.eventLog.prefix(3))
+            }
         case "cells":
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             print(try data.loadLevelMap("Missions/\(id).lev").deploymentCells)

@@ -128,8 +128,10 @@ extension GameState {
     }
 
     mutating func wake(group: Int) {
+        // `0x47a810` copies the alert order over the order of every unit of the group.
         for index in units.indices where units[index].isAlive && units[index].owner == .computer && units[index].group == group {
-            units[index].awake = true
+            units[index].orders.order = units[index].orders.alertOrder
+            units[index].orders.arg = units[index].orders.alertArg
         }
     }
 }

@@ -144,6 +144,9 @@ public struct LevelMap: Sendable, Equatable {
         public var order: Int { record.count > 71 ? Int(record[71]) : 0 }
         /// The order the unit takes when it is seen (+73): `0x47a810` copies bytes +73/+74 over +71/+72 for the whole group.
         public var alertOrder: Int { record.count > 73 ? Int(record[73]) : 0 }
+        /// The order's argument (+72: a group number, a range or a count of turns, by the order) and the one the alert order takes (+74).
+        public var orderArgument: Int { record.count > 72 ? Int(record[72]) : 0 }
+        public var alertArgument: Int { record.count > 74 ? Int(record[74]) : 0 }
 
         /// The start direction code (+70): small numbers 0...7 for aliens, 0 for humans. The engine's
         /// numbering of directions (a permutation of the compass) is not mapped.
