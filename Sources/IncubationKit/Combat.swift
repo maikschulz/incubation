@@ -88,9 +88,9 @@ extension GameState {
         guard units.indices.contains(id), units.indices.contains(targetID), id != targetID else { return nil }
         let attacker = units[id], defender = units[targetID]
         guard attacker.isAlive, defender.isAlive, let from = attacker.position, let to = defender.position,
-              let weapon = rules.weapons[attacker.weaponID], weapon.rangeMax > 0,
               attacker.owner != defender.owner,
               let distance = shotDistance(from: attacker, to: defender),
+              let weapon = effectiveWeapon(of: attacker, atDistance: distance), weapon.rangeMax > 0,
               distance >= weapon.rangeMin, distance <= weapon.rangeMax,
               let cover = cover(from: from, to: to) else { return nil }
 
@@ -100,6 +100,14 @@ extension GameState {
         // A linear fall-off over the weapon's range: 100 - ((101 - X) / range) * distance.
         let chance = 100 - ((101 - accuracy) / weapon.rangeMax) * distance - cover
         return AttackPreview(distance: distance, hitChance: max(0, min(100, chance)), actionPointCost: weapon.actionPoints)
+    }
+
+    /// The weapon actually used at a distance: weapons with special 1 turn into the weapon named by their
+    /// parameter in close combat (the bayonet of the assault rifle and the Advanced Combat Gun, `Info.lcl`).
+    func effectiveWeapon(of unit: Combatant, atDistance distance: Int) -> GameRules.Weapon? {
+        guard let weapon = rules.weapons[unit.weaponID] else { return nil }
+        if weapon.special == 1, distance <= 1, let close = rules.weapons[weapon.parameter] { return close }
+        return weapon
     }
 
     /// Fires `attacker`'s weapon at `target`. The attacker turns to face the target first.
@@ -113,14 +121,17 @@ extension GameState {
     /// One shot by any unit, whichever side; the checks for whose turn it is are the callers'.
     mutating func shoot<G: RandomNumberGenerator>(_ id: Int, at targetID: Int, using generator: inout G) throws -> AttackResult {
         guard units.indices.contains(id), units.indices.contains(targetID), units[targetID].isAlive, units[id].owner != units[targetID].owner else { throw AttackFailure.notAvailable }
-        guard let weapon = rules.weapons[units[id].weaponID] else { throw AttackFailure.notAvailable }
+        guard rules.weapons[units[id].weaponID] != nil else { throw AttackFailure.notAvailable }
         guard let preview = attackPreview(attacker: id, target: targetID) else {
             // Distinguish the two reasons for the message.
             if let attackerCell = units[id].position, let targetCell = units[targetID].position,
                cover(from: attackerCell, to: targetCell) == nil { throw AttackFailure.lineBlocked }
             throw AttackFailure.outOfRange
         }
-        guard units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
+        let distance = shotDistance(from: units[id], to: units[targetID]) ?? 0
+        guard let weapon = effectiveWeapon(of: units[id], atDistance: distance) else { throw AttackFailure.notAvailable }
+        let usesAmmunition = weapon.id == units[id].weaponID   // the close-combat weapon (a bayonet) uses none
+        guard !usesAmmunition || units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
         guard units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
 
         if let from = units[id].position, let to = units[targetID].position {
@@ -128,15 +139,20 @@ extension GameState {
             units[id].facing = direction
         }
         units[id].actionPoints -= preview.actionPointCost
-        if units[id].ammunition != 255 { units[id].ammunition -= 1 }
+        if usesAmmunition, units[id].ammunition != 255 { units[id].ammunition -= 1 }
 
         // The game's own roll is not known; a shot hits when a roll of 1...100 is within the chance.
         guard Int.random(in: 1...100, using: &generator) <= preview.hitChance else {
             if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
             return AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
         }
-        let dealt = Self.resolveDamage(weapon: weapon, attacker: units[id], defender: units[targetID], rules: rules, using: &generator)
+        let dealt = Self.resolveDamage(weapon: weapon, attacker: units[id], defender: units[targetID], rules: rules, difficulty: difficulty, using: &generator)
         var killed = false
+        if dealt.damage > 0, units[targetID].isHuman, units[targetID].firePoints > 0, units[targetID].firePoints < 255 {
+            // Each injury lowers fighting strength (manual 7.5); at 0 and 1 it also cuts action points.
+            units[targetID].firePoints -= 1
+            refreshLimits(of: targetID)
+        }
         if dealt.killed || (dealt.damage > 0 && units[targetID].hitPoints - dealt.damage <= 0) {
             units[targetID].hitPoints = 0
             killed = true
@@ -148,6 +164,7 @@ extension GameState {
     }
 
     /// Damage of one hit, from the defender's side of the original code (`0x46c960`):
+    ///   * (the roll's top is widened by the difficulty setting 0, 1 or 2, as in the original;)
     ///   * base damage 254 means "force" two hit points; otherwise a roll in [(d + 1) / 2, d];
     ///   * defenders with fire points 0 or 1 take extra rolls of 0...d+1 (two, one);
     ///   * armour (front, or rear when the attacker faces within 45 degrees of the defender's own facing)
@@ -155,7 +172,7 @@ extension GameState {
     ///   * concrete blocks (type 35) take nothing, "only explosive or energy" units (special 10) take
     ///     damage only from weapon types 2 and 3, and special 12/13 units die on any hit.
     static func resolveDamage<G: RandomNumberGenerator>(weapon: GameRules.Weapon, attacker: Combatant, defender: Combatant,
-                                                        rules: GameRules, using generator: inout G) -> (damage: Int, killed: Bool) {
+                                                        rules: GameRules, difficulty: Int = 0, using generator: inout G) -> (damage: Int, killed: Bool) {
         guard defender.typeID != 35 else { return (0, false) }
         let special = rules.unitTypes[defender.typeID]?.special ?? 0
         if special == 10, weapon.type != 2, weapon.type != 3 { return (0, false) }
@@ -163,7 +180,7 @@ extension GameState {
 
         let raw = weapon.damage
         if raw == 254 { return (2, false) }
-        var damage = Int.random(in: ((raw + 1) / 2)...max((raw + 1) / 2, raw), using: &generator)
+        var damage = Int.random(in: ((raw + 1) / 2)...max((raw + 1) / 2, raw + difficulty), using: &generator)
         switch defender.firePoints {
         case 0:
             damage += Int.random(in: 0...(raw + 1), using: &generator)

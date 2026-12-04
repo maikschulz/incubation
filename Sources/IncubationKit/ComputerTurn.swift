@@ -19,6 +19,8 @@ extension GameState {
             // The type's special 14 means the unit cannot move.
             let canMove = (rules.unitTypes[units[index].typeID]?.special ?? 0) != 14 && units[index].maxActionPoints > 0
             if shootBestTarget(index, using: &generator) { continue }
+            defendAgainst(index, using: &generator)
+            guard units[index].isAlive else { continue }
             guard canMove else { continue }
 
             if let destination = bestApproach(for: index, toward: nearest.id) {
@@ -31,6 +33,8 @@ extension GameState {
                     units[index].facing = Facing(delta: destination &- last) ?? units[index].facing
                 }
             }
+            defendAgainst(index, using: &generator)
+            guard units[index].isAlive else { continue }
             _ = shootBestTarget(index, using: &generator)
         }
     }

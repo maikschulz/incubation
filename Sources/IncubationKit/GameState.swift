@@ -68,7 +68,7 @@ public struct GameState: Sendable {
         public var position: GridPoint?
         public var facing: Facing
         /// Action points a unit gets at the start of each turn (its movement points).
-        public let maxActionPoints: Int
+        public internal(set) var maxActionPoints: Int
         public var actionPoints: Int
         public var hitPoints: Int
         public let maxHitPoints: Int
@@ -84,6 +84,13 @@ public struct GameState: Sendable {
         public var equipment: [Int]
         /// The AI group (record byte +78): scripts count and test units by it. 0 for none.
         public var group: Int = 0
+        /// The unit's movement points before equipment and fighting strength change them; nil means
+        /// `maxActionPoints` as created.
+        public var movementBase: Int?
+        /// Defense mode: the unit fires at opponents that come into range in front of it during the computer's turn.
+        public var defending = false
+        /// Rested last turn: one more action point this turn.
+        public var rested = false
 
         public var isAlive: Bool { hitPoints > 0 }
         public var isHuman: Bool { if case .human = owner { true } else { false } }
@@ -127,6 +134,9 @@ public struct GameState: Sendable {
     public internal(set) var phase: Phase = .deployment
     public internal(set) var side: Side = .human
     public internal(set) var turn = 1
+    /// The original's difficulty setting (0, 1 or 2) widens every damage roll's top by that much. The slice
+    /// plays on 1.
+    public var difficulty = 1
     let script: MissionScript?
     var runtime = ScriptRuntime()
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
@@ -147,7 +157,7 @@ public struct GameState: Sendable {
 
     /// Starts a mission: the map's own units (aliens, scenery) in place and `squad` (unit type ids) waiting
     /// to be deployed.
-    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, script: MissionScript? = nil) {
+    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, loadouts: [Loadout]? = nil, script: MissionScript? = nil) {
         self.width = map.width
         self.height = map.height
         self.rules = rules
@@ -167,17 +177,27 @@ public struct GameState: Sendable {
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))
         }
-        for typeID in squad ?? Self.defaultSquad(for: map, rules: rules) {
+        for (slot, typeID) in (squad ?? Self.defaultSquad(for: map, rules: rules)).enumerated() {
             guard let type = rules.unitTypes[typeID] else { continue }
+            let loadout = loadouts.flatMap { slot < $0.count ? $0[slot] : nil } ?? (squad == nil ? Loadout.standard(forSlot: slot) : Loadout())
+            let weaponID = loadout.weapon ?? type.defaultWeapon
+            let weapon = rules.weapons[weaponID]
             // The type's armour 255 means "none" for soldiers: their armour comes from equipment.
-            let weapon = rules.weapons[type.defaultWeapon]
-            units.append(Combatant(id: units.count, name: type.name, typeID: typeID, owner: .human(player: 1), position: nil,
-                                   facing: .north, maxActionPoints: type.movementPoints, actionPoints: type.movementPoints,
-                                   hitPoints: type.hitPoints, maxHitPoints: type.hitPoints, weaponID: type.defaultWeapon,
-                                   ammunition: weapon?.ammunition ?? 0, frontArmour: type.frontArmour == 255 ? 0 : type.frontArmour,
-                                   rearArmour: type.rearArmour == 255 ? 0 : type.rearArmour, firePoints: 3, equipment: []))
+            let worn = Self.armour(for: loadout.equipment)
+            let ammunition = (weapon?.ammunition ?? 0) == 255 ? 255 : (weapon?.ammunition ?? 0) * (loadout.equipment.contains(Loadout.Item.ammoPack) ? 2 : 1)
+            var combatant = Combatant(id: units.count, name: type.name, typeID: typeID, owner: .human(player: 1), position: nil,
+                                      facing: .north, maxActionPoints: type.movementPoints, actionPoints: type.movementPoints,
+                                      hitPoints: type.hitPoints, maxHitPoints: type.hitPoints, weaponID: weaponID,
+                                      ammunition: ammunition, frontArmour: type.frontArmour == 255 ? worn.front : type.frontArmour,
+                                      rearArmour: type.rearArmour == 255 ? worn.rear : type.rearArmour, firePoints: 3, equipment: loadout.equipment)
+            combatant.movementBase = type.movementPoints
+            units.append(combatant)
         }
         self.units = units
+        for index in self.units.indices where self.units[index].isHuman {
+            refreshLimits(of: index)
+            self.units[index].actionPoints = self.units[index].maxActionPoints
+        }
         fire(.initMap)
     }
 
@@ -325,7 +345,11 @@ public struct GameState: Sendable {
         guard phase == .playing else { return }
 
         turn += 1
-        for index in units.indices where units[index].isAlive { units[index].actionPoints = units[index].maxActionPoints }
+        for index in units.indices where units[index].isAlive {
+            units[index].actionPoints = units[index].maxActionPoints + (units[index].rested ? 1 : 0)
+            units[index].rested = false
+            units[index].defending = false
+        }
         fire(.nextTurn)
         resolveOutcome()
     }

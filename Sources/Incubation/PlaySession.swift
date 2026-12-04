@@ -52,8 +52,11 @@ final class PlaySession {
                     return "\(target.name) \(preview.hitChance)%"
                 }
                 let aim = targets.isEmpty ? "" : " · click a yellow target to fire (\(targets.joined(separator: ", ")))"
+                let weapon = state.rules.weapons[unit.weaponID]
+                let gear = "\(weapon?.name ?? "?") \(unit.ammunition == 255 ? "∞" : String(unit.ammunition)) · armour \(unit.frontArmour)/\(unit.rearArmour)"
+                    + (unit.defending ? " · defending" : "")
                 let use = state.usableCell(for: selected) != nil ? " · U uses the object ahead" : ""
-                text = "Turn \(state.turn): \(unit.name) AP \(unit.actionPoints)/\(unit.maxActionPoints) HP \(unit.hitPoints)/\(unit.maxHitPoints) · click a pale cell to move\(aim)\(use) · Q/E turn · N next · Return ends turn"
+                text = "Turn \(state.turn): \(unit.name) AP \(unit.actionPoints)/\(unit.maxActionPoints) HP \(unit.hitPoints)/\(unit.maxHitPoints) · \(gear) · click a pale cell to move\(aim)\(use) · Q/E turn · D defend · R rest · P pill · H heal · N next · Return ends turn"
             } else {
                 text = "Turn \(state.turn): click a unit · Return ends turn"
             }
@@ -99,6 +102,23 @@ final class PlaySession {
             message = "\(error)"
         }
     }
+
+    /// D, R, P, H: defense mode, rest, take a stimulant, first aid.
+    func act(_ action: (inout GameState, Int) throws -> Void, done: String) {
+        guard let selected else { return }
+        do {
+            try action(&state, selected)
+            message = done
+        } catch {
+            message = "\(error)"
+        }
+        refresh()
+    }
+
+    func defend() { act({ try $0.defend($1) }, done: "defense mode on") }
+    func rest() { act({ try $0.rest($1) }, done: "resting") }
+    func stimulant() { act({ try $0.takeStimulant($1) }, done: "stimulant taken") }
+    func heal() { act({ try $0.heal($1) }, done: "healed") }
 
     /// U: use the object in front of the selected unit.
     func use() {

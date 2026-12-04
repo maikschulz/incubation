@@ -438,8 +438,8 @@ A first playable slice, headless and tested; the viewer's last Tab section ("pla
 * **Assumptions not in the manual:** no diagonal step past an impassable orthogonal neighbour; turning on the
   spot is free; units block each other's cells; facing after a move is the direction of the last step unless
   chosen.
-* **Not implemented yet:** defense mode, resting, stimulants, weapon heat, area weapons and second weapon modes,
-  equipment, experience, the original's alien AI, animations.
+* **Not implemented yet:** weapon heat, area weapons and second weapon modes, jet pack, banner, scanners,
+  experience and commendations, the original's alien AI, animations.
 
 ## Combat (`Combat.swift`), worked out from `Incubation.exe`
 
@@ -509,3 +509,30 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
   walks to the reachable cell nearest the nearest human and shoots if it got in range. Each alien shoots at
   most once a turn (an assumption; claws cost one action point and a unit has six). With an idle squad the first
   mission is lost in three turns.
+
+## Equipment and actions (`Equipment.swift`), from `Incubation.exe`
+
+* **Equipment flags** are the record bytes +33+id, as before; the executable confirms it (Target System +0x26,
+  Light/Standard/Attack/Heavy Armor +0x2b...+0x2e, Servo System +0x2f).
+* **Armour** (`0x475490` front, `0x4754f0` rear), used when the unit type's own armour is 255 ("none"): Heavy
+  6 / 4, Standard 4 / 2, Attack 5 / 0, Light 3 / 2 (front / rear), none 0 / 0; the strongest worn counts.
+* **Action points per turn** (`0x475160`): the type's movement points, +1 with a Servo System, -1 in Heavy
+  Armor (the handbook's "costs one action point"), but a unit whose *fighting strength* (record +25, 3 at the
+  start) has sunk to 1 gets 2 and at 0 only 1. Dead or stunned units get 0. (The function also adds a point near
+  a Banner and one when record byte +0x57 is 1, probably a stimulant; not modelled.)
+* **Bayonets:** weapons with special 1 (assault rifle, Advanced Combat Gun) become the weapon named by their
+  parameter at distance 1: accuracy 100, damage 3, no ammunition used.
+* **Difficulty:** the damage roll's top is `raw + difficulty` (0, 1, 2; `0x460450`); the slice plays on 1.
+* **Fighting strength** drops by one with each injury (manual 7.5; the amount is a guess) and with it the action
+  points as above.
+* **Actions (manual 7.4), parameters from the manual and handbook, not the data:**
+  * *Defense mode* (`D`): two action points, only for projectile weapons (type 1: the handbook lists defense mode
+    exactly for these); during the computer's turn the unit fires at any alien that is in range and within 45
+    degrees of its facing, as long as it has points and rounds, before the alien acts.
+  * *Rest* (`R`): only for a unit that has not acted; spends all points, +1 point next turn (bonus is a guess).
+  * *Stimulants* (`P`): light +1 action point, heavy +2 and fighting strength back to 3 (handbook); used up.
+  * *First aid* (`H`): one action point; the small medic kit heals one hit point, the large all of them, of the
+    unit or of the one it faces; uses are unlimited (a guess).
+* **Default squad** (the real one comes from the campaign roster and purchases): Bratt with the Standard Assault
+  Rifle, Standard Armor and a Small Medic Kit; Human Soldier (1) with the Advanced Combat Gun and Light Armor;
+  Human Soldier (2) with the Light Combat Gun and a Light Stimulant.

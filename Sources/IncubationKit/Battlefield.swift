@@ -213,7 +213,7 @@ public enum Battlefield {
                 continue
             }
             let color: SIMD3<Float> = switch unit.owner {
-            case .human: SIMD3(0.95, 0.95, 1.0)
+            case .human: unit.defending ? SIMD3(0.7, 0.9, 1.0) : SIMD3(0.95, 0.95, 1.0)
             case .computer: SIMD3(0.92, 0.15, 0.15)
             default: SIMD3(0.8, 0.7, 0.5)
             }

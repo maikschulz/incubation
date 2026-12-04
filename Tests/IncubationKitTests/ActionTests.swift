@@ -1,0 +1,222 @@
+import Foundation
+import Testing
+@testable import IncubationKit
+
+private let rules = GameRules(script: """
+    SetCtrlMapInfo (0, 0, 0, 0, "Undefined");
+    SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
+    SetCtrlMapInfo (2, 2, 255, 255, "Wall");
+    SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
+    SetWeaponInfo ( 1, "Advanced Combat Gun", 1,10, 3, 3, 1, 1,0,0,0, 1, 1, 0, 8, 3, 20, 1, 31);
+    SetWeaponInfo ( 2, "Standard Assault Rifle", 1,20, 4, 4, 1, 3,0,0,0, 1, 1, 0, 10, 4, 30, 1, 30);
+    SetWeaponInfo (10, "High Energy Laser", 1,40, 90, 10, 1, 0,5,3,1, 1, 3, 4, 255, 3, 70, 0, 0);
+    SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
+    SetWeaponInfo (30, "Light Bayonet", 1,1, 100, 3, 0, 0,0,0,0, 1, 4, 4, 255, 255,20, 1, 2);
+    SetWeaponInfo (31, "Light Bayonet", 1,1, 100, 3, 0, 0,0,0,0, 1, 4, 4, 255, 255,20, 1, 1);
+    SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (1, "Human Soldier (2)", "A.3DI", 1, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (2, "Human Soldier (3)", "A.3DI", 2, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (23, "Sgt. Bratt", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    """)
+
+private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
+    var cells: [LevelMap.Cell] = []
+    for line in rows.reversed() {
+        for character in line {
+            cells.append(LevelMap.Cell(terrainClass: character == "#" ? 2 : character == "D" ? 1 : 0, unitIndex: nil, objectWord: 0,
+                                       actionPoints: character == "D" ? 1 : 0))
+        }
+    }
+    return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: rows[0].count, height: rows.count, cells: cells, units: units)
+}
+
+private func alien(x: Int, y: Int) -> LevelMap.Unit {
+    LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 2, firePoints: 255,
+                  frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
+}
+
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+private let wide = [String(repeating: ".", count: 24), "DDD" + String(repeating: ".", count: 21)]
+
+/// A started game on an open field with the default squad (Bratt and two soldiers) and a far sleeping alien.
+private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameState {
+    var game = GameState(map: map(wide, units: units), rules: rules)
+    for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+    try game.startMission()
+    return game
+}
+
+@Suite struct EquipmentTests {
+    @Test func armourComesFromTheEquipmentTable() {
+        #expect(GameState.armour(for: []) == (0, 0))
+        #expect(GameState.armour(for: [Loadout.Item.lightArmour]) == (3, 2))
+        #expect(GameState.armour(for: [Loadout.Item.standardArmour]) == (4, 2))
+        #expect(GameState.armour(for: [Loadout.Item.attackArmour]) == (5, 0))
+        #expect(GameState.armour(for: [Loadout.Item.heavyArmour]) == (6, 4))
+        #expect(GameState.armour(for: [Loadout.Item.lightArmour, Loadout.Item.heavyArmour]) == (6, 4), "the strongest counts")
+    }
+
+    @Test func actionPointsFollowEquipmentAndFightingStrength() {
+        #expect(GameState.actionPointLimit(base: 3, equipment: [], firePoints: 3) == 3)
+        #expect(GameState.actionPointLimit(base: 3, equipment: [Loadout.Item.servoSystem], firePoints: 3) == 4)
+        #expect(GameState.actionPointLimit(base: 3, equipment: [Loadout.Item.heavyArmour], firePoints: 3) == 2)
+        #expect(GameState.actionPointLimit(base: 3, equipment: [Loadout.Item.servoSystem, Loadout.Item.heavyArmour], firePoints: 3) == 3)
+        #expect(GameState.actionPointLimit(base: 6, equipment: [], firePoints: 1) == 2, "fighting strength 1: two points")
+        #expect(GameState.actionPointLimit(base: 6, equipment: [], firePoints: 0) == 1, "and 0: one")
+        #expect(GameState.actionPointLimit(base: 6, equipment: [], firePoints: 255) == 6, "aliens are unaffected")
+    }
+
+    @Test func theDefaultSquadIsBrattAndTwoSoldiersWithTheirLoadouts() throws {
+        let game = try game()
+        #expect(game.squad.map(\.typeID) == [23, 0, 1])
+        let bratt = game.squad[0], first = game.squad[1], second = game.squad[2]
+        #expect(bratt.weaponID == 2 && bratt.ammunition == 10 && (bratt.frontArmour, bratt.rearArmour) == (4, 2))
+        #expect(first.weaponID == 1 && first.ammunition == 8 && (first.frontArmour, first.rearArmour) == (3, 2))
+        #expect(second.weaponID == 0 && second.equipment.contains(Loadout.Item.lightStimulant))
+        #expect(game.squad.allSatisfy { $0.maxActionPoints == 3 && $0.actionPoints == 3 })
+    }
+
+    @Test func anAmmoPackDoublesTheRounds() {
+        let game = GameState(map: map(wide), rules: rules, squad: [0], loadouts: [Loadout(weapon: 2, equipment: [Loadout.Item.ammoPack])])
+        #expect(game.squad[0].ammunition == 20)
+    }
+
+    @Test func aServoSystemAndHeavyArmourChangeTheActionPointsAtTheStart() {
+        let servo = GameState(map: map(wide), rules: rules, squad: [0], loadouts: [Loadout(equipment: [Loadout.Item.servoSystem])])
+        #expect(servo.squad[0].maxActionPoints == 4 && servo.squad[0].actionPoints == 4)
+        let heavy = GameState(map: map(wide), rules: rules, squad: [0], loadouts: [Loadout(equipment: [Loadout.Item.heavyArmour])])
+        #expect(heavy.squad[0].maxActionPoints == 2 && heavy.squad[0].frontArmour == 6)
+    }
+
+    @Test func closeCombatSwitchesToTheBayonet() throws {
+        var game = try game(units: [alien(x: 1, y: 1)])
+        let bratt = game.squad[0].id   // at (0, 0) with the rifle; the alien stands diagonally next to it
+        #expect(game.attackPreview(attacker: bratt, target: 0)?.hitChance == 99, "bayonet: accuracy 100, range 1")
+        game.units[0].position = GridPoint(5, 0)
+        // The rifle at distance 5: accuracy 4 over range 20: 100 - (97 / 20) * 5 = 80.
+        #expect(game.attackPreview(attacker: bratt, target: 0)?.hitChance == 80)
+        game.units[0].position = GridPoint(1, 0)
+        var rng = Seeded(state: 1)
+        game.units[0].hitPoints = 100
+        _ = try game.attack(bratt, target: 0, using: &rng)
+        #expect(game.units[bratt].ammunition == 10, "a bayonet thrust uses no round")
+    }
+}
+
+@Suite struct ActionTests {
+    @Test func defenseModeCostsTwoPointsAndNeedsAProjectileWeapon() throws {
+        var state = try game()
+        let bratt = state.squad[0].id
+        try state.defend(bratt)
+        #expect(state.units[bratt].actionPoints == 1 && state.units[bratt].defending)
+        #expect(throws: GameState.ActionFailure.needsActionPoints(2)) { try state.defend(bratt) }
+
+        var laser = try game()
+        laser.units[laser.squad[0].id].weaponID = 10
+        #expect(throws: GameState.ActionFailure.noDefendMode) { try laser.defend(laser.squad[0].id) }
+    }
+
+    @Test func aDefendingUnitFiresAtAnAlienThatComesIntoRange() throws {
+        var state = try game(units: [alien(x: 12, y: 1)])
+        let bratt = state.squad[0].id
+        try state.turn(bratt, to: .east)
+        try state.defend(bratt)
+        var rng = Seeded(state: 8)
+        try state.endTurn(using: &rng)
+        #expect(state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
+        #expect(!state.units[bratt].defending, "the mode ends with the turn")
+    }
+
+    @Test func aDefenderIgnoresAliensBehindIt() throws {
+        var state = try game(units: [alien(x: 12, y: 1)])
+        let bratt = state.squad[0].id
+        try state.turn(bratt, to: .west)   // facing away from the alien in the east
+        try state.defend(bratt)
+        var rng = Seeded(state: 8)
+        try state.endTurn(using: &rng)
+        #expect(!state.eventLog.contains { $0.contains("fires in defense") })
+    }
+
+    @Test func restingSpendsAllPointsAndGivesOneMoreNextTurn() throws {
+        var state = try game()
+        let soldier = state.squad[1].id
+        try state.rest(soldier)
+        #expect(state.units[soldier].actionPoints == 0)
+        try state.endTurn()
+        #expect(state.units[soldier].actionPoints == 4 && state.turn == 2)
+        try state.endTurn()
+        #expect(state.units[soldier].actionPoints == 3, "the bonus lasts one turn")
+
+        let mover = state.squad[0].id
+        try state.move(mover, to: GridPoint(0, 1))
+        #expect(throws: GameState.ActionFailure.alreadyMoved) { try state.rest(mover) }
+    }
+
+    @Test func stimulantsAddActionPointsAndAreUsedUp() throws {
+        var state = try game()
+        let soldier = state.squad[2].id   // carries a light stimulant
+        try state.takeStimulant(soldier)
+        #expect(state.units[soldier].actionPoints == 4 && !state.units[soldier].equipment.contains(Loadout.Item.lightStimulant))
+        #expect(throws: GameState.ActionFailure.noStimulant) { try state.takeStimulant(soldier) }
+
+        var heavy = try game()
+        let other = heavy.squad[1].id
+        heavy.units[other].equipment = [Loadout.Item.heavyStimulant]
+        heavy.units[other].firePoints = 1
+        heavy.refreshLimits(of: other)
+        #expect(heavy.units[other].maxActionPoints == 2)
+        try heavy.takeStimulant(other)
+        #expect(heavy.units[other].firePoints == 3 && heavy.units[other].maxActionPoints == 3, "fighting strength restored")
+        #expect(heavy.units[other].actionPoints == 2 + 2)
+    }
+
+    @Test func medicKitsHealOneOrAllHitPointsAndTheUnitInFront() throws {
+        var state = try game()
+        let bratt = state.squad[0].id
+        #expect(throws: GameState.ActionFailure.nothingToHeal) { try state.heal(bratt) }
+        state.units[bratt].hitPoints = 2
+        try state.heal(bratt)
+        #expect(state.units[bratt].hitPoints == 3 && state.units[bratt].actionPoints == 2, "small kit: one point, one action point")
+
+        // Bratt faces the soldier at (1, 0) and heals them.
+        let neighbour = state.squad[1].id
+        state.units[neighbour].hitPoints = 1
+        try state.turn(bratt, to: .east)
+        state.units[bratt].hitPoints = state.units[bratt].maxHitPoints
+        try state.heal(bratt)
+        #expect(state.units[neighbour].hitPoints == 2)
+
+        state.units[bratt].equipment = [Loadout.Item.largeMedicKit]
+        try state.heal(bratt)
+        #expect(state.units[neighbour].hitPoints == 5, "large kit heals everything")
+        #expect(throws: GameState.ActionFailure.noMedicKit) { try state.heal(state.squad[2].id) }
+    }
+
+    @Test func injuriesLowerFightingStrengthAndWithItTheActionPoints() throws {
+        var state = try game(units: [alien(x: 1, y: 1)])
+        let target = state.squad[1].id   // light combat gun, light armour (3 front, 2 rear): claws do at most 2
+        // Hit it with something that gets through armour: a laser from the alien's side.
+        state.units[0].weaponID = 10
+        state.units[0].firePoints = 255
+        var rng = Seeded(state: 2)
+        for _ in 0..<3 {
+            state.units[target].hitPoints = 5
+            let before = state.units[target].firePoints
+            _ = try? state.shoot(0, at: target, using: &rng)
+            #expect(state.units[target].firePoints <= before)
+        }
+        #expect(state.units[target].firePoints < 3, "wounds cost fighting strength")
+        #expect(state.units[target].maxActionPoints <= 3)
+    }
+}
