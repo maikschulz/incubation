@@ -200,7 +200,7 @@ final class ItemListScreen: MenuScreen {
 @MainActor
 final class BriefingViewScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Briefing", "b") }
-    override var hiddenButtons: Set<Int> { page == .tips ? [3] : [2] }
+    override var hiddenButtons: Set<Int> { page == .tips ? [2] : [3] }
     private let mission: String
     private var page = ScreenPainter.BriefingPage.full
     init(assets: GameAssets, mission: String) {
@@ -211,7 +211,7 @@ final class BriefingViewScreen: MenuScreen {
     override func draw(on canvas: Canvas, now: Double) { painter.briefing(on: canvas, mission: mission, page: page) }
 
     override func click(x: Int, y: Int) -> MenuAction {
-        switch button(in: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2]) {
+        switch button(in: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [2] : [3]) {
         case 0, 1: return .back
         case 2: page = .tips
         case 3: page = .full

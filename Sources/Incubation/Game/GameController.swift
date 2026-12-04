@@ -407,7 +407,8 @@ final class GameFlow {
             default: notice = "Play by mail is not available in this version."
             }
         case .briefing(let mission, let page):
-            guard let id = buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2]) else { return }
+            // Buttons 2 and 3 share a place: 2 ("Tips") shows on the mission page, 3 ("Briefing") on the tips page, as `ScreenPainter.briefing` draws them.
+            guard let id = buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [2] : [3]) else { return }
             switch id {
             case 0:
                 if instant == nil, roster?.campaign ?? 0 > 0 { openMainMap() } else { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu }
@@ -628,7 +629,7 @@ final class GameFlow {
     private func buttonUnder(x: Int, y: Int) -> Int? {
         switch phase {
         case .menu: buttonID(screen: "MainMenu", script: "a", x: x, y: y)
-        case .briefing(_, let page): buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2])
+        case .briefing(_, let page): buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [2] : [3])
         case .control: buttonID(screen: "MainMenu", script: "b", x: x, y: y)
         case .end(let won, _, _, _): buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: won ? [2] : [1])
         case .upgrade(let screen, _): screen.buttonID(atX: x, y: y)
