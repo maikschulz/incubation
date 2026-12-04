@@ -24,6 +24,8 @@ class MenuScreen {
     func draw(on canvas: Canvas, now: Double) {}
     func click(x: Int, y: Int) -> MenuAction { .none }
     func key(_ characters: String, code: UInt16) -> MenuAction { .none }
+    /// The mouse moved to (x, y); true when the pointer should be a hand there.
+    func hover(x: Int, y: Int) -> Bool { false }
 
     func background(_ plate: String, on canvas: Canvas) {
         if let image = assets.image("Graphics/GUI/\(plate).bmp") { canvas.draw(image) } else { canvas.clear() }

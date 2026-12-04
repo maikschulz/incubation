@@ -8,6 +8,21 @@ final class GameView: NSView {
     var onKey: (@MainActor (NSEvent) -> Void)?
     var onScroll: (@MainActor (Float) -> Void)?
     var onDrag: (@MainActor (Float, Float) -> Void)?
+    /// Called as the mouse moves; returns whether the pointer should be a hand.
+    var onMove: (@MainActor (Int, Int) -> Bool)?
+    private var showsHand = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    @MainActor override func mouseMoved(with event: NSEvent) {
+        guard let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) else { return }
+        let hand = onMove?(x, y) ?? false
+        if hand != showsHand { showsHand = hand; (hand ? NSCursor.pointingHand : NSCursor.arrow).set() }
+    }
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
 
@@ -131,6 +146,9 @@ final class GameFlow {
             }
         case "tick":
             for _ in 0..<(parts.dropFirst().first.flatMap(Int.init) ?? 1) { tick() }
+        case "move":
+            let xy = (parts.count > 1 ? parts[1] : "0,0").split(separator: ",").compactMap { Int($0) }
+            if xy.count == 2 { _ = hover(x: xy[0], y: xy[1]) }
         case "quit": onQuit?()
         case "sequence":
             // sequence <folder> [seconds into it]: start a cut-scene, optionally jumping ahead (for pictures of later shots).
@@ -513,6 +531,15 @@ final class GameFlow {
         sounds.playBriefing(mission: mission)
     }
 
+    /// The mouse moved: windows with places to point at (the main map) show them.
+    func hover(x: Int, y: Int) -> Bool {
+        guard case .screen(let screen, _, _) = phase else { return false }
+        let before = dirty
+        let hand = screen.hover(x: x, y: y)
+        dirty = before || true
+        return hand
+    }
+
     func scroll(_ amount: Float) { if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true } }
     func drag(dx: Float, dy: Float) { if case .battle(let screen, _) = phase { screen.drag(dx: dx, dy: dy); dirty = true } }
 
@@ -548,6 +575,7 @@ final class GameController: NSObject {
         window.contentAspectRatio = NSSize(width: 4, height: 3)
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
+        view.onMove = { [weak self] x, y in self?.flow.hover(x: x, y: y) ?? false }
         view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }
         view.onDrag = { [weak self] dx, dy in self?.flow.drag(dx: dx, dy: dy) }
         view.onKey = { [weak self] event in self?.flow.key(event.charactersIgnoringModifiers ?? "", code: event.keyCode) }

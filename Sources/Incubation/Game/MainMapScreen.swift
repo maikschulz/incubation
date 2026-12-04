@@ -15,6 +15,8 @@ final class MainMapScreen: MenuScreen {
     private let step: Int
     private let done: Set<Int>
     private(set) var selected: Int?
+    /// The place under the mouse: its marker and name show while the pointer is on it (and the pointer becomes a hand).
+    private(set) var hovered: Int?
     private var picture: [UInt8]?
     private var camera: OrbitCamera
     private var heights: [Float?]?
@@ -39,8 +41,11 @@ final class MainMapScreen: MenuScreen {
         if ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"] != nil {
             for location in openLocations { print("location \(location) at \(String(describing: screenPoint(of: location))) cell \(String(describing: position(of: location)))") }
         }
-        selected = openLocations.first { table.kind(of: $0).isBattle } ?? openLocations.first
     }
+
+    /// Places that burn in the picture (`CreateBGB (n, 7_fire, x, y, z, ...)` of the map's script, in centimetres: 16 world units each). Two of the four stand behind buildings in this
+    /// view, which is why only these show (checked by projecting them through the camera against screenshots).
+    private static let fires: [(x: Float, y: Float, z: Float)] = [(900, 2377, 575), (3857, 4570, 420)]
 
     /// *Assumed:* the camera (its place in the executable was not found). Fitted to the screen positions of the three places of the first step in a real screenshot (the
     /// first is on a roof 3200 units high, the others on the floor at about 2190): a vertical field of view of 0.6, 60000 units from the target, yaw 4.24, pitch 0.18.
@@ -81,14 +86,16 @@ final class MainMapScreen: MenuScreen {
         background("plate_3", on: canvas)
         let v = Self.viewport
         if let picture { canvas.draw(bgra: picture, width: v.width, height: v.height, x: v.x, y: v.y) }
-        painter.draw(screen: "MainMap", script: "b", texts: "b", on: canvas)
+        painter.draw(screen: "MainMap", script: "b", texts: "b", on: canvas, hiding: selected == nil ? [1] : [])
         guard let (library, palette) = assets.library("map") else { return }
+        drawFires(on: canvas, now: now)
+        let active = hovered ?? selected
         for location in openLocations {
             guard let at = screenPoint(of: location) else { continue }
             let kind = table.kind(of: location)
-            if location == selected {
-                // The framed picture with its ring: red for a battle, green for an upgrade, blue for a dialogue (sprites 8/9, 11/12, 14/15 of `map.LIB`).
-                let base = kind.isBattle ? 8 : (kind.isUpgrade ? 11 : 14)
+            if location == active {
+                // The framed picture with its ring: red for a battle, blue for an upgrade place, green for a dialogue (sprites 8/9, 14/15, 11/12 of `map.LIB`; real screenshots).
+                let base = kind.isBattle ? 8 : (kind.isUpgrade ? 14 : 11)
                 canvas.draw(library.sprites[base + Int(now * 2) % 2], palette: palette, x: at.x, y: at.y, anchored: true)
                 if let font = assets.font(0) {
                     let label = names[location] ?? ""
@@ -102,13 +109,39 @@ final class MainMapScreen: MenuScreen {
         }
     }
 
-    override func click(x: Int, y: Int) -> MenuAction {
+    /// Flames: a few flickering tongues of orange and yellow (the executable's fire is a particle effect; this is a stand-in).
+    private func drawFires(on canvas: Canvas, now: Double) {
+        let clip = camera.viewProjection(aspect: Float(Self.viewport.width) / Float(Self.viewport.height), sceneRadius: 1)
+        for (index, fire) in Self.fires.enumerated() {
+            let p = clip * SIMD4(fire.x * 16, fire.z * 16, fire.y * 16, 1)
+            guard p.w > 0 else { continue }
+            let x = Self.viewport.x + Int((p.x / p.w + 1) / 2 * Float(Self.viewport.width)), y = Self.viewport.y + Int((1 - p.y / p.w) / 2 * Float(Self.viewport.height))
+            for i in 0..<7 {
+                let phase = now * 9 + Double(index * 5 + i) * 1.7
+                let height = 5 + Int((sin(phase) + 1) * 2.5) + (i % 3)
+                let left = x - 3 + i
+                canvas.fill(x: left, y: y - height, width: 1, height: height, i % 2 == 0 ? RGBA8(r: 255, g: 150, b: 30) : RGBA8(r: 255, g: 220, b: 80))
+            }
+        }
+    }
+
+    /// Called as the mouse moves (screen coordinates): returns true over a place, where the pointer is a hand.
+    override func hover(x: Int, y: Int) -> Bool {
+        hovered = location(at: x, y: y)
+        return hovered != nil
+    }
+
+    private func location(at x: Int, y: Int) -> Int? {
         for location in openLocations {
             guard let at = screenPoint(of: location), abs(x - at.x) < 14, abs(y - at.y) < 14 else { continue }
-            selected = location
-            return .none
+            return location
         }
-        switch button(in: "MainMap", script: "b", x: x, y: y) {
+        return nil
+    }
+
+    override func click(x: Int, y: Int) -> MenuAction {
+        if let location = location(at: x, y: y) { selected = location; return .none }
+        switch button(in: "MainMap", script: "b", x: x, y: y, skipping: selected == nil ? [1] : []) {
         case 0: return .custom("end")
         case 2: return .custom("save")
         case 1: return selected.map { .custom("enter:\($0)") } ?? .none
