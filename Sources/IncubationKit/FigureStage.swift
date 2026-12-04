@@ -57,6 +57,8 @@ public final class FigureStage {
     private enum Step {
         case walk(unit: Int, path: [GridPoint])
         case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool)
+        /// The weapon ran out of ammunition or reached its heat limit: the camera circles the soldier while the message shows.
+        case alert(unit: Int, hot: Bool)
     }
 
     private struct Active {
@@ -110,6 +112,8 @@ public final class FigureStage {
         queue = []
         active = nil
         effects = []
+        cinematic = nil
+        pointOfView = nil
     }
 
     // MARK: Queue
@@ -119,6 +123,7 @@ public final class FigureStage {
             switch happening {
             case .moved(let unit, let path): queue.append(.walk(unit: unit, path: path))
             case .shot(let attacker, let target, let hit, let killed, let melee): queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee))
+            case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             }
         }
     }
@@ -155,14 +160,47 @@ public final class FigureStage {
         case .shoot(let attacker, _, _, _, _):
             guard figures[attacker] != nil else { return nil }
             return Active(step: step, started: now, last: now)
+        case .alert(let unit, let hot):
+            guard figures[unit] != nil else { return nil }
+            cinematic = Cinematic(unit: unit, hot: hot, progress: 0)
+            onSound?("jammed")
+            return Active(step: step, started: now, last: now)
         }
     }
+
+    /// The camera circles a soldier whose weapon ran hot or out of ammunition (`0x4104a0`): 40 frames, the eye turning by 100 angle units a frame about him, with the interface in its
+    /// mode 3 (side buttons and unit panel gone) and the message in the picture.
+    public struct Cinematic: Equatable {
+        public var unit: Int
+        public var hot: Bool
+        /// 0...1 over the 40 frames.
+        public var progress: Float
+    }
+    public private(set) var cinematic: Cinematic?
+
+    /// While a unit that is seen walks on the computer's turn, the camera is in its eyes (`0x46e41b`: camera mode 4, the eye on the walker at its body height, looking at where it goes at
+    /// that height less 160; only when the option "Enemy Move" is on and the move is seen).
+    public struct PointOfView: Equatable {
+        public var eye: SIMD3<Float>
+        public var target: SIMD3<Float>
+    }
+    public private(set) var pointOfView: PointOfView?
+    /// The eye height (the unit type's height byte times 160) of the units whose walks are shown from their own eyes.
+    public var eyeHeights: [Int: Float] = [:]
+    /// What the camera shows is one frame in 25 a second (a guess, like the cut-scenes').
+    public static let cinematicFrames = 40
+    /// Called with the name of a sound at the moment the stage starts something that makes one.
+    public var onSound: ((String) -> Void)?
 
     /// Plays one step up to `now`; true while it is not over.
     private func step(_ active: inout Active, now: Double) -> Bool {
         let dt = Float(max(0, now - active.last))
         active.last = now
         switch active.step {
+        case .alert:
+            let progress = Float((now - active.started) * 25 / Double(Self.cinematicFrames))
+            cinematic?.progress = min(progress, 1)
+            return progress < 1
         case .walk(let unit, _):
             guard var figure = figures[unit], let actor = actors[figure.modelName] else { return false }
             // A walk cycle of the animation covers one cell; without one, two cells a second.
@@ -186,6 +224,10 @@ public final class FigureStage {
                 }
             }
             figures[unit] = figure
+            if let height = eyeHeights[unit] {
+                let goal = active.waypoints[min(active.leg + 1, active.waypoints.count - 1)]
+                pointOfView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: SIMD3(goal.x, ground(goal.x, goal.y) + height - 160, goal.y))
+            }
             return active.leg + 1 < active.waypoints.count
 
         case .shoot(let attacker, let target, let hit, let killed, let melee):
@@ -226,8 +268,11 @@ public final class FigureStage {
 
     private func finish(_ active: Active) {
         switch active.step {
+        case .alert:
+            cinematic = nil
         case .walk(let unit, _):
             figures[unit]?.clip = nil
+            pointOfView = nil
         case .shoot(let attacker, let target, _, let killed, _):
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }

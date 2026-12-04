@@ -81,6 +81,33 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(melee == false || game.units[shooter].weaponID != 0)
     }
 
+    @Test func aWeaponHeatsWithEveryShotAndSignalsItsLimit() throws {
+        var game = try started(units: [alien(x: 4, y: 0)])
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        game.units[shooter].weaponID = 0          // the Light Combat Gun: heat limit 2 (`SetWeaponInfo`)
+        game.units[shooter].ammunition = 5
+        game.units[target].hitPoints = 500
+        var generator = SystemRandomNumberGenerator()
+        _ = try game.attack(shooter, target: target, using: &generator)
+        #expect(game.units[shooter].heat == 1)
+        #expect(!game.happenings.contains { if case .weaponAlert = $0 { true } else { false } })
+        _ = try game.attack(shooter, target: target, using: &generator)
+        #expect(game.units[shooter].heat == 2)
+        #expect(game.happenings.last == .weaponAlert(unit: shooter, hot: true), "at the limit the game stops to say the weapon runs hot")
+        #expect(throws: GameState.AttackFailure.weaponTooHot) { _ = try game.attack(shooter, target: target, using: &generator) }
+    }
+
+    @Test func anEmptyWeaponSignalsOutOfAmmunition() throws {
+        var game = try started(units: [alien(x: 4, y: 0)])
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        game.units[shooter].weaponID = 0
+        game.units[shooter].ammunition = 1
+        game.units[target].hitPoints = 500
+        var generator = SystemRandomNumberGenerator()
+        _ = try game.attack(shooter, target: target, using: &generator)
+        #expect(game.happenings.last == .weaponAlert(unit: shooter, hot: false))
+    }
+
     @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
         var game = try started()
         let stage = try stage()

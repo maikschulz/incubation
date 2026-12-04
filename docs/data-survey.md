@@ -947,3 +947,24 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   chunks, 400-800). Their code was not read; the game now plays a **hit** as the exploding card growing and dying away over 0.45 s at the moment the shot's BREAK frame lands, and a **kill**
   as a red burst card plus 20 pieces (gibs and blood cards) thrown in all directions on arcs under gravity until they reach the floor, over 1.5 s, while the alien falls and vanishes. Colours,
   speeds, counts and times are guesses; the real cards carry animated pictures that are not drawn.
+
+### Weapon heat, the alert camera, the alien's eyes, the unit panel and the compass (the executable)
+
+* **Heat** (unit record bytes: +0x3d ammunition, +0x3e heat, +0x3f weapon). The limit is the weapon's `SetWeaponInfo` heat column (`0x475340`; 255 = none, doubled while byte +0x34 is 1, which the
+  computer's use of an item at `0x46dfae` sets; not modelled). Every shot adds one up to the limit (`0x46c2b7`); each turn the weapon cools by one, by two for weapons 4, 6 and 41 (`0x478320`);
+  a weapon at its limit is not fired (the computer's test at `0x46cd84`; assumed for the player). After a shot, ammunition 0 gives the alert "Out of ammo!" (text 7), otherwise heat at the limit
+  "Weapon runs hot!" (text 6) (`0x46d090`).
+* **The alert** (`0x4104a0`): interface mode 3 (`0x471090`; the side buttons, the unit panel and the compass are gone), the sound `jammed.wav` (a metallic jingle), the message at the top of the
+  picture, an effect on the soldier (`0x422d40`, not read), then **40 frames of a circling camera**: the eye starts 3200 north of the soldier and 3200 above his body height (the unit type's height byte times 160,
+  `0x47ad70`), looks at his body height, and each frame (`0x40b6f0`) turns by 100 angle units about him (`0x4039a0`; with 4096 units to a turn that is 40 x 8.8 degrees, nearly a full circle: *assumed unit*).
+  The 24-cell red gauge at the bottom is not understood (the screenshot shows 3 cells lit).
+* **The alien's eyes** (`0x46e41b`): when a seen alien moves and the option "Enemy Move" (`Txtmod_h` 54) is on, camera mode 4 puts the eye on the alien at its body height and the aim at where it goes,
+  160 lower. (The attack camera at `0x40c47c` is different: the eye 3200, or 5600 for a large unit, behind the attacker along the line of fire, 1600 above its body.)
+* **Unit panel** (screenshots; text function `0x474c40`): the name, then in orange `Txtmod_h` 72 "- Weapon is hot" (RGB565 0xfcc0 on 0x61e0) or in red 73 "- Out of ammo!" (0xf800 on 0x6000), then (70, 71 panic).
+  `uicons.LIB` 7 is the weapon frame (the ramp window at x 248-281, y 417-439; the cost, damage and ammunition under it), 8 the vertical gauge, 11 and 12 the plate and the soldier, 17 the ring with the action points left.
+  The ramp's fill is *assumed* to be heat over the limit, drawn left to right from green to red.
+* **Compass**: red dots for aliens a soldier can see, green crosses for aliens none can see, yellow crosses for the squad (screenshots).
+* **Blobs** (the effect engine): 450 records of 88 bytes (`0x420950` creates one: model name, kind, position, three angle words, type byte, life in ticks, three velocities, delay). The tick behaviours are a jump table of
+  78 types at `0x420814` (type 18 = a flying chunk: angles +140 a tick, position += velocity, vertical velocity -100 a tick, gone below height 0 or when its life is out). `Blob_CreateUnitSplatter` (`0x421c50`): for the
+  special unit types 50, 51 and 56 it throws 30-tick chunks of type 18 with three velocities of 500-1000 each; the others get `Blob_CreateBloodFlood` (`0x420d80`) and `Blob_CreateFlyingDebris` (`0x4216d0`), sprite blobs
+  (kind 2, types 60 and 50, 8 ticks). The mapping of weapons to hit effects (some 120 creation calls) is **not decoded yet**; the effects in the game are still approximations.

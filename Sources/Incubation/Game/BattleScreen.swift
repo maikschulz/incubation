@@ -228,6 +228,7 @@ final class BattleScreen {
     func advance(now: Double) {
         session.viewYaw = camera.yaw
         _ = session.advance(now: now)
+        applyEventCamera()
         if lit != nil, now > litUntil { lit = nil }
         func ease(_ t: Double) -> Float { let u = Float(min(max(t, 0), 1)); return u * u * (3 - 2 * u) }
         if let turn = cameraTurn {
@@ -240,6 +241,33 @@ final class BattleScreen {
             let t = (now - turn.start) / 0.5
             compassYaw = turn.from + (turn.to - turn.from) * ease(t)
             if t >= 1 { compassTurn = nil }
+        }
+    }
+
+    // MARK: Event cameras
+
+    /// The option "Enemy Move" (`Txtmod_h` 54): whether a seen alien's walk is shown through its eyes.
+    var showsEnemyMoves = true
+
+    /// While a weapon's alert plays (`0x4104a0`) the eye circles the soldier: it starts 3200 to the north of him, 3200 above his body height, looks at his body height, and turns 100 angle
+    /// units a frame (*assumed 4096 to the turn, so 40 frames are one turn*). While a seen alien walks (`0x46e41b`) the eye is on the alien at its body height, looking at where it goes
+    /// 160 lower. Both replace the orbit camera until they end.
+    private func applyEventCamera() {
+        let state = session.state
+        if let event = session.cinematic, state.units.indices.contains(event.unit), let cell = state.units[event.unit].position {
+            let size = Battlefield.cellSize
+            let height = session.bodyHeight(of: event.unit)
+            let centre = SIMD3(Float(cell.x) * size, session.floorHeight(at: cell) + height, Float(cell.y) * size)
+            let angle = event.progress * Float(FigureStage.cinematicFrames) * 100 / 4096 * 2 * .pi
+            let eye = centre + SIMD3(sin(angle) * 3200, 3200, cos(angle) * 3200)
+            camera.fixed = (eye, centre)
+            camera.clip = (100, 400000)
+        } else if showsEnemyMoves, let view = session.pointOfView {
+            camera.fixed = (view.eye, view.target)
+            camera.clip = (100, 400000)
+        } else if camera.fixed != nil {
+            camera.fixed = nil
+            camera.clip = nil
         }
     }
 
@@ -393,6 +421,10 @@ final class BattleScreen {
         drawSpots(on: canvas, now: now)
         drawCellMarkers(on: canvas)
         drawDeployText(on: canvas)
+        if let event = session.cinematic {
+            drawAlert(event, on: canvas)
+            return
+        }
         drawButtons(on: canvas)
         drawPanel(on: canvas)
         drawCompass(on: canvas)
@@ -405,6 +437,19 @@ final class BattleScreen {
             for x in 0..<frame.width where !(x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height) {
                 canvas.setPixel(x: x, y: y, frame.palette.colors[Int(frame.pixels[y * frame.width + x])])
             }
+        }
+    }
+
+    /// The interface in mode 3 while the camera circles a soldier: no side buttons, no unit panel and no compass, the message in the middle of the picture (`Txtmod_h` 6 "Weapon runs hot!" or
+    /// 7 "Out of ammo!") and a gauge of 24 red cells at the bottom that fills as the turn goes on (*the gauge's meaning is a guess; the screenshot shows 3 cells lit early on*).
+    private func drawAlert(_ event: FigureStage.Cinematic, on canvas: Canvas) {
+        if let font = assets.font(1) {
+            canvas.draw(text: assets.textModule("h")[event.hot ? 6 : 7] ?? "", font: font, x: 320, y: 70, align: .center, style: .bright)
+        }
+        let lit = Int((event.progress * 24).rounded(.up))
+        for cell in 0..<24 {
+            let on = cell < lit
+            canvas.fill(x: 61 + cell * 14, y: 408, width: 9, height: 33, on ? RGBA8(r: 200, g: 25, b: 35) : RGBA8(r: 85, g: 12, b: 18))
         }
     }
 
@@ -426,6 +471,10 @@ final class BattleScreen {
         if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 612, y: 8, align: .right, style: .bright) }
     }
 
+    /// The unit panel (bottom left; sprites of `uicons.LIB`, positions from screenshots): the name with its status after it (`Txtmod_h` 72 "- Weapon is hot" in orange, 73 "- Out of
+    /// ammo!" in red; 70 and 71 are panic, not in this game's rules), the hexagonal plate with the soldier, the fire points in yellow, the hit points, the vertical gauge, and the weapon: its
+    /// name and picture (`uweapons.LIB`), the ramp that fills with its heat (green to red, up to the weapon's limit), then the action points a shot costs (orange), the damage (white, with the burst
+    /// symbol) and the ammunition left / carried, and the blue ring with the action points the soldier has left.
     private func drawPanel(on canvas: Canvas) {
         guard let small = assets.font(0), let large = assets.font(1) else { return }
         let state = session.state
@@ -434,23 +483,55 @@ final class BattleScreen {
             return
         }
         let unit = state.units[selected]
-        if let (library, palette) = assets.library("uicons") {
-            canvas.draw(library.sprites[11], palette: palette, x: 52, y: 396)            // the hexagonal plate
-            canvas.draw(library.sprites[26], palette: palette, x: 62, y: 392)            // the soldier
+        let texts = assets.textModule("h")
+        func centred(_ library: String, _ index: Int, _ x: Int, _ y: Int) {
+            guard let (lib, palette) = assets.library(library), lib.sprites.indices.contains(index) else { return }
+            let sprite = lib.sprites[index]
+            canvas.draw(sprite, palette: palette, x: x - sprite.width / 2, y: y - sprite.height / 2)
         }
-        canvas.draw(text: unit.name, font: large, x: 116, y: 388, style: .bright)
-        canvas.draw(text: "HP \(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 116, y: 408)
-        canvas.draw(text: "AP \(unit.actionPoints)/\(unit.maxActionPoints)", font: small, x: 116, y: 422)
-        // The action points as a gauge of cells.
-        for i in 0..<max(unit.maxActionPoints, 1) {
-            canvas.fill(x: 54 + i * 9, y: 446, width: 7, height: 8, i < unit.actionPoints ? RGBA8(r: 110, g: 220, b: 90) : RGBA8(r: 40, g: 60, b: 40))
-        }
+        // name and status
+        let nameWidth = canvas.draw(text: unit.name, font: small, x: 59, y: 388, style: .bright)
         let weapon = state.rules.weapons[unit.weaponID]
-        canvas.draw(text: weapon?.name ?? "-", font: large, x: 230, y: 388, style: .bright)
-        canvas.draw(text: "Ammo \(unit.ammunition == 255 ? "unlimited" : String(unit.ammunition))", font: small, x: 230, y: 408)
-        canvas.draw(text: "Armour \(unit.frontArmour)/\(unit.rearArmour)", font: small, x: 230, y: 422)
-        if unit.defending { canvas.draw(text: "defending", font: small, x: 230, y: 436, style: .amber) }
+        let limit = weapon.flatMap { $0.heat == 255 ? nil : $0.heat }
+        let usesAmmunition = unit.ammunition != 255
+        if usesAmmunition, unit.ammunition == 0 {
+            canvas.draw(text: texts[73] ?? "", font: small, x: 59 + nameWidth + 4, y: 388, style: .alarm)
+        } else if let limit, unit.heat >= limit {
+            canvas.draw(text: texts[72] ?? "", font: small, x: 59 + nameWidth + 4, y: 388, style: .orange)
+        }
+        // plate, soldier, fire points, hit points, gauge
+        centred("uicons", 11, 88, 441)
+        centred("uicons", 12, 88, 428)
+        canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 411, style: .amber)
+        canvas.draw(text: "\(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 61, y: 453, style: .bright)
+        if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(8) { canvas.draw(lib.sprites[8], palette: palette, x: 134, y: 405) }
+        // weapon
+        canvas.draw(text: weapon?.name ?? "-", font: small, x: 197, y: 403, style: .bright)
+        if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(7) { canvas.draw(lib.sprites[7], palette: palette, x: 206, y: 417) }
+        centred("uweapons", weapon.map { Self.weaponPicture($0.id) } ?? 0, 228, 430)
+        // the heat ramp inside its window (x 248...281, y 417...439): rises to the right, filled from the left as far as the heat is to the limit
+        if let limit, limit > 0, unit.heat > 0 {
+            let (x0, y1, width, height) = (248, 439, 34, 22)
+            let filled = Int((Double(width) * Double(min(unit.heat, limit)) / Double(limit)).rounded())
+            for column in 0..<filled {
+                let t = Double(column) / Double(width - 1)
+                let color = RGBA8(r: UInt8(min(255, 60 + 400 * t)), g: UInt8(max(40, 230 - 230 * max(0, t - 0.45) * 1.8)), b: 20)
+                let rise = max(1, Int((Double(height) * Double(column + 1) / Double(width)).rounded()))
+                canvas.fill(x: x0 + column, y: y1 - rise, width: 1, height: rise, color)
+            }
+        }
+        if let weapon {
+            canvas.draw(text: "\(weapon.actionPoints)", font: small, x: 215, y: 443, style: .amber)
+            canvas.draw(text: "\(weapon.damage)", font: small, x: 238, y: 443, style: .bright)
+            let maximum = weapon.ammunition
+            canvas.draw(text: unit.ammunition == 255 ? "-" : "\(unit.ammunition)/\(maximum)", font: small, x: 262, y: 443, style: .bright)
+        }
+        centred("uicons", 17, 314, 446)
+        canvas.draw(text: "\(unit.actionPoints)", font: small, x: 314, y: 443, align: .center, style: .bright)
     }
+
+    /// The picture of a weapon in `uweapons.LIB` (the fifth column of `SetWeaponInfo2`; it equals the weapon's number for the weapons of the first missions).
+    private static func weaponPicture(_ id: Int) -> Int { id }
 
     /// The compass (the green panel at the bottom right): the four letters stand where the map's directions point in the picture (`sm.LIB` 6 N, 7 S, 8 W, 9 E; north is towards
     /// larger rows) and turn after the picture has, and every unit is a small cross at its place relative to the selected soldier, 2.5 pixels to a cell: aliens green, the
@@ -472,14 +553,23 @@ final class BattleScreen {
         }
         let state = session.state
         let origin = session.selected.flatMap { state.units.indices.contains($0) ? state.units[$0].position : nil } ?? GridPoint(state.width / 2, state.height / 2)
-        for unit in state.units where unit.isAlive && unit.owner != .equipment && unit.id != session.selected {
+        let unseen = state.unseenUnits
+        for unit in state.units where unit.isAlive && unit.owner != .equipment {
             guard let cell = unit.position else { continue }
-            let color = unit.isHuman ? RGBA8(r: 255, g: 235, b: 60) : RGBA8(r: 90, g: 255, b: 60)
             var dx = Double(cell.x - origin.x) * 2.5, dz = Double(cell.y - origin.y) * 2.5
             let length = (dx * dx + dz * dz).squareRoot()
             if length > radius - 2 { dx *= (radius - 2) / length; dz *= (radius - 2) / length }
             let p = place(dx, dz)
-            for (ox, oy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] { canvas.setPixel(x: p.0 + ox, y: p.1 + oy, color) }
+            if unit.isHuman {
+                let color = unit.id == session.selected ? RGBA8(r: 255, g: 255, b: 255) : RGBA8(r: 255, g: 235, b: 60)
+                for (ox, oy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] { canvas.setPixel(x: p.0 + ox, y: p.1 + oy, color) }
+            } else if unit.owner == .computer, !unseen.contains(unit.id) {
+                // an alien a soldier can see: a red dot
+                for (ox, oy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] { canvas.setPixel(x: p.0 + ox, y: p.1 + oy, RGBA8(r: 235, g: 30, b: 30)) }
+            } else if unit.owner == .computer {
+                // an alien none of them has a line of sight to: a green cross
+                for (ox, oy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] { canvas.setPixel(x: p.0 + ox, y: p.1 + oy, RGBA8(r: 90, g: 255, b: 60)) }
+            }
         }
     }
 

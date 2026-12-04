@@ -116,6 +116,14 @@ enum GameShots {
                 guard nums.count == 2, let p = screen.spotPosition(GridPoint(nums[0], nums[1])) else { continue }
                 if part.hasPrefix("press=") { screen.click(x: p.x, y: p.y, now: 0); screen.hover(x: p.x + 24, y: p.y - 10) } else { screen.hover(x: p.x, y: p.y) }
             }
+            // battle:<mission>:heat=<n>:ammo=<n>:alert=hot|ammo@<seconds> sets the selected soldier's weapon and plays its alert.
+            let heatArg = parts.first { $0.hasPrefix("heat=") }.flatMap { Int($0.dropFirst(5)) }
+            let ammoArg = parts.first { $0.hasPrefix("ammo=") }.flatMap { Int($0.dropFirst(5)) }
+            let alertArg = parts.first { $0.hasPrefix("alert=") }.map { $0.dropFirst(6).split(separator: "@") }
+            if heatArg != nil || ammoArg != nil || alertArg != nil {
+                screen.session.debugWeapon(heat: heatArg, ammunition: ammoArg, alert: alertArg.map { $0.first == "hot" }, later: alertArg.flatMap { $0.count > 1 ? Double($0[1]) : nil } ?? 0.5)
+                screen.advance(now: 100.5)
+            }
             // battle:<mission>:fx=hit|death@<seconds> shows the effect of a hit or a kill next to the selected soldier.
             for part in parts where part.hasPrefix("fx=") {
                 let spec = part.dropFirst(3).split(separator: "@")

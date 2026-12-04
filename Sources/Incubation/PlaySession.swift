@@ -16,7 +16,7 @@ final class PlaySession {
     func select(unit id: Int) { selected = id; refresh() }
     private(set) var message = ""
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
-    var onSound: ((String) -> Void)?
+    var onSound: ((String) -> Void)? { didSet { stage?.onSound = { [weak self] name in self?.onSound?(name) } } }
     private let objects: ObjectLibrary?
     private let map: LevelMap
     private let groundHeights: [Float?]?
@@ -24,9 +24,27 @@ final class PlaySession {
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue
     private var stage: FigureStage?
+    /// The soldier the camera circles while his weapon's alert plays, and whether it ran hot, with how far the turn is (see `FigureStage.Cinematic`).
+    var cinematic: FigureStage.Cinematic? { stage?.cinematic }
+    /// The eye and the aim of the camera while a seen alien walks (nil otherwise).
+    var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
+    /// Where a unit stands in world units (x, floor + 0, z) and how high its body is (the unit type's height byte times 160).
+    func bodyHeight(of id: Int) -> Float { Float((state.rules.unitTypes[state.units[id].typeID]?.height ?? 10) * 160) }
     private var figures: GPUMesh?
 
     /// Whether the deployment cells, the cells in reach and the selected unit's cell are drawn as plates in the scene (the game screen draws its own sprites instead).
+    /// Sets the selected soldier's heat and ammunition, and replays his weapon alert `later` seconds in (for headless pictures).
+    func debugWeapon(heat: Int?, ammunition: Int?, alert: Bool?, later: Double) {
+        guard let selected else { return }
+        state.setWeaponState(of: selected, heat: heat, ammunition: ammunition)
+        if let alert {
+            stage?.enqueue([.weaponAlert(unit: selected, hot: alert)])
+            _ = advance(now: 100)
+            _ = advance(now: 100 + later)
+        }
+        refresh()
+    }
+
     /// Starts the effects of a hit or a kill on a cell, then shows them `later` seconds on (for headless pictures).
     func showEffects(atCell cell: GridPoint, killed: Bool, later: Double) {
         stage?.spawnEffects(atCell: cell, killed: killed, now: 100)
@@ -135,6 +153,8 @@ final class PlaySession {
         for cue in state.soundCues.suffix(state.soundCues.count - min(playedCues, state.soundCues.count)) { onSound?(cue) }
         playedCues = state.soundCues.count
         guard let stage else { return }
+        let unseen = state.unseenUnits
+        stage.eyeHeights = Dictionary(uniqueKeysWithValues: state.units.filter { $0.owner == .computer && $0.isAlive && !unseen.contains($0.id) }.map { ($0.id, bodyHeight(of: $0.id)) })
         stage.enqueue(Array(state.happenings[mark...]))
     }
 
@@ -170,6 +190,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
+        case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee):
             let unit = state.units[attacker]
             let weapon = melee && unit.isHuman ? 30 : unit.weaponID

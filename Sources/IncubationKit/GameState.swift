@@ -98,9 +98,18 @@ public struct GameState: Sendable {
         public var defending = false
         /// Rested last turn: one more action point this turn.
         public var rested = false
+        /// The weapon's heat (unit record byte +0x3e): one more with every shot up to the weapon's heat limit (`SetWeaponInfo`, 255 for none), one or two fewer each turn.
+        public internal(set) var heat = 0
 
         public var isAlive: Bool { hitPoints > 0 }
         public var isHuman: Bool { if case .human = owner { true } else { false } }
+    }
+
+    /// Sets a unit's weapon state directly (for headless pictures and tests).
+    public mutating func setWeaponState(of id: Int, heat: Int? = nil, ammunition: Int? = nil) {
+        guard units.indices.contains(id) else { return }
+        if let heat { units[id].heat = heat }
+        if let ammunition { units[id].ammunition = ammunition }
     }
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
@@ -163,6 +172,8 @@ public struct GameState: Sendable {
         case moved(unit: Int, path: [GridPoint])
         /// A shot (or a blow, when `melee`); `hit` and `killed` tell how it ended.
         case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool)
+        /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").
+        case weaponAlert(unit: Int, hot: Bool)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).
@@ -386,6 +397,8 @@ public struct GameState: Sendable {
             units[index].actionPoints = units[index].maxActionPoints + (units[index].rested ? 1 : 0)
             units[index].rested = false
             units[index].defending = false
+            // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.
+            if units[index].heat > 0 { units[index].heat = max(0, units[index].heat - ([4, 6, 41].contains(units[index].weaponID) ? 2 : 1)) }
         }
         fire(.nextTurn)
         resolveOutcome()

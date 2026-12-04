@@ -25,6 +25,7 @@ extension GameState {
         case outOfRange
         case lineBlocked
         case noAmmunition
+        case weaponTooHot
         case notEnoughActionPoints
 
         public var description: String {
@@ -33,6 +34,7 @@ extension GameState {
             case .outOfRange: "out of range"
             case .lineBlocked: "the line of fire is blocked"
             case .noAmmunition: "no ammunition"
+            case .weaponTooHot: "the weapon runs hot"
             case .notEnoughActionPoints: "not enough action points"
             }
         }
@@ -132,6 +134,9 @@ extension GameState {
         guard let weapon = effectiveWeapon(of: units[id], atDistance: distance) else { throw AttackFailure.notAvailable }
         let usesAmmunition = weapon.id == units[id].weaponID   // the close-combat weapon (a bayonet) uses none
         guard !usesAmmunition || units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
+        let heatLimit = usesAmmunition ? rules.weapons[units[id].weaponID].flatMap { $0.heat == 255 ? nil : $0.heat } : nil
+        // A weapon at its heat limit cannot fire until it has cooled (the computer's attack test at 0x46cd84; assumed for the player too).
+        guard heatLimit == nil || units[id].heat < heatLimit! else { throw AttackFailure.weaponTooHot }
         guard units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
 
         if let from = units[id].position, let to = units[targetID].position {
@@ -140,11 +145,20 @@ extension GameState {
         }
         units[id].actionPoints -= preview.actionPointCost
         if usesAmmunition, units[id].ammunition != 255 { units[id].ammunition -= 1 }
+        // Every shot heats the weapon by one up to its limit (0x46c2b7).
+        if let heatLimit, units[id].heat < heatLimit { units[id].heat += 1 }
+        func alert() {
+            guard usesAmmunition, units[id].isAlive else { return }
+            // Out of ammunition first, then the heat (0x46d090).
+            if units[id].ammunition == 0 { happenings.append(.weaponAlert(unit: id, hot: false)) }
+            else if let heatLimit, units[id].heat == heatLimit { happenings.append(.weaponAlert(unit: id, hot: true)) }
+        }
 
         // The game's own roll is not known; a shot hits when a roll of 1...100 is within the chance.
         let melee = weapon.id != units[id].weaponID
         guard Int.random(in: 1...100, using: &generator) <= preview.hitChance else {
             happenings.append(.shot(attacker: id, target: targetID, hit: false, killed: false, melee: melee))
+            alert()
             if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
             return AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
         }
@@ -162,6 +176,7 @@ extension GameState {
             units[targetID].hitPoints -= dealt.damage
         }
         happenings.append(.shot(attacker: id, target: targetID, hit: true, killed: killed, melee: melee))
+        alert()
         if killed { credit(kill: targetID, to: id); detonate(targetID, credit: id, using: &generator) }
         if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
         return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
