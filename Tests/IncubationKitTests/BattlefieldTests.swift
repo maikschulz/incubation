@@ -42,6 +42,32 @@ private let noRules = GameRules(script: "")
         #expect(catalogue.entries[1].type == "Symbolobject")
     }
 
+    @Test func wallPiecesAreTurnedToCoverTheirOwnWallAndNotOverhangIt() throws {
+        // A wall ending reaching half a cell to one side of its origin and 1.25 cells to the other (the
+        // original's "Tube wall ending"), standing on both ends of a wall of four blocked cells (class 2).
+        let quad = makeObject(vertices: [SIMD3(-1600, -700, 0), SIMD3(4000, -700, 0), SIMD3(4000, 700, 0), SIMD3(-1600, 700, 0)],
+                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let (directory, payload) = makeLibrary([("ENDING", quad)])
+        let prototype = try ObjectLibrary(directory: directory, payload: payload).prototype(named: "ENDING")
+        let wall = map(width: 6, height: 3, terrain: { x, y in y == 1 && (1...4).contains(x) ? 2 : 0 })
+
+        func extent(ofCellX x: Int, cellY y: Int = 1) -> (low: SIMD3<Float>, high: SIMD3<Float>) {
+            var mesh = RenderMesh()
+            Battlefield.placeScenery(prototype, cellX: x, cellY: y, in: wall, ground: 0, mesh: &mesh)
+            return (mesh.boundsMin, mesh.boundsMax)
+        }
+        let size = Battlefield.cellSize
+        let left = extent(ofCellX: 1), right = extent(ofCellX: 4)
+        #expect(abs(left.low.x - 0.5 * size) < 1 && abs(left.high.x - 2.25 * size) < 1, "the left ending runs right along the wall: \(left)")
+        #expect(abs(right.low.x - 2.75 * size) < 1 && abs(right.high.x - 4.5 * size) < 1, "the right one is turned half a turn: \(right)")
+        #expect(left.low.z > 0.7 * size && left.high.z < 1.3 * size, "and stays within its row")
+
+        // On open floor the middle of the footprint goes over the cell, as before.
+        var open = RenderMesh()
+        Battlefield.placeScenery(prototype, cellX: 5, cellY: 0, in: wall, ground: 0, mesh: &open)
+        #expect(abs((open.boundsMin.x + open.boundsMax.x) / 2 - 5 * size) < 1)
+    }
+
     @Test func aCellNumberIsAPositionInTheCatalogueAndOtherwiseAnLNumber() throws {
         let catalogue = WorldCatalogue(text: "OBJ (\"L040EA00.3DI\", \"Equipment\", \"a\");\nOBJ (\"L043EA00.3DI\", \"Equipment\", \"b\");")
         let object = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1)], polygons: [polygonRecord(indices: [0, 1, 2])])

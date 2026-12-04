@@ -365,6 +365,18 @@ class: Wall +2,400, Hole -1,600, Deep Hole -6,400, Debris +480, Enormous obstacl
 cell object numbers (real meshes where `L<n>E<world>.3DI` exists, markers otherwise), scenery units with their
 models (barrels, crates), other units as pillars (white human, red computer) and the deployment cells as red
 plates. Object numbers follow the rule in the 3D open questions (catalogue position, else L-number). Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. The ground is the level's real, textured scene (see above); scenery and units use the terrain class for their height, no rotation of objects (byte 0 of the object word is unconfirmed),
+
+**Wall pieces.** Objects on blocked cells (terrain class other than floor) are asymmetric pieces: the straight
+"Tube wall - 4 m" (`L040EA00`, catalogue entry 12) reaches 1.5 cells to one side of its origin and 0.5 to the
+other, the "Tube wall ending" (`L043EA00`, entry 15) 1.25 and 0.5, and every cell of a wall holds one. Anchored at
+their origins and turned to run along the wall they cover exactly the blocked cells (a four-cell wall:
+ending, wall, wall, ending spans 10.5 to 14.5 cells). The cell stores no turn (byte 0 of the object word is the
+same for walls in both directions), so `Battlefield.placeScenery` tries the four quarter turns and picks the one
+that lies best over cells of the cell's own class. Before this, objects were centred on their cell and never
+turned, so wall ends overhung into open cells and the ending's decorated end faced inward on one side; walls that
+run north-south were drawn as stacks of east-west bars. `INCUBATION_MARK=1` (terrain frames) and
+`INCUBATION_ROW=<y>` (object bounds of a row) help check this in `--battlefield`; `INCUBATION_VIEW` takes
+`yaw,pitch,zoom,cellX,cellY`.
 and the real scene is not used. On the first mission its pipes, deployment plates and the squad's surroundings
 line up with the game's own screen. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures

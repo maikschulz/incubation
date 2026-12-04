@@ -133,7 +133,7 @@ public enum Battlefield {
                         mesh.appendBox(min: SIMD3(c.x - 700, ground, c.y - 700), max: SIMD3(c.x + 700, ground + 2400, c.y + 700), color: SIMD3(0.3, 0.75, 0.85))
                         stats.sceneryTooLarge += 1
                     } else {
-                        place(prototype, atCell: c, ground: ground, in: &mesh)
+                        placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, mesh: &mesh)
                         stats.sceneryPlaced += 1
                     }
                 } else {
@@ -223,6 +223,56 @@ public enum Battlefield {
             mesh.appendBox(min: SIMD3(nose.x - 180, 900, nose.y - 180), max: SIMD3(nose.x + 180, 1300, nose.y + 180), color: color * 0.6)
         }
         return mesh
+    }
+
+    /// How well a footprint (renderer x and z ranges, relative to nothing: absolute) lies over cells of the same
+    /// terrain class: the area on such cells minus the area on others and outside the map, in cells.
+    private static func fit(x0: Float, x1: Float, z0: Float, z1: Float, class cls: UInt8, in map: LevelMap) -> Float {
+        var score: Float = 0
+        let size = cellSize
+        for j in Int((z0 / size).rounded()) - 1...Int((z1 / size).rounded()) + 1 {
+            for i in Int((x0 / size).rounded()) - 1...Int((x1 / size).rounded()) + 1 {
+                let width = min(x1, (Float(i) + 0.5) * size) - max(x0, (Float(i) - 0.5) * size)
+                let depth = min(z1, (Float(j) + 0.5) * size) - max(z0, (Float(j) - 0.5) * size)
+                guard width > 0, depth > 0 else { continue }
+                let area = width * depth / (size * size)
+                let same = (0..<map.width).contains(i) && (0..<map.height).contains(j) && map.cell(x: i, y: j).terrainClass == cls
+                score += same ? area : -area
+            }
+        }
+        return score
+    }
+
+    /// Scenery on a cell. On open floor an object stands with the middle of its footprint over the cell. On
+    /// blocked cells (walls, consoles) the object is an asymmetric piece: the original's wall segments reach
+    /// 1.5 cells to one side of their origin and half a cell to the other, and the end pieces 1.25 and 0.5, so that
+    /// pieces anchored at their origins and turned to run along their wall cover exactly the blocked cells, where
+    /// centring them made walls overhang their ends into open cells. The turn (the cell stores none) and the
+    /// anchor are chosen by which fit lies best over cells of the cell's own terrain class.
+    static func placeScenery(_ prototype: Prototype, cellX: Int, cellY: Int, in map: LevelMap, ground: Float, mesh: inout RenderMesh) {
+        let c = center(x: cellX, y: cellY, in: map)
+        let cls = map.cell(x: cellX, y: cellY).terrainClass
+        guard cls != 0 else { place(prototype, atCell: c, ground: ground, in: &mesh); return }
+
+        let (lo, hi) = (prototype.boundsMin, prototype.boundsMax)
+        let middle = SIMD2(Float(lo.x + hi.x) / 2, Float(lo.y + hi.y) / 2)
+        func turned(_ x: Float, _ y: Float, _ quarter: Int) -> SIMD2<Float> {
+            switch quarter { case 1: SIMD2(-y, x); case 2: SIMD2(-x, -y); case 3: SIMD2(y, -x); default: SIMD2(x, y) }
+        }
+        // Candidates: (quarter turns, anchored at the origin) for the four turns, and the old centred one.
+        var best: (score: Float, quarter: Int, shift: SIMD2<Float>) = (-.infinity, 0, -middle)
+        for (quarter, anchored) in [(0, false), (0, true), (1, true), (2, true), (3, true)] {
+            let shift = anchored ? SIMD2<Float>(0, 0) : -middle
+            let corners = [turned(Float(lo.x), Float(lo.y), quarter), turned(Float(hi.x), Float(lo.y), quarter),
+                           turned(Float(lo.x), Float(hi.y), quarter), turned(Float(hi.x), Float(hi.y), quarter)].map { $0 + shift + c }
+            let score = fit(x0: corners.map(\.x).min()!, x1: corners.map(\.x).max()!, z0: corners.map(\.y).min()!, z1: corners.map(\.y).max()!, class: cls, in: map)
+            if score > best.score + 0.01 { best = (score, quarter, shift) }
+        }
+        let lift = Float(lo.z) - ground
+        mesh.append(prototype) { v in
+            let p = turned(Float(v.x), Float(v.y), best.quarter) + best.shift + c
+            return SIMD3(p.x, Float(v.z) - lift, p.y)
+        }
     }
 
     /// Stands `prototype` on the ground with the middle of its footprint over the cell centre.

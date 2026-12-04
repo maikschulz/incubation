@@ -226,9 +226,14 @@ enum Snapshot {
         let gpuMesh = try scene.upload(mesh, textures: textures)
         var camera = OrbitCamera.framing(gpuMesh)
         // INCUBATION_VIEW="yaw,pitch" (radians) overrides the default three-quarter view, for inspection.
-        if let view = ProcessInfo.processInfo.environment["INCUBATION_VIEW"]?.split(separator: ",").compactMap({ Float($0) }), view.count == 2 {
+        // Optionally ",zoom,cellX,cellY" to look closer at a cell.
+        if let view = ProcessInfo.processInfo.environment["INCUBATION_VIEW"]?.split(separator: ",").compactMap({ Float($0) }), view.count == 2 || view.count == 5 {
             camera.yaw = view[0]
             camera.pitch = view[1]
+            if view.count == 5 {
+                camera.distance /= view[2]
+                camera.target = SIMD3(view[3] * Battlefield.cellSize, 0, view[4] * Battlefield.cellSize)
+            }
         }
         let bytes = try scene.renderToBytes(gpuMesh, camera: camera, width: 1280, height: 800)
         try writePNG(bgra: bytes, width: 1280, height: 800, to: URL(fileURLWithPath: output))
@@ -239,7 +244,29 @@ enum Snapshot {
     static func writeBattlefield(map path: String, to output: String, data: GameData) throws {
         let built = try SceneLoader.battlefield(path, from: data)
         let stats = built.statistics
-        try render(built.mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars")
+        var mesh = built.mesh
+        if let row = ProcessInfo.processInfo.environment["INCUBATION_ROW"].flatMap({ Int($0) }) {
+            let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
+            for x in 0..<built.map.width {
+                let cell = built.map.cell(x: x, y: row)
+                let name = Battlefield.resolveObjectName(number: cell.objectNumber, worldSet: built.map.worldSet, catalogue: try? data.loadCatalogue(worldSet: built.map.worldSet), objects: objects)
+                let prototype = name.flatMap { try? objects?.prototype(named: $0) }
+                print("(\(x),\(row)) class \(cell.terrainClass) object \(cell.objectNumber) \(name ?? "-") bounds \(prototype.map { "\($0.boundsMin) .. \($0.boundsMax)" } ?? "-")")
+            }
+        }
+        if ProcessInfo.processInfo.environment["INCUBATION_MARK"] != nil {
+            // Debug: a thin plate over every cell whose terrain class blocks (red) or is not open floor (blue).
+            let size = Battlefield.cellSize
+            for (index, cell) in built.map.cells.enumerated() where cell.terrainClass != 0 {
+                let c = SIMD2(Float(index % built.map.width) * size, Float(index / built.map.width) * size), r = size * 0.5
+                let color: SIMD3<Float> = cell.terrainClass == 2 ? SIMD3(1, 0, 0) : cell.terrainClass == 1 ? SIMD3(0, 1, 0) : SIMD3(0, 0.3, 1)
+                let t: Float = 120   // frame width
+                for (a, b) in [(SIMD2(-r, -r), SIMD2(r, -r + t)), (SIMD2(-r, r - t), SIMD2(r, r)), (SIMD2(-r, -r), SIMD2(-r + t, r)), (SIMD2(r - t, -r), SIMD2(r, r))] {
+                    mesh.appendQuad(SIMD3(c.x + a.x, 3000, c.y + a.y), SIMD3(c.x + a.x, 3000, c.y + b.y), SIMD3(c.x + b.x, 3000, c.y + b.y), SIMD3(c.x + b.x, 3000, c.y + a.y), color: color)
+                }
+            }
+        }
+        try render(mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars")
     }
 
     /// A posed character from its model and animation files, textured from world set A00 (or
