@@ -36,12 +36,12 @@ final class Canvas {
     }
 
     /// Draws a sprite of a library: index 0 is transparent, and the sprite's anchor is the point (x, y) it is drawn at.
-    func draw(_ sprite: Sprite, palette: Palette, x: Int, y: Int, anchored: Bool = false) {
+    func draw(_ sprite: Sprite, palette: Palette, x: Int, y: Int, anchored: Bool = false, columns: Int? = nil) {
         let left = x - (anchored ? Int(sprite.anchorX) : 0), top = y - (anchored ? Int(sprite.anchorY) : 0)
         for row in 0..<sprite.height {
             let yy = top + row
             guard (0..<Self.height).contains(yy) else { continue }
-            for column in 0..<sprite.width {
+            for column in 0..<min(sprite.width, columns ?? sprite.width) {
                 let xx = left + column
                 guard (0..<Self.width).contains(xx) else { continue }
                 let index = sprite.pixels[row * sprite.width + column]
