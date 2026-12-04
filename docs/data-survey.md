@@ -382,6 +382,15 @@ line up with the game's own screen. `incubation --battlefield Missions/_C_117.le
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures
 around it and both squads; `_C_104` shows the base on its island in the void with its causeway.
 
+**Wall posts and open tube ends.** The straight wall pieces are hexagonal tubes with no end caps at all, and the
+"ending" has a cap on one end only. The game's own screens (the deployment view and play view of `_C_100`) show every
+wall ending in a big upright octagonal post with a rope band: the catalogue's "Tube wall crossing" (`L042EA00`, entry
+14, exactly one cell wide), standing on each cell that holds a "Tube wall ending" (entry 15); the ending's tube
+runs from it into the wall. `Battlefield.mesh` places the post there. Where an ending's cap would face into its
+wall it is turned half a turn about its footprint's middle (which keeps the footprint), and a straight piece's end
+that faces open ground, with no ending (the long wall of `_C_100` has only straight pieces), is closed with a copy
+of the ending's cap polygon.
+
 ## Cross-checks from the game's own screens
 
 Screenshots of the first mission ("Secure the halls", `_C_100`) taken from gameplay video gave ground truth that

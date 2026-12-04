@@ -68,6 +68,65 @@ private let noRules = GameRules(script: "")
         #expect(abs((open.boundsMin.x + open.boundsMax.x) / 2 - 5 * size) < 1)
     }
 
+    @Test func wallTubesAreClosedAtTheOuterEndsOfTheirWall() throws {
+        // The original's tubes: a hexagonal cross-section along x. The ending has a cap on its high-x end only,
+        // the straight piece none (both ends open).
+        let profile: [(y: Int, z: Int)] = [(-737, 80), (-737, 2480), (-237, 3280), (263, 3280), (763, 2480), (763, 80)]
+        func tube(from low: Int, to high: Int, capped: Bool) -> [UInt8] {
+            let vertices = [low, high].flatMap { x in profile.map { SIMD3(x, $0.y, $0.z) } }
+            var polygons: [[UInt8]] = []
+            if capped { polygons.append(polygonRecord(indices: [7, 8, 9, 10, 11, 6])) }   // the real ending's winding
+            polygons.append(polygonRecord(indices: [1, 7, 6, 0]))   // a side, so a straight piece has some surface
+            return makeObject(vertices: vertices, polygons: polygons)
+        }
+        let (directory, payload) = makeLibrary([("ENDING", tube(from: -1608, to: 3992, capped: true)),
+                                                ("STRAIGHT", tube(from: -4817, to: 1583, capped: false))])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        let ending = try library.prototype(named: "ENDING"), straight = try library.prototype(named: "STRAIGHT")
+        let cap = try #require(Battlefield.endCap(of: ending), "the ending's cap is found")
+        #expect(cap.facesPositiveX)
+        #expect(Battlefield.endCap(of: straight) == nil)
+
+        let wall = map(width: 6, height: 3, terrain: { x, y in y == 1 && (1...4).contains(x) ? 2 : 0 })
+        let size = Battlefield.cellSize
+        /// The corners of closing polygons (five or more) across the tube at world x, facing the given way.
+        func caps(_ prototype: Prototype, cellX: Int, at x: Float, facing sign: Float) -> Int {
+            var mesh = RenderMesh()
+            Battlefield.placeScenery(prototype, cellX: cellX, cellY: 1, in: wall, ground: 0, wallCap: cap, mesh: &mesh)
+            return mesh.vertices.filter { abs($0.position.x - x) < 40 && $0.normal.x * sign > 0.9 }.count
+        }
+        // Left ending (cell 1) and right ending (cell 4): the cap is at the wall's outer end, facing away from it.
+        #expect(caps(ending, cellX: 1, at: 0.5 * size, facing: -1) == 6, "left: cap faces out")
+        #expect(caps(ending, cellX: 1, at: 2.25 * size, facing: 1) == 0, "and not into the wall")
+        #expect(caps(ending, cellX: 4, at: 4.5 * size, facing: 1) == 6, "right: cap faces out")
+        #expect(caps(ending, cellX: 4, at: 2.75 * size, facing: -1) == 0)
+        // A straight piece at the left end gets a closing copy on the open end only.
+        #expect(caps(straight, cellX: 1, at: 0.5 * size, facing: -1) == 6, "the open end is closed")
+        #expect(caps(straight, cellX: 1, at: 2.5 * size, facing: 1) == 0, "the end inside the wall stays open")
+    }
+
+    @Test func aWallEndingStandsInAPostOneCellWide() throws {
+        // The original's walls end in big posts: the catalogue's "Tube wall crossing" on every "Tube wall ending" cell.
+        let catalogue = WorldCatalogue(text: "OBJ (\"CROSS\", \"Equipment\", \"Tube wall crossing\");\nOBJ (\"END\", \"Equipment\", \"Tube wall ending\");")
+        let post = makeObject(vertices: [SIMD3(-1600, -1600, 0), SIMD3(1600, -1600, 0), SIMD3(1600, 1600, 4000), SIMD3(-1600, 1600, 4000)],
+                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let end = makeObject(vertices: [SIMD3(-1600, -700, 0), SIMD3(4000, -700, 0), SIMD3(4000, 700, 3000), SIMD3(-1600, 700, 3000)],
+                             polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let (directory, payload) = makeLibrary([("CROSS", post), ("END", end)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        let wall = map(width: 5, height: 3, terrain: { x, y in y == 1 && (1...3).contains(x) ? 2 : 0 }, objectNumber: { x, y in y == 1 && x == 1 ? 1 : 0 })
+        let size = Battlefield.cellSize
+
+        let mesh = Battlefield.mesh(map: wall, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false).mesh
+        let top = Battlefield.topHeight(ofTerrainClass: 2) + 4000   // the post stands on its cell's ground
+        let atTop = mesh.vertices.filter { abs($0.position.y - top) < 1 }.map(\.position.x)
+        #expect(atTop.contains { abs($0 - size * 0.5) < 1 } && atTop.contains { abs($0 - size * 1.5) < 1 }, "the post spans cell 1 exactly: \(atTop)")
+
+        let without = Battlefield.mesh(map: wall, rules: noRules, objects: library, catalogue: WorldCatalogue(text: "OBJ (\"CROSS\", \"Equipment\", \"Pillar\");\nOBJ (\"END\", \"Equipment\", \"Tube wall ending\");"),
+                                       groundBlocks: false, includeUnits: false).mesh
+        #expect(without.vertices.count < mesh.vertices.count, "no crossing in the catalogue, no post")
+    }
+
     @Test func aCellNumberIsAPositionInTheCatalogueAndOtherwiseAnLNumber() throws {
         let catalogue = WorldCatalogue(text: "OBJ (\"L040EA00.3DI\", \"Equipment\", \"a\");\nOBJ (\"L043EA00.3DI\", \"Equipment\", \"b\");")
         let object = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1)], polygons: [polygonRecord(indices: [0, 1, 2])])

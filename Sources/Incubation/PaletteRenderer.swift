@@ -251,7 +251,7 @@ enum Snapshot {
                 let cell = built.map.cell(x: x, y: row)
                 let name = Battlefield.resolveObjectName(number: cell.objectNumber, worldSet: built.map.worldSet, catalogue: try? data.loadCatalogue(worldSet: built.map.worldSet), objects: objects)
                 let prototype = name.flatMap { try? objects?.prototype(named: $0) }
-                print("(\(x),\(row)) class \(cell.terrainClass) object \(cell.objectNumber) \(name ?? "-") bounds \(prototype.map { "\($0.boundsMin) .. \($0.boundsMax)" } ?? "-")")
+                print("(\(x),\(row)) word \(String(cell.objectWord, radix: 16)) class \(cell.terrainClass) object \(cell.objectNumber) \(name ?? "-") bounds \(prototype.map { "\($0.boundsMin) .. \($0.boundsMax)" } ?? "-")")
             }
         }
         if ProcessInfo.processInfo.environment["INCUBATION_MARK"] != nil {

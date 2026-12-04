@@ -120,6 +120,8 @@ public enum Battlefield {
             mesh.appendQuad(SIMD3(c.x - r, h, c.y - r), SIMD3(c.x - r, h, c.y + r), SIMD3(c.x + r, h, c.y + r), SIMD3(c.x + r, h, c.y - r), color: SIMD3(1, 0.1, 0.1))
         }
 
+        let wallCap = objects.flatMap { endCapTemplate(catalogue: catalogue, objects: $0) }
+        let post = objects.flatMap { wallPost(catalogue: catalogue, objects: $0) }
         for y in 0..<map.height {
             for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
@@ -133,7 +135,12 @@ public enum Battlefield {
                         mesh.appendBox(min: SIMD3(c.x - 700, ground, c.y - 700), max: SIMD3(c.x + 700, ground + 2400, c.y + 700), color: SIMD3(0.3, 0.75, 0.85))
                         stats.sceneryTooLarge += 1
                     } else {
-                        placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, mesh: &mesh)
+                        placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, wallCap: wallCap, mesh: &mesh)
+                        // The game closes a wall with a big post (the "Tube wall crossing"), one cell wide, on its ending's cell.
+                        if let post, let catalogue, cell.objectNumber < catalogue.entries.count,
+                           catalogue.entries[cell.objectNumber].description.localizedCaseInsensitiveContains("wall ending") {
+                            place(post, atCell: c, ground: ground, in: &mesh)
+                        }
                         stats.sceneryPlaced += 1
                     }
                 } else {
@@ -243,13 +250,54 @@ public enum Battlefield {
         return score
     }
 
+    /// The closed end of a wall piece: the polygon that caps the tube of the catalogue's "wall ending", with
+    /// the cross-section it closes. The straight wall pieces are open tubes, so a wall's free ends get a copy.
+    struct EndCap {
+        let polygon: Polygon
+        /// The polygon's corners, all at object x `x`.
+        let corners: [SIMD3<Int32>]
+        /// True when the cap closes the high-x end (it faces +x).
+        let facesPositiveX: Bool
+    }
+
+    /// The cap polygon of `prototype`, if one end of it is closed: a polygon of five or more corners (the tube's
+    /// cross-section is a hexagon) lying flat across the lowest or highest x.
+    static func endCap(of prototype: Prototype) -> EndCap? {
+        for polygon in prototype.polygons where polygon.vertexIndices.count >= 5 {
+            let corners = polygon.vertexIndices.map { prototype.vertices[$0] }
+            guard let x = corners.first?.x, corners.allSatisfy({ $0.x == x }) else { continue }
+            if x == prototype.boundsMax.x { return EndCap(polygon: polygon, corners: corners, facesPositiveX: true) }
+            if x == prototype.boundsMin.x { return EndCap(polygon: polygon, corners: corners, facesPositiveX: false) }
+        }
+        return nil
+    }
+
+    /// The post a wall ends in: the catalogue's "wall crossing", a one-cell tube standing upright.
+    static func wallPost(catalogue: WorldCatalogue?, objects: ObjectLibrary) -> Prototype? {
+        guard let entry = catalogue?.entries.first(where: { $0.description.localizedCaseInsensitiveContains("wall crossing") }),
+              let prototype = try? objects.prototype(named: entry.fileName), !prototype.polygons.isEmpty else { return nil }
+        return prototype
+    }
+
+    /// The cap of the catalogue's "wall ending" piece, to close the ends of straight wall pieces with.
+    static func endCapTemplate(catalogue: WorldCatalogue?, objects: ObjectLibrary) -> EndCap? {
+        guard let entry = catalogue?.entries.first(where: { $0.description.localizedCaseInsensitiveContains("wall ending") }),
+              let prototype = try? objects.prototype(named: entry.fileName) else { return nil }
+        return endCap(of: prototype)
+    }
+
     /// Scenery on a cell. On open floor an object stands with the middle of its footprint over the cell. On
     /// blocked cells (walls, consoles) the object is an asymmetric piece: the original's wall segments reach
     /// 1.5 cells to one side of their origin and half a cell to the other, and the end pieces 1.25 and 0.5, so that
     /// pieces anchored at their origins and turned to run along their wall cover exactly the blocked cells, where
     /// centring them made walls overhang their ends into open cells. The turn (the cell stores none) and the
     /// anchor are chosen by which fit lies best over cells of the cell's own terrain class.
-    static func placeScenery(_ prototype: Prototype, cellX: Int, cellY: Int, in map: LevelMap, ground: Float, mesh: inout RenderMesh) {
+    ///
+    /// The tubes of a wall are open at their ends. An end piece carries a cap on one end only, so it is turned half a
+    /// turn about the middle of its footprint (which keeps the footprint) if the cap would face into the wall, and
+    /// an end of a straight piece that faces open ground is closed with a copy of `wallCap`.
+    static func placeScenery(_ prototype: Prototype, cellX: Int, cellY: Int, in map: LevelMap, ground: Float, wallCap: EndCap? = nil,
+                             mesh: inout RenderMesh) {
         let c = center(x: cellX, y: cellY, in: map)
         let cls = map.cell(x: cellX, y: cellY).terrainClass
         guard cls != 0 else { place(prototype, atCell: c, ground: ground, in: &mesh); return }
@@ -259,19 +307,60 @@ public enum Battlefield {
         func turned(_ x: Float, _ y: Float, _ quarter: Int) -> SIMD2<Float> {
             switch quarter { case 1: SIMD2(-y, x); case 2: SIMD2(-x, -y); case 3: SIMD2(y, -x); default: SIMD2(x, y) }
         }
+        func corners(_ quarter: Int, _ shift: SIMD2<Float>) -> [SIMD2<Float>] {
+            [turned(Float(lo.x), Float(lo.y), quarter), turned(Float(hi.x), Float(lo.y), quarter),
+             turned(Float(lo.x), Float(hi.y), quarter), turned(Float(hi.x), Float(hi.y), quarter)].map { $0 + shift + c }
+        }
         // Candidates: (quarter turns, anchored at the origin) for the four turns, and the old centred one.
         var best: (score: Float, quarter: Int, shift: SIMD2<Float>) = (-.infinity, 0, -middle)
         for (quarter, anchored) in [(0, false), (0, true), (1, true), (2, true), (3, true)] {
             let shift = anchored ? SIMD2<Float>(0, 0) : -middle
-            let corners = [turned(Float(lo.x), Float(lo.y), quarter), turned(Float(hi.x), Float(lo.y), quarter),
-                           turned(Float(lo.x), Float(hi.y), quarter), turned(Float(hi.x), Float(hi.y), quarter)].map { $0 + shift + c }
-            let score = fit(x0: corners.map(\.x).min()!, x1: corners.map(\.x).max()!, z0: corners.map(\.y).min()!, z1: corners.map(\.y).max()!, class: cls, in: map)
+            let box = corners(quarter, shift)
+            let score = fit(x0: box.map(\.x).min()!, x1: box.map(\.x).max()!, z0: box.map(\.y).min()!, z1: box.map(\.y).max()!, class: cls, in: map)
             if score > best.score + 0.01 { best = (score, quarter, shift) }
         }
+        let box = corners(best.quarter, best.shift)
+        let footprintMiddle = SIMD2((box.map(\.x).min()! + box.map(\.x).max()!) / 2, (box.map(\.y).min()! + box.map(\.y).max()!) / 2)
+        func world(_ x: Float, _ y: Float, flipped: Bool) -> SIMD2<Float> {
+            let p = turned(x, y, best.quarter) + best.shift + c
+            return flipped ? 2 * footprintMiddle - p : p
+        }
+        /// Whether the ground half a cell beyond the piece's end at object x `end` is not part of its wall.
+        func facesOpenGround(_ end: Int32, flipped: Bool) -> Bool {
+            let sign: Float = end == hi.x ? 1 : -1
+            let point = world(Float(end), middle.y, flipped: flipped)
+            let outward = world(Float(end) + sign, middle.y, flipped: flipped) - point
+            let probe = point + outward * (cellSize / 2 / max(simd_length(outward), 0.001))
+            let (i, j) = (Int((probe.x / cellSize).rounded()), Int((probe.y / cellSize).rounded()))
+            return !((0..<map.width).contains(i) && (0..<map.height).contains(j) && map.cell(x: i, y: j).terrainClass == cls)
+        }
+
+        let ownCap = endCap(of: prototype)
+        let ownEnd: Int32? = ownCap.map { $0.facesPositiveX ? hi.x : lo.x }
+        let flipped = ownEnd.map { !facesOpenGround($0, flipped: false) } ?? false
+
         let lift = Float(lo.z) - ground
-        mesh.append(prototype) { v in
-            let p = turned(Float(v.x), Float(v.y), best.quarter) + best.shift + c
+        func map3(_ v: SIMD3<Int32>) -> SIMD3<Float> {
+            let p = world(Float(v.x), Float(v.y), flipped: flipped)
             return SIMD3(p.x, Float(v.z) - lift, p.y)
+        }
+        mesh.append(prototype, mapping: map3)
+
+        // Close the open tube ends that face open ground, if the template's cross-section is the piece's.
+        guard let wallCap else { return }
+        let section = Set(wallCap.corners.map { SIMD2($0.y, $0.z) })
+        for end in [lo.x, hi.x] where end != ownEnd && facesOpenGround(end, flipped: flipped) {
+            let here = Set(prototype.vertices.filter { $0.x == end }.map { SIMD2($0.y, $0.z) })
+            guard here == section else { continue }
+            let reversed = (end == hi.x) != wallCap.facesPositiveX
+            let order = reversed ? Array(wallCap.corners.indices.reversed()) : Array(wallCap.corners.indices)
+            let capPrototype = Prototype(
+                name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax,
+                vertices: order.map { SIMD3(end, wallCap.corners[$0].y, wallCap.corners[$0].z) },
+                polygons: [Polygon(planeID: wallCap.polygon.planeID, planeDistance: wallCap.polygon.planeDistance, kind: wallCap.polygon.kind,
+                                   color: wallCap.polygon.color, material: wallCap.polygon.material, vertexIndices: Array(0..<order.count),
+                                   textureCoordinates: order.map { wallCap.polygon.textureCoordinates[$0] })])
+            mesh.append(capPrototype, mapping: map3)
         }
     }
 
