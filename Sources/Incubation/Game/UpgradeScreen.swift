@@ -34,7 +34,7 @@ final class UpgradeScreen {
     func hover(x: Int, y: Int) { pointer = (x, y) }
 
     /// The tooltips of the window (`Txtmod_b` 160-173; they stand by the pointer while it is over the part they name). *The texts are the game's; the rectangles are read off this window's layout, because the
-    /// executable's own table was not found, and where the text stands beside the pointer is a guess.* The smaller areas come first.
+    /// executable's own table was not found, and where the text stands is read off a screenshot of one tooltip.* The smaller areas come first.
     static let tooltipAreas: [(x: Int, y: Int, width: Int, height: Int, text: Int)] = [
         (328, 105, 57, 34, 160), (328, 147, 57, 34, 161), (328, 189, 57, 34, 162), (328, 231, 57, 34, 163), (328, 273, 57, 34, 164), (328, 315, 57, 34, 165),
         (233, 287, 30, 28, 171),     // the badge
@@ -184,8 +184,8 @@ final class UpgradeScreen {
         if let pointer, let area = Self.tooltipAreas.first(where: { pointer.x >= $0.x && pointer.x < $0.x + $0.width && pointer.y >= $0.y && pointer.y < $0.y + $0.height }),
            let text = assets.textModule("b")[area.text] {
             let width = Canvas.width(of: text, font: small)
-            let x = min(pointer.x + 14, 636 - width), y = min(pointer.y + 16, 470)
-            canvas.fill(x: x - 3, y: y - 2, width: width + 6, height: 15, RGBA8(r: 12, g: 14, b: 12))
+            // A screenshot of the real one ("Unit to upgrade" over the unit): plain text without a box, its left edge at the pointer and its line just above the fingertip.
+            let x = min(pointer.x, 636 - width), y = max(pointer.y - 14, 2)
             canvas.draw(text: text, font: small, x: x, y: y, style: .bright)
         }
     }

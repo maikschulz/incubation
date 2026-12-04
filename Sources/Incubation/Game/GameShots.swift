@@ -175,6 +175,11 @@ enum GameShots {
             roster.points = 100
             // upgrade:<mission>:equipment shows the equipment list
             if name.hasSuffix("equipment") { _ = screen.click(x: 240, y: 416) }
+            // upgrade:<mission>:hover=<x>,<y> puts the pointer there
+            if let h = name.split(separator: ":").first(where: { $0.hasPrefix("hover=") }) {
+                let c = h.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+                if c.count == 2 { screen.hover(x: c[0], y: c[1]) }
+            }
             screen.draw(on: canvas, now: 0.2, painter: painter)
         case "campaign": CampaignScreen(assets: assets).draw(on: canvas, now: 0)
         case "arena": ArenaScreen(assets: assets).draw(on: canvas, now: 0)
