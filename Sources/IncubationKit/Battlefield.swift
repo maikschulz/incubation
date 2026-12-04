@@ -195,6 +195,12 @@ public enum Battlefield {
                     plate(point, radius: 0.36, height: 50, color: shade)
                 }
             }
+            if state.phase == .playing, state.side == .human, state.units[selected].isHuman {
+                for target in state.units where target.isAlive && !target.isHuman {
+                    guard let position = target.position, state.attackPreview(attacker: selected, target: target.id) != nil else { continue }
+                    plate(position, radius: 0.5, height: 70, color: SIMD3(1, 0.85, 0.1))
+                }
+            }
             if let position = state.units[selected].position { plate(position, radius: 0.5, height: 60, color: SIMD3(0.2, 1, 0.3)) }
         }
 

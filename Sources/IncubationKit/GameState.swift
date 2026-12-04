@@ -68,6 +68,16 @@ public struct GameState: Sendable {
         public var actionPoints: Int
         public var hitPoints: Int
         public let maxHitPoints: Int
+        /// An id of `GameRules.weapons`.
+        public var weaponID: Int
+        /// Rounds left; 255 for natural weapons (claws).
+        public var ammunition: Int
+        public var frontArmour: Int
+        public var rearArmour: Int
+        /// The unit record's "fire points" (fighting strength): units with 0 or 1 take extra damage.
+        public var firePoints: Int
+        /// Ids of `GameRules.equipment` carried.
+        public var equipment: [Int]
 
         public var isAlive: Bool { hitPoints > 0 }
         public var isHuman: Bool { if case .human = owner { true } else { false } }
@@ -101,7 +111,8 @@ public struct GameState: Sendable {
     public let missionID: String
     public let deploymentCells: [GridPoint]
     private let delays: [UInt8]
-    public private(set) var units: [Combatant]
+    let coverByCell: [Int]
+    public internal(set) var units: [Combatant]
     public private(set) var phase: Phase = .deployment
     public private(set) var side: Side = .human
     public private(set) var turn = 1
@@ -125,19 +136,27 @@ public struct GameState: Sendable {
             UInt8(truncatingIfNeeded: rules.terrainClasses[Int(cell.terrainClass)]?.delay ?? 0)
         }
 
+        self.coverByCell = map.cells.map { rules.terrainClasses[Int($0.terrainClass)]?.cover ?? 0 }
+
         var units: [Combatant] = []
         for unit in map.units {
             let type = rules.unitTypes[unit.typeID]
             let hitPoints = unit.hitPoints > 0 ? unit.hitPoints : (type?.hitPoints ?? 1)
             units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: GridPoint(unit.x, unit.y),
                                    facing: .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
-                                   hitPoints: hitPoints, maxHitPoints: hitPoints))
+                                   hitPoints: hitPoints, maxHitPoints: hitPoints, weaponID: unit.weapon, ammunition: unit.ammunition,
+                                   frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
+                                   equipment: unit.equipment))
         }
         for typeID in squad ?? Self.defaultSquad(for: map, rules: rules) {
             guard let type = rules.unitTypes[typeID] else { continue }
+            // The type's armour 255 means "none" for soldiers: their armour comes from equipment.
+            let weapon = rules.weapons[type.defaultWeapon]
             units.append(Combatant(id: units.count, name: type.name, typeID: typeID, owner: .human(player: 1), position: nil,
                                    facing: .north, maxActionPoints: type.movementPoints, actionPoints: type.movementPoints,
-                                   hitPoints: type.hitPoints, maxHitPoints: type.hitPoints))
+                                   hitPoints: type.hitPoints, maxHitPoints: type.hitPoints, weaponID: type.defaultWeapon,
+                                   ammunition: weapon?.ammunition ?? 0, frontArmour: type.frontArmour == 255 ? 0 : type.frontArmour,
+                                   rearArmour: type.rearArmour == 255 ? 0 : type.rearArmour, firePoints: 3, equipment: []))
         }
         self.units = units
     }

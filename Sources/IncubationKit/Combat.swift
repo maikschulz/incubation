@@ -1,0 +1,191 @@
+import Foundation
+
+/// The result of one shot.
+public struct AttackResult: Sendable, Equatable {
+    /// The chance to hit in percent that applied.
+    public let hitChance: Int
+    public let hit: Bool
+    /// Hit points taken off (after armour), 0 on a miss or when armour absorbed it all.
+    public let damage: Int
+    public let defenderKilled: Bool
+}
+
+/// A shot that could be taken now.
+public struct AttackPreview: Sendable, Equatable {
+    /// Distance in cells as the game measures it.
+    public let distance: Int
+    /// Chance to hit in percent (0...100).
+    public let hitChance: Int
+    public let actionPointCost: Int
+}
+
+extension GameState {
+    public enum AttackFailure: Error, Equatable, CustomStringConvertible {
+        case notAvailable
+        case outOfRange
+        case lineBlocked
+        case noAmmunition
+        case notEnoughActionPoints
+
+        public var description: String {
+            switch self {
+            case .notAvailable: "cannot attack that"
+            case .outOfRange: "out of range"
+            case .lineBlocked: "the line of fire is blocked"
+            case .noAmmunition: "no ammunition"
+            case .notEnoughActionPoints: "not enough action points"
+            }
+        }
+    }
+
+    // MARK: Geometry
+
+    /// The distance the game uses for range: the Euclidean distance between the cells, truncated, one less
+    /// for each large unit (`Info.lcl` "Size 1": those need weapons with range 2). From `aGetHitProbability`
+    /// in the original executable.
+    func shotDistance(from attacker: Combatant, to defender: Combatant) -> Int? {
+        guard let a = attacker.position, let d = defender.position else { return nil }
+        let delta = d &- a
+        var distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
+        for unit in [attacker, defender] where rules.unitTypes[unit.typeID]?.size == 1 { distance -= 1 }
+        return distance
+    }
+
+    /// The cells strictly between two cells on the straight line, by stepping along the longer axis.
+    func cellsBetween(_ a: GridPoint, _ b: GridPoint) -> [GridPoint] {
+        let delta = b &- a
+        let steps = max(abs(delta.x), abs(delta.y))
+        guard steps > 1 else { return [] }
+        return (1..<steps).map { i in
+            GridPoint(a.x + Int((Double(delta.x * i) / Double(steps)).rounded()), a.y + Int((Double(delta.y * i) / Double(steps)).rounded()))
+        }
+    }
+
+    /// Cover along the line of fire in percent: the largest cover of any cell in between (the terrain classes'
+    /// `cover`, 40 for an enormous obstacle); nil when the line is blocked by a wall (cover 255).
+    ///
+    /// *Approximation.* The game traces floating-point rays through its 3D scene (sampling at 0.4 and 0.6 of
+    /// the way along), which is not reproduced here.
+    func cover(from a: GridPoint, to b: GridPoint) -> Int? {
+        var worst = 0
+        for cell in cellsBetween(a, b) {
+            guard contains(cell) else { continue }
+            let cover = coverValue(at: cell)
+            if cover >= 255 { return nil }
+            worst = max(worst, cover)
+        }
+        return worst
+    }
+
+    func coverValue(at point: GridPoint) -> Int {
+        coverByCell[point.y * width + point.x]
+    }
+
+    // MARK: Hit chance and damage
+
+    /// Whether the weapon can be fired now and with what chance, nil if not (out of range, line blocked).
+    public func attackPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
+        guard units.indices.contains(id), units.indices.contains(targetID), id != targetID else { return nil }
+        let attacker = units[id], defender = units[targetID]
+        guard attacker.isAlive, defender.isAlive, let from = attacker.position, let to = defender.position,
+              let weapon = rules.weapons[attacker.weaponID], weapon.rangeMax > 0,
+              attacker.owner != defender.owner,
+              let distance = shotDistance(from: attacker, to: defender),
+              distance >= weapon.rangeMin, distance <= weapon.rangeMax,
+              let cover = cover(from: from, to: to) else { return nil }
+
+        // Accuracy X: the weapon's (capped at 100), doubled by a Target System (equipment 5).
+        var accuracy = min(weapon.accuracy, 100)
+        if accuracy < 100, attacker.equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
+        // A linear fall-off over the weapon's range: 100 - ((101 - X) / range) * distance.
+        let chance = 100 - ((101 - accuracy) / weapon.rangeMax) * distance - cover
+        return AttackPreview(distance: distance, hitChance: max(0, min(100, chance)), actionPointCost: weapon.actionPoints)
+    }
+
+    /// Fires `attacker`'s weapon at `target`. The attacker turns to face the target first.
+    @discardableResult
+    public mutating func attack<G: RandomNumberGenerator>(_ id: Int, target targetID: Int, using generator: inout G) throws -> AttackResult {
+        guard phase == .playing else { throw Failure.wrongPhase }
+        guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        guard units.indices.contains(targetID), units[targetID].isAlive, units[id].owner != units[targetID].owner else { throw AttackFailure.notAvailable }
+        guard let weapon = rules.weapons[units[id].weaponID] else { throw AttackFailure.notAvailable }
+        guard let preview = attackPreview(attacker: id, target: targetID) else {
+            // Distinguish the two reasons for the message.
+            if let attackerCell = units[id].position, let targetCell = units[targetID].position,
+               cover(from: attackerCell, to: targetCell) == nil { throw AttackFailure.lineBlocked }
+            throw AttackFailure.outOfRange
+        }
+        guard units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
+        guard units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
+
+        if let from = units[id].position, let to = units[targetID].position {
+            let direction = Facing.nearest(to: to &- from)
+            units[id].facing = direction
+        }
+        units[id].actionPoints -= preview.actionPointCost
+        if units[id].ammunition != 255 { units[id].ammunition -= 1 }
+
+        // The game's own roll is not known; a shot hits when a roll of 1...100 is within the chance.
+        guard Int.random(in: 1...100, using: &generator) <= preview.hitChance else {
+            return AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
+        }
+        let dealt = Self.resolveDamage(weapon: weapon, attacker: units[id], defender: units[targetID], rules: rules, using: &generator)
+        var killed = false
+        if dealt.killed || (dealt.damage > 0 && units[targetID].hitPoints - dealt.damage <= 0) {
+            units[targetID].hitPoints = 0
+            killed = true
+        } else {
+            units[targetID].hitPoints -= dealt.damage
+        }
+        return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
+    }
+
+    /// Damage of one hit, from the defender's side of the original code (`0x46c960`):
+    ///   * base damage 254 means "force" two hit points; otherwise a roll in [(d + 1) / 2, d];
+    ///   * defenders with fire points 0 or 1 take extra rolls of 0...d+1 (two, one);
+    ///   * armour (front, or rear when the attacker faces within 45 degrees of the defender's own facing)
+    ///     takes a roll in [a / 2, a] off the damage;
+    ///   * concrete blocks (type 35) take nothing, "only explosive or energy" units (special 10) take
+    ///     damage only from weapon types 2 and 3, and special 12/13 units die on any hit.
+    static func resolveDamage<G: RandomNumberGenerator>(weapon: GameRules.Weapon, attacker: Combatant, defender: Combatant,
+                                                        rules: GameRules, using generator: inout G) -> (damage: Int, killed: Bool) {
+        guard defender.typeID != 35 else { return (0, false) }
+        let special = rules.unitTypes[defender.typeID]?.special ?? 0
+        if special == 10, weapon.type != 2, weapon.type != 3 { return (0, false) }
+        if special == 12 || special == 13 { return (defender.hitPoints, true) }
+
+        let raw = weapon.damage
+        if raw == 254 { return (2, false) }
+        var damage = Int.random(in: ((raw + 1) / 2)...max((raw + 1) / 2, raw), using: &generator)
+        switch defender.firePoints {
+        case 0:
+            damage += Int.random(in: 0...(raw + 1), using: &generator)
+            damage += Int.random(in: 0...(raw + 1), using: &generator)
+        case 1:
+            damage += Int.random(in: 0...(raw + 1), using: &generator)
+        default: break
+        }
+
+        let fromBehind = attacker.facing.isWithinOneStep(of: defender.facing)
+        let armour = fromBehind ? defender.rearArmour : defender.frontArmour
+        let absorbed = armour > 0 ? Int.random(in: (armour / 2)...armour, using: &generator) : 0
+        damage = absorbed > damage ? 0 : damage - absorbed
+        return (damage, false)
+    }
+}
+
+extension Facing {
+    /// The facing closest to a direction vector.
+    public static func nearest(to vector: GridPoint) -> Facing {
+        guard vector != .zero else { return .north }
+        let angle = atan2(Double(vector.x), Double(vector.y))   // 0 = north, clockwise
+        let steps = Int((angle / (Double.pi / 4)).rounded())
+        return Facing(rawValue: (steps % 8 + 8) % 8)!
+    }
+
+    /// True when the facings are equal or neighbours (45 degrees apart).
+    public func isWithinOneStep(of other: Facing) -> Bool {
+        let difference = abs(rawValue - other.rawValue)
+        return difference <= 1 || difference == 7
+    }
+}

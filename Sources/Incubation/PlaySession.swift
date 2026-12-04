@@ -43,7 +43,12 @@ final class PlaySession {
         case .playing:
             if let selected {
                 let unit = state.units[selected]
-                text = "Turn \(state.turn): \(unit.name) AP \(unit.actionPoints)/\(unit.maxActionPoints) HP \(unit.hitPoints)/\(unit.maxHitPoints) · click a blue cell to move · Q/E turn · N next · Return ends turn"
+                let targets = state.units.compactMap { target -> String? in
+                    guard target.isAlive, !target.isHuman, let preview = state.attackPreview(attacker: selected, target: target.id) else { return nil }
+                    return "\(target.name) \(preview.hitChance)%"
+                }
+                let aim = targets.isEmpty ? "" : " · click a yellow target to fire (\(targets.joined(separator: ", ")))"
+                text = "Turn \(state.turn): \(unit.name) AP \(unit.actionPoints)/\(unit.maxActionPoints) HP \(unit.hitPoints)/\(unit.maxHitPoints) · click a pale cell to move\(aim) · Q/E turn · N next · Return ends turn"
             } else {
                 text = "Turn \(state.turn): click a unit · Return ends turn"
             }
@@ -73,7 +78,15 @@ final class PlaySession {
                 selected = state.squad.first { $0.position == nil }?.id ?? target
             case .playing:
                 guard let selected else { return }
-                try state.move(selected, to: cell)
+                if let target = state.unit(at: cell) {
+                    var generator = SystemRandomNumberGenerator()
+                    let result = try state.attack(selected, target: target.id, using: &generator)
+                    message = result.hit
+                        ? "\(result.hitChance)%: hit, \(result.damage) damage\(result.defenderKilled ? ", \(target.name) killed" : "")"
+                        : "\(result.hitChance)%: missed"
+                } else {
+                    try state.move(selected, to: cell)
+                }
             }
         } catch {
             message = "\(error)"

@@ -7,9 +7,19 @@ private let rules = GameRules(script: """
     SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
     SetCtrlMapInfo (2, 2, 255, 255, "Wall");
     SetCtrlMapInfo (5, 5, 1, 0, "Debris");
+    SetCtrlMapInfo (7, 7, 255, 40, "Enormous Obs");
+    SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
+    SetWeaponInfo ( 3, "Sniper Rifle", 1,30, 20, 4, 1, 3,0,1,0, 1, 1, 1, 15, 4, 40, 0, 0);
+    SetWeaponInfo (10, "High Energy Laser", 1,40, 90, 10, 1, 0,5,3,1, 1, 3, 4, 255, 3, 70, 0, 0);
+    SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
+    SetWeaponInfo (50, "Test Gun", 2,5, 10, 6, 0, 0,0,0,0, 2, 1, 0, 5, 2, 10, 0, 0);
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (1, "Human Soldier (2)", "A.3DI", 1, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    SetUnitInfo (35, "Concrete Block", "B.3DI", 252, 0, 1, 255, 255, 255, 0, 0, 2, 0, 0, 20, "#");
+    SetUnitInfo (58, "Tr'Yn", "A.3DI", 255, 10, 200, 255, 9, 1, 20, 0, 1, 7, 1, 60, "I");
+    SetUnitInfo (57, "Metal", "A.3DI", 255, 3, 9, 255, 0, 0, 20, 10, 1, 1, 0, 10, "H");
+    SetUnitInfo (56, "Pod", "A.3DI", 255, 0, 1, 255, 0, 0, 0, 13, 2, 0, 0, 20, "#");
     """)
 
 private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
@@ -18,7 +28,7 @@ private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
     var cells: [LevelMap.Cell] = []
     for line in rows.reversed() {
         for character in line {
-            let terrain: UInt8 = character == "#" ? 2 : character == "," ? 5 : character == "D" ? 1 : 0
+            let terrain: UInt8 = character == "#" ? 2 : character == "," ? 5 : character == "D" ? 1 : character == "O" ? 7 : 0
             cells.append(LevelMap.Cell(terrainClass: terrain, unitIndex: nil, objectWord: 0, actionPoints: character == "D" ? 1 : 0))
         }
     }
@@ -154,7 +164,8 @@ private func started(_ rows: [String], units: [LevelMap.Unit] = []) throws -> Ga
         let selected = game.squad[0].id
         let withField = Battlefield.overlay(state: game, selected: selected, objects: nil)
         let reachable = game.reachableCells(for: selected).count
-        let plates = withField.vertices.count - playing.vertices.count
+        let targets = withField.vertices.filter { $0.color == SIMD3(1, 0.85, 0.1) }.count
+        let plates = withField.vertices.count - playing.vertices.count - targets
         #expect(plates == (reachable + 1) * 4, "a plate per reachable cell and one under the selected unit")
         #expect(withField.vertices.contains { $0.color == SIMD3(0.2, 1, 0.3) })
     }
@@ -199,5 +210,194 @@ struct OriginalGameStateTests {
                 }
             }
         }
+    }
+}
+
+
+/// A deterministic generator (SplitMix64), so statistical checks do not flake.
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int = 0, rear: Int = 0, weapon: Int = 20) -> LevelMap.Unit {
+    LevelMap.Unit(name: "Enemy", index: 0, typeID: typeID, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: hitPoints, firePoints: 255,
+                  frontArmour: front, rearArmour: rear, weapon: weapon, ammunition: 255, skills: Skills(), equipment: [], record: [])
+}
+
+@Suite struct CombatTests {
+    /// A soldier at (0, 0) carrying `weapon`, and one enemy.
+    private func duel(weapon: Int, enemyAt: GridPoint, typeID: Int = 50, equipment: [Int] = [], rows: [String] = ["..........", "..........", "..........", "..........", "D........."]) throws -> (GameState, Int, Int) {
+        var game = try started(rows, units: [enemy(typeID, x: enemyAt.x, y: enemyAt.y)])
+        let soldier = game.squad[0].id
+        game.units[soldier].weaponID = weapon
+        game.units[soldier].ammunition = 15
+        game.units[soldier].equipment = equipment
+        return (game, soldier, 0)
+    }
+
+    @Test func distanceIsTheTruncatedEuclideanDistance() throws {
+        let (game, soldier, alien) = try duel(weapon: 0, enemyAt: GridPoint(3, 4))
+        #expect(game.shotDistance(from: game.units[soldier], to: game.units[alien]) == 5)
+        let (diagonal, s2, a2) = try duel(weapon: 0, enemyAt: GridPoint(1, 1))
+        #expect(diagonal.shotDistance(from: diagonal.units[s2], to: diagonal.units[a2]) == 1, "the square root of two truncates to one")
+        let (far, s3, a3) = try duel(weapon: 0, enemyAt: GridPoint(3, 3))
+        #expect(far.shotDistance(from: far.units[s3], to: far.units[a3]) == 4)
+    }
+
+    @Test func hitChanceFallsLinearlyOverTheWeaponsRange() throws {
+        // 100 - ((101 - accuracy) / range) * distance, integer division: Light Combat Gun, accuracy 3, range 10.
+        for (x, expected) in [(1, 91), (5, 55), (9, 19), (10, 10)] {
+            let (game, soldier, alien) = try duel(weapon: 0, enemyAt: GridPoint(x, 0), rows: ["D.........."])
+            #expect(game.attackPreview(attacker: soldier, target: alien)?.hitChance == expected, "distance \(x)")
+        }
+        // Sniper Rifle: accuracy 20 over range 30: 100 - 2 * distance. High Energy Laser never drops below 100.
+        let (sniper, s1, a1) = try duel(weapon: 3, enemyAt: GridPoint(10, 0), rows: ["D.........."])
+        #expect(sniper.attackPreview(attacker: s1, target: a1)?.hitChance == 80)
+        let (laser, s2, a2) = try duel(weapon: 10, enemyAt: GridPoint(10, 0), rows: ["D.........."])
+        #expect(laser.attackPreview(attacker: s2, target: a2)?.hitChance == 100)
+    }
+
+    @Test func aTargetSystemDoublesTheAccuracyFigure() throws {
+        // Accuracy 10 over range 5 at distance 3: 100 - (91 / 5) * 3 = 46; doubled to 20: 100 - (81 / 5) * 3 = 52.
+        let (plain, s1, a1) = try duel(weapon: 50, enemyAt: GridPoint(3, 0), rows: ["D.........."])
+        #expect(plain.attackPreview(attacker: s1, target: a1)?.hitChance == 46)
+        let (aimed, s2, a2) = try duel(weapon: 50, enemyAt: GridPoint(3, 0), equipment: [5], rows: ["D.........."])
+        #expect(aimed.attackPreview(attacker: s2, target: a2)?.hitChance == 52)
+    }
+
+    @Test func rangeLimitsBothWays() throws {
+        let (close, s1, a1) = try duel(weapon: 50, enemyAt: GridPoint(1, 0), rows: ["D.........."])
+        #expect(close.attackPreview(attacker: s1, target: a1) == nil, "Test Gun has a minimum range of 2")
+        let (far, s2, a2) = try duel(weapon: 50, enemyAt: GridPoint(6, 0), rows: ["D.........."])
+        #expect(far.attackPreview(attacker: s2, target: a2) == nil, "and a maximum of 5")
+        let (inside, s3, a3) = try duel(weapon: 50, enemyAt: GridPoint(5, 0), rows: ["D.........."])
+        #expect(inside.attackPreview(attacker: s3, target: a3)?.actionPointCost == 2)
+    }
+
+    @Test func wallsBlockTheLineAndObstaclesAddCover() throws {
+        let (walled, s1, a1) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.#.."])
+        #expect(walled.attackPreview(attacker: s1, target: a1) == nil)
+        #expect(throws: GameState.AttackFailure.lineBlocked) {
+            var copy = walled
+            var rng = Seeded(state: 1)
+            try copy.attack(s1, target: a1, using: &rng)
+        }
+        let (clear, s2, a2) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D...."])
+        #expect(clear.attackPreview(attacker: s2, target: a2)?.hitChance == 100 - 9 * 4)
+        let (covered, s3, a3) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.O.."])
+        #expect(covered.attackPreview(attacker: s3, target: a3)?.hitChance == 100 - 9 * 4 - 40, "an enormous obstacle gives 40% cover but does not stop the shot")
+    }
+
+    @Test func attackingSpendsActionPointsAndAmmunitionAndTurnsTheAttacker() throws {
+        var (game, soldier, alien) = try duel(weapon: 0, enemyAt: GridPoint(3, 0), rows: ["D.........."])
+        var rng = Seeded(state: 7)
+        try game.attack(soldier, target: alien, using: &rng)
+        #expect(game.units[soldier].actionPoints == 2 && game.units[soldier].ammunition == 14)
+        #expect(game.units[soldier].facing == .east)
+
+        game.units[soldier].ammunition = 0
+        #expect(throws: GameState.AttackFailure.noAmmunition) { try game.attack(soldier, target: alien, using: &rng) }
+        game.units[soldier].ammunition = 5
+        game.units[soldier].actionPoints = 0
+        #expect(throws: GameState.AttackFailure.notEnoughActionPoints) { try game.attack(soldier, target: alien, using: &rng) }
+    }
+
+    @Test func hitsAreAsFrequentAsTheChanceSays() throws {
+        let (base, soldier, alien) = try duel(weapon: 0, enemyAt: GridPoint(5, 0), rows: ["D.........."])
+        var rng = Seeded(state: 99)
+        var hits = 0
+        let trials = 4000
+        for _ in 0..<trials {
+            var game = base
+            game.units[alien].hitPoints = 1000
+            if try game.attack(soldier, target: alien, using: &rng).hit { hits += 1 }
+        }
+        let rate = Double(hits) / Double(trials)
+        #expect(abs(rate - 0.55) < 0.04, "the chance at distance 5 is 55%, observed \(rate)")
+    }
+
+    @Test func aSureHitFromTheLaserKillsAnAlienAndFreesItsCell() throws {
+        var (game, soldier, alien) = try duel(weapon: 10, enemyAt: GridPoint(4, 0), rows: ["D.........."])
+        var rng = Seeded(state: 3)
+        let result = try game.attack(soldier, target: alien, using: &rng)
+        #expect(result.hit && result.damage >= 5 && result.defenderKilled)
+        #expect(!game.units[alien].isAlive)
+        #expect(game.unit(at: GridPoint(4, 0)) == nil)
+        #expect(game.reachableCells(for: soldier)[GridPoint(2, 0)] == 2, "two points are left after the shot, enough to walk two cells")
+    }
+
+    @Test func armourTakesAHalfToAllOfItsValueOffTheDamage() {
+        let laser = rules.weapons[10]!
+        let rifle = rules.weapons[0]!
+        var rng = Seeded(state: 5)
+        func soldier(facing: Facing) -> GameState.Combatant {
+            GameState.Combatant(id: 0, name: "s", typeID: 0, owner: .human(player: 1), position: GridPoint(0, 0), facing: facing,
+                                maxActionPoints: 3, actionPoints: 3, hitPoints: 5, maxHitPoints: 5, weaponID: 0, ammunition: 7,
+                                frontArmour: 0, rearArmour: 0, firePoints: 3, equipment: [])
+        }
+        var armoured = soldier(facing: .north)
+        armoured.frontArmour = 100
+        armoured.rearArmour = 0
+        // The attacker faces south, the defender north: head on, so the front armour applies.
+        let facingUs = soldier(facing: .south)
+        for _ in 0..<200 {
+            #expect(GameState.resolveDamage(weapon: laser, attacker: facingUs, defender: armoured, rules: rules, using: &rng).damage == 0, "armour 100 stops damage 10")
+        }
+        // From behind (attacker looking the same way, or within 45 degrees) the rear armour 0 applies.
+        let behind = soldier(facing: .northEast)
+        var total = 0
+        for _ in 0..<200 {
+            let damage = GameState.resolveDamage(weapon: laser, attacker: behind, defender: armoured, rules: rules, using: &rng).damage
+            #expect((5...10).contains(damage))
+            total += damage
+        }
+        #expect(total > 200 * 5)
+        // The roll is within [(d+1)/2, d] for a plain target.
+        for _ in 0..<200 {
+            #expect((1...2).contains(GameState.resolveDamage(weapon: rifle, attacker: behind, defender: soldier(facing: .north), rules: rules, using: &rng).damage))
+        }
+    }
+
+    @Test func specialTargetsFollowTheirRules() throws {
+        var rng = Seeded(state: 11)
+        let rifle = rules.weapons[0]!, laser = rules.weapons[10]!
+        func target(_ typeID: Int, hitPoints: Int = 9) -> GameState.Combatant {
+            GameState.Combatant(id: 0, name: "t", typeID: typeID, owner: .computer, position: GridPoint(1, 0), facing: .north,
+                                maxActionPoints: 0, actionPoints: 0, hitPoints: hitPoints, maxHitPoints: hitPoints, weaponID: 0, ammunition: 0,
+                                frontArmour: 0, rearArmour: 0, firePoints: 255, equipment: [])
+        }
+        let shooter = GameState.Combatant(id: 1, name: "s", typeID: 0, owner: .human(player: 1), position: GridPoint(0, 0), facing: .east,
+                                          maxActionPoints: 3, actionPoints: 3, hitPoints: 5, maxHitPoints: 5, weaponID: 0, ammunition: 7,
+                                          frontArmour: 0, rearArmour: 0, firePoints: 3, equipment: [])
+        #expect(GameState.resolveDamage(weapon: laser, attacker: shooter, defender: target(35), rules: rules, using: &rng).damage == 0, "concrete block")
+        #expect(GameState.resolveDamage(weapon: rifle, attacker: shooter, defender: target(57), rules: rules, using: &rng).damage == 0, "special 10: projectiles do nothing")
+        #expect(GameState.resolveDamage(weapon: laser, attacker: shooter, defender: target(57), rules: rules, using: &rng).damage > 0, "but energy weapons do")
+        #expect(GameState.resolveDamage(weapon: rifle, attacker: shooter, defender: target(56), rules: rules, using: &rng).killed, "special 13 dies at once")
+    }
+
+    @Test func theOverlayMarksEnemiesInRangeInYellow() throws {
+        let (game, soldier, _) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.........."])
+        let yellow = SIMD3<Float>(1, 0.85, 0.1)
+        #expect(Battlefield.overlay(state: game, selected: soldier, objects: nil).vertices.filter { $0.color == yellow }.count == 4)
+        #expect(Battlefield.overlay(state: game, selected: nil, objects: nil).vertices.filter { $0.color == yellow }.isEmpty)
+        let (far, s2, _) = try duel(weapon: 0, enemyAt: GridPoint(15, 0), rows: ["D..............."])
+        #expect(Battlefield.overlay(state: far, selected: s2, objects: nil).vertices.filter { $0.color == yellow }.isEmpty, "beyond range 10")
+    }
+
+    @Test func facingFromAVectorAndNeighbours() {
+        #expect(Facing.nearest(to: GridPoint(0, 3)) == .north)
+        #expect(Facing.nearest(to: GridPoint(2, 2)) == .northEast)
+        #expect(Facing.nearest(to: GridPoint(-5, 0)) == .west)
+        #expect(Facing.nearest(to: GridPoint(-1, -1)) == .southWest)
+        #expect(Facing.nearest(to: GridPoint(1, 5)) == .north)
+        #expect(Facing.north.isWithinOneStep(of: .northWest) && Facing.northWest.isWithinOneStep(of: .north))
+        #expect(!Facing.north.isWithinOneStep(of: .east) && !Facing.north.isWithinOneStep(of: .south))
     }
 }

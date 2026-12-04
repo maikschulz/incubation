@@ -438,5 +438,39 @@ A first playable slice, headless and tested; the viewer's last Tab section ("pla
 * **Assumptions not in the manual:** no diagonal step past an impassable orthogonal neighbour; turning on the
   spot is free; units block each other's cells; facing after a move is the direction of the last step unless
   chosen.
-* **Not implemented yet:** the computer's turn (no moves; the next turn starts at once), combat, defense mode,
-  using objects, resting, stimulants, line of sight, the mission scripts' events and win/lose conditions.
+* **Not implemented yet:** the computer's turn (no moves; the next turn starts at once), defense mode, using
+  objects, resting, stimulants, weapon heat, area weapons and second weapon modes, the mission scripts' events and
+  win/lose conditions.
+
+## Combat (`Combat.swift`), worked out from `Incubation.exe`
+
+The manuals print accuracy as 3% to 100% but give no formula, so it was read from the executable (a 32-bit
+MSVC-style PE, no symbols, but error messages carry function names such as `aGetHitProbability`,
+`aAttackUnit`; its in-memory unit record is the same 91 bytes as the map file's). The weapon table lives at
+`0x51b2ee`, 67 bytes per weapon (min range, max range, hit, damage, defense modifier, ..., type at +9, ...),
+the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtual addresses.
+
+* **Hit chance** (`0x46a270`): distance `d` = the Euclidean distance between the cells, truncated, minus 1 for
+  each *large* unit; out of range (`d` below min or above max range) means no shot. With accuracy `X` = the
+  weapon's hit figure, capped at 100 and **doubled by a Target System** (equipment 5, flag at record +0x26; it is
+  doubled only below 100): `chance = 100 - ((101 - X) / rangeMax) * d` (integer division) minus the cover along
+  the line, never below 0. So the printed "accuracy" is the fall-off over the weapon's range: the Sniper Rifle
+  (20, range 30) hits 98% at one cell and 40% at 30; the High Energy Laser (90) and flame thrower (100) never
+  miss. Weapons with a different ground height pay extra distance (the game adds a height difference, not
+  modelled).
+* **Cover / line of sight** (`0x46c460`, a floating-point ray trace sampling at 0.4 and 0.6 of the way along,
+  four rays): *not reproduced.* The slice steps along the longer axis between the cells: a wall (cover 255)
+  blocks the shot, otherwise the largest cover (`Info.lcl`: 40 for an enormous obstacle) is subtracted.
+* **Damage to the defender** (`0x46c960`): raw damage 254 forces 2 hit points; otherwise a roll in
+  `[(d + 1) / 2, d]` (the game widens the top by 0, 1 or 2 with its difficulty, not modelled); a defender with
+  **fire points** (record +25, "fighting strength") 0 or 1 takes extra rolls of `0...d+1` (two or one);
+  **armour** then takes a roll in `[a / 2, a]` off the damage, using the *rear* armour when the attacker's
+  facing is the defender's or one step either way, else the front armour (the original's tables at `0x46a930` and
+  `0x46a9a0` make the three-direction arc; the facing is the byte at record +0x46 = 70, so that unlabeled byte
+  *is* the facing). Armour 100 is immunity to anything the data contains. Concrete blocks (type 35) take no
+  damage, units with special 10 only from weapon types 2 and 3 (explosive, energy), specials 12 and 13 die
+  at once. A unit whose hit points reach 0 from a hit dies (hit points are set to 255 as the dead marker).
+* **Not copied:** the 3/4 damage reduction under some difficulty/handicap setting (`0x43b700`, `0x43b1f0`), the
+  attack kinds with damage 70%/50%/100 (`0x50`...`0x55`: splash, ground fire), and the dice for a hit: the game's
+  roll is not known, a shot here hits when `random(1...100) <= chance`.
+* **Soldiers' armour is 0 here:** their type says 255 ("none"); armour comes from equipment (not in the slice).

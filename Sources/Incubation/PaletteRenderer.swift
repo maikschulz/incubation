@@ -280,6 +280,14 @@ enum Snapshot {
             session.click(cell: step)
         }
         print(session.headline)
+        // Fire at the first alien in range, if any.
+        if let target = session.state.units.first(where: { !$0.isHuman && $0.isAlive && session.state.attackPreview(attacker: soldier.id, target: $0.id) != nil }),
+           let cell = target.position {
+            session.click(cell: cell)
+            print("fired at \(target.name) at (\(cell.x), \(cell.y)): \(session.message)")
+        } else {
+            print("no alien in range of \(soldier.name)")
+        }
         let bytes = try scene.renderToBytes(session.meshes, camera: camera, width: width, height: height)
         try writePNG(bgra: bytes, width: width, height: height, to: URL(fileURLWithPath: output))
         print("\(path) -> \(output)")
