@@ -24,10 +24,10 @@ final class PlaySession {
     private var stage: FigureStage?
     private var figures: GPUMesh?
 
-    init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil) throws {
+    init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, script: try? data.loadMissionScript(forMap: mapPath))
+        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, script: try? data.loadMissionScript(forMap: mapPath))
         self.renderer = renderer
         self.objects = objects
         self.state = state
@@ -126,6 +126,27 @@ final class PlaySession {
     }
 
     private var loggedEvents = 0
+    /// The state when the current turn began, and when the mission did (after the deployment): what the side buttons "undo last turn" and "undo mission" go back to.
+    private var turnStart: GameState?
+    private var missionStart: GameState?
+
+    /// Goes back to the start of the turn (or the mission). False when nothing has happened since.
+    @discardableResult
+    func undoTurn() -> Bool { restore(turnStart) }
+    @discardableResult
+    func undoMission() -> Bool { restore(missionStart) }
+
+    private func restore(_ saved: GameState?) -> Bool {
+        func signature(_ s: GameState) -> [Int] { [s.turn, s.happenings.count, s.eventLog.count, s.units.reduce(0) { $0 + $1.actionPoints + $1.hitPoints }] }
+        guard let saved, !isAnimating, signature(saved) != signature(state) else { return false }
+        state = saved
+        selected = nil
+        message = ""
+        loggedEvents = state.eventLog.count
+        playedCues = state.soundCues.count
+        refresh()
+        return true
+    }
     private var playedCues = 0
 
     /// The sounds of what the state did: footsteps by kind of unit, the weapon's own sound (`SetWeaponInfo2`) for a shot or a blow, a
@@ -320,6 +341,10 @@ final class PlaySession {
             case .deployment: try state.startMission()
             case .playing: try state.endTurn()
             case .finished: break
+            }
+            if state.phase == .playing {
+                if missionStart == nil { missionStart = state }
+                turnStart = state
             }
             let news = state.eventLog[logged...]
             if !news.isEmpty { message = news.suffix(3).joined(separator: "; ") + (news.count > 3 ? " …" : "") }

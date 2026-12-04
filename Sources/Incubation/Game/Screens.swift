@@ -5,27 +5,40 @@ import IncubationKit
 struct ScreenPainter {
     let assets: GameAssets
 
-    /// The standard menu button (`Libs/buttons.LIB`: the left cap with its light, sprite 0, `width` middle tiles, sprite 2, and the
-    /// right cap, sprite 1; 3-5 are the same pressed, with the light on).
-    /// A button `width` units wide is 27 + 20 * width + 18 pixels: three of them at the briefing's x positions (60, 232, 408) just
-    /// fit side by side. (The middle tile is 31 wide, so it is cut where the button ends.)
-    static func buttonSize(width: Int) -> (width: Int, height: Int) { (27 + 20 * width + 18, 31) }
+    /// The standard menu button (`Libs/buttons.LIB`), as the executable draws a gadget of that kind (0x43a030): the left cap (sprite 0), `width - 2`
+    /// middle tiles (sprite 2) and the right cap (sprite 1); the pressed button uses sprites 3, 5 and 4. The caps are 27 and 18 pixels wide and the
+    /// tile 31, so a button `width` units wide is 27 + 31 * (width - 2) + 18 pixels: six units give 169, the three buttons of the briefing
+    /// (x = 60, 232, 408) fit side by side.
+    static func buttonSize(width: Int) -> (width: Int, height: Int) { (27 + 31 * max(width - 2, 0) + 18, 31) }
+
+    /// One tile of an input field or list row is 32 pixels wide (the layouts of the scripts add up that way: the map list at x = 60 with eight tiles ends
+    /// at 316, where its scroll icons stand at x = 320).
+    static let fieldTile = 32
 
     func button(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, pressed: Bool = false, font: Int = 0) {
         guard let (library, palette) = assets.library("buttons") else { return }
         let base = pressed ? 3 : 0
         var cursor = x
         canvas.draw(library.sprites[base], palette: palette, x: cursor, y: y); cursor += library.sprites[base].width
-        var inner = 20 * width
-        while inner > 0 {
-            let piece = min(inner, library.sprites[base + 2].width)
-            canvas.draw(library.sprites[base + 2], palette: palette, x: cursor, y: y, columns: piece)
-            cursor += piece; inner -= piece
+        for _ in 0..<max(width - 2, 0) {
+            canvas.draw(library.sprites[base + 2], palette: palette, x: cursor, y: y); cursor += library.sprites[base + 2].width
         }
         canvas.draw(library.sprites[base + 1], palette: palette, x: cursor, y: y)
         if let face = assets.font(font) {
             let total = Self.buttonSize(width: width).width
             canvas.draw(text: text, font: face, x: x + 27 + (total - 45) / 2 + (pressed ? 1 : 0), y: y + 10 + (pressed ? 1 : 0), align: .center, style: .bright)
+        }
+    }
+
+    /// An input field (`GUI_SetTextButton`) or a row of a list (`GUI_SetListbox`): a dark panel `width` tiles wide with its text.
+    func field(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, height: Int = 22, font: Int = 0, selected: Bool = false, focused: Bool = false) {
+        let w = width * Self.fieldTile
+        canvas.fill(x: x, y: y, width: w, height: height, RGBA8(r: 8, g: 18, b: 12))
+        let edge = focused ? RGBA8(r: 200, g: 255, b: 120) : (selected ? RGBA8(r: 120, g: 230, b: 90) : RGBA8(r: 40, g: 70, b: 45))
+        canvas.fill(x: x, y: y, width: w, height: 1, edge); canvas.fill(x: x, y: y + height - 1, width: w, height: 1, edge)
+        canvas.fill(x: x, y: y, width: 1, height: height, edge); canvas.fill(x: x + w - 1, y: y, width: 1, height: height, edge)
+        if let face = assets.font(font) {
+            canvas.draw(text: text + (focused ? "_" : ""), font: face, x: x + 6, y: y + (height - 12) / 2, style: selected || focused ? .bright : .normal)
         }
     }
 
@@ -45,7 +58,9 @@ struct ScreenPainter {
             case .textOnly(let id, let font, let text, let x, let y, _, _):
                 guard let face = assets.font(font) else { continue }
                 canvas.draw(text: overrides[2000 + id] ?? texts[text] ?? "", font: face, x: x, y: y)
-            case .icon, .window: break
+            case .textButton(let id, let font, let text, _, let x, let y, let width):
+                field(on: canvas, text: overrides[3000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, height: 28, font: font)
+            case .listbox, .icon, .window: break
             }
         }
     }
@@ -118,7 +133,7 @@ struct ScreenPainter {
     /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`): the buttons are the main menu, then "Continue" after a
     /// victory or "Try again" after a defeat.
     func missionEnd(on canvas: Canvas, won: Bool, pressed: Set<Int> = []) {
-        if let image = assets.image(won ? "Graphics/GUI/plate_4.bmp" : "Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
+        if let image = assets.image("Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
         draw(screen: "MainMenu", script: "c", texts: "d", on: canvas, pressed: pressed, hiding: won ? [2, 3] : [1, 3])
         let texts = assets.textModule("d")
         if let large = assets.font(2) {
@@ -128,17 +143,19 @@ struct ScreenPainter {
 
     /// Mission control, between the briefing and the battle (`Menu_b.lcl` "MainMenu", texts of `Txtmod_b`): the squad's name, how many
     /// grid positions the map has, the equipment points and the units in the squad, and the buttons to build the squad, deploy, save or end.
-    func missionControl(on canvas: Canvas, mission: String, placeFields: Int, squad: Int, equipmentPoints: Int, pressed: Set<Int> = []) {
+    func missionControl(on canvas: Canvas, mission: String, player: String = "Bratt", placeFields: Int, squad: Int, equipmentPoints: Int, pressed: Set<Int> = []) {
         if let image = assets.image("Graphics/GUI/plate_1.bmp") { canvas.draw(image) } else { canvas.clear() }
         draw(screen: "MainMenu", script: "b", texts: "b", on: canvas,
-             overrides: [0: "Bratt", 3: String(placeFields), 6: String(equipmentPoints), 8: String(squad), 2005: ""], pressed: pressed)
+             overrides: [0: player, 3: String(placeFields), 6: String(equipmentPoints), 8: String(squad), 2005: ""], pressed: pressed)
         if let font = assets.font(0), let number = mission.split(separator: "_").last {
             canvas.draw(text: "\(assets.textModule("g")[11] ?? "Mission") \(number)", font: font, x: 190, y: 119, style: .amber)
         }
     }
 
+    /// The main menu is drawn on `plate_4.bmp` (the red soldier), as the executable's start-up code loads it for the menu's window (0x44c1ce); `title.bmp` is
+    /// the splash before it.
     func mainMenu(on canvas: Canvas, pressed: Set<Int> = []) {
-        title(on: canvas)
+        if let image = assets.image("Graphics/GUI/plate_4.bmp") { canvas.draw(image) } else { canvas.clear() }
         draw(screen: "MainMenu", script: "a", on: canvas, pressed: pressed)
     }
 }

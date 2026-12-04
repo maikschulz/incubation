@@ -3,7 +3,7 @@ import Foundation
 /// What a unit carries into a mission: its weapon (an id of `GameRules.weapons`, nil for the type's
 /// default) and equipment ids. The real game lets the player buy these with equipment points, which are
 /// earned in missions and are not in the data, so the slice gives the default squad a fixed loadout.
-public struct Loadout: Sendable, Equatable {
+public struct Loadout: Sendable, Equatable, Codable {
     public var weapon: Int?
     public var equipment: [Int]
 

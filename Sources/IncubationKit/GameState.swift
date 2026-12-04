@@ -61,7 +61,7 @@ public struct GameState: Sendable {
     public struct Combatant: Sendable, Equatable, Identifiable {
         /// Position in `GameState.units`.
         public let id: Int
-        public let name: String
+        public internal(set) var name: String
         public let typeID: Int
         public let owner: LevelMap.Owner
         /// nil while a squad member has not been deployed.
@@ -177,7 +177,7 @@ public struct GameState: Sendable {
 
     /// Starts a mission: the map's own units (aliens, scenery) in place and `squad` (unit type ids) waiting
     /// to be deployed.
-    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, loadouts: [Loadout]? = nil, script: MissionScript? = nil) {
+    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, script: MissionScript? = nil) {
         self.width = map.width
         self.height = map.height
         self.rules = rules
@@ -214,6 +214,8 @@ public struct GameState: Sendable {
                                       ammunition: ammunition, frontArmour: type.frontArmour == 255 ? worn.front : type.frontArmour,
                                       rearArmour: type.rearArmour == 255 ? worn.rear : type.rearArmour, firePoints: 3, equipment: loadout.equipment)
             combatant.movementBase = type.movementPoints
+            if let names, slot < names.count, !names[slot].isEmpty { combatant.name = names[slot] }
+            if let skills, slot < skills.count { combatant.skills = skills[slot] }
             units.append(combatant)
         }
         self.units = units

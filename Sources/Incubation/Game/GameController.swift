@@ -44,12 +44,14 @@ final class GameView: NSView {
 /// The game: title, main menu, briefing, loading, battle and the report, in the order the original shows them.
 @MainActor
 final class GameFlow {
-    enum Phase {
+    indirect enum Phase {
         case title
         case menu
         case briefing(mission: String, page: ScreenPainter.BriefingPage)
         case control(mission: String, notice: String)
         case upgrade(UpgradeScreen, mission: String)
+        /// A menu-system window (`MenuScreen`); `back` is where it returns to.
+        case screen(MenuScreen, role: ScreenRole, back: Phase)
         case loading(mission: String, step: Int)
         case prepare(mission: String)
         case battle(BattleScreen, mission: String)
@@ -58,10 +60,15 @@ final class GameFlow {
         case sequence(SequencePlayer, started: Double, after: AfterSequence)
     }
 
+    /// What a menu window is for, so the flow knows what its results mean.
+    enum ScreenRole { case campaign, arena, levelOptions, credits, slideShow, map, recruit(mission: String), itemList, loadSave, briefingView }
+
     /// Where a cut-scene leads when it ends or is skipped.
     enum AfterSequence {
         case briefing(mission: String)
         case menu
+        /// The closing slide show and credits, after the last cut-scene.
+        case slideShow
     }
 
     /// Called with each new picture and when the player quits.
@@ -79,6 +86,9 @@ final class GameFlow {
     private var battleFinished = false
     /// The squad and its equipment points, carried from mission to mission.
     private var roster: Roster?
+    /// The settings of the instant-action game being played (nil in a campaign).
+    private var instant: InstantAction?
+    private let saves = SaveStore.standard
 
     init(data: GameData, sound: Bool = true) throws {
         self.data = data
@@ -137,6 +147,9 @@ final class GameFlow {
                 dirty = true
             }
         case .upgrade: dirty = true
+        case .screen(let screen, _, _):
+            dirty = true
+            if let credits = screen as? CreditsScreen, credits.isFinished(now: now) { sounds.playMusic(program: [2]); phase = .menu }
         case .sequence(let player, let started, let after):
             if now - started >= player.duration { finishSequence(after) } else { dirty = true }
         default: break
@@ -158,10 +171,11 @@ final class GameFlow {
         case .briefing(let mission, let page): painter.briefing(on: canvas, mission: mission, page: page)
         case .control(let mission, let note):
             let map = try? data.loadLevelMap("Missions/\(mission).lev")
-            painter.missionControl(on: canvas, mission: mission, placeFields: map?.deploymentCells.count ?? 0,
-                                   squad: min(map?.deploymentCells.count ?? 0, 4), equipmentPoints: roster?.points ?? Roster.startingPoints)
+            painter.missionControl(on: canvas, mission: mission, player: instant?.playerName ?? assets.textModule("h")[60] ?? "Bratt", placeFields: map?.deploymentCells.count ?? 0,
+                                   squad: min(roster?.count ?? 0, map?.deploymentCells.count ?? 0), equipmentPoints: roster?.points ?? Roster.startingPoints)
             if let font = assets.font(0), !note.isEmpty { canvas.draw(text: note, font: font, x: 320, y: 340, align: .center, style: .amber) }
         case .upgrade(let screen, _): screen.draw(on: canvas, now: now, painter: painter)
+        case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
         case .loading: painter.loading(on: canvas, progress: 0.4)
         case .prepare(let mission): painter.prepare(on: canvas, mission: mission)
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
@@ -184,16 +198,34 @@ final class GameFlow {
         switch after {
         case .briefing(let mission): startBriefing(mission)
         case .menu: sounds.playMusic(program: [2]); phase = .menu
+        case .slideShow: phase = .screen(SlideShowScreen(assets: assets), role: .slideShow, back: .menu)
         }
         dirty = true
     }
 
     private func loadBattle(_ mission: String) {
         do {
-            // The roster follows the campaign; a map with fewer grid positions takes the first soldiers.
-            let places = (try? data.loadLevelMap("Missions/\(mission).lev"))?.deploymentCells.count ?? 4
+            // The roster follows the campaign; a map with fewer grid positions takes the first soldiers, and a map that places its own soldiers takes none.
+            let rules = try data.loadRules()
+            let map = try data.loadLevelMap("Missions/\(mission).lev")
+            let places = map.deploymentCells.count
+            let ownSoldiers = GameState.defaultSquad(for: map, rules: rules).isEmpty
+            let kept = ownSoldiers ? nil : roster
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer,
-                                          squad: roster.map { Array($0.types.prefix(places)) }, loadouts: roster.map { Array($0.loadouts.prefix(places)) })
+                                          squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
+                                          names: kept.map { Array($0.names.prefix(places)) }, skills: kept.map { Array($0.skills.prefix(places)) })
+            screen.onSave = { [weak self, weak screen] in
+                guard let self, let screen else { return }
+                self.openLoadSave(.save, back: self.phase, mission: mission, screen: screen)
+            }
+            screen.onLoad = { [weak self] in
+                guard let self else { return }
+                self.openLoadSave(.load, back: self.phase, mission: mission, screen: nil)
+            }
+            screen.onBriefing = { [weak self] in
+                guard let self else { return }
+                self.phase = .screen(BriefingViewScreen(assets: self.assets, mission: mission), role: .briefingView, back: self.phase)
+            }
             screen.session.onSound = { [weak self] name in self?.sounds.play(name) }
             screen.onGiveUp = { [weak self] in
                 guard let self else { return }
@@ -237,10 +269,14 @@ final class GameFlow {
         case .menu:
             guard let id = buttonID(screen: "MainMenu", script: "a", x: x, y: y) else { return }
             sounds.play("click_2")
+            notice = ""
             switch id {
-            case 0: notice = ""; startSequence("Seq_1", then: .briefing(mission: "_C_100"))
+            case 0: phase = .screen(CampaignScreen(assets: assets), role: .campaign, back: .menu)
+            case 2: phase = .screen(ArenaScreen(assets: assets), role: .arena, back: .menu)
+            case 3: openLoadSave(.load, back: .menu, mission: nil, screen: nil)
             case 5: onQuit?()
-            default: notice = "Not available in this version."
+            case 1: notice = "Network games are not available in this version."
+            default: notice = "Play by mail is not available in this version."
             }
         case .briefing(let mission, let page):
             guard let id = buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2]) else { return }
@@ -252,16 +288,37 @@ final class GameFlow {
             default: phase = .briefing(mission: mission, page: .full)
             }
         case .control(let mission, _):
+            // The overview-map text (`GUI_SetTextOnly`, 510, 50, 90 x 30) and the "Briefing:" line open their windows.
+            if x >= 510, x < 600, y >= 50, y < 80, let map = try? data.loadLevelMap("Missions/\(mission).lev") {
+                phase = .screen(MapScreen(assets: assets, map: map), role: .map, back: phase); return
+            }
+            if x >= 100, x < 300, y >= 115, y < 135 { startBriefing(mission); return }
             guard let id = buttonID(screen: "MainMenu", script: "b", x: x, y: y) else { return }
             sounds.play("click_2")
             switch id {
-            case 2: sounds.stopAll(); phase = .loading(mission: mission, step: 0)
+            case 2:
+                ensureRoster(mission)
+                if (roster?.count ?? 0) == 0, !ownSoldiers(mission) { phase = .control(mission: mission, notice: "Recruit at least one soldier first."); return }
+                sounds.stopAll(); phase = .loading(mission: mission, step: 0)
             case 0: openUpgrade(mission)
+            case 3: openLoadSave(.save, back: phase, mission: mission, screen: nil)
             case 4: sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu
-            default: phase = .control(mission: mission, notice: "Not available in this version.")
+            default: break
             }
         case .upgrade(let screen, let mission):
             if screen.click(x: x, y: y) { roster = screen.roster; phase = .control(mission: mission, notice: "") } else { sounds.play("click_1") }
+            switch screen.takeRequest() {
+            case .recruit: roster = screen.roster; openRecruit(mission)
+            case .itemList:
+                roster = screen.roster
+                if let rules = try? data.loadRules() {
+                    phase = .screen(ItemListScreen(assets: assets, rules: rules, points: roster?.points ?? 0, techLevel: instant?.techLevel ?? 98), role: .itemList, back: .upgrade(screen, mission: mission))
+                }
+            case nil: break
+            }
+        case .screen(let screen, let role, let back):
+            sounds.play("click_1")
+            handle(screen.click(x: x, y: y), screen: screen, role: role, back: back)
         case .prepare:
             if let screen = pendingBattle, case .prepare(let mission) = phase { phase = .battle(screen, mission: mission); pendingBattle = nil }
         case .battle(let screen, _):
@@ -272,19 +329,87 @@ final class GameFlow {
             switch id {
             case 0: sounds.playMusic(program: [2]); phase = .menu
             default:
-                if won, let next { startBriefing(next) } else if won { startSequence("Extro", then: .menu) } else { startBriefing(mission) }
+                if won, let next { startBriefing(next) } else if won, instant == nil { startSequence("Extro", then: .slideShow) } else if won { phase = .menu; sounds.playMusic(program: [2]) } else { startBriefing(mission) }
             }
         case .loading: break
         case .sequence(_, _, let after): finishSequence(after)
         }
     }
 
+    // MARK: Windows
+
+    private func ownSoldiers(_ mission: String) -> Bool {
+        guard let rules = try? data.loadRules(), let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return false }
+        return GameState.defaultSquad(for: map, rules: rules).isEmpty
+    }
+
+    /// The squad of a campaign starts as the executable's pool does: Bratt, West and Maxon (their names are `Txtmod_h` 60-62).
+    private func ensureRoster(_ mission: String) {
+        guard roster == nil, let rules = try? data.loadRules(), let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return }
+        let texts = assets.textModule("h")
+        roster = Roster.campaignStart(rules: rules, names: [texts[60] ?? "Bratt", texts[61] ?? "West", texts[62] ?? "Maxon"], places: map.deploymentCells.count)
+    }
+
+    private func openRecruit(_ mission: String) {
+        guard let roster, let rules = try? data.loadRules(), let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return }
+        let screen = RecruitScreen(assets: assets, roster: roster, rules: rules, places: map.deploymentCells.count)
+        phase = .screen(screen, role: .recruit(mission: mission), back: .control(mission: mission, notice: ""))
+    }
+
+    private func openLoadSave(_ mode: LoadSaveScreen.Mode, back: Phase, mission: String?, screen: BattleScreen?) {
+        var current: SaveGame?
+        if let mission {
+            ensureRoster(mission)
+            if let roster {
+                let names = data.loadMissionNames()
+                current = SaveGame(title: "\(names.name(of: mission)) (\(mission.dropFirst()))", mission: mission, roster: roster, instant: instant)
+            }
+        }
+        phase = .screen(LoadSaveScreen(assets: assets, mode: mode, store: saves, current: current), role: .loadSave, back: back)
+    }
+
+    /// What a window's result means.
+    private func handle(_ action: MenuAction, screen: MenuScreen, role: ScreenRole, back: Phase) {
+        dirty = true
+        switch (role, action) {
+        case (_, .none): break
+        case (.campaign, .back), (.arena, .back), (.credits, .back): sounds.playMusic(program: [2]); phase = .menu
+        case (.campaign, .custom(let mission)):
+            roster = nil; instant = nil
+            if mission == "_C_100" { startSequence("Seq_1", then: .briefing(mission: mission)) } else { startBriefing(mission) }
+        case (.arena, .ok):
+            var options = InstantAction(map: "")
+            if let arena = screen as? ArenaScreen { options.playerName = arena.names[0] }
+            phase = .screen(LevelOptionsScreen(assets: assets, options: options), role: .levelOptions, back: .menu)
+        case (.levelOptions, .back): phase = .screen(ArenaScreen(assets: assets), role: .arena, back: .menu)
+        case (.levelOptions, .ok):
+            guard let screen = screen as? LevelOptionsScreen else { return }
+            instant = screen.options
+            roster = Roster(squad: [], points: screen.options.equipmentPoints)
+            startBriefing(screen.options.map)
+        case (.slideShow, .ok): phase = .screen(CreditsScreen(assets: assets, now: CACurrentMediaTime()), role: .credits, back: .menu)
+        case (.credits, .custom("exit")): onQuit?()
+        case (.recruit(let mission), .back):
+            if let screen = screen as? RecruitScreen { roster = screen.roster }
+            openUpgrade(mission)
+        case (.loadSave, .custom(let command)):
+            guard command.hasPrefix("load:"), let slot = Int(command.dropFirst(5)), let game = (screen as? LoadSaveScreen)?.game(slot: slot) else { return }
+            roster = game.roster; instant = game.instant
+            sounds.stopAll()
+            startBriefing(game.mission)
+        case (_, .back), (_, .ok): phase = back
+        default: break
+        }
+    }
+
     /// The squad of a mission (made on first use from the map's default squad) and the screen to change what it carries.
     private func openUpgrade(_ mission: String) {
         guard let rules = try? data.loadRules(), let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return }
-        if roster == nil { roster = Roster(squad: GameState.defaultSquad(for: map, rules: rules)) }
-        guard let roster, !roster.types.isEmpty else { phase = .control(mission: mission, notice: "No soldiers to equip in this mission."); return }
-        phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets), mission: mission)
+        _ = map
+        ensureRoster(mission)
+        guard let roster else { return }
+        if roster.types.isEmpty { openRecruit(mission); return }
+        phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, techLevel: instant?.techLevel ?? 98), mission: mission)
     }
 
     private func startBriefing(_ mission: String) {
@@ -300,6 +425,7 @@ final class GameFlow {
         switch phase {
         case .title: phase = .menu
         case .prepare, .sequence: click(x: 0, y: 0)
+        case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
         case .battle(let screen, _):
             if code == 53 { sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
         default: break

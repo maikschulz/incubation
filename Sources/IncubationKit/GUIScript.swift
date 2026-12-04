@@ -40,6 +40,10 @@ public enum GUIElement: Sendable, Equatable {
     case icon(id: Int, library: Int, x: Int, y: Int)
     /// `GUI_SetTextOnly (id, font, text, x, y, width, height)`: a text box that has no picture of its own.
     case textOnly(id: Int, font: Int, text: Int, x: Int, y: Int, width: Int, height: Int)
+    /// `GUI_SetTextButton (id, font, text, style, x, y, width)`: an input field (a dark panel `width` tiles wide that holds typed text).
+    case textButton(id: Int, font: Int, text: Int, style: Int, x: Int, y: Int, width: Int)
+    /// `GUI_SetListbox (id, font, text, style, x, y, width)`: one row of a list (the first row's style is 12, the middle ones' 18, the last one's 24).
+    case listbox(id: Int, font: Int, text: Int, style: Int, x: Int, y: Int, width: Int)
 }
 
 public struct GUIScript: Sendable, Equatable {
@@ -74,7 +78,9 @@ public struct GUIScript: Sendable, Equatable {
         case "GUI_SetText" where n.count >= 11: .text(id: n[0], font: n[1], text: n[2], x: n[3], y: n[4], style: n[5], colors: Array(n[6..<10]), format: n[10])
         case "GUI_SetButton" where n.count >= 7: .button(id: n[0], font: n[1], text: n[2], library: n[3], x: n[4], y: n[5], width: n[6])
         case "GUI_SetIcon" where n.count >= 4: .icon(id: n[0], library: n[1], x: n[2], y: n[3])
-        case "GUI_SetTextOnly" where n.count >= 7: .textOnly(id: n[0], font: n[1], text: n[2], x: n[3], y: n[4], width: n[5], height: n[6])
+        case "GUI_SetTextButton" where n.count >= 7: .textButton(id: n[0], font: n[1], text: n[2], style: n[3], x: n[4], y: n[5], width: n[6])
+        case "GUI_SetListbox" where n.count >= 7: .listbox(id: n[0], font: n[1], text: n[2], style: n[3], x: n[4], y: n[5], width: n[6])
+        case "GUI_SetTextOnly", "GUI_SetTextOnly2": n.count >= 7 ? .textOnly(id: n[0], font: n[1], text: n[2], x: n[3], y: n[4], width: n[5], height: n[6]) : nil
         default: nil
         }
     }

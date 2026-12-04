@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import IncubationKit
 
@@ -43,5 +44,53 @@ import Testing
     @Test func theListsOfWhatMayBeBoughtLeaveOutTheAliensOwn() {
         #expect(Roster.weaponIDs(rules) == [0, 1, 2])
         #expect(Roster.equipmentIDs(rules) == [3, 15], "the crowbar has tech level 99")
+    }
+}
+
+@Suite struct CampaignStartTests {
+    private let rules = GameRules(script: """
+        SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 3, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+        SetUnitInfo (23, "Sgt. Bratt", "A_MK_0B.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+        SetUnitInfo (22, "Cpt. Rutherford", "A_MK_0B.3DI", 0, 4, 6, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+        SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
+        """)
+
+    @Test func theCampaignStartsWithTheThreeSoldiersTheExecutableCreates() {
+        let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 4)
+        #expect(roster.types == [23, 0, 0] && roster.names == ["Bratt", "West", "Maxon"])
+        #expect(roster.skills[0] == Skills(lightWeapon: 1, leadership: 2) && roster.skills[1].medical == 2 && roster.skills[2].heavyWeapon == 1)
+        #expect(Roster.campaignStart(rules: rules, names: [], places: 2).count == 2, "a map with two grid positions takes the first two")
+        #expect(roster.name(of: 1, rules: rules) == "West")
+    }
+
+    @Test func recruitsAreTheSameEveryTimeAndHireOnlyWhileThereIsPlaceAndMoney() {
+        var roster = Roster(squad: [], points: 1000)
+        let first = roster.candidates(kind: 0, rules: rules)
+        #expect(first.count == 5 && first == roster.candidates(kind: 0, rules: rules))
+        #expect(first.allSatisfy { $0.cost >= 40 })
+        let hired = roster.hire(first[0], places: 1)
+        #expect(hired && roster.count == 1 && roster.points == 1000 - first[0].cost && roster.names[0] == first[0].name)
+        let full = roster.hire(roster.candidates(kind: 0, rules: rules)[0], places: 1)
+        #expect(!full, "no grid position left")
+        var poor = Roster(squad: [], points: 10)
+        let broke = poor.hire(first[0], places: 3)
+        #expect(!broke && poor.count == 0)
+    }
+
+    @Test func aSaveGameSurvivesTheRoundTripThroughItsFolder() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("incubation-saves-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SaveStore(directory: folder)
+        #expect(store.all().allSatisfy { $0 == nil })
+        let roster = Roster.campaignStart(rules: rules, names: ["Bratt"], places: 3)
+        var instant = InstantAction(map: "_O_002")
+        instant.equipmentPoints = 321
+        let saved = store.save(SaveGame(title: "Test", savedAt: Date(timeIntervalSince1970: 1_000_000), mission: "_C_101", roster: roster, instant: instant), slot: 3)
+        #expect(saved)
+        let loaded = try #require(store.load(slot: 3))
+        #expect(loaded.mission == "_C_101" && loaded.roster == roster && loaded.instant?.equipmentPoints == 321)
+        #expect(store.load(slot: 2) == nil && store.load(slot: 99) == nil)
+        let outside = store.save(loaded, slot: SaveStore.slots)
+        #expect(!outside)
     }
 }

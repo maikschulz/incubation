@@ -2,7 +2,7 @@ import Foundation
 
 /// The six skill categories of a unit, in the game's order. Units have a level in each, and every
 /// weapon and piece of equipment requires a minimum level in some of them.
-public struct Skills: Sendable, Equatable {
+public struct Skills: Sendable, Equatable, Codable {
     /// "Battle fitness" (`CON`, condition in the source).
     public var condition: Int
     /// Light weapon proficiency (`LW`).

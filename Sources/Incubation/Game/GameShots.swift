@@ -25,6 +25,21 @@ enum GameShots {
             // upgrade:<mission>:equipment shows the equipment list
             if name.hasSuffix("equipment") { _ = screen.click(x: 240, y: 416) }
             screen.draw(on: canvas, now: 0.2, painter: painter)
+        case "campaign": CampaignScreen(assets: assets).draw(on: canvas, now: 0)
+        case "arena": ArenaScreen(assets: assets).draw(on: canvas, now: 0)
+        case "leveloptions":
+            let map = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_O_002"
+            LevelOptionsScreen(assets: assets, options: InstantAction(map: map)).draw(on: canvas, now: 0)
+        case "credits": CreditsScreen(assets: assets, now: 0).draw(on: canvas, now: 6)
+        case "slideshow": SlideShowScreen(assets: assets).draw(on: canvas, now: 0)
+        case "map":
+            let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_101"
+            MapScreen(assets: assets, map: try data.loadLevelMap("Missions/\(mission).lev")).draw(on: canvas, now: 0)
+        case "recruit":
+            let rules = try data.loadRules()
+            RecruitScreen(assets: assets, roster: Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3), rules: rules, places: 4).draw(on: canvas, now: 0)
+        case "itemlist":
+            ItemListScreen(assets: assets, rules: try data.loadRules(), points: 150).draw(on: canvas, now: 0.3)
         case "loading": painter.loading(on: canvas, progress: 0.6)
         case "prepare": painter.prepare(on: canvas, mission: "_C_100")
         case "end": painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"))

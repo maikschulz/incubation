@@ -39,6 +39,22 @@ import Testing
     }
 }
 
+@Suite struct GUIScriptFieldTests {
+    @Test func inputFieldsListRowsAndTheSecondTextOnlyFormAreRead() {
+        let script = GUIScript(text: """
+            :Leveloptions;
+            GUI_SetListbox (0_gdtID,0_fntID,113_WinText,12_Library,060_x,120_y,8_Width);
+            GUI_SetTextButton (12_gdtID,0_fntID,124_WinText,6_Library,505_x,200_y,2_Width);
+            GUI_SetTextOnly2 (00_gdtID,1_fntID,05_WinText,290_x,420_y,60_Width,30_Height);
+            """)
+        #expect(script["Leveloptions"] == [
+            .listbox(id: 0, font: 0, text: 113, style: 12, x: 60, y: 120, width: 8),
+            .textButton(id: 12, font: 0, text: 124, style: 6, x: 505, y: 200, width: 2),
+            .textOnly(id: 0, font: 1, text: 5, x: 290, y: 420, width: 60, height: 30),
+        ])
+    }
+}
+
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
 struct OriginalGUITests {
     @Test func theMenuScriptsAndTheirTextsAreThere() throws {

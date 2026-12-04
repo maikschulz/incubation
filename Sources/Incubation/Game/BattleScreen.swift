@@ -24,6 +24,9 @@ final class BattleScreen {
     var viewMode = ViewMode.unit
     /// Called when the player gives up the mission.
     var onGiveUp: (() -> Void)?
+    var onSave: (() -> Void)?
+    var onLoad: (() -> Void)?
+    var onBriefing: (() -> Void)?
     private var remembered: OrbitCamera?
     private var beforeOverview: OrbitCamera?
     private var beforeMagnifier: Float?
@@ -40,10 +43,10 @@ final class BattleScreen {
     private(set) var lit: String?
     private var litUntil = 0.0
 
-    init(mapPath: String, assets: GameAssets, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil) throws {
+    init(mapPath: String, assets: GameAssets, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {
         self.assets = assets
         self.renderer = renderer
-        session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer, squad: squad, loadouts: loadouts)
+        session = try PlaySession(mapPath: mapPath, data: assets.data, renderer: renderer, squad: squad, loadouts: loadouts, names: names, skills: skills)
         camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
         camera.yaw = 0.35
         camera.pitch = 0.75
@@ -72,16 +75,18 @@ final class BattleScreen {
                   on: (@MainActor (BattleScreen) -> Bool)? = nil) {
             list.append(Button(name: name, rect: (column == 0 ? 11 : 594, 66 + 33 * row, 39, 33), library: "mi", sprite: sprite, action: action, isOn: on))
         }
-        func unavailable(_ text: Int) -> @MainActor (BattleScreen) -> Void { { $0.tell("\($0.assets.textModule("h")[text] ?? "") - not available") } }
         side(0, 0, "remind position", 6) { $0.remembered = $0.camera; $0.tell($0.assets.textModule("h")[26] ?? "") }
         side(0, 1, "recall position", 8) { screen in
             if let saved = screen.remembered { screen.camera = saved; screen.viewMode = .user } else { screen.tell(screen.assets.textModule("h")[27] ?? "") }
         }
-        side(0, 2, "save game", 2, unavailable(24))
-        side(0, 3, "load game", 4, unavailable(25))
-        side(0, 4, "briefing", 14, unavailable(31))
-        side(0, 5, "undo turn", 33, unavailable(39))
-        side(0, 6, "undo mission", 35, unavailable(46))
+        side(0, 2, "save game", 2) { screen in
+            // "Unselect unit before trying to save game." (`Errors.txt` M0)
+            if screen.session.selected != nil { screen.tell("Unselect the unit before saving the game.") } else { screen.onSave?() }
+        }
+        side(0, 3, "load game", 4) { $0.onLoad?() }
+        side(0, 4, "briefing", 14) { $0.onBriefing?() }
+        side(0, 5, "undo turn", 33) { $0.session.undoTurn() ? () : $0.tell("Nothing to undo yet.") }
+        side(0, 6, "undo mission", 35) { $0.session.undoMission() ? () : $0.tell("Nothing to undo yet.") }
         side(0, 8, "give up", 16) { $0.onGiveUp?() }
         side(1, 0, "overview map", 20, { $0.toggleOverview() }, on: { $0.beforeOverview != nil })
         side(1, 1, "free view", 24, { $0.viewMode = .free }, on: { $0.viewMode == .free })

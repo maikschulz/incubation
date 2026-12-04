@@ -15,15 +15,23 @@ final class UpgradeScreen {
     private(set) var offset = 0
     private(set) var selected: Int?
     private(set) var notice = ""
+    /// The highest tech level of what may be bought (an instant-action setting; a campaign has no limit here).
+    private let techLevel: Int
 
-    init(roster: Roster, rules: GameRules, assets: GameAssets) {
+    /// Another window the player asked for ("Select Unit" opens the recruit window, the info icon the item list).
+    enum Request { case recruit, itemList }
+    private var request: Request?
+    func takeRequest() -> Request? { defer { request = nil }; return request }
+
+    init(roster: Roster, rules: GameRules, assets: GameAssets, techLevel: Int = 98) {
         self.roster = roster
         self.rules = rules
         self.assets = assets
-        selected = Roster.weaponIDs(rules).first
+        self.techLevel = techLevel
+        selected = Roster.weaponIDs(rules, techLevel: techLevel).first
     }
 
-    private var items: [Int] { mode == .weapons ? Roster.weaponIDs(rules) : Roster.equipmentIDs(rules) }
+    private var items: [Int] { mode == .weapons ? Roster.weaponIDs(rules, techLevel: techLevel) : Roster.equipmentIDs(rules, techLevel: techLevel) }
     private static let slotRect = (x: 328, y: 105, width: 57, height: 40, pitch: 42)
     private static let visibleSlots = 6
 
@@ -39,7 +47,7 @@ final class UpgradeScreen {
         let item = selected
         let weapon = mode == .weapons ? item.flatMap { rules.weapons[$0] } : nil
         var overrides: [Int: String] = [
-            1: String(roster.points), 8: itemName(item), 20: rules.unitTypes[roster.types[slot]]?.name ?? "",
+            1: String(roster.points), 8: itemName(item), 20: "", 3003: roster.name(of: slot, rules: rules),
             12: weapon.map { "\($0.rangeMin)-\($0.rangeMax)" } ?? "", 14: weapon.map { "\($0.accuracy)%" } ?? "",
             17: weapon.map { String($0.damage) } ?? "", 19: weapon.map { String($0.actionPoints) } ?? "",
             2: "", 3: "", 21: "", 22: "", 9: "",
@@ -91,6 +99,7 @@ final class UpgradeScreen {
         drawArrow(on: canvas, x: 570, y: 240, up: false)
         drawArrow(on: canvas, x: 68, y: 227, up: true)
         drawArrow(on: canvas, x: 68, y: 240, up: false)
+        if let (library, palette) = assets.library("buttons"), 44 < library.sprites.count { canvas.draw(library.sprites[44], palette: palette, x: 570, y: 350) }
         if !notice.isEmpty { canvas.draw(text: notice, font: small, x: 320, y: 360, align: .center, style: .amber) }
         canvas.draw(text: "\(slot + 1)/\(roster.types.count)", font: small, x: 90, y: 232)
     }
@@ -123,6 +132,7 @@ final class UpgradeScreen {
         if inside(570, 240) { offset = min(max(0, list.count - Self.visibleSlots), offset + 1); return false }
         if inside(68, 227) { changeUnit(-1); return false }
         if inside(68, 240) { changeUnit(1); return false }
+        if inside(570, 350, 24, 24) { request = .itemList; return false }
         let script = assets.script("b")["UpGrade"]
         for element in script {
             guard case .button(let id, _, _, _, let bx, let by, let width) = element else { continue }
@@ -130,9 +140,9 @@ final class UpgradeScreen {
             guard x >= bx, x < bx + size.width, y >= by, y < by + size.height else { continue }
             switch id {
             case 19: return true
-            case 4: changeUnit(1)
-            case 10: mode = .weapons; offset = 0; selected = Roster.weaponIDs(rules).first
-            case 11: mode = .equipment; offset = 0; selected = Roster.equipmentIDs(rules).first
+            case 4: request = .recruit
+            case 10: mode = .weapons; offset = 0; selected = Roster.weaponIDs(rules, techLevel: techLevel).first
+            case 11: mode = .equipment; offset = 0; selected = Roster.equipmentIDs(rules, techLevel: techLevel).first
             case 0, 18: act()
             default: break
             }
