@@ -229,6 +229,23 @@ private let noRules = GameRules(script: "")
 }
 
 extension BattlefieldTests {
+    @Test func aRampThatCoversManyCellsIsPlacedOnceForTheWholeCluster() throws {
+        // A 5 x 3 cell ramp (origin on the middle row's first cell) whose fifteen cells all carry its number.
+        let catalogue = WorldCatalogue(text: "OBJ (\"BEAM\", \"Equipment\", \"a\");\nOBJ (\"RAMP\", \"Equipment\", \"Ramp\");")
+        let ramp = makeObject(vertices: [SIMD3(-1600, -4800, 0), SIMD3(14400, -4800, 0), SIMD3(14400, 4800, 6400), SIMD3(-1600, 4800, 6400)],
+                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let beam = makeObject(vertices: [SIMD3(-100, -100, 0), SIMD3(100, -100, 0), SIMD3(0, 100, 100)], polygons: [polygonRecord(indices: [0, 1, 2])])
+        let (directory, payload) = makeLibrary([("BEAM", beam), ("RAMP", ramp)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        let field = map(width: 9, height: 5, terrain: { _, _ in 1 }, objectNumber: { x, y in (1...5).contains(x) && (1...3).contains(y) ? 1 : 0 })
+        let built = Battlefield.mesh(map: field, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false)
+        #expect(built.mesh.vertices.count == 4, "one copy of the ramp, not fifteen")
+        #expect(built.statistics.sceneryPlaced == 15 && built.statistics.sceneryTooLarge == 0)
+        let size = Battlefield.cellSize
+        #expect(abs(built.mesh.boundsMin.x - (size - 1600)) < 1 && abs(built.mesh.boundsMax.x - (5 * size + 1600)) < 1,
+                "it covers cells 1...5 across: \(built.mesh.boundsMin.x) ... \(built.mesh.boundsMax.x)")
+    }
+
     @Test func inWorldsEAndFACellObjectsAreDrawnAsPlainBlocksOfTheTableHeight() throws {
         // A catalogue of editor parts, as the one of world E.
         let parts = (1...25).map { "OBJ (\"P\($0)\", \"PART_A\", \"Floor \($0)\");" }.joined(separator: "\n")

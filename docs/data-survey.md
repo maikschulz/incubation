@@ -417,6 +417,13 @@ line up with the game's own screen. `incubation --battlefield Missions/_C_117.le
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures
 around it and both squads; `_C_104` shows the base on its island in the void with its causeway.
 
+**Big objects cover many cells with their number.** A ramp (`L027ED00`, 5 x 3 cells), a crate tower (3 x 3) or a hangar
+(15 x 12) has its number on every cell under it, so placing one copy per cell smears it (and made the 755 "Short ramp"
+cells of the D-world maps look like markers). An object wider than a cell and a half both ways is an area object:
+`Battlefield.placeArea` places it once per cluster, choosing from its four turns and the whole-cell origins that put its footprint
+over the cell at hand the one covering the most still-unclaimed cells with that number (empty and differently numbered
+cells count against it), and claims those cells. Long thin pieces (walls, rails) keep the per-cell placement described next.
+
 **Wall posts and open tube ends.** The straight wall pieces are hexagonal tubes with no end caps at all, and the
 "ending" has a cap on one end only. The game's own screens (the deployment view and play view of `_C_100`) show every
 wall ending in a big upright octagonal post with a rope band: the catalogue's "Tube wall crossing" (`L042EA00`, entry

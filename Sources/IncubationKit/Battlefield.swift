@@ -168,6 +168,8 @@ public enum Battlefield {
             guard let catalogue, number < catalogue.entries.count else { return "#\(number)" }
             return "#\(number) \(catalogue.entries[number].description)"
         }
+        /// Cells already covered by a big object placed from another cell of the same cluster.
+        var claimed = [Bool](repeating: false, count: map.cells.count)
         for y in 0..<map.height {
             for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
@@ -179,7 +181,13 @@ public enum Battlefield {
                 if let objects, let name, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
                     let extent = prototype.boundsMax &- prototype.boundsMin
                     let c = center(x: x, y: y, in: map)
-                    if Float(max(extent.x, extent.y)) > largestPlacedObject {
+                    if isAreaObject(prototype) {
+                        // A ramp, hangar or crate tower covers many cells that all carry its number: one copy per cluster.
+                        if !claimed[y * map.width + x] {
+                            placeArea(prototype, cellX: x, cellY: y, number: cell.objectNumber, in: map, ground: ground, claimed: &claimed, mesh: &mesh)
+                        }
+                        stats.sceneryPlaced += 1
+                    } else if Float(max(extent.x, extent.y)) > largestPlacedObject {
                         mesh.appendBox(min: SIMD3(c.x - 700, ground, c.y - 700), max: SIMD3(c.x + 700, ground + 2400, c.y + 700), color: SIMD3(0.3, 0.75, 0.85))
                         stats.sceneryTooLarge += 1
                         stats.tooLargeNames["\(name) \(describe(cell.objectNumber))", default: 0] += 1
@@ -364,6 +372,60 @@ public enum Battlefield {
     /// The tubes of a wall are open at their ends. An end piece carries a cap on one end only, so it is turned half a
     /// turn about the middle of its footprint (which keeps the footprint) if the cap would face into the wall, and
     /// an end of a straight piece that faces open ground is closed with a copy of `wallCap`.
+    /// An object wider than a cell and a half in both directions: ramps, hangars, platforms, crate towers. The cells under it all
+    /// hold its number, so it is placed once for the whole cluster (`placeArea`), not once per cell like the pieces of a wall.
+    static func isAreaObject(_ prototype: Prototype) -> Bool {
+        let extent = prototype.boundsMax &- prototype.boundsMin
+        return Float(min(extent.x, extent.y)) >= 1.75 * cellSize
+    }
+
+    /// Places an area object once, for the cluster of cells with its number that holds (`cellX`, `cellY`): of its four turns and every
+    /// way of laying its origin on a cell so that the footprint covers this cell, the one that covers the most cells still
+    /// unclaimed with the same number (and the fewest empty or differently numbered ones). The cells it covers are claimed.
+    static func placeArea(_ prototype: Prototype, cellX: Int, cellY: Int, number: Int, in map: LevelMap, ground: Float,
+                          claimed: inout [Bool], mesh: inout RenderMesh) {
+        let (lo, hi) = (prototype.boundsMin, prototype.boundsMax)
+        func turned(_ x: Float, _ y: Float, _ quarter: Int) -> SIMD2<Float> {
+            switch quarter { case 1: SIMD2(-y, x); case 2: SIMD2(-x, -y); case 3: SIMD2(y, -x); default: SIMD2(x, y) }
+        }
+        let size = cellSize
+        var best: (score: Float, quarter: Int, origin: SIMD2<Int>, covered: [Int])?
+        for quarter in 0..<4 {
+            let corners = [turned(Float(lo.x), Float(lo.y), quarter), turned(Float(hi.x), Float(lo.y), quarter),
+                           turned(Float(lo.x), Float(hi.y), quarter), turned(Float(hi.x), Float(hi.y), quarter)]
+            let (x0, x1) = (corners.map(\.x).min()!, corners.map(\.x).max()!)
+            let (y0, y1) = (corners.map(\.y).min()!, corners.map(\.y).max()!)
+            // Origins (in cells) whose footprint contains this cell's centre.
+            for ox in Int((Float(cellX) - x1 / size).rounded(.up))...Int((Float(cellX) - x0 / size).rounded(.down)) {
+                for oy in Int((Float(cellY) - y1 / size).rounded(.up))...Int((Float(cellY) - y0 / size).rounded(.down)) {
+                    var score: Float = 0
+                    var covered: [Int] = []
+                    for j in (oy + Int((y0 / size).rounded(.up)))...(oy + Int((y1 / size).rounded(.down))) {
+                        for i in (ox + Int((x0 / size).rounded(.up)))...(ox + Int((x1 / size).rounded(.down))) {
+                            guard (0..<map.width).contains(i), (0..<map.height).contains(j) else { score -= 1.5; continue }
+                            let index = j * map.width + i, other = map.cells[index].objectNumber
+                            if other == number {
+                                if claimed[index] { score -= 0.2 } else { score += 1; covered.append(index) }
+                            } else {
+                                score -= other == 0 ? 1 : 0.6
+                            }
+                        }
+                    }
+                    if best == nil || score > best!.score + 0.01 { best = (score, quarter, SIMD2(ox, oy), covered) }
+                }
+            }
+        }
+        guard let best else { return }
+        for index in best.covered { claimed[index] = true }
+        claimed[cellY * map.width + cellX] = true
+        let origin = SIMD2(Float(best.origin.x), Float(best.origin.y)) * size
+        let lift = Float(lo.z) - ground
+        mesh.append(prototype) { v in
+            let p = turned(Float(v.x), Float(v.y), best.quarter) + origin
+            return SIMD3(p.x, Float(v.z) - lift, p.y)
+        }
+    }
+
     static func placeScenery(_ prototype: Prototype, cellX: Int, cellY: Int, in map: LevelMap, ground: Float, wallCap: EndCap? = nil,
                              belongs: ((Int, Int) -> Bool)? = nil, mesh: inout RenderMesh) {
         let c = center(x: cellX, y: cellY, in: map)
