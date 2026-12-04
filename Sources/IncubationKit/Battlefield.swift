@@ -364,9 +364,14 @@ public enum Battlefield {
             if hidden.contains(unit.id) {
                 // The game marks an alien no soldier sees with a green spike standing in a green ring.
                 let green = SIMD3<Float>(0.15, 0.95, 0.3)
-                plate(position, radius: 0.22, height: 90, color: green * 0.6)
-                plate(position, radius: 0.12, height: 100, color: green)
-                mesh.appendBox(min: SIMD3(c.x - 45, base + 100, c.y - 45), max: SIMD3(c.x + 45, base + 3200, c.y + 45), color: green)
+                // An octagonal ring of green light on the floor, and a thin spike rising from its middle.
+                let (inner, outer): (Float, Float) = (size * 0.16, size * 0.24), y = base + 95
+                for k in 0..<8 {
+                    let (a, b) = (Float(k) * .pi / 4, Float(k + 1) * .pi / 4)
+                    func point(_ r: Float, _ t: Float) -> SIMD3<Float> { SIMD3(c.x + r * cos(t), y, c.y + r * sin(t)) }
+                    mesh.appendQuad(point(inner, a), point(outer, a), point(outer, b), point(inner, b), color: green)
+                }
+                mesh.appendBox(min: SIMD3(c.x - 30, base + 100, c.y - 30), max: SIMD3(c.x + 30, base + 3000, c.y + 30), color: green)
                 continue
             }
             if unit.owner == .equipment, let objects, let model = state.rules.unitTypes[unit.typeID]?.modelFile,
