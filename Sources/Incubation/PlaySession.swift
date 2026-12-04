@@ -53,6 +53,15 @@ final class PlaySession {
         refresh()
     }
 
+    /// The heal circle, message and camera for the selected soldier, `later` seconds into it (for headless pictures).
+    func debugHeal(amount: Int, later: Double) {
+        guard let selected else { return }
+        stage?.skipToHeal(unit: selected, amount: amount)
+        _ = advance(now: 100)
+        _ = advance(now: 100 + later)
+        refresh()
+    }
+
     /// The skill-up camera and message for the selected soldier, `later` seconds into it (for headless pictures).
     func debugSkillUp(levels: Int, later: Double) {
         guard let selected else { return }
@@ -222,6 +231,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
+        case .healed: break
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
             let unit = state.units[attacker]

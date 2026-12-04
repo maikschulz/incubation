@@ -176,6 +176,8 @@ public struct GameState: Sendable {
         case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0, experience: Int = 0, levels: Int = 0)
         /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").
         case weaponAlert(unit: Int, hot: Bool)
+        /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.
+        case healed(unit: Int, amount: Int)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).

@@ -1020,7 +1020,10 @@ The shot animation is one large function (`0x40c3a0`...`0x40e0aa`) with two swit
   gained: it plays `skill.wav`, sets the eye 3200 north of the soldier and 3200 above his body height looking at his body height (as the weapon alert), formats `%s %d` (`0x4c12f4`) from `Txtmod_h` 3 "increased skill level" and the number, and shows 40 frames with the eye
   turning 100 angle units a frame, the message drawn centred at x = 320, y = 84 (`0x40bb30`), white on 0x632c. The screenshot shows the normal buttons and panel during it, while the screenshot of the hot-weapon alert (the same call sequence at `0x4104a0`) shows the interface gone and a
   red gauge of 24 cells with 3 lit: both are as the screenshots show, and why the same call hides the interface in one and not the other is **not found**.
-* **Heal** (`0x40fd18`): `%s: %s %d` (`0x4c12d0`) from the name, text 4 "increased hit points by" and the amount, `heal.wav`, the eye 6400 north of the soldier and 3200 above his body height, 40 frames turning -40 units a frame.
+* **Heal** (`0x40fd18`; drawn): for a human soldier it formats `%s: %s %d` (`0x4c12d0`) from his name, text 4 "increased hit points by" and the amount (centred at y = 84 like the skill message), plays `heal.wav`, creates the flash circle
+  and shows 40 frames of the eye 6400 north of him and 3200 above his body height, turning -40 units a frame. **Flash circle** (`Blob_CreateFlashCircle`, `0x423030`): eight crosses, `A_CROSS3`, `A_CROSS2`, `A_CROSS1`, `A_CROSS` (the models are the 12-corner outline of a plus,
+  300 wide arms, 1800 across, no polygons) in pairs on opposite sides of the unit, the pairs 30 degrees apart from the first, 1600 from him (6400 for a large unit) at half his body height, type 37 (`0x41ef0e`), life 40: each tick it turns about him by 102 angle units,
+  once round in the 40 ticks. *Assumed:* the direction of the turn; the real crosses are drawn with the models' own colours (here flat green).
 * **Right mouse button** (no binary source: the user's description of the original). While deploying, holding it drags the map with the pointer. The executable's mouse code (`0x41d24f`) calls `0x451000` for one button and `0x4511a0` for another with the mouse movement;
   the game's pan is the same idea (the ground point under the pointer stays under it), not read from those routines.
 

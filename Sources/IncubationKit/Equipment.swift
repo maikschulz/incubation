@@ -148,7 +148,9 @@ extension GameState {
                   units[id].facing == Facing.nearest(to: b &- a) else { throw ActionFailure.nothingToHeal }
         }
         units[id].actionPoints -= 1
+        let before = units[patient].hitPoints
         units[patient].hitPoints = large ? units[patient].maxHitPoints : min(units[patient].maxHitPoints, units[patient].hitPoints + 1)
+        happenings.append(.healed(unit: patient, amount: units[patient].hitPoints - before))
     }
 
     /// Humans in defense mode shoot at `intruder` (an alien that just moved) if it is in range and in front.

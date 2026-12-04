@@ -61,6 +61,8 @@ public final class FigureStage {
         case alert(unit: Int, hot: Bool)
         /// A soldier's skill level went up (`0x410190`): the message and the camera circling him, like an alert's.
         case skillUp(unit: Int, levels: Int)
+        /// First aid: the message, the circle of crosses and the camera round the healed soldier (`0x40fd18`).
+        case heal(unit: Int, amount: Int)
     }
 
     private struct Active {
@@ -138,6 +140,7 @@ public final class FigureStage {
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
                 if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
+            case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             }
         }
     }
@@ -180,6 +183,13 @@ public final class FigureStage {
             cinematic = Cinematic(unit: unit, hot: hot, progress: 0)
             onSound?("jammed")
             return Active(step: step, started: now, last: now)
+        case .heal(let unit, let amount):
+            guard let figure = figures[unit] else { return nil }
+            cinematic = Cinematic(unit: unit, hot: false, progress: 0, healAmount: amount)
+            let trait = traits[unit] ?? (large: false, species: 1, height: 1600)
+            blobs.healCircle(x: figure.x, z: figure.z, floor: ground(figure.x, figure.z), height: trait.height, large: trait.large)
+            onSound?("heal")
+            return Active(step: step, started: now, last: now)
         case .skillUp(let unit, let levels):
             guard figures[unit] != nil else { return nil }
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
@@ -197,6 +207,8 @@ public final class FigureStage {
         public var progress: Float
         /// Set when the camera circles a soldier whose skill level went up: by how many levels ("increased skill level n"); the interface stays as it is.
         public var skillLevels: Int? = nil
+        /// Set when the camera circles a soldier who was healed: the hit points he gained. The eye is then 6400 away and turns the other way, 40 units a frame (`0x40fd18`).
+        public var healAmount: Int? = nil
     }
     public private(set) var cinematic: Cinematic?
 
@@ -226,7 +238,7 @@ public final class FigureStage {
         let dt = Float(max(0, now - active.last))
         active.last = now
         switch active.step {
-        case .alert, .skillUp:
+        case .alert, .skillUp, .heal:
             let progress = Float((now - active.started) * 25 / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
@@ -311,7 +323,7 @@ public final class FigureStage {
         computerProgress = computerTotal > 0 && computerDone < computerTotal ? (computerDone, computerTotal) : nil
         if computerProgress == nil { computerTotal = 0; computerDone = 0 }
         switch active.step {
-        case .alert, .skillUp:
+        case .alert, .skillUp, .heal:
             cinematic = nil
         case .walk(let unit, _):
             figures[unit]?.clip = nil
@@ -361,6 +373,9 @@ public final class FigureStage {
         return blobs.tracerBullets(from: muzzle, to: aim, count: count)
     }
 
+    /// Queues only a heal step (for headless pictures).
+    public func skipToHeal(unit: Int, amount: Int) { queue = [.heal(unit: unit, amount: amount)] }
+
     /// Queues only the skill-up step (for headless pictures).
     public func skipToSkillUp(unit: Int, levels: Int) {
         queue = [.skillUp(unit: unit, levels: levels)]
@@ -396,6 +411,16 @@ public final class FigureStage {
             let (c, s) = (cos(blob.spin), sin(blob.spin))
             let start = mesh.vertices.count
             let centre = blob.position
+            if name.hasPrefix("A_CROSS") {
+                // the cross models are the outline of a plus (12 corners, no polygons): a vertical bar 600 wide and 1800 high, a crossbar 1800 wide and 600 high, standing upright and facing outward
+                let right = SIMD3<Float>(cos(blob.spin), 0, sin(blob.spin)), up = SIMD3<Float>(0, 1, 0)
+                func bar(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float) {
+                    let a = centre + right * x0 + up * z0, b = centre + right * x1 + up * z0, c = centre + right * x1 + up * z1, d = centre + right * x0 + up * z1
+                    mesh.appendQuad(a, b, c, d, color: SIMD3(0.4, 1, 0.5)); mesh.appendQuad(d, c, b, a, color: SIMD3(0.4, 1, 0.5))
+                }
+                bar(-300, 300, -900, 900); bar(-900, 900, -300, 300)
+                continue
+            }
             if name.hasPrefix("A_BLUT") {
                 // blood cards are flat polygons: they face the camera
                 let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
@@ -412,7 +437,7 @@ public final class FigureStage {
                 }
             }
             for i in start..<mesh.vertices.count {
-                mesh.vertices[i].color = blob.type == 15 ? SIMD3(1, 0.85, 0.45) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
+                mesh.vertices[i].color = blob.type == 15 ? SIMD3(1, 0.85, 0.45) : blob.type == 37 ? SIMD3(0.4, 1, 0.5) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
             }
         }
     }

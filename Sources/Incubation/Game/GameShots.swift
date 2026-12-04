@@ -9,8 +9,8 @@ enum GameShots {
         switch name.split(separator: ":").first.map(String.init) ?? name {
         case "protoinfo":
             let library = try data.loadObjectLibrary(worldSet: "A00")
-            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI"] {
-                if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax) } else { print(name, "missing") }
+            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI"] {
+                if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax); if name == "A_CROSS.3DI" { print(p.vertices) } } else { print(name, "missing") }
             }
         case "fxtex":
             // The effect pictures: the textures named fx_* and anim of a world's texture library, side by side.
@@ -165,6 +165,12 @@ enum GameShots {
             for part in parts where part.hasPrefix("skill") {
                 let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5
                 screen.session.debugSkillUp(levels: 1, later: later)
+                screen.advance(now: 100 + later)
+            }
+            // battle:<mission>:heal@<seconds> shows the cross circle, the message and the camera of a heal for the selected soldier.
+            for part in parts where part.hasPrefix("heal") {
+                let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5
+                screen.session.debugHeal(amount: 1, later: later)
                 screen.advance(now: 100 + later)
             }
             // battle:<mission>:tracer@<seconds> fires a burst of tracers from the selected soldier four cells along the map's x.

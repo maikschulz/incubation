@@ -1,3 +1,4 @@
+import simd
 import Testing
 @testable import IncubationKit
 
@@ -60,5 +61,16 @@ import Testing
         system.advance(to: BlobSystem.tick * 1.01)
         let moved = system.blobs.first { $0.type == 15 && $0.life == 3 }
         #expect(moved != nil && moved!.position.x > 1800)
+    }
+
+    @Test func aHealRingsTheUnitWithEightCrossesThatTurnOnceRound() {
+        var system = BlobSystem(seed: 4)
+        system.healCircle(x: 1000, z: 2000, floor: 0, height: 1600, large: false)
+        #expect(system.blobs.count == 8 && system.blobs.allSatisfy { $0.type == 37 && $0.life == 40 })
+        let radius = { (b: BlobSystem.Blob) in simd_length(SIMD2(b.position.x - 1000, b.position.z - 2000)) }
+        #expect(system.blobs.allSatisfy { abs(radius($0) - 1600) < 1 && $0.position.y == 800 })
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 42)
+        #expect(system.isEmpty, "forty ticks of life and it is over")
     }
 }

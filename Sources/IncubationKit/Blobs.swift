@@ -24,6 +24,7 @@ public struct BlobSystem {
         public var life: Int
         public var delay = 0
         public var spin: Float = 0             // model blobs: angle in radians
+        public var pivot = SIMD3<Float>.zero   // type 37: the point it circles
     }
 
     /// A tick of the blob engine in seconds (*a guess*: one per frame at 25 frames a second).
@@ -119,6 +120,20 @@ public struct BlobSystem {
         return steps
     }
 
+    /// `Blob_CreateFlashCircle` (`0x423030`): crosses (`A_CROSS3`, `A_CROSS2`, `A_CROSS1`, `A_CROSS`, one pair each) ring a healed unit: eight in all, a pair on opposite sides at every 30 degrees from the first, 1600 from him
+    /// (6400 for a large unit) at half his body height, type 37, life 40: each tick it turns 102 angle units about him (4096 to the turn, so once round in the 40 ticks). *Assumed:* the direction it turns.
+    public mutating func healCircle(x: Float, z: Float, floor: Float, height: Float, large: Bool) {
+        let radius: Float = large ? 6400 : 1600
+        let centre = SIMD3(x, floor + height / 2, z)
+        for (i, model) in ["A_CROSS3.3DI", "A_CROSS2.3DI", "A_CROSS1.3DI", "A_CROSS.3DI"].enumerated() {
+            let angle = Float(i + 1) * 341 / 4096 * 2 * .pi
+            let offset = SIMD3(sin(angle) * radius, 0, cos(angle) * radius)
+            for sign: Float in [1, -1] {
+                blobs.append(Blob(kind: .model(model), type: 37, position: centre + offset * sign, velocity: .zero, life: 40, pivot: centre))
+            }
+        }
+    }
+
     // MARK: Time
 
     /// Runs the ticks that have passed up to `seconds` (the clock the caller uses throughout).
@@ -155,6 +170,12 @@ public struct BlobSystem {
             case 17:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
+            case 37:
+                let turn = 102 * 2 * Float.pi / 4096
+                let (c, s) = (cos(turn), sin(turn))
+                let offset = blob.position - blob.pivot
+                blob.position = blob.pivot + SIMD3(offset.x * c - offset.z * s, offset.y, offset.x * s + offset.z * c)
+                blob.spin += turn
             case 15:
                 blob.position += blob.velocity
                 spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 1, size: random(5, 15) * 160, life: 8))

@@ -282,8 +282,11 @@ final class BattleScreen {
             let size = Battlefield.cellSize
             let height = session.bodyHeight(of: event.unit)
             let centre = SIMD3(Float(cell.x) * size, session.floorHeight(at: cell) + height, Float(cell.y) * size)
-            let angle = event.progress * Float(FigureStage.cinematicFrames) * 100 / 4096 * 2 * .pi
-            let eye = centre + SIMD3(sin(angle) * 3200, 3200, cos(angle) * 3200)
+            // The alert and the skill-up circle at 3200 turning +100 units a frame; the heal at 6400 turning -40 (`0x40fd18`).
+            let healing = event.healAmount != nil
+            let angle = event.progress * Float(FigureStage.cinematicFrames) * (healing ? -40 : 100) / 4096 * 2 * .pi
+            let reach: Float = healing ? 6400 : 3200
+            let eye = centre + SIMD3(sin(angle) * reach, 3200, cos(angle) * reach)
             camera.fixed = (eye, centre)
             camera.clip = (100, 400000)
         } else if showsEnemyMoves, let view = session.pointOfView {
@@ -485,8 +488,14 @@ final class BattleScreen {
     /// "increased skill level n" (`Txtmod_h` 3 and the number, format `%s %d` at `0x41038c`) while the camera circles the soldier (`0x410190`): centred at x = 320 (the surface's half width plus 60), y = 84 (`0x40bb30`),
     /// white on the same dark shadow (0xffff on 0x632c). The screenshot shows the normal interface (buttons and unit panel) during it.
     private func drawSkillNotice(on canvas: Canvas) {
-        guard !overview, let levels = session.cinematic?.skillLevels, let font = assets.font(0) else { return }
-        canvas.draw(text: "\(assets.textModule("h")[3] ?? "increased skill level") \(levels)", font: font, x: 320, y: 75, align: .center,
+        guard !overview, let event = session.cinematic, let font = assets.font(0) else { return }
+        let texts = assets.textModule("h")
+        let line: String
+        if let levels = event.skillLevels { line = "\(texts[3] ?? "increased skill level") \(levels)" }
+        else if let amount = event.healAmount, session.state.units.indices.contains(event.unit) {
+            line = "\(session.state.units[event.unit].name): \(texts[4] ?? "increased hit points by") \(amount)"      // `%s: %s %d` at 0x4c12d0
+        } else { return }
+        canvas.draw(text: line, font: font, x: 320, y: 75, align: .center,
                     style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
     }
 
@@ -536,7 +545,7 @@ final class BattleScreen {
     private var litCells = 0
 
     /// True while the computer moves, or a seen alien walks with "Enemy Move" on, or an alert plays: the interface is in mode 3.
-    private var inMode3: Bool { (session.cinematic != nil && session.cinematic?.skillLevels == nil) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
+    private var inMode3: Bool { (session.cinematic != nil && session.cinematic?.skillLevels == nil && session.cinematic?.healAmount == nil) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
 
     private func drawButtons(on canvas: Canvas) {
         for button in buttons {
