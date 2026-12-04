@@ -11,7 +11,8 @@ import Foundation
 /// (the executable's start value was not found), the soldiers' unit types other than Bratt's (their type byte is left 0, `Human Soldier (1)`, which is also the type of 388 of the
 /// maps' 440 human units) and what a recruit costs.
 public struct Roster: Sendable, Equatable, Codable {
-    public static let startingPoints = 150
+    /// 90, which is what a real report shows after the first mission with nothing found (`Equipment Points 90(+0)`).
+    public static let startingPoints = 90
     /// Most pieces of equipment one soldier carries: seven, the most any of the 600 human units in the maps carries (the skill requirements limit it in practice).
     public static let equipmentSlots = 7
 
@@ -24,6 +25,12 @@ public struct Roster: Sendable, Equatable, Codable {
     public var points: Int
     /// What a soldier recruited from now on starts with (the "Skill Points" of an instant-action game).
     public var recruitSkillPoints = 0
+    /// The totals of the campaign so far.
+    public var record = CampaignRecord()
+    /// Where the campaign stands: which campaign (1 or 2, 0 for none), its step (`CampaignTable`) and the places already done.
+    public var campaign = 0
+    public var step = 1
+    public var done: Set<Int> = []
 
     /// Skill points one level of one skill costs (the multiplier in 0x4756ab and 0x475658: 3 · 4).
     public static let pointsPerSkillLevel = 12
@@ -47,6 +54,21 @@ public struct Roster: Sendable, Equatable, Codable {
             roster.skillPoints[slot] = slot == 2 ? 12 : 0
         }
         return roster
+    }
+
+    /// Starts a campaign at its first step.
+    public mutating func begin(campaign number: Int) {
+        campaign = number
+        step = CampaignTable.firstStep[number] ?? 1
+        done = []
+        record = CampaignRecord()
+    }
+
+    /// A battle place was won: it is done and the campaign moves one step on. Returns true when that was the last step of the campaign.
+    public mutating func completeBattle(at location: Int) -> Bool {
+        done.insert(location)
+        step += 1
+        return step > (CampaignTable.lastStep[campaign] ?? Int.max)
     }
 
     public var count: Int { types.count }

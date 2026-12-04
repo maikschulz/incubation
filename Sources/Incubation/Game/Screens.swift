@@ -73,10 +73,12 @@ struct ScreenPainter {
 
     enum BriefingPage { case full, short, tips }
 
-    /// The briefing of a mission: its text on the left, its pictures with their captions on the right (`Menu_b.lcl` "Briefing" gives
-    /// the title and the buttons; the positions of the pictures are in the briefing file).
-    func briefing(on canvas: Canvas, mission: String, page: BriefingPage = .full, pressed: Set<Int> = []) {
+    /// The briefing of a mission (`Menu_b.lcl` "Briefing" gives the title and the buttons; the positions of the pictures are in the briefing file), laid out after a
+    /// screenshot of the real one: the text starts at x = 82 under the title, about 12 pixels to a line (a blank line is a line too), headings bold white, and the level
+    /// itself is dimly there behind it (`backdrop`, see `BriefingBackdrop`). Each picture has its caption centred below it.
+    func briefing(on canvas: Canvas, mission: String, page: BriefingPage = .full, pressed: Set<Int> = [], backdrop: [UInt8]? = nil) {
         if let image = assets.image("Graphics/GUI/plate_3.bmp") { canvas.draw(image) } else { canvas.clear() }
+        if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
         let texts = assets.textModule("b")
         guard let briefing = try? assets.data.loadBriefing(forMission: mission), let body = assets.font(0), let heading = assets.font(1) else { return }
         let elements = assets.script("b")["Briefing"]
@@ -95,18 +97,20 @@ struct ScreenPainter {
         }
         let lines = switch page { case .full: briefing.full; case .short: briefing.short; case .tips: briefing.tips }
         let pictures = briefing.pictures.filter { $0.isTip == (page == .tips) }
-        let textWidth = (pictures.map(\.x).min() ?? 600) - 70
-        var y = 62
+        let textWidth = (pictures.map(\.x).min() ?? 600) - 154
+        var y = 77.0
+        let lineHeight = 12.25
         for line in lines {
-            if line.text.isEmpty { y += 8; continue }
+            if line.text.isEmpty { y += lineHeight; continue }
             let face = line.isHeading ? heading : body
-            y += canvas.draw(paragraph: line.text, font: face, x: 42, y: y, width: textWidth, lineHeight: line.isHeading ? 17 : 14, style: line.isHeading ? .amber : .normal)
+            let height = canvas.draw(paragraph: line.text, font: face, x: 82, y: Int(y), width: textWidth, lineHeight: Int(lineHeight.rounded()), style: line.isHeading ? .bright : .normal)
+            y += max(Double(height), lineHeight)
         }
         for picture in pictures {
             let path = ["Graphics/Briefing/\(picture.name).bmp", "Graphics/Briefing/\(picture.name).BMP"].first { assets.image($0) != nil }
-            var bottom = picture.y
-            if let path, let image = assets.image(path) { canvas.draw(image, x: picture.x, y: picture.y); bottom += image.height }
-            canvas.draw(paragraph: picture.caption, font: body, x: picture.x, y: bottom + 4, width: 150, lineHeight: 13, style: .bright)
+            var bottom = picture.y, centre = picture.x + 75
+            if let path, let image = assets.image(path) { canvas.draw(image, x: picture.x, y: picture.y); bottom += image.height; centre = picture.x + image.width / 2 }
+            canvas.draw(paragraph: picture.caption, font: body, x: centre - 75, y: bottom + 8, width: 150, lineHeight: 13, style: .normal, align: .center)
         }
     }
 
@@ -130,14 +134,46 @@ struct ScreenPainter {
         }
     }
 
-    /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`): the buttons are the main menu, then "Continue" after a
-    /// victory or "Try again" after a defeat.
-    func missionEnd(on canvas: Canvas, won: Bool, pressed: Set<Int> = []) {
+    /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`), laid out after a screenshot of the real one: the verdict, the equipment points and
+    /// commendations with what this mission added, two blocks ("In Mission", "In Campaign") with kills, losses and the Result, and the best units. The buttons are the
+    /// main menu, load game, and "Continue" after a victory or "Try again" after a defeat.
+    func missionEnd(on canvas: Canvas, won: Bool, report: MissionReport? = nil, record: CampaignRecord = CampaignRecord(), points: Int = 0, pressed: Set<Int> = []) {
         if let image = assets.image("Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
-        draw(screen: "MainMenu", script: "c", texts: "d", on: canvas, pressed: pressed, hiding: won ? [2, 3] : [1, 3])
+        draw(screen: "MainMenu", script: "c", texts: "d", on: canvas, pressed: pressed, hiding: won ? [2] : [1])
         let texts = assets.textModule("d")
-        if let large = assets.font(2) {
-            canvas.draw(text: texts[won ? 15 : 14] ?? "", font: large, x: 320, y: 200, align: .center, style: won ? .bright : .amber)
+        guard let small = assets.font(0), let heading = assets.font(1), let large = assets.font(2) else { return }
+        canvas.draw(text: texts[won ? 15 : 14] ?? "", font: large, x: 320, y: 74, align: .center, style: won ? .bright : .amber)
+        guard let report else { return }
+        let line = RGBA8(r: 70, g: 78, b: 74)
+        func rule(_ y: Int) { canvas.fill(x: 78, y: y, width: 487, height: 1, line) }
+        rule(130); rule(167)
+        canvas.draw(text: texts[45] ?? "", font: small, x: 322, y: 134, align: .right)
+        canvas.draw(text: "\(points)(+\(report.equipmentGained))", font: heading, x: 330, y: 132, style: .bright)
+        canvas.draw(text: texts[46] ?? "", font: small, x: 322, y: 150, align: .right)
+        canvas.draw(text: "\(record.commendations)(+0)", font: heading, x: 330, y: 148, style: .bright)
+        func cell(_ x: Int, _ y: Int, _ w: Int, _ h: Int) {
+            canvas.fill(x: x, y: y, width: w, height: h, RGBA8(r: 8, g: 12, b: 10))
+            let edge = RGBA8(r: 90, g: 98, b: 94)
+            canvas.fill(x: x, y: y, width: w, height: 1, edge); canvas.fill(x: x, y: y + h - 1, width: w, height: 1, edge)
+            canvas.fill(x: x, y: y, width: 1, height: h, edge); canvas.fill(x: x + w - 1, y: y, width: 1, height: h, edge)
+        }
+        func block(_ y: Int, title: String, kills: Int, losses: Int, result: Int) {
+            cell(78, y, 326, 20); cell(404, y, 161, 20)
+            canvas.draw(text: title, font: small, x: 84, y: y + 5, style: .bright)
+            canvas.draw(text: texts[23] ?? "", font: small, x: 410, y: y + 5, style: .bright)
+            canvas.draw(text: String(result), font: small, x: 559, y: y + 5, align: .right, style: .bright)
+            cell(78, y + 20, 160, 19); cell(238, y + 20, 166, 19); cell(404, y + 20, 161, 19)
+            canvas.draw(text: texts[20] ?? "", font: small, x: 84, y: y + 25, style: .green)
+            canvas.draw(text: String(kills), font: small, x: 232, y: y + 25, align: .right, style: .bright)
+            canvas.draw(text: texts[21] ?? "", font: small, x: 244, y: y + 25, style: .red)
+            canvas.draw(text: String(losses), font: small, x: 398, y: y + 25, align: .right, style: .bright)
+        }
+        block(180, title: texts[30] ?? "", kills: report.kills, losses: report.losses, result: report.result)
+        block(246, title: texts[31] ?? "", kills: record.kills, losses: record.losses, result: record.result)
+        rule(300)
+        canvas.draw(text: texts[43] ?? "", font: small, x: 320, y: 312, align: .center, style: .bright)
+        for (row, soldier) in report.best.prefix(5).enumerated() {
+            canvas.draw(text: "\"\(soldier.name)\" - \(soldier.kills)", font: small, x: 320, y: 328 + row * 13, align: .center, style: .normal)
         }
     }
 

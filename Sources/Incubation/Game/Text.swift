@@ -3,11 +3,15 @@ import IncubationKit
 /// Text in the game's fonts (`Libs/font_0...3.LIB`): the glyph for a character is sprite `code - 0x20` (sprite 0 is the space),
 /// glyph pixels are 1 (the letter) and 2 (its edge). The fonts have no palette of their own; the colours are chosen here.
 struct TextStyle {
-    var main = RGBA8(r: 150, g: 235, b: 120)
-    var edge = RGBA8(r: 20, g: 70, b: 20)
+    var main = RGBA8(r: 214, g: 214, b: 208)
+    var edge = RGBA8(r: 30, g: 30, b: 28)
+    /// The real screens print their text in light grey and white (checked against screenshots of the briefing, the main map and the report); green and red mark
+    /// kills and losses.
     static let normal = TextStyle()
-    static let bright = TextStyle(main: RGBA8(r: 225, g: 255, b: 200), edge: RGBA8(r: 30, g: 90, b: 30))
+    static let bright = TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 40, g: 40, b: 38))
     static let amber = TextStyle(main: RGBA8(r: 255, g: 200, b: 90), edge: RGBA8(r: 90, g: 50, b: 10))
+    static let green = TextStyle(main: RGBA8(r: 70, g: 225, b: 70), edge: RGBA8(r: 10, g: 60, b: 10))
+    static let red = TextStyle(main: RGBA8(r: 235, g: 60, b: 45), edge: RGBA8(r: 70, g: 10, b: 5))
 }
 
 @MainActor
@@ -43,9 +47,9 @@ extension Canvas {
 
     /// Draws `text` in lines of at most `width`, broken at spaces, and `@` as a line break (as the briefings write it). Returns the height.
     @discardableResult
-    func draw(paragraph text: String, font: SpriteLibrary, x: Int, y: Int, width: Int, lineHeight: Int, style: TextStyle = .normal) -> Int {
+    func draw(paragraph text: String, font: SpriteLibrary, x: Int, y: Int, width: Int, lineHeight: Int, style: TextStyle = .normal, align: Align = .left) -> Int {
         var line = "", top = y
-        func flush() { draw(text: line, font: font, x: x, y: top, style: style); top += lineHeight; line = "" }
+        func flush() { draw(text: line, font: font, x: align == .center ? x + width / 2 : x, y: top, align: align, style: style); top += lineHeight; line = "" }
         for word in text.replacingOccurrences(of: "@", with: " @ ").split(separator: " ", omittingEmptySubsequences: true) {
             if word == "@" { flush(); continue }
             let candidate = line.isEmpty ? String(word) : line + " " + word

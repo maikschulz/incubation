@@ -88,6 +88,9 @@ public struct GameState: Sendable {
         public internal(set) var awake = true
         /// Skill levels, which the supply boxes raise (to at most 6).
         public internal(set) var skills = Skills()
+        /// Enemies this soldier has put out of action in the mission, and the experience they carried (`SetUnitInfo`'s experience column).
+        public internal(set) var kills = 0
+        public internal(set) var experience = 0
         /// The unit's movement points before equipment and fighting strength change them; nil means
         /// `maxActionPoints` as created.
         public var movementBase: Int?

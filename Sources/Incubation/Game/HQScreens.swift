@@ -219,3 +219,22 @@ final class BriefingViewScreen: MenuScreen {
 
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
 }
+
+/// "Back to the Main Menu without saving?" (`Menu_c.lcl` `ExitObject`, texts 60-62 of `Txtmod_d`): yes or no.
+@MainActor
+final class ConfirmScreen: MenuScreen {
+    override func draw(on canvas: Canvas, now: Double) {
+        background("plate_2", on: canvas)
+        painter.draw(screen: "ExitObject", script: "c", texts: "d", on: canvas)
+    }
+
+    override func click(x: Int, y: Int) -> MenuAction {
+        switch button(in: "ExitObject", script: "c", x: x, y: y) {
+        case 0: .ok
+        case 1: .back
+        default: .none
+        }
+    }
+
+    override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
+}

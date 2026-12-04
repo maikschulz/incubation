@@ -437,7 +437,7 @@ extension SceneLoader {
     static let battlefieldCeiling: Float = 9600
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
-    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {
+    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
@@ -445,7 +445,7 @@ extension SceneLoader {
         // The real level scene is the ground, with its roof and tall walls left out so the view from above
         // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
         let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
-        var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
+        var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: keepingSky ? nil : battlefieldCeiling)
         if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] != nil, !loaded.mesh.vertices.isEmpty {
             let span = SIMD2(Float(map.width), Float(map.height)) * Battlefield.cellSize
             let low = SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high = SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)

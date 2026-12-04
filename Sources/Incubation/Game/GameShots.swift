@@ -40,9 +40,34 @@ enum GameShots {
             RecruitScreen(assets: assets, roster: Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3), rules: rules, places: 4).draw(on: canvas, now: 0)
         case "itemlist":
             ItemListScreen(assets: assets, rules: try data.loadRules(), points: 150).draw(on: canvas, now: 0.3)
+        case "mainmap":
+            let renderer = try PaletteRenderer()
+            let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+            let parts = name.split(separator: ":").map(String.init)
+            let screen = try MainMapScreen(assets: assets, renderer: scene, campaign: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, step: parts.count > 2 ? Int(parts[2]) ?? 1 : 1, done: [])
+            screen.draw(on: canvas, now: 0)
+        case "libsheet":
+            // libsheet:<name>: every sprite of Libs/<name>.LIB with its number, for finding the one a screen draws.
+            let lib = name.split(separator: ":").dropFirst().first.map(String.init) ?? "map"
+            canvas.clear(RGBA8(r: 40, g: 40, b: 50))
+            if let (library, palette) = assets.library(lib), let font = assets.font(0) {
+                var x = 6, y = 6, rowHeight = 0
+                for (index, sprite) in library.sprites.enumerated() {
+                    if x + max(sprite.width, 24) > 634 { x = 6; y += rowHeight + 16; rowHeight = 0 }
+                    canvas.draw(sprite, palette: palette, x: x, y: y + 12)
+                    canvas.draw(text: String(index), font: font, x: x, y: y, style: .amber)
+                    x += max(sprite.width, 24) + 6; rowHeight = max(rowHeight, sprite.height)
+                }
+            }
         case "loading": painter.loading(on: canvas, progress: 0.6)
         case "prepare": painter.prepare(on: canvas, mission: "_C_100")
-        case "end": painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"))
+        case "end":
+            // The numbers of a real report: 10 kills by Bratt (7) and Maxon (3), nothing lost, 90 equipment points.
+            let soldiers = [MissionReport.Soldier(name: "Bratt", kills: 7, experience: 7, survived: true), MissionReport.Soldier(name: "West", kills: 0, experience: 0, survived: true),
+                            MissionReport.Soldier(name: "Maxon", kills: 3, experience: 3, survived: true)]
+            let report = MissionReport(soldiers: soldiers, equipmentGained: 0)
+            var record = CampaignRecord(); record.kills = 10; record.result = 120
+            painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"), report: report, record: record, points: 90)
         case "battle":
             let parts = name.split(separator: ":").map(String.init)
             let mission = parts.count > 1 ? parts[1] : "_C_100"

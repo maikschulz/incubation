@@ -162,9 +162,17 @@ extension GameState {
             units[targetID].hitPoints -= dealt.damage
         }
         happenings.append(.shot(attacker: id, target: targetID, hit: true, killed: killed, melee: melee))
-        if killed { detonate(targetID, using: &generator) }
+        if killed { credit(kill: targetID, to: id); detonate(targetID, credit: id, using: &generator) }
         if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
         return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
+    }
+
+    /// A soldier gets the kill of an enemy (not of a barrel, a case or one of his own): his count and the experience of its kind go up. *Assumed:* a blast
+    /// counts for the soldier whose shot set it off.
+    mutating func credit(kill victim: Int, to shooter: Int) {
+        guard units[shooter].isHuman, !units[victim].isHuman, units[victim].owner == .computer else { return }
+        units[shooter].kills += 1
+        units[shooter].experience += rules.unitTypes[units[victim].typeID]?.experience ?? 0
     }
 
     /// The blast of an exploding barrel: raw damage 30 (`0x4702c0` passes 0x1e to the damage function `0x46c960` for every unit on
@@ -175,7 +183,7 @@ extension GameState {
                                             special: 0, parameter: 0)
 
     /// A destroyed unit of special 12 or 16 attacks the cells around it. Other barrels and cases there go off in turn.
-    mutating func detonate<G: RandomNumberGenerator>(_ id: Int, using generator: inout G) {
+    mutating func detonate<G: RandomNumberGenerator>(_ id: Int, credit shooter: Int? = nil, using generator: inout G) {
         guard let cell = units[id].position, let special = rules.unitTypes[units[id].typeID]?.special, special == 12 || special == 16 else { return }
         eventLog.append("\(units[id].name) explodes")
         for dy in -1...1 {
@@ -193,7 +201,10 @@ extension GameState {
                         refreshLimits(of: victim)
                     }
                 }
-                if !units[victim].isAlive { detonate(victim, using: &generator) }
+                if !units[victim].isAlive {
+                    if let shooter { credit(kill: victim, to: shooter) }
+                    detonate(victim, credit: shooter, using: &generator)
+                }
             }
         }
     }

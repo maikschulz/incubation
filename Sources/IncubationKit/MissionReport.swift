@@ -1,0 +1,61 @@
+import Foundation
+
+/// What a mission came to, as the report window after it shows (`Menu_c.lcl`, `Txtmod_d`): kills and losses, the "Result", the equipment points found, and the soldiers
+/// with the most kills ("Best Units").
+///
+/// *Assumed:* the Result is 12 times the experience of the enemies killed (one real report shows 10 kills and a Result of 120; the 12 is the cost of a skill level in
+/// skill points), and a blast's kills count for the soldier who set it off.
+public struct MissionReport: Sendable, Equatable {
+    public struct Soldier: Sendable, Equatable {
+        public let name: String
+        public let kills: Int
+        public let experience: Int
+        public let survived: Bool
+        public init(name: String, kills: Int, experience: Int, survived: Bool) {
+            self.name = name; self.kills = kills; self.experience = experience; self.survived = survived
+        }
+    }
+
+    /// The squad in the order it was deployed.
+    public let soldiers: [Soldier]
+    public let equipmentGained: Int
+    public init(soldiers: [Soldier], equipmentGained: Int) { self.soldiers = soldiers; self.equipmentGained = equipmentGained }
+
+    public var kills: Int { soldiers.reduce(0) { $0 + $1.kills } }
+    public var losses: Int { soldiers.filter { !$0.survived }.count }
+    public var experience: Int { soldiers.reduce(0) { $0 + $1.experience } }
+    public var result: Int { experience * Roster.pointsPerSkillLevel }
+    /// The soldiers with kills, the most first.
+    public var best: [Soldier] { soldiers.filter { $0.kills > 0 }.sorted { $0.kills > $1.kills } }
+}
+
+extension GameState {
+    public var report: MissionReport {
+        MissionReport(soldiers: squad.map { MissionReport.Soldier(name: $0.name, kills: $0.kills, experience: $0.experience, survived: $0.isAlive) },
+                      equipmentGained: equipmentPoints)
+    }
+}
+
+/// The campaign's running totals, shown in the report's "In Campaign" block.
+public struct CampaignRecord: Sendable, Equatable, Codable {
+    public var kills = 0
+    public var losses = 0
+    public var result = 0
+    public var commendations = 0
+    public init() {}
+}
+
+extension Roster {
+    /// Takes the results of a won mission into the squad: the equipment points found, skill points for the experience each soldier earned (*assumed:* 12 a point of
+    /// experience, as the Result), the totals, and the dead leave the squad.
+    public mutating func finish(_ report: MissionReport) {
+        points += report.equipmentGained
+        for (slot, soldier) in report.soldiers.enumerated() where slot < count { skillPoints[slot] += soldier.experience * Roster.pointsPerSkillLevel }
+        record.kills += report.kills
+        record.losses += report.losses
+        record.result += report.result
+        for (slot, soldier) in report.soldiers.enumerated().reversed() where !soldier.survived && slot < count {
+            types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot)
+        }
+    }
+}
