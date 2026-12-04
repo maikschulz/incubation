@@ -34,22 +34,55 @@ extension GameState {
         return true
     }
 
+    /// How far from the squad an alien is marked on the floor, in cells. From the first mission's deployment screen, which shows
+    /// green markers for 8 of the 13 aliens: measured from the deployment cells, the eight nearest lie within 8.2 cells (the
+    /// farthest of them 8.5 from the cell nearest to it) and the other five at 8.6 or more, so the range is about 8.5.
+    public static let markerRange = 8.5
+
+    /// Where the player's eyes are: the living soldiers.
+    func observers() -> [(cell: GridPoint, eye: Float)] {
+        units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in unit.position.map { ($0, eyeHeight(of: unit)) } }
+    }
+
+    /// The cells the markers are measured from: the soldiers, and while the squad is being placed the deployment cells (the
+    /// markers show on that screen before anyone stands there).
+    func markerOrigins() -> [GridPoint] {
+        observers().map(\.cell) + (phase == .deployment ? deploymentCells : [])
+    }
+
     /// Whether `observer` can see `target`: within `sightRange` and with a clear line.
     public func canSee(_ observer: Int, _ target: Int) -> Bool {
         guard units.indices.contains(observer), units.indices.contains(target),
               let from = units[observer].position, let to = units[target].position else { return false }
-        let delta = to &- from
-        guard delta.x * delta.x + delta.y * delta.y <= Self.sightRange * Self.sightRange else { return false }
-        return lineIsClear(from: from, eye: eyeHeight(of: units[observer]), to: to, aim: aimHeight(of: units[target]))
+        return sees(from: from, eye: eyeHeight(of: units[observer]), target: units[target], at: to)
     }
 
-    /// The units of the computer that no living human unit can see. Empty before the mission starts (everything is shown
-    /// while the squad is being placed) and when the map has no height table.
-    public var hiddenUnits: Set<Int> {
-        guard phase == .playing, !objectHeights.isEmpty else { return [] }
-        let watchers = units.filter { $0.isAlive && $0.isHuman && $0.position != nil }.map(\.id)
-        return Set(units.filter { $0.isAlive && $0.owner == .computer && $0.position != nil }.map(\.id).filter { target in
-            !watchers.contains { canSee($0, target) }
+    private func sees(from: GridPoint, eye: Float, target: Combatant, at to: GridPoint) -> Bool {
+        let delta = to &- from
+        guard delta.x * delta.x + delta.y * delta.y <= Self.sightRange * Self.sightRange else { return false }
+        return lineIsClear(from: from, eye: eye, to: to, aim: aimHeight(of: target))
+    }
+
+    /// The units of the computer that nobody on the player's side can see: they are not drawn as themselves. Empty once the
+    /// mission is over and when the map has no height table.
+    public var unseenUnits: Set<Int> {
+        guard objectHeights.isEmpty == false else { return [] }
+        if case .finished = phase { return [] }
+        let eyes = observers()
+        return Set(units.filter { $0.isAlive && $0.owner == .computer && $0.position != nil }.filter { target in
+            !eyes.contains { sees(from: $0.cell, eye: $0.eye, target: target, at: target.position!) }
+        }.map(\.id))
+    }
+
+    /// The unseen aliens near enough to a soldier to be marked on the floor (a green spike in a ring); the rest are not shown.
+    public var markedUnits: Set<Int> {
+        let origins = markerOrigins()
+        return Set(unseenUnits.filter { id in
+            guard let at = units[id].position else { return false }
+            return origins.contains { origin in
+                let d = at &- origin
+                return Double(d.x * d.x + d.y * d.y).squareRoot() <= Self.markerRange
+            }
         })
     }
 }

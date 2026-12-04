@@ -80,14 +80,14 @@ final class PlaySession {
     /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
     private func refresh() {
         var drawn: Set<Int> = []
-        // Aliens none of the soldiers sees are marked on the floor, not drawn.
-        let hidden = state.hiddenUnits
+        // Aliens none of the soldiers sees are not drawn; the ones near enough are marked on the floor.
+        let unseen = state.unseenUnits, marked = state.markedUnits
         if let stage {
-            stage.reconcile(state, catalogue: catalogue, hiding: hidden)
+            stage.reconcile(state, catalogue: catalogue, hiding: unseen)
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn, hiddenUnits: hidden, groundHeights: groundHeights)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, groundHeights: groundHeights)
         mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())

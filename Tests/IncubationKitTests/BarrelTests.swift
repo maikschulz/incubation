@@ -78,7 +78,6 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
 
     private func started(_ map: LevelMap) throws -> GameState {
         var game = GameState(map: map, rules: rules, squad: [0])
-        #expect(game.hiddenUnits.isEmpty, "everything is shown while the squad is placed")
         try game.place(game.squad[0].id, at: GridPoint(0, 0))
         try game.startMission()
         game.units[game.squad[0].id].position = GridPoint(3, 1)
@@ -87,14 +86,46 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
 
     @Test func anAlienBehindATwoMetreWallIsHiddenAndOneInTheOpenIsNot() throws {
         let open = try started(map(wallAt: nil))
-        #expect(open.hiddenUnits.isEmpty)
+        #expect(open.unseenUnits.isEmpty)
         let walled = try started(map(wallAt: 6))
-        #expect(walled.hiddenUnits == [walled.units.firstIndex { $0.typeID == 50 }!])
+        #expect(walled.unseenUnits == [walled.units.firstIndex { $0.typeID == 50 }!])
+    }
+
+    @Test func anUnseenAlienIsMarkedOnlyWithinNineCellsOfASoldier() throws {
+        var game = try started(map(wallAt: 6))
+        let ray = game.units.firstIndex { $0.typeID == 50 }!
+        game.units[game.squad[0].id].position = GridPoint(3, 1)
+        game.units[ray].position = GridPoint(9, 1)
+        #expect(game.unseenUnits == [ray] && game.markedUnits == [ray], "six cells away behind the wall: a marker")
+        game.units[game.squad[0].id].position = GridPoint(0, 1)
+        game.units[ray].position = GridPoint(11, 1)
+        #expect(game.unseenUnits == [ray] && game.markedUnits.isEmpty, "eleven cells away: not shown at all")
+    }
+
+    @Test func beforeTheSquadIsPlacedEveryAlienIsUnseenAndTheOnesNearTheDeploymentCellsAreMarked() throws {
+        var game = GameState(map: map(wallAt: nil), rules: rules, squad: [0])
+        let ray = game.units.firstIndex { $0.typeID == 50 }!
+        #expect(game.unseenUnits == [ray], "nobody stands on the field yet")
+        #expect(game.markedUnits.isEmpty, "the alien at (9, 1) is 9.06 cells from the deployment cell (0, 0)")
+        game.units[ray].position = GridPoint(8, 0)
+        #expect(game.markedUnits == [ray], "eight cells is within the range")
     }
 
     @Test func aWallTheScriptHasOpenedNoLongerHidesAnything() throws {
         var game = try started(map(wallAt: 6))
         game.terrain[12 + 6] = 1
-        #expect(game.hiddenUnits.isEmpty)
+        #expect(game.unseenUnits.isEmpty)
+    }
+}
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct OriginalVisibilityTests {
+    /// The deployment screen of the first mission shows green markers for 8 of its 13 aliens.
+    @Test func theFirstMissionsDeploymentScreenMarksEightOfThirteenAliens() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules())
+        #expect(game.units.filter { $0.owner == .computer }.count == 13)
+        #expect(game.unseenUnits.count == 13, "nobody stands on the field yet")
+        #expect(game.markedUnits.count == 8)
     }
 }
