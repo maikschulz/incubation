@@ -87,6 +87,9 @@ public enum Battlefield {
         public var sceneryPlaced = 0
         public var sceneryMissing = 0
         public var sceneryTooLarge = 0
+        /// How often each catalogue entry (by description, else object number) was drawn as a stand-in box.
+        public var missingNames: [String: Int] = [:]
+        public var tooLargeNames: [String: Int] = [:]
         public var unitsWithModels = 0
         public var unitsAsPillars = 0
         /// Whether the ground is the level's own scene (set by the loader) rather than the schematic cell blocks.
@@ -147,6 +150,10 @@ public enum Battlefield {
         func wallNeighbours(_ x: Int, _ y: Int) -> Int {
             [(1, 0), (-1, 0), (0, 1), (0, -1)].filter { isWall(x + $0.0, y + $0.1) }.count
         }
+        func describe(_ number: Int) -> String {
+            guard let catalogue, number < catalogue.entries.count else { return "#\(number)" }
+            return "#\(number) \(catalogue.entries[number].description)"
+        }
         for y in 0..<map.height {
             for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
@@ -159,6 +166,7 @@ public enum Battlefield {
                     if Float(max(extent.x, extent.y)) > largestPlacedObject {
                         mesh.appendBox(min: SIMD3(c.x - 700, ground, c.y - 700), max: SIMD3(c.x + 700, ground + 2400, c.y + 700), color: SIMD3(0.3, 0.75, 0.85))
                         stats.sceneryTooLarge += 1
+                        stats.tooLargeNames["\(name) \(describe(cell.objectNumber))", default: 0] += 1
                     } else {
                         placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, wallCap: wallCap, belongs: isWall(x, y) ? isWall : nil, mesh: &mesh)
                         // The game closes a wall with a big post (the "Tube wall crossing"), one cell wide, on its ending's cell.
@@ -173,9 +181,17 @@ public enum Battlefield {
                         stats.sceneryPlaced += 1
                     }
                 } else {
-                    let c = center(x: x, y: y, in: map)
-                    mesh.appendBox(min: SIMD3(c.x - 500, ground, c.y - 500), max: SIMD3(c.x + 500, ground + 1200, c.y + 500), color: SIMD3(0.8, 0.7, 0.5))
+                    // A number with no model at all (the symbol "Arrow", and the filler numbers that mark solid parts of the hall)
+                    // is not drawn: the cell's own block already shows that it is blocked. A model that exists but cannot be read
+                    // still gets a box, so that it is noticed.
+                    if name != nil {
+                        let c = center(x: x, y: y, in: map)
+                        mesh.appendBox(min: SIMD3(c.x - 500, ground, c.y - 500), max: SIMD3(c.x + 500, ground + 1200, c.y + 500), color: SIMD3(0.8, 0.7, 0.5))
+                    }
                     stats.sceneryMissing += 1
+                    var reason = name == nil ? "not in library" : "no polygons"
+                    if let objects, let name { do { _ = try objects.prototype(named: name) } catch { reason = "\(error)" } }
+                    stats.missingNames["\(name ?? "-") [\(reason)] \(describe(cell.objectNumber))", default: 0] += 1
                 }
             }
         }

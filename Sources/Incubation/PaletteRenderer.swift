@@ -245,6 +245,10 @@ enum Snapshot {
         let built = try SceneLoader.battlefield(path, from: data)
         let stats = built.statistics
         var mesh = built.mesh
+        if ProcessInfo.processInfo.environment["INCUBATION_STANDINS"] != nil {
+            for (name, count) in stats.missingNames.sorted(by: { $0.key < $1.key }) { print("missing \(built.map.id) \(name) x\(count)") }
+            for (name, count) in stats.tooLargeNames.sorted(by: { $0.key < $1.key }) { print("toolarge \(built.map.id) \(name) x\(count)") }
+        }
         if let row = ProcessInfo.processInfo.environment["INCUBATION_ROW"].flatMap({ Int($0) }) {
             let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
             for x in 0..<built.map.width {

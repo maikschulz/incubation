@@ -125,20 +125,37 @@ public struct ObjectLibrary: Sendable {
         let radius = Int(s32(0))
         let low = SIMD3<Int32>(s32(4), s32(12), s32(20))
         let high = SIMD3<Int32>(s32(8), s32(16), s32(24))
-        let vertexCount = u16(0x52)
-        let vertexEnd = 0x54 + 12 * vertexCount
-        guard vertexCount > 0, vertexEnd <= bytes.count else { throw ObjectLibraryError.unsupportedLayout(name) }
-
-        var vertices: [SIMD3<Int32>] = []
-        vertices.reserveCapacity(vertexCount)
-        for i in 0..<vertexCount {
-            let v = SIMD3<Int32>(s32(0x54 + 12 * i), s32(0x58 + 12 * i), s32(0x5C + 12 * i))
-            // Real meshes keep every vertex inside their own bounding box; billboards do not.
-            guard v.x >= low.x - 1, v.x <= high.x + 1, v.y >= low.y - 1, v.y <= high.y + 1, v.z >= low.z - 1, v.z <= high.z + 1 else {
-                throw ObjectLibraryError.unsupportedLayout(name)
+        /// The vertices if `count` of them start at `start` and all lie inside the object's bounding box. (Real meshes keep
+        /// every vertex inside their own box; billboards and the like do not.)
+        func vertices(at start: Int, count: Int) -> [SIMD3<Int32>]? {
+            guard count > 0, start + 12 * count <= bytes.count else { return nil }
+            var result: [SIMD3<Int32>] = []
+            result.reserveCapacity(count)
+            for i in 0..<count {
+                let v = SIMD3<Int32>(s32(start + 12 * i), s32(start + 12 * i + 4), s32(start + 12 * i + 8))
+                guard v.x >= low.x - 1, v.x <= high.x + 1, v.y >= low.y - 1, v.y <= high.y + 1, v.z >= low.z - 1, v.z <= high.z + 1 else { return nil }
+                result.append(v)
             }
-            vertices.append(v)
+            return result
         }
+
+        // Standard meshes keep the vertex count at 0x52. Doors, hatches and bridges have a longer chunk table (one record
+        // per moving part); it ends in 0xFFFF and the count, so the vertices start after the first such marker that is
+        // followed by a run of vertices inside the bounding box.
+        var found = vertices(at: 0x54, count: u16(0x52))
+        var vertexStart = 0x54
+        if found == nil {
+            var marker = 0x1c
+            while found == nil, marker + 4 <= min(bytes.count, 0x400) {
+                if u16(marker) == 0xFFFF, let candidate = vertices(at: marker + 4, count: u16(marker + 2)) {
+                    found = candidate
+                    vertexStart = marker + 4
+                }
+                marker += 1
+            }
+        }
+        guard let vertices = found else { throw ObjectLibraryError.unsupportedLayout(name) }
+        let vertexEnd = vertexStart + 12 * vertices.count
 
         var polygons: [Polygon] = []
         var o = vertexEnd
@@ -147,7 +164,7 @@ public struct ObjectLibrary: Sendable {
             let length = u16(o + 8)
             if (3...32).contains(n), length == 18 + 6 * n, o + length <= bytes.count {
                 let indices = (0..<n).map { u16(o + 14 + 2 * $0) }
-                if indices.allSatisfy({ $0 < vertexCount }) {
+                if indices.allSatisfy({ $0 < vertices.count }) {
                     let uvBase = o + 14 + 2 * n
                     polygons.append(Polygon(
                         planeID: Int(Int16(truncatingIfNeeded: u16(o + 2))),

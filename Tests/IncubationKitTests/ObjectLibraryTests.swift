@@ -37,6 +37,17 @@ private let square: [SIMD3<Int>] = [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), 
         #expect(prototype.polygons.map(\.vertexIndices) == [[0, 1, 2], [0, 2, 3]])
     }
 
+    @Test func findsTheVerticesBehindALongerChunkTable() throws {
+        // Doors, hatches and bridges have a chunk record per moving part; the table ends in 0xFFFF and the vertex count.
+        let standard = makeObject(vertices: square, polygons: [polygonRecord(indices: [0, 1, 2])])
+        let longTable = Array(standard[0..<0x50]) + [UInt8](repeating: 0x11, count: 20) + [0xFF, 0xFF] + Array(standard[0x52...])
+        let (directory, payload) = makeLibrary([("DOOR.3DI", longTable)])
+        let prototype = try ObjectLibrary(directory: directory, payload: payload).prototype(named: "DOOR.3DI")
+
+        #expect(prototype.vertices == square.map { SIMD3(Int32($0.x), Int32($0.y), Int32($0.z)) })
+        #expect(prototype.polygons.map(\.vertexIndices) == [[0, 1, 2]])
+    }
+
     @Test func ignoresRecordsWhoseLengthOrIndicesDoNotAddUp() throws {
         var wrongLength = polygonRecord(indices: [0, 1, 2])
         wrongLength[8] = 99
@@ -235,6 +246,14 @@ struct OriginalObjectTests {
         #expect(total == 19_449)
         #expect(Double(parsed) / Double(total) > 0.98, "\(parsed) of \(total)")
         #expect(Double(withPolygons) / Double(total) > 0.9, "\(withPolygons) of \(total)")
+    }
+
+    @Test func doorsHatchesAndBridgesAreMeshes() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        for (world, name) in [("A00", "L100EA00.3DI"), ("D00", "L004ED00.3DI"), ("D00", "L026ED00.3DI")] {
+            let prototype = try data.loadObjectLibrary(worldSet: world).prototype(named: name)
+            #expect(prototype.polygons.count >= 4, "\(name): \(prototype.polygons.count) polygons, \(prototype.vertices.count) vertices")
+        }
     }
 
     /// Pins the object axes: with y forward and z up, the first mission's level hall (`Level01e`) is a
