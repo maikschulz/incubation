@@ -309,6 +309,19 @@ final class BattleScreen {
         session.onSound?("air_current")
     }
 
+    // MARK: Effect sprites
+
+    /// The sprite blobs of hits and kills (`BlobSystem`): a cell of the `anim` sheet each (row = the effect, column = its frame), added to the picture, sized by the camera.
+    private func drawBlobs(on canvas: Canvas) {
+        guard !overview, let sheet = assets.effectSheet(worldSet: session.worldSet) else { return }
+        let v = Self.viewport
+        for blob in session.spriteBlobs {
+            guard let placed = camera.screenPoint(of: blob.position, size: blob.size, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
+            canvas.addCell(of: sheet.rgba, sheetWidth: sheet.width, cellX: min(max(blob.frame, 0), 7) * 32, cellY: blob.row * 32, cellSize: 32,
+                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v)
+        }
+    }
+
     // MARK: Deployment spots
 
     /// The deployment cell under the pointer, while the squad is being placed.
@@ -418,13 +431,15 @@ final class BattleScreen {
             // the frame's own pixels only outside the window.
             drawFrame(frame, on: canvas)
         }
+        drawBlobs(on: canvas)
         drawSpots(on: canvas, now: now)
         drawCellMarkers(on: canvas)
         drawDeployText(on: canvas)
-        if let event = session.cinematic {
-            drawAlert(event, on: canvas)
+        if inMode3 {
+            drawMode3(alert: session.cinematic, on: canvas)
             return
         }
+        litCells = 0
         drawButtons(on: canvas)
         drawPanel(on: canvas)
         drawCompass(on: canvas)
@@ -440,18 +455,27 @@ final class BattleScreen {
         }
     }
 
-    /// The interface in mode 3 while the camera circles a soldier: no side buttons, no unit panel and no compass, the message in the middle of the picture (`Txtmod_h` 6 "Weapon runs hot!" or
-    /// 7 "Out of ammo!") and a gauge of 24 red cells at the bottom that fills as the turn goes on (*the gauge's meaning is a guess; the screenshot shows 3 cells lit early on*).
-    private func drawAlert(_ event: FigureStage.Cinematic, on canvas: Canvas) {
-        if let font = assets.font(1) {
-            canvas.draw(text: assets.textModule("h")[event.hot ? 6 : 7] ?? "", font: font, x: 320, y: 70, align: .center, style: .bright)
+    /// The interface in mode 3 (`0x471090`) while the camera circles a soldier or the computer moves: no side buttons, no unit panel and no compass letters, and at the bottom the bar of the
+    /// computer's progress (`0x47da00`: 22 cells of `vp.LIB` from x = 59 at y = 406, 1 + 21 * done / total of them lit, `progress.wav` with each change). An alert also shows its message in the
+    /// picture (`Txtmod_h` 6 "Weapon runs hot!" or 7 "Out of ammo!").
+    private func drawMode3(alert: FigureStage.Cinematic?, on canvas: Canvas) {
+        if let alert, let font = assets.font(1) {
+            canvas.draw(text: assets.textModule("h")[alert.hot ? 6 : 7] ?? "", font: font, x: 320, y: 70, align: .center, style: .bright)
         }
-        let lit = Int((event.progress * 24).rounded(.up))
-        for cell in 0..<24 {
-            let on = cell < lit
-            canvas.fill(x: 61 + cell * 14, y: 408, width: 9, height: 33, on ? RGBA8(r: 200, g: 25, b: 35) : RGBA8(r: 85, g: 12, b: 18))
+        let progress = session.computerProgress
+        let lit = progress.map { 1 + 21 * $0.done / max($0.total, 1) } ?? 1
+        if lit != litCells { litCells = lit; session.onSound?("progress") }
+        if let (library, palette) = assets.library("vp"), library.sprites.count > 1 {
+            let width = library.sprites[0].width
+            for cell in 0..<22 {
+                canvas.draw(library.sprites[cell < lit ? 0 : 1], palette: palette, x: 59 + cell * width, y: 406)
+            }
         }
     }
+    private var litCells = 0
+
+    /// True while the computer moves, or a seen alien walks with "Enemy Move" on, or an alert plays: the interface is in mode 3.
+    private var inMode3: Bool { session.cinematic != nil || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
 
     private func drawButtons(on canvas: Canvas) {
         for button in buttons {
@@ -509,21 +533,26 @@ final class BattleScreen {
         canvas.draw(text: weapon?.name ?? "-", font: small, x: 197, y: 403, style: .bright)
         if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(7) { canvas.draw(lib.sprites[7], palette: palette, x: 206, y: 417) }
         centred("uweapons", weapon.map { Self.weaponPicture($0.id) } ?? 0, 228, 430)
-        // the heat ramp inside its window (x 248...281, y 417...439): rises to the right, filled from the left as far as the heat is to the limit
+        // The heat ramp (`0x474220`): 30 * heat / limit columns (at most 30) from x = 247, each one pixel wide, in RGB (255, 8 * column, 0) - red to yellow - and as high as the ramp has risen:
+        // one row at first, one more every 5 columns, then every 5, 4, 3, 2 and 1 columns, to 16 rows; the bottom row is y = 439.
         if let limit, limit > 0, unit.heat > 0 {
-            let (x0, y1, width, height) = (248, 439, 34, 22)
-            let filled = Int((Double(width) * Double(min(unit.heat, limit)) / Double(limit)).rounded())
-            for column in 0..<filled {
-                let t = Double(column) / Double(width - 1)
-                let color = RGBA8(r: UInt8(min(255, 60 + 400 * t)), g: UInt8(max(40, 230 - 230 * max(0, t - 0.45) * 1.8)), b: 20)
-                let rise = max(1, Int((Double(height) * Double(column + 1) / Double(width)).rounded()))
-                canvas.fill(x: x0 + column, y: y1 - rise, width: 1, height: rise, color)
+            let columns = min(30, 30 * unit.heat / limit)
+            var height = 1, countdown = 5, step = 6
+            for column in 0..<columns {
+                if countdown == 0 {
+                    height = min(height + 1, 16)
+                    step = max(step - 1, 1)
+                    countdown = step
+                }
+                countdown -= 1
+                canvas.fill(x: 247 + column, y: 440 - height, width: 1, height: height, RGBA8(r: 255, g: UInt8(min(255, column * 8)), b: 0))
             }
         }
         if let weapon {
-            canvas.draw(text: "\(weapon.actionPoints)", font: small, x: 215, y: 443, style: .amber)
+            canvas.draw(text: "\(weapon.actionPoints)", font: small, x: 215, y: 443, style: .cost)
             canvas.draw(text: "\(weapon.damage)", font: small, x: 238, y: 443, style: .bright)
-            let maximum = weapon.ammunition
+            // An ammunition pack doubles what he carries.
+            let maximum = weapon.ammunition == 255 ? 255 : weapon.ammunition * (unit.equipment.contains(Loadout.Item.ammoPack) ? 2 : 1)
             canvas.draw(text: unit.ammunition == 255 ? "-" : "\(unit.ammunition)/\(maximum)", font: small, x: 262, y: 443, style: .bright)
         }
         centred("uicons", 17, 314, 446)

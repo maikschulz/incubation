@@ -73,6 +73,28 @@ final class Canvas {
         }
     }
 
+    /// Adds a square picture (RGBA, `size` pixels across, a `cell` of `cellSize` pixels at (cellX, cellY) of it) to the screen, scaled to `pixels` across and centred on (x, y), keeping
+    /// everything inside the clip rectangle. Black adds nothing, so the pictures of fires and flashes need no mask.
+    func addCell(of rgba: [UInt8], sheetWidth: Int, cellX: Int, cellY: Int, cellSize: Int, centreX: Int, centreY: Int, pixels across: Int, clip: (x: Int, y: Int, width: Int, height: Int)) {
+        guard across > 0 else { return }
+        let left = centreX - across / 2, top = centreY - across / 2
+        for dy in 0..<across {
+            let yy = top + dy
+            guard yy >= clip.y, yy < clip.y + clip.height else { continue }
+            let sy = cellY + dy * cellSize / across
+            for dx in 0..<across {
+                let xx = left + dx
+                guard xx >= clip.x, xx < clip.x + clip.width else { continue }
+                let sx = cellX + dx * cellSize / across
+                let source = (sy * sheetWidth + sx) * 4
+                let target = (yy * Self.width + xx) * 4
+                pixels[target] = UInt8(min(255, Int(pixels[target]) + Int(rgba[source + 2])))
+                pixels[target + 1] = UInt8(min(255, Int(pixels[target + 1]) + Int(rgba[source + 1])))
+                pixels[target + 2] = UInt8(min(255, Int(pixels[target + 2]) + Int(rgba[source])))
+            }
+        }
+    }
+
     /// Copies BGRA pixels (a rendered 3D view) with their top left corner at (x, y).
     func draw(bgra: [UInt8], width w: Int, height h: Int, x: Int, y: Int) {
         for row in 0..<h {

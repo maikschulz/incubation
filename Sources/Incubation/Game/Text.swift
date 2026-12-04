@@ -13,6 +13,8 @@ struct TextStyle {
     static let green = TextStyle(main: RGBA8(r: 70, g: 225, b: 70), edge: RGBA8(r: 10, g: 60, b: 10))
     /// The unit panel's status words (`0x474c40`): 0xf800 on 0x6000 ("Out of ammo!") and 0xfcc0 on 0x61e0 ("Weapon is hot"), as RGB565.
     static let alarm = TextStyle(main: RGBA8(r: 255, g: 0, b: 0), edge: RGBA8(r: 99, g: 0, b: 0))
+    /// The action points a shot costs (0xfca0 on 0x6180).
+    static let cost = TextStyle(main: RGBA8(r: 255, g: 148, b: 0), edge: RGBA8(r: 99, g: 48, b: 0))
     static let orange = TextStyle(main: RGBA8(r: 255, g: 155, b: 0), edge: RGBA8(r: 99, g: 60, b: 0))
     static let red = TextStyle(main: RGBA8(r: 235, g: 60, b: 45), edge: RGBA8(r: 70, g: 10, b: 5))
 }

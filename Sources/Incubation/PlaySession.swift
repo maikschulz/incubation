@@ -28,6 +28,12 @@ final class PlaySession {
     var cinematic: FigureStage.Cinematic? { stage?.cinematic }
     /// The eye and the aim of the camera while a seen alien walks (nil otherwise).
     var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
+    /// The sprite blobs of hits and kills to draw this frame.
+    var spriteBlobs: [BlobSystem.Blob] { stage?.spriteBlobs ?? [] }
+    /// The world set of the level (its texture library holds the effect sheets `anim`, `fx_1`, `fx_3`, `fx_4`).
+    private(set) var worldSet = "A00"
+    /// How far the computer's move has got (see `FigureStage.computerProgress`).
+    var computerProgress: (done: Int, total: Int)? { stage?.computerProgress }
     /// Where a unit stands in world units (x, floor + 0, z) and how high its body is (the unit type's height byte times 160).
     func bodyHeight(of id: Int) -> Float { Float((state.rules.unitTypes[state.units[id].typeID]?.height ?? 10) * 160) }
     private var figures: GPUMesh?
@@ -47,8 +53,9 @@ final class PlaySession {
 
     /// Starts the effects of a hit or a kill on a cell, then shows them `later` seconds on (for headless pictures).
     func showEffects(atCell cell: GridPoint, killed: Bool, later: Double) {
-        stage?.spawnEffects(atCell: cell, killed: killed, now: 100)
-        _ = advance(now: 100 + later)
+        let base = CACurrentMediaTime()
+        stage?.spawnEffects(atCell: cell, killed: killed, now: base)
+        _ = advance(now: base + later)
     }
 
     /// The camera's yaw, for the effects' cards that face it.
@@ -57,6 +64,7 @@ final class PlaySession {
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil) throws {
         let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
+        worldSet = built.map.worldSet
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
         let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, script: try? data.loadMissionScript(forMap: mapPath))
         self.renderer = renderer
@@ -155,6 +163,11 @@ final class PlaySession {
         guard let stage else { return }
         let unseen = state.unseenUnits
         stage.eyeHeights = Dictionary(uniqueKeysWithValues: state.units.filter { $0.owner == .computer && $0.isAlive && !unseen.contains($0.id) }.map { ($0.id, bodyHeight(of: $0.id)) })
+        stage.traits = Dictionary(uniqueKeysWithValues: state.units.map { unit in
+            let type = state.rules.unitTypes[unit.typeID]
+            return (unit.id, (large: type?.size == 1, species: type?.species ?? 1, height: Float((type?.height ?? 10) * 160)))
+        })
+        stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
         stage.enqueue(Array(state.happenings[mark...]))
     }
 

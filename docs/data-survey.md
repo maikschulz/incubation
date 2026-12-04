@@ -968,3 +968,19 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   78 types at `0x420814` (type 18 = a flying chunk: angles +140 a tick, position += velocity, vertical velocity -100 a tick, gone below height 0 or when its life is out). `Blob_CreateUnitSplatter` (`0x421c50`): for the
   special unit types 50, 51 and 56 it throws 30-tick chunks of type 18 with three velocities of 500-1000 each; the others get `Blob_CreateBloodFlood` (`0x420d80`) and `Blob_CreateFlyingDebris` (`0x4216d0`), sprite blobs
   (kind 2, types 60 and 50, 8 ticks). The mapping of weapons to hit effects (some 120 creation calls) is **not decoded yet**; the effects in the game are still approximations.
+
+### The effect engine, read further (the executable)
+
+* **Art.** Sprite blobs draw cells of the world texture library's 256 x 256 pictures: `anim` (the engine loads it at `0x403011` with `fx_3` and `fx_4`; 8 x 8 cells of 32 pixels, `0x4040a0` takes the
+  row from record word +0x24, the column from +0x26 and a size of byte +0x54 times 160), and `fx_1`, `fx_3`, `fx_4` hold bigger pictures: flames, an explosion, red blood splashes and gore chunks (`fx_3`), blood rain,
+  lightning, the green radar disc of the compass, a skull. They are black-backed: they are added to the picture. `anim` rows: 0 orange puffs, 1 ring flashes, 2 dark red puffs, 3 green puffs, 4 grey smoke,
+  5 white star flares, 6 green flashes, 7 red spots; the columns are the frames of an effect, big to small.
+* **BloodFlood** (`0x420d80`, mode 0/1/2): 12/15/35 sprite blobs of row 5, type 60, size 5-10 x 160, life 8 ticks, sideways speeds -200...400, rising speed 100...(20/400/400), start height up to the unit's,
+  spread 800/0/4800; each tick it moves by its speed, loses a third of it and shows frame 7 - life. **FlyingDebris** (`0x4216d0`): 4/15/35 flashes of row 1, type 50, size 10 x 160, standing still, the i-th one
+  i ticks late. **Small kill** (`0x420b80`): 15 times a type 17 and a type 43 piece of `A_BLUT4.3DI` (15 ticks, gravity 50 and 640/32 a tick). **Unit splatter** (`0x421c50`): two `A_SPLAT5.3DI` chunks of type 18
+  (gravity 100, spinning 140 units a tick), speeds 500-1000. Which one is used: a kill by a projectile (kind 1) of a large unit gives BloodFlood mode 2, of a machine FireExplosion (not read; flashes here), of a small
+  unit the small kill; a hit gives BloodFlood mode 1. The dispatcher is `0x40dc50`; the other kinds of damage (explosive, energy, fire) call other effects and are not read. The tick is taken as 25 a second.
+* **The bar of the computer's move** (`0x47da00`): 22 cells of `vp.LIB` (0 lit, 1 dark) from x = 59, y = 406, 1 + 21 * done / total lit, `progress.wav` each time the count changes; it is in the unit panel's place with
+  the interface in mode 3, which also holds while a seen alien walks and while a weapon alert plays.
+* **Heat colours** (`0x474220`): the ramp has 30 * heat / limit columns (30 at most) from x = 247, column c in RGB (255, 8c, 0), so red at the left and yellow at the right; the other colour (0, 8c, 255) is for a limit
+  the unit has doubled. Heights rise by one every 5, 5, 4, 3, 2, 1, 1... columns to 16. The ammunition shown is current / what he carries (doubled by an ammunition pack).

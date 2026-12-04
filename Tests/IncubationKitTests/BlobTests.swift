@@ -1,0 +1,49 @@
+import Testing
+@testable import IncubationKit
+
+/// The effect blobs follow the executable's `0x420d80`, `0x4216d0`, `0x420b80` and the tick table at `0x420814`.
+@Suite struct BlobTests {
+    @Test func theSpraysHaveTheExecutablesCounts() {
+        for (mode, count) in [(0, 12), (1, 15), (2, 35)] {
+            var system = BlobSystem(seed: 7)
+            system.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: mode)
+            #expect(system.blobs.count == count && system.blobs.allSatisfy { $0.type == 60 && $0.row == 5 && $0.life == 8 })
+        }
+        for (mode, count) in [(0, 4), (1, 15), (2, 35)] {
+            var system = BlobSystem(seed: 7)
+            system.flyingDebris(x: 0, z: 0, floor: 0, mode: mode)
+            #expect(system.blobs.count == count && system.blobs.allSatisfy { $0.type == 50 && $0.row == 1 })
+            #expect(system.blobs.map(\.delay) == Array(0..<count), "each flash a tick after the one before")
+        }
+    }
+
+    @Test func aBloodSpriteShowsFramesSevenDownToOneAndSlowsByAThirdATick() {
+        var system = BlobSystem(seed: 3)
+        system.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 1)
+        let first = system.blobs[0]
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        let moved = system.blobs[0]
+        #expect(moved.frame == 0 && moved.life == 7, "the first tick shows frame 7 - 7 = 0")
+        #expect(abs(moved.position.x - (first.position.x + first.velocity.x)) < 0.01)
+        #expect(abs(moved.velocity.x - first.velocity.x * 2 / 3) < 0.01, "a third of the speed goes every tick")
+        system.advance(to: BlobSystem.tick * 20)
+        #expect(system.isEmpty, "eight ticks and it is over")
+    }
+
+    @Test func aThrownChunkFallsWithGravityAndSpins() {
+        var system = BlobSystem(seed: 5)
+        system.splatter(x: 0, z: 0, floor: 0, height: 2000)
+        let before = system.blobs[0]
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        #expect(system.blobs[0].velocity.y == before.velocity.y - 100 && system.blobs[0].spin > 0)
+        #expect(system.blobs.allSatisfy { $0.type == 18 && $0.life == 29 })
+    }
+
+    @Test func aSmallKillMakesFifteenPairs() {
+        var system = BlobSystem(seed: 9)
+        system.smallKill(x: 0, z: 0, floor: 0)
+        #expect(system.blobs.count == 30 && system.blobs.filter { $0.type == 17 }.count == 15 && system.blobs.filter { $0.type == 43 }.count == 15)
+    }
+}

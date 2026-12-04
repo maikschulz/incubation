@@ -91,6 +91,14 @@ struct OrbitCamera {
         return SIMD2((clip.x / clip.w * 0.5 + 0.5) * Float(width), (1 - (clip.y / clip.w * 0.5 + 0.5)) * Float(height))
     }
 
+    /// Where a world point lands in a viewport and how many pixels a length of `size` world units covers there (nil behind the camera).
+    func screenPoint(of point: SIMD3<Float>, size: Float, width: Int, height: Int, sceneRadius: Float) -> (point: SIMD2<Float>, pixels: Float)? {
+        let clip = viewProjection(aspect: Float(width) / Float(height), sceneRadius: sceneRadius) * SIMD4(point.x, point.y, point.z, 1)
+        guard clip.w > 0 else { return nil }
+        let f = 1 / tan(fieldOfView / 2)
+        return (SIMD2((clip.x / clip.w * 0.5 + 0.5) * Float(width), (1 - (clip.y / clip.w * 0.5 + 0.5)) * Float(height)), size * f * Float(height) / 2 / clip.w)
+    }
+
     /// The world-space point where the ray through a normalised screen position (-1...1, y up) meets the
     /// horizontal plane at `height`, nil when it points away from it.
     func groundPoint(ndc: SIMD2<Float>, aspect: Float, sceneRadius: Float, height: Float = 0) -> SIMD3<Float>? {

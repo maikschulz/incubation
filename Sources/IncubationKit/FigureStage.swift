@@ -87,7 +87,7 @@ public final class FigureStage {
         self.objects = objects
     }
 
-    public var isBusy: Bool { active != nil || !queue.isEmpty || !effects.isEmpty }
+    public var isBusy: Bool { active != nil || !queue.isEmpty || !blobs.isEmpty }
 
     // MARK: State
 
@@ -111,7 +111,8 @@ public final class FigureStage {
     public func skip() {
         queue = []
         active = nil
-        effects = []
+        computerProgress = nil; computerTotal = 0; computerDone = 0
+        blobs.clear()
         cinematic = nil
         pointOfView = nil
     }
@@ -121,8 +122,12 @@ public final class FigureStage {
     public func enqueue(_ happenings: [GameState.Happening]) {
         for happening in happenings {
             switch happening {
-            case .moved(let unit, let path): queue.append(.walk(unit: unit, path: path))
-            case .shot(let attacker, let target, let hit, let killed, let melee): queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee))
+            case .moved(let unit, let path):
+                queue.append(.walk(unit: unit, path: path))
+                if computerUnits.contains(unit) { computerTotal += 1 }
+            case .shot(let attacker, let target, let hit, let killed, let melee):
+                queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee))
+                if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             }
         }
@@ -136,8 +141,8 @@ public final class FigureStage {
             budget -= 1
             if active == nil {
                 guard !queue.isEmpty else {
-                    effects.removeAll { now - $0.born > $0.life }
-                    return !effects.isEmpty
+                    blobs.advance(to: now)
+                    return !blobs.isEmpty
                 }
                 active = begin(queue.removeFirst(), now: now)
                 if active == nil { continue }
@@ -150,6 +155,7 @@ public final class FigureStage {
     }
 
     private func begin(_ step: Step, now: Double) -> Active? {
+        if computerTotal > 0, computerProgress == nil { computerProgress = (computerDone, computerTotal) }
         switch step {
         case .walk(let unit, let path):
             guard let figure = figures[unit], let actor = actors[figure.modelName] else { return nil }
@@ -185,6 +191,13 @@ public final class FigureStage {
         public var target: SIMD3<Float>
     }
     public private(set) var pointOfView: PointOfView?
+
+    /// The progress of the computer's move (`0x47da00`): how many of the steps of units that are not the player's are done and how many there are. The panel shows it as a bar of 22 cells,
+    /// 1 + 21 * done / total of them lit (`vp.LIB` 0 lit, 1 dark), with the sound `progress.wav` each time the count changes.
+    public private(set) var computerProgress: (done: Int, total: Int)?
+    /// The units that are not the player's, so their steps count towards `computerProgress`.
+    public var computerUnits: Set<Int> = []
+    private var computerTotal = 0, computerDone = 0
     /// The eye height (the unit type's height byte times 160) of the units whose walks are shown from their own eyes.
     public var eyeHeights: [Int: Float] = [:]
     /// What the camera shows is one frame in 25 a second (a guess, like the cut-scenes').
@@ -251,7 +264,7 @@ public final class FigureStage {
             let elapsed = now - active.fightStarted!
             if !active.fired, elapsed >= active.hitAt {
                 active.fired = true
-                if hit, let victim = figures[target] { spawnEffects(at: victim, killed: killed, now: now) }
+                if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now) }
                 if killed, figures[target] != nil { active.fallStarted = now }
             }
             if elapsed >= active.fightLength, shooter.clip != nil {
@@ -268,6 +281,13 @@ public final class FigureStage {
 
     private func finish(_ active: Active) {
         switch active.step {
+        case .walk(let unit, _) where computerUnits.contains(unit): computerDone += 1
+        case .shoot(let unit, _, _, _, _) where computerUnits.contains(unit): computerDone += 1
+        default: break
+        }
+        computerProgress = computerTotal > 0 && computerDone < computerTotal ? (computerDone, computerTotal) : nil
+        if computerProgress == nil { computerTotal = 0; computerDone = 0 }
+        switch active.step {
         case .alert:
             cinematic = nil
         case .walk(let unit, _):
@@ -281,33 +301,31 @@ public final class FigureStage {
 
     // MARK: Effects
 
-    /// What the executable calls `Blob_CreateHittingBlobs` and `Blob_CreateUnitSplatter`, as far as they are readable: the hit is an exploding card (`A_HIT2.3DI`, a flat polygon
-    /// that always faces the camera), the death of a unit throws blood cards (`A_BLUT1`-`6`) and gibs (`A_SPLAT1`-`5`, small solids) from where it stood in all directions on arcs
-    /// until they reach the floor. The speeds, counts and times are guesses to match what screenshots and the user describe.
-    public struct Effect {
-        public enum Kind { case hit, death }
-        var kind: Kind
-        var born: Double
-        var x: Float, z: Float
-        var seed: UInt32
-        var life: Double { kind == .hit ? 0.45 : 1.5 }
-    }
-
-    public private(set) var effects: [Effect] = []
-    /// The yaw of the camera, so the cards face it.
+    /// The blobs of the hits and kills in flight (`BlobSystem`: the executable's effect engine, read from `0x420950`, `0x420d80`, `0x4216d0` and the jump table `0x420814`).
+    public private(set) var blobs = BlobSystem()
+    /// How the units are built, for choosing the effect: whether a unit is large and its species (`SetUnitInfo`: 0 human, 1 alien, 2 unorganic, 3 mech). Set by the caller.
+    public var traits: [Int: (large: Bool, species: Int, height: Float)] = [:]
+    /// The yaw of the camera (unused now that the sprites are drawn by the screen).
     public var viewYaw: Float = 0
     private var effectModels: [String: Prototype] = [:]
-    private var spawned: UInt32 = 0
 
-    private func spawnEffects(at victim: Figure, killed: Bool, now: Double) {
-        spawned &+= 1
-        effects.append(Effect(kind: .hit, born: now, x: victim.x, z: victim.z, seed: spawned &* 2654435761))
-        if killed { effects.append(Effect(kind: .death, born: now, x: victim.x, z: victim.z, seed: spawned &* 40503 &+ 12345)) }
+    /// A hit: blood for the living (`BloodFlood` mode 1: 15 sprites on the spot), a ring of flashes for machines (`FlyingDebris` mode 0). A kill adds what the dispatcher at `0x40dc50` picks for
+    /// a bullet (kind 1): a large unit bleeds in all directions (`BloodFlood` mode 2, 35 sprites within 4800), a machine bursts (`FlyingDebris` mode 2), a small one leaves the pieces of `0x420b80`.
+    private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double) {
+        let trait = unit.flatMap { traits[$0] } ?? (large: false, species: 1, height: 1600)
+        let (x, z) = (victim.x, victim.z), floor = ground(x, z)
+        blobs.advance(to: now)
+        if trait.species == 3 || trait.species == 2 {
+            blobs.flyingDebris(x: x, z: z, floor: floor, mode: killed ? 2 : 0)
+        } else {
+            blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: killed && trait.large ? 2 : 1)
+            if killed, !trait.large { blobs.smallKill(x: x, z: z, floor: floor) }
+        }
     }
 
     /// Starts the effects of a hit (and a kill) on a cell at `now`, without a shot (for headless pictures).
     public func spawnEffects(atCell cell: GridPoint, killed: Bool, now: Double) {
-        spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), killed: killed, now: now)
+        spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: nil, killed: killed, now: now)
     }
 
     private func model(_ name: String) -> Prototype? {
@@ -317,69 +335,28 @@ public final class FigureStage {
         return prototype
     }
 
-    private static func random(_ seed: UInt32, _ k: Int, _ salt: Int) -> Float {
-        var h = seed &+ UInt32(truncatingIfNeeded: k &* 7919 &+ salt &* 104729)
-        h = (h ^ (h >> 16)) &* 0x45d9f3b
-        h = (h ^ (h >> 16)) &* 0x45d9f3b
-        h ^= h >> 16
-        return Float(h & 0xffff) / 65535
-    }
+    /// The sprite blobs to draw (a cell of the `anim` sheet each, added to the picture).
+    public var spriteBlobs: [BlobSystem.Blob] { blobs.blobs.filter { $0.delay == 0 && $0.kind == .sprite && $0.life > 0 } }
 
-    private func appendEffects(to mesh: inout RenderMesh, now: Double) {
-        let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
-        // The cards' own pictures are the animation frames of the real effect, which are not drawn here: they take a flat colour instead.
-        func tint(from start: Int, _ color: SIMD3<Float>) {
-            for i in start..<mesh.vertices.count { mesh.vertices[i].color = color; mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0) }
-        }
-        func card(_ name: String, at centre: SIMD3<Float>, scale: Float, color: SIMD3<Float>) {
-            guard let prototype = model(name), scale > 0.02 else { return }
+    /// The model blobs (the pieces of `A_BLUT4` and `A_SPLAT5`) as geometry, in a flat blood red (the models' own pictures are the sheets' animation frames, not drawn here).
+    private func appendBlobModels(to mesh: inout RenderMesh) {
+        for blob in blobs.blobs where blob.delay == 0 {
+            guard case .model(let name) = blob.kind, let prototype = model(name) else { continue }
+            let (c, s) = (cos(blob.spin), sin(blob.spin))
             let start = mesh.vertices.count
-            mesh.append(prototype) { v in centre + right * (Float(v.x) * scale) + up * (Float(v.z) * scale) }
-            tint(from: start, color)
-        }
-        func chunk(_ name: String, at centre: SIMD3<Float>, turn: Float, scale: Float, color: SIMD3<Float>) {
-            guard let prototype = model(name) else { return }
-            let (c, s) = (cos(turn), sin(turn))
-            let start = mesh.vertices.count
-            mesh.append(prototype) { v in
-                let (x, y) = (Float(v.x) * scale, Float(v.y) * scale)
-                return centre + SIMD3(x * c - y * s, Float(v.z) * scale, x * s + y * c)
+            let centre = blob.position
+            if name.hasPrefix("A_BLUT") {
+                // blood cards are flat polygons: they face the camera
+                let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
+                mesh.append(prototype) { v in centre + right * Float(v.x) * 0.6 + up * Float(v.z) * 0.6 }
+            } else {
+                mesh.append(prototype) { v in
+                    let (x, y) = (Float(v.x), Float(v.y))
+                    return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
+                }
             }
-            tint(from: start, color)
-        }
-        for effect in effects {
-            let t = Float(now - effect.born)
-            guard t >= 0, Double(t) <= effect.life else { continue }
-            let floor = ground(effect.x, effect.z)
-            switch effect.kind {
-            case .hit:
-                let u = t / Float(effect.life)
-                // The flash grows fast and dies down; two cards turned half a card against each other make it a burst.
-                let size = 0.3 + 1.6 * sin(.pi * min(u, 1)) + 0.4 * u
-                let centre = SIMD3(effect.x, floor + 1100, effect.z)
-                card("A_HIT2.3DI", at: centre, scale: size, color: SIMD3(1.0, 0.55 + 0.4 * (1 - u), 0.1))
-                card("A_HIT2.3DI", at: centre + up * 80, scale: size * 0.55, color: SIMD3(1.0, 1.0, 0.7))
-            case .death:
-                let u = t / Float(effect.life)
-                if t < 0.55 {
-                    let burst = Int(t * 12) % 3 + 4
-                    card("A_BLUT\(burst).3DI", at: SIMD3(effect.x, floor + 1000 + 600 * t, effect.z), scale: 0.6 + 2.0 * t, color: SIMD3(0.8, 0.05, 0.08))
-                }
-                let pieces = 20, gravity: Float = 16000
-                for k in 0..<pieces {
-                    let angle = (Float(k) + Self.random(effect.seed, k, 1) * 0.8) / Float(pieces) * 2 * .pi
-                    let horizontal = 1800 + Self.random(effect.seed, k, 2) * 3600
-                    let vertical = 4500 + Self.random(effect.seed, k, 3) * 5500
-                    let x = effect.x + cos(angle) * horizontal * t, z = effect.z + sin(angle) * horizontal * t
-                    let y = floor + 1100 + vertical * t - 0.5 * gravity * t * t
-                    guard y > ground(x, z) + 40 else { continue }
-                    let position = SIMD3(x, y, z)
-                    if k % 3 == 0 {
-                        chunk("A_SPLAT\(k / 3 % 5 + 1).3DI", at: position, turn: t * (4 + Self.random(effect.seed, k, 4) * 8), scale: 2.2, color: SIMD3(0.65, 0.08, 0.1))
-                    } else {
-                        card("A_BLUT\(k % 3 + 1).3DI", at: position, scale: 1.4 + Self.random(effect.seed, k, 5) * 1.0 - 0.5 * u, color: SIMD3(0.75, 0.03, 0.06))
-                    }
-                }
+            for i in start..<mesh.vertices.count {
+                mesh.vertices[i].color = SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
             }
         }
     }
@@ -428,7 +405,8 @@ public final class FigureStage {
             mesh.append(actor.model.mesh(objects: objects, animation: animation, frame: frame, placement: placement,
                                          showsBanner: figure.banner, inPlace: true))
         }
-        appendEffects(to: &mesh, now: now)
+        blobs.advance(to: now)
+        appendBlobModels(to: &mesh)
         return mesh
     }
 }

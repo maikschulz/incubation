@@ -28,6 +28,16 @@ final class GameAssets {
         return (library, palette)
     }
 
+    /// The picture sheet of the effects (`anim` in the world's texture library: 8 x 8 cells of 32 pixels), as RGBA bytes.
+    func effectSheet(worldSet: String) -> (rgba: [UInt8], width: Int)? {
+        if let cached = effectSheets[worldSet] { return cached }
+        guard let library = try? data.loadTextureLibrary(worldSet: worldSet), let texture = try? library.texture(named: "anim") else { return nil }
+        let result = (rgba: texture.rgba8(), width: texture.width)
+        effectSheets[worldSet] = result
+        return result
+    }
+    private var effectSheets: [String: (rgba: [UInt8], width: Int)] = [:]
+
     func font(_ number: Int) -> SpriteLibrary? {
         if let cached = fonts[number] { return cached }
         guard let library = try? data.loadSpriteLibrary("Libs/font_\(number).LIB") else { return nil }

@@ -12,6 +12,21 @@ enum GameShots {
             for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI"] {
                 if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax) } else { print(name, "missing") }
             }
+        case "fxtex":
+            // The effect pictures: the textures named fx_* and anim of a world's texture library, side by side.
+            let library = try data.loadTextureLibrary(worldSet: "A00")
+            var x = 0, y = 0, rowHeight = 0
+            let only = name.split(separator: ":").dropFirst().first.map(String.init)
+            for name in library.names where only.map({ $0 == name }) ?? (name.lowercased().hasPrefix("fx") || name.lowercased() == "anim") {
+                let texture = try library.texture(named: name)
+                print(name, texture.width, "x", texture.height)
+                if x + texture.width > 640 { x = 0; y += rowHeight + 2; rowHeight = 0 }
+                var bytes = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+                let rgba = texture.rgba8()
+                for i in 0..<(texture.width * texture.height) { bytes[i * 4] = rgba[i * 4 + 2]; bytes[i * 4 + 1] = rgba[i * 4 + 1]; bytes[i * 4 + 2] = rgba[i * 4]; bytes[i * 4 + 3] = 255 }
+                if y + texture.height <= 480 { canvas.draw(bgra: bytes, width: texture.width, height: texture.height, x: x, y: y) }
+                x += texture.width + 2; rowHeight = max(rowHeight, texture.height)
+            }
         case "title": painter.title(on: canvas)
         case "menu": painter.mainMenu(on: canvas)
         case "briefing":
