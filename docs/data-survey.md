@@ -1001,12 +1001,15 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **Version line** (`0x450540`): "Ver.: " + the constant "1.52" + a letter for the language (e, d, j) and "Date: 5/12/98" (the executable's constants; `DATA/Version.gcl` is only read, it holds "1.50e"). The main menu's script
   has a text for it (id 1, font 3 at 445, 445; its stored text is dots) which the executable fills.
 * **End of a battle** (`0x47c2c0`, see above).
-* **Main map**: the camera is still not in the executable; it is *fitted*. The tower caps, the junction of the stripes on the roof in front and the places' horizontal positions fit a far, narrow camera as well as a near,
-  wide one, so the choice follows what the screenshots show: the camera stands beside the building at the front left (a far camera showed too much of the city) and the roof in front is about 155 pixels wide. Vertical field of
-  view 0.718 (aspect 536 : 312), target cell (6.300, 23.369) at height 4263, 46848 units away, yaw 4.205, pitch 0.090 (the eye is 24500 from that building; 27000 was too far, 22000 too near; the view is tilted up toward the sky, a pitch of 0.145 pointed it too far into the city); the error over the landmarks is 3 pixels. Places stand at
-  their cell's centre moved by (-1172, -748) (from the first place, whose ring is on the junction of two stripes), at the ground plane (-64) plus the cell's object height (3200 on a building); with this all five places of
-  a screenshot fall within 3 pixels. (An earlier "floor of 2190" was an artefact of the wrong camera.) **The sky** is an octagon of eight tall faces; lit by their normals they differed in brightness (a seam where two meet) and the
-  repeating texture sampler bled an edge line, so the sky is drawn unlit and with clamped textures.
+* **Main map camera** (the executable; replaces the fitted camera of the earlier notes, which was wrong). Six globals (`0x510bb8`...`0x510bcc`) go to `SetCamera` (`0x403560`) as the eye (x, y, height) and the target.
+  The target is the middle of the city, (56800, 56800) at height 0. The eye comes from a table (`0x45d130`, called with the campaign's step + 50 each time the step changes): the **default** eye is (-19072, 98096) at height 9088
+  (steps 1-8 and 35-39), then it rises and goes round the city: steps 9-15 (-19072, 98096, 19088); 16-19 (79968, 140032, 19088); 20 (15248, -18944, 18848); 21-26 (101984, -16800, 19184); 27-30 (-15072, 104672, 19200);
+  31-33 (14320, 132016, 18592); 34 (56912, 143168, 3984); 40-46 (73664, -27904, 19200); 47-50 (-21072, -21840, 19136); 51-54 (143104, 53360, 19200); 55-65 (121856, 0, 19200); 66-69 (74176, -27792, 19200);
+  70-79 (-3776, -4736, 14336) (`MainMapCamera`). The 3D picture is drawn into a window of **518 x 306 at (65, 57)** (`0x4559e4`) by `0x403460`, which gives the engine a focal length of the width times 10 / 13 (the double at `0x4b1010`):
+  398.5 pixels, a vertical field of view of 0.734 (the horizontal half angle has a tangent of 0.65 for any window). The fog of the executable (`0x462030`: black, 640000 to 1440000) lies beyond the scene. With this camera the five places of a
+  screenshot (steps 3: places 1, 4, 53, 54, 11) fall within 1 pixel at the **middle of their cell**, at height 0 (3200 on the two on buildings: the cell's object height); the earlier offset of (-1172, -748) and the fitted heights were
+  artefacts of the wrong camera. The camera-rotation function (`0x4558f0`) turns the eye round the target by an angle in `[0x510c50]`; the game's keys for it are not decoded here. **The sky** is an octagon of eight tall faces; lit by their
+  normals they differed in brightness (a seam where two meet) and the repeating texture sampler bled an edge line, so it is drawn unlit and with clamped textures.
 
 ### The opening screens (the executable)
 

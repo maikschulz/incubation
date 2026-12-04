@@ -10,7 +10,7 @@ final class MainMapScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("MainMap", "b") }
     override var hiddenButtons: Set<Int> { selected == nil ? [1] : [] }
     override func hitsControl(x: Int, y: Int) -> Bool { location(at: x, y: y) != nil || buttonID(atX: x, y: y) != nil }
-    static let viewport = (x: 63, y: 54, width: 536, height: 312)
+    static let viewport = MainMapCamera.window
 
     private let table: CampaignTable
     private let names: TextModule
@@ -22,12 +22,6 @@ final class MainMapScreen: MenuScreen {
     private(set) var hovered: Int?
     private var picture: [UInt8]?
     private var camera: OrbitCamera
-    /// The ground plane of the city (a marker stands this high plus the object height of its cell: 3200 on a building, 0 on the ground). Found by fitting the markers' heights to a screenshot.
-    static let floor: Float = -64
-    /// A place is drawn 1172 and 748 world units before its cell's centre along x and z: the ring of the first place stands on the junction of the two stripes of a roof (a screenshot of
-    /// the real screen), which the mesh puts at that distance from the cell it belongs to; the other places' positions fit the same offset.
-    static let placeOffset = SIMD2<Float>(-1172, -748)
-
     init(assets: GameAssets, renderer: SceneRenderer, campaign: Int, step: Int, done: Set<Int>) throws {
         table = CampaignTable.standard
         names = (try? TextModule(text: LCLScript.decode(assets.data.data(for: "DATA/TXT/English/GUI/Campaign.lcl")))) ?? TextModule(text: "")
@@ -45,7 +39,7 @@ final class MainMapScreen: MenuScreen {
         map = built.map
         self.step = step
         self.done = done
-        camera = Self.camera(for: campaign, map: built.map)
+        camera = Self.camera(step: step)
         super.init(assets: assets)
         let gpu = try renderer.upload(built.mesh, textures: built.textures)
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
@@ -60,20 +54,12 @@ final class MainMapScreen: MenuScreen {
     /// view, which is why only these show (checked by projecting them through the camera against screenshots).
     private static let fires: [(x: Float, y: Float, z: Float)] = [(900, 2377, 575), (3857, 4570, 420)]
 
-    /// *Assumed:* the camera (its place in the executable was not found). Fitted to landmarks of two screenshots of the real screen: the four green towers (their caps, whose
-    /// world positions come from the mesh), the junction of the stripes on the roof in front and the horizontal positions of four places. The landmarks alone fit a far, narrow camera as
-    /// well as a near, wide one; this is the one whose eye stands 24500 units from the building at the front left (the real camera is next to it; a far one showed too much of the city):
-    /// a vertical field of view of 0.718, the eye at about (-20600, 8500, 97500), yaw 4.205, pitch 0.090 (the view tilted up toward the sky from 0.114; a downward tilt put the sky too low in the picture; the junction of the stripes is weighted more in the fit); the error over the landmarks is 3 pixels.
-    /// The second campaign's map has no screenshot to fit: the same angle, nearer and a little higher, around its first places.
-    private static func camera(for campaign: Int, map: LevelMap) -> OrbitCamera {
-        let env = ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"]?.split(separator: ",").compactMap { Float($0) } ?? []
-        let cs = Battlefield.cellSize
+    /// The camera of the executable (`MainMapCamera`): the eye of the campaign's step looking at the middle of the city, with the lens of the picture's window.
+    private static func camera(step: Int) -> OrbitCamera {
         var c = OrbitCamera()
-        c.fieldOfView = campaign == 2 ? 0.6 : 0.718
-        if env.count == 7 { c.fieldOfView = env[6] }
-        let v: [Float] = env.count >= 6 ? Array(env.prefix(6)) : (campaign == 2 ? [5, 18, 3000, 4.24, 0.3, 50000] : [6.300, 23.369, 4263, 4.205, 0.090, 46848])   // target cell x, z; height; yaw; pitch; distance
-        c.target = SIMD3(v[0] * cs, v[2], v[1] * cs)
-        c.yaw = v[3]; c.pitch = v[4]; c.distance = v[5]
+        c.fixed = (eye: MainMapCamera.eye(step: step), target: MainMapCamera.target)
+        c.target = MainMapCamera.target
+        c.fieldOfView = MainMapCamera.verticalFieldOfView
         return c
     }
 
@@ -87,12 +73,11 @@ final class MainMapScreen: MenuScreen {
         return nil
     }
 
-    /// Where a place stands in the scene: its cell's centre moved by `placeOffset`, at `floor` plus the cell's object height.
+    /// Where a place stands in the scene: the middle of its cell, as high as the cell's object height (3200 on a building, 0 on the ground).
     func worldPoint(of location: Int) -> SIMD3<Float>? {
         guard let p = position(of: location) else { return nil }
         let index = p.y * map.width + p.x
-        return SIMD3(Float(p.x) * Battlefield.cellSize + Self.placeOffset.x, Self.floor + (map.objectHeights.indices.contains(index) ? Float(map.objectHeights[index]) : 0),
-                     Float(p.y) * Battlefield.cellSize + Self.placeOffset.y)
+        return SIMD3(Float(p.x) * Battlefield.cellSize, map.objectHeights.indices.contains(index) ? Float(map.objectHeights[index]) : 0, Float(p.y) * Battlefield.cellSize)
     }
 
     /// Screen position (in 640 x 480 coordinates) of a place.
