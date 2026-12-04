@@ -47,9 +47,12 @@ public final class FigureStage {
         public let loops: Bool
     }
 
-    /// The pace of the animation frames. The executable's frame function (`0x40b6f0`, which every animation, effect and camera sequence of the battle runs through) waits for its frame with `0x47f2e0 (10, 20)`: at least 1000 / 20 = 50 ms
-    /// from the last (and no wait at all once a frame is 100 ms late), so **20 frames a second** (the main map's loop asks for 25, the idle interface loop `0x41a980` for 30). *Assumed:* that a figure's animation frame is one of these frames.
-    public static let framesPerSecond: Double = 20
+    /// Draws a second of the battle's frame function (`0x40b6f0`, which presents every frame of the effects and camera sequences): it waits with `0x47f2e0 (10, 20)`, at least 1000 / 20 = 50 ms from the last (and not at all once a frame
+    /// is 100 ms late), so **20 a second** (the main map's loop asks for 25, the idle interface loop `0x41a980` for 30). The sequences count these draws (the box's 5 + 20 + 15, the cameras' 40, the blob ticks inside the render `0x4032c0`).
+    public static let drawsPerSecond: Double = 20
+    /// The pace of a character animation's own frames. *Not read:* `0x40b6f0` does not advance them (the Charisma engine does, inside the render); what the executable shows is that it sets the value 1.5 (`0x3fc00000`) on the animation
+    /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
+    public static let framesPerSecond: Double = 30
     /// How fast a figure turns, radians a second.
     public static let turnRate: Float = 9
     /// How long a killed figure takes to fall, seconds.
@@ -265,7 +268,7 @@ public final class FigureStage {
     private var computerTotal = 0, computerDone = 0
     /// The eye height (the unit type's height byte times 160) of the units whose walks are shown from their own eyes.
     public var eyeHeights: [Int: Float] = [:]
-    /// What the camera shows is one frame of the battle's frame function, 20 a second (see `framesPerSecond`).
+    /// What the camera shows is one draw of the battle's frame function, 20 a second (see `drawsPerSecond`).
     public static let cinematicFrames = 40
     /// Called with the name of a sound at the moment the stage starts something that makes one.
     public var onSound: ((String) -> Void)?
@@ -276,9 +279,9 @@ public final class FigureStage {
         active.last = now
         switch active.step {
         case .found:
-            return (now - active.started) * Self.framesPerSecond < Double(Self.cinematicFrames)
+            return (now - active.started) * Self.drawsPerSecond < Double(Self.cinematicFrames)
         case .alert, .skillUp, .heal:
-            let progress = Float((now - active.started) * Self.framesPerSecond / Double(Self.cinematicFrames))
+            let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
         case .walk(let unit, _):
@@ -537,7 +540,7 @@ public final class FigureStage {
 
     private func appendHiddenMarkers(to mesh: inout RenderMesh, now: Double) {
         guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
-        let angle = Float((now * Self.framesPerSecond).rounded(.down)) * 50 * 2 * .pi / 4096
+        let angle = Float((now * Self.drawsPerSecond).rounded(.down)) * 50 * 2 * .pi / 4096
         let (c, s) = (cos(angle), sin(angle))
         let size = Battlefield.cellSize
         for cell in hiddenMarkers {
