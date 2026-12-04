@@ -142,13 +142,14 @@ public struct ObjectLibrary: Sendable {
 
         // Standard meshes keep the vertex count at 0x52. Doors, hatches and bridges have a longer chunk table (one record
         // per moving part); it ends in 0xFFFF and the count, so the vertices start after the first such marker that is
-        // followed by a run of vertices inside the bounding box.
+        // followed by a run of vertices inside the bounding box (give or take two boxes: the leaves of a door are stored in
+        // a swung pose, partly outside it).
         var found = vertexBlock(at: 0x54, count: u16(0x52))
         var vertexStart = 0x54
         if found == nil {
             var marker = 0x1c
             while found == nil, marker + 4 <= min(bytes.count, 0x400) {
-                if u16(marker) == 0xFFFF, let candidate = vertexBlock(at: marker + 4, count: u16(marker + 2)) {
+                if u16(marker) == 0xFFFF, let candidate = vertexBlock(at: marker + 4, count: u16(marker + 2), margin: (high &- low) &* 2) {
                     found = candidate
                     vertexStart = marker + 4
                 }
@@ -160,12 +161,12 @@ public struct ObjectLibrary: Sendable {
         if vertexStart != 0x54 {
             // Such an object keeps its parts' vertices in blocks one after another, each behind a small plane table
             // (u16 k, k planes, u16 count); the polygons number the vertices across all of them. A moving part (a door leaf) may
-            // lie outside the object's box in the pose stored here, so these blocks get a box's width of slack.
+            // lie outside the object's box in the pose stored here, so these blocks get two boxes of slack.
             while vertexEnd + 2 <= bytes.count {
                 let planes = u16(vertexEnd)
                 let countAt = vertexEnd + 2 + 6 * planes
                 guard (1...16).contains(planes), countAt + 2 <= bytes.count,
-                      let block = vertexBlock(at: countAt + 2, count: u16(countAt), margin: high &- low) else { break }
+                      let block = vertexBlock(at: countAt + 2, count: u16(countAt), margin: (high &- low) &* 2) else { break }
                 vertices += block
                 vertexEnd = countAt + 2 + 12 * block.count
             }

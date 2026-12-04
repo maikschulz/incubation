@@ -230,6 +230,18 @@ private let noRules = GameRules(script: "")
     }
 }
 
+extension BattlefieldTests {
+    @Test func anObjectNumberWithNoModelIsCountedButNotDrawn() throws {
+        // The library knows other objects, but not the one the cell names (the filler numbers of a hall, the Arrow symbol).
+        let object = makeObject(vertices: [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), SIMD3(-160, -48, 32)], polygons: [polygonRecord(indices: [0, 1, 2])])
+        let (directory, payload) = makeLibrary([("L001EA00.3DI", object)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        let built = Battlefield.mesh(map: map(width: 2, height: 2, objectNumber: { x, y in x == 0 && y == 0 ? 77 : 0 }), rules: noRules, objects: library)
+        #expect(built.statistics.sceneryMissing == 1 && built.statistics.sceneryPlaced == 0)
+        #expect(!built.mesh.vertices.contains { $0.color == SIMD3(0.8, 0.7, 0.5) })
+    }
+}
+
 /// Runs against the real install when it is present.
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
 struct OriginalBattlefieldTests {

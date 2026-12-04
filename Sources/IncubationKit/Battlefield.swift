@@ -183,15 +183,16 @@ public enum Battlefield {
                     }
                 } else {
                     // A number with no model at all (the symbol "Arrow", and the filler numbers that mark solid parts of the hall)
-                    // is not drawn: the cell's own block already shows that it is blocked. A model that exists but cannot be read
-                    // still gets a box, so that it is noticed.
-                    if name != nil {
+                    // or a symbol with nothing to draw is not shown: the cell's own block already shows that it is blocked. A model
+                    // that exists but cannot be read still gets a box, so that it is noticed.
+                    var reason = name == nil ? "not in library" : "no polygons"
+                    var unreadable = objects == nil   // no library at all: every object is a stand-in
+                    if let objects, let name { do { _ = try objects.prototype(named: name) } catch { reason = "\(error)"; unreadable = true } }
+                    if unreadable {
                         let c = center(x: x, y: y, in: map)
                         mesh.appendBox(min: SIMD3(c.x - 500, ground, c.y - 500), max: SIMD3(c.x + 500, ground + 1200, c.y + 500), color: SIMD3(0.8, 0.7, 0.5))
                     }
                     stats.sceneryMissing += 1
-                    var reason = name == nil ? "not in library" : "no polygons"
-                    if let objects, let name { do { _ = try objects.prototype(named: name) } catch { reason = "\(error)" } }
                     stats.missingNames["\(name ?? "-") [\(reason)] \(describe(cell.objectNumber))", default: 0] += 1
                 }
             }
