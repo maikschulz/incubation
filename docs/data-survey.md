@@ -292,8 +292,15 @@ column is the object's bounding radius (not a size; summing it gives 13 MB for a
   finds their polygons, and 646 of 646 vertices of the 17 chunks of `LEVEL04C` are used by them, so the
   geometry is complete. The BSP nodes, the chunk table and the 38-byte tail are not interpreted (a GPU
   renderer does not need them).
-* About 1% of objects (fire, panels, some equipment) are billboards with another layout and are rejected.
-* The vertex count and vertices are checked against the bounding box (99.3% of objects pass).
+* Objects with moving parts (doors `L100EA00`, `L100EX00`, `L108EX00`, `L111EX00`, hatches, the drawbridge, ammo boxes)
+  have a longer chunk table, so the vertex count is not at 0x52: the table ends in `FF FF` and the count, and the
+  vertices follow. Further vertex blocks follow one after another, each behind `u16 k, k * 6 bytes of planes,
+  u16 count`, and the polygons number the vertices across all blocks (the door: 12 + 8 + 8 vertices, 16 polygons; the
+  jambs first, then the leaves). The leaves are stored in a swung pose, partly outside the object's bounding box, so
+  these blocks are accepted up to two box sizes outside it. The pose shown is the stored one; the game opens and
+  closes the leaves (double doors that swing open).
+* A little under 1% of objects (fire, panels, some equipment) are billboards with another layout and are rejected.
+* The vertex count and vertices are checked against the bounding box (99.3% of objects pass, standard layout).
 * **Object axes: x right, y forward, z up** (a Z-up convention). Scene *positions* are x right, y down, z
   forward (`X_RIGHT_Z_INFRONT_Y_DOWN`), so an instance's vertex `(x, y, z)` is drawn at
   `(x + px, up = z - py, forward = y + pz)`. Established from `Level01e`: its floor and roof tiles are thin
@@ -399,8 +406,8 @@ wall it is turned half a turn about its footprint's middle (which keeps the foot
 that faces open ground, with no ending (the long wall of `_C_100` has only straight pieces), is closed with a copy
 of the ending's cap polygon.
 `_C_101` shows the data does not mark every end with an ending: some walls end in a plain straight piece in the
-open (its row 8), and the game's screens put a post there too, so a straight piece with at most one wall
-neighbour, away from the field's border, gets a post (ends against the hall's wall stay open). A wall piece is
+open (its row 8). The game's play view shows those closed flat, by the tube's own cap, not with a post (a first
+version put a post there; a screenshot of `_C_101` corrected it), so only the ending cells get a post. A wall piece is
 also turned by the cells of its own wall only (other blocked cells, such as the marker symbols beside `_C_101`'s
 short wall, no longer pull it sideways).
 

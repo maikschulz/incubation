@@ -147,9 +147,6 @@ public enum Battlefield {
             let number = map.cell(x: i, y: j).objectNumber
             return number > 0 && number < catalogue.entries.count && catalogue.entries[number].description.localizedCaseInsensitiveContains("tube wall")
         }
-        func wallNeighbours(_ x: Int, _ y: Int) -> Int {
-            [(1, 0), (-1, 0), (0, 1), (0, -1)].filter { isWall(x + $0.0, y + $0.1) }.count
-        }
         func describe(_ number: Int) -> String {
             guard let catalogue, number < catalogue.entries.count else { return "#\(number)" }
             return "#\(number) \(catalogue.entries[number].description)"
@@ -170,14 +167,11 @@ public enum Battlefield {
                         stats.tooLargeNames["\(name) \(describe(cell.objectNumber))", default: 0] += 1
                     } else {
                         placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, wallCap: wallCap, belongs: isWall(x, y) ? isWall : nil, mesh: &mesh)
-                        // The game closes a wall with a big post (the "Tube wall crossing"), one cell wide, on its ending's cell.
-                        if let post, let catalogue, cell.objectNumber < catalogue.entries.count {
-                            let description = catalogue.entries[cell.objectNumber].description
-                            // A straight piece that ends a wall in the open (one wall neighbour at most, not against the hall's own
-                            // wall) gets a post too; the data only marks some of the ends with an ending.
-                            let freeEnd = description.localizedCaseInsensitiveContains("tube wall -") && wallNeighbours(x, y) <= 1
-                                && (1..<map.width - 1).contains(x) && (1..<map.height - 1).contains(y)
-                            if freeEnd || description.localizedCaseInsensitiveContains("wall ending") { place(post, atCell: c, ground: ground, in: &mesh) }
+                        // The game closes a wall with a big post (the "Tube wall crossing"), one cell wide, on its ending's cell. A
+                        // straight piece that merely ends in the open is closed flat by its tube's cap instead (see `placeScenery`).
+                        if let post, let catalogue, cell.objectNumber < catalogue.entries.count,
+                           catalogue.entries[cell.objectNumber].description.localizedCaseInsensitiveContains("wall ending") {
+                            place(post, atCell: c, ground: ground, in: &mesh)
                         }
                         stats.sceneryPlaced += 1
                     }
