@@ -71,8 +71,12 @@ struct ScreenPainter {
 
     // MARK: Screens
 
+    /// The title picture with the `GameIntro` screen of `Menu_a.lcl` on it: `GUI_SetTextOnly2 (0, font 1, text 5, x 290, y 420, width 60, height 30)`, the text "Start Game" of `Txtmod_a` from the box's left edge, in white (a screenshot of the real title: it starts at x = 290 and is 68 wide).
     func title(on canvas: Canvas) {
         if let image = assets.image("Graphics/Title.bmp") { canvas.draw(image) } else { canvas.clear() }
+        if let face = assets.font(1), let text = assets.textModule("a")[5] {
+            canvas.draw(text: text, font: face, x: 290, y: 420 + 3, style: .bright)
+        }
     }
 
     enum BriefingPage { case full, short, tips }
