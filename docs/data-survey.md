@@ -310,7 +310,7 @@ column is the object's bounding radius (not a size; summing it gives 13 MB for a
   The type word (8, 16, 20, 28, 32) is still unexplained and does not separate textured from flat polygons.
 * A barrel (`A_BARAL1`, 16 vertices, 9 polygons) renders as an octagonal prism, as it should.
 
-**Scenes** (`.3DW`): `3DW`, `[COORD_SYSTEM] X_RIGHT_Z_INFRONT_Y_DOWN`, a `[GRP]` listing, then
+**Scenes** (`.3DW`): *(quirks: World_A00's `LEVEL03A`/`LEVEL03B` use objects only world C's library has, so the viewer resolves a scene against the world supplying most of its objects; World_E00 and World_F00 ship byte-identical copies of their four levels.)* `3DW`, `[COORD_SYSTEM] X_RIGHT_Z_INFRONT_Y_DOWN`, a `[GRP]` listing, then
 `[CLO] name / PROTOTYP name / ROTATION x y z / POSITION x y z / TYP OBJECT / EDITORDETAIL n / ENDCLO`.
 42 files, 1,125 instances, every rotation zero. All prototypes exist in some world's library; two
 scenes (`LEVEL03A`, `LEVEL03B`) are stray copies in a world that lacks their objects, so scenes are

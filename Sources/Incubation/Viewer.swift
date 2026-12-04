@@ -71,7 +71,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         bitmapPaths = try data.files(under: "Graphics", extensions: ["bmp"])
         libraryPaths = try data.spriteLibraryPaths()
         mapPaths = try data.missionPaths()
-        scenePaths = try data.scenePaths()
+        scenePaths = Self.distinctScenes(try data.scenePaths(), in: data)
         sceneRenderer = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
         soundPaths = try data.files(under: ".", extensions: ["wav"])
         musicPaths = try data.files(under: "music", extensions: ["ogg"])
@@ -106,6 +106,16 @@ final class ViewerController: NSObject, MTKViewDelegate {
 
         positions[.bitmaps] = bitmapPaths.firstIndex { $0.lowercased() == "graphics/title.bmp" } ?? 0
         showImage()
+    }
+
+    /// Some worlds ship byte-identical copies of a scene (E00 and F00 share their four levels); showing
+    /// each once keeps cycling from looking like it repeats.
+    private static func distinctScenes(_ paths: [String], in data: GameData) -> [String] {
+        var seen: Set<Data> = []
+        return paths.filter { path in
+            guard let bytes = try? data.data(for: path) else { return true }
+            return seen.insert(bytes).inserted
+        }
     }
 
     // MARK: Keys
@@ -178,6 +188,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
             status = ""
         } catch {
             current = nil
+            sceneMesh = nil   // never leave the previous scene on screen under a "cannot load" title
             detail = nil
             status = "cannot load: \(error)"
         }

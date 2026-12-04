@@ -281,10 +281,29 @@ enum SceneLoader {
         path.split(separator: "/").first { $0.lowercased().hasPrefix("world_") }.map { String($0.dropFirst("world_".count)) }
     }
 
+    /// Every world set that ships objects, e.g. "A00".
+    static func allWorldSets(from data: GameData) -> [String] {
+        ((try? data.files(under: "WorldSet", extensions: ["din"])) ?? [])
+            .filter { $0.lowercased().hasSuffix("/objects/prototyp.din") }
+            .compactMap { worldSet(ofScenePath: $0) }
+    }
+
     static func load(_ scenePath: String, from data: GameData) throws -> Result {
         let scene = try data.loadScene(scenePath)
-        guard let world = worldSet(ofScenePath: scenePath) else { throw GameDataError.fileNotFound(scenePath) }
-        let library = try data.loadObjectLibrary(worldSet: world)
+        guard let folderWorld = worldSet(ofScenePath: scenePath) else { throw GameDataError.fileNotFound(scenePath) }
+
+        // A scene normally uses its own world's objects, but some are shipped in a world whose library
+        // lacks them (World_A00's LEVEL03A and LEVEL03B belong to world C): use the world that has most.
+        var world = folderWorld
+        var library = try data.loadObjectLibrary(worldSet: world)
+        var found = scene.instances.filter { library.contains($0.prototype) }.count
+        if found < scene.instances.count {
+            for candidate in allWorldSets(from: data) where candidate != folderWorld {
+                guard let other = try? data.loadObjectLibrary(worldSet: candidate) else { continue }
+                let count = scene.instances.filter { other.contains($0.prototype) }.count
+                if count > found { world = candidate; library = other; found = count }
+            }
+        }
 
         var mesh = RenderMesh()
         var objects = 0, polygons = 0
