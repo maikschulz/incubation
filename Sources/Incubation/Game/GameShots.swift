@@ -173,6 +173,14 @@ enum GameShots {
                 screen.session.debugHeal(amount: 1, later: later)
                 screen.advance(now: 100 + later)
             }
+            // battle:<mission>:fire=<weapon id>@<seconds> shows a weapon's shot effect from the selected soldier four cells along the map's x.
+            for part in parts where part.hasPrefix("fire=") {
+                let spec = part.dropFirst(5).split(separator: "@")
+                if let id = spec.first.flatMap({ Int($0) }), let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
+                    screen.session.viewYaw = screen.camera.yaw
+                    screen.session.showShot(weapon: id, from: at, to: GridPoint(at.x + 4, at.y), later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2)
+                }
+            }
             // battle:<mission>:tracer@<seconds> fires a burst of tracers from the selected soldier four cells along the map's x.
             for part in parts where part.hasPrefix("tracer") {
                 if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {

@@ -299,7 +299,7 @@ public final class FigureStage {
             }
             if active.shotMade, !active.fired, elapsed >= active.impactAt {
                 active.fired = true
-                if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now) }
+                if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon) }
                 if killed, figures[target] != nil { active.fallStarted = now }
             }
             if elapsed >= active.fightLength, shooter.clip != nil {
@@ -347,12 +347,14 @@ public final class FigureStage {
 
     /// A hit: blood for the living (`BloodFlood` mode 1: 15 sprites on the spot), a ring of flashes for machines (`FlyingDebris` mode 0). A kill adds what the dispatcher at `0x40dc50` picks for
     /// a bullet (kind 1): a large unit bleeds in all directions (`BloodFlood` mode 2, 35 sprites within 4800), a machine bursts (`FlyingDebris` mode 2), a small one leaves the pieces of `0x420b80`.
-    private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double) {
+    private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double, weapon: Int? = nil) {
         let trait = unit.flatMap { traits[$0] } ?? (large: false, species: 1, height: 1600)
         let (x, z) = (victim.x, victim.z), floor = ground(x, z)
         blobs.advance(to: now)
+        // The Mine Thrower's shell bursts in a fire explosion where it lands (the impact switch, `0x40e5d4`).
+        if weapon == 8 { blobs.fireExplosion(x: x, z: z, floor: floor) }
         if trait.species == 3 || trait.species == 2 {
-            blobs.flyingDebris(x: x, z: z, floor: floor, mode: killed ? 2 : 0)
+            if killed { blobs.fireExplosion(x: x, z: z, floor: floor) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
         } else {
             blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: killed && trait.large ? 2 : 1)
             if killed, !trait.large { blobs.smallKill(x: x, z: z, floor: floor) }
@@ -366,11 +368,17 @@ public final class FigureStage {
     /// What flies when a weapon fires, at the shot's BREAK frame. Returns how many ticks the first bullet needs to arrive (0: nothing flies, the hit is at once). Only the tracers are drawn so far;
     /// the other weapons' creators (flames, grenades, lasers, plasma...) are not read.
     private func fireEffects(from shooter: Figure, at victim: Figure?, target: Int, weapon: Int, melee: Bool, now: Double) -> Int {
-        guard !melee, let victim, let count = Self.tracerBullets[weapon] else { return 0 }
+        guard !melee, let victim else { return 0 }
         let targetHeight = traits[target]?.height ?? 1600
         let muzzle = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
         let aim = SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight * 0.6, victim.z)
-        return blobs.tracerBullets(from: muzzle, to: aim, count: count)
+        if let count = Self.tracerBullets[weapon] { return blobs.tracerBullets(from: muzzle, to: aim, count: count) }
+        switch weapon {
+        case 4: return blobs.doubleFire(from: muzzle, to: aim)
+        case 10, 45, 47: return blobs.laserBeam(from: muzzle, to: aim)
+        case 7, 40: return blobs.flameStream(from: muzzle, to: aim, count: weapon == 7 ? 4 : 10)
+        default: return 0
+        }
     }
 
     /// Queues only a heal step (for headless pictures).
@@ -379,6 +387,19 @@ public final class FigureStage {
     /// Queues only the skill-up step (for headless pictures).
     public func skipToSkillUp(unit: Int, levels: Int) {
         queue = [.skillUp(unit: unit, levels: levels)]
+    }
+
+    /// Fires a weapon's shot effect from one cell to another, and its impact where it ends, at `now`, without a shot (for headless pictures).
+    public func spawnShot(weapon: Int, fromCell from: GridPoint, toCell to: GridPoint, now: Double) {
+        let size = Battlefield.cellSize
+        let start = SIMD3(Float(from.x) * size, ground(Float(from.x) * size, Float(from.y) * size) + 1280, Float(from.y) * size)
+        let end = SIMD3(Float(to.x) * size, ground(Float(to.x) * size, Float(to.y) * size) + 960, Float(to.y) * size)
+        blobs.advance(to: now)
+        if let count = Self.tracerBullets[weapon] { blobs.tracerBullets(from: start, to: end, count: count) }
+        else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
+        else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
+        else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
+        else if weapon == 8 { blobs.fireExplosion(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
     }
 
     /// Fires a burst of tracers from one cell to another at `now`, without a shot (for headless pictures).
@@ -425,9 +446,9 @@ public final class FigureStage {
                 // blood cards are flat polygons: they face the camera
                 let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
                 mesh.append(prototype) { v in centre + right * Float(v.x) * 0.6 + up * Float(v.z) * 0.6 }
-            } else if blob.type == 15 {
-                // a tracer rod lies along its flight (the model's long axis is y)
-                let along = simd_normalize(blob.velocity)
+            } else if blob.type == 15 || blob.type == 1 {
+                // a tracer rod lies along its flight, a beam piece along its axis (the model's long axis is y)
+                let along = blob.type == 1 ? simd_normalize(blob.axis) : simd_normalize(blob.velocity)
                 let across = simd_normalize(simd_cross(SIMD3(0, 1, 0), along)), above = simd_cross(along, across)
                 mesh.append(prototype) { v in centre + across * Float(v.x) + along * Float(v.y) + above * Float(v.z) }
             } else {
@@ -437,7 +458,7 @@ public final class FigureStage {
                 }
             }
             for i in start..<mesh.vertices.count {
-                mesh.vertices[i].color = blob.type == 15 ? SIMD3(1, 0.85, 0.45) : blob.type == 37 ? SIMD3(0.4, 1, 0.5) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
+                mesh.vertices[i].color = blob.type == 15 ? SIMD3(1, 0.85, 0.45) : blob.type == 1 ? SIMD3(0.5, 1, 0.6) : blob.type == 37 ? SIMD3(0.4, 1, 0.5) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
             }
         }
     }

@@ -72,6 +72,13 @@ final class PlaySession {
         refresh()
     }
 
+    /// A weapon's shot effect along a row of cells, then shown `later` seconds on (for headless pictures).
+    func showShot(weapon: Int, from: GridPoint, to: GridPoint, later: Double) {
+        let base = CACurrentMediaTime()
+        stage?.spawnShot(weapon: weapon, fromCell: from, toCell: to, now: base)
+        _ = advance(now: base + later)
+    }
+
     /// Fires a burst of tracers along a row of cells, then shows them `later` seconds on (for headless pictures).
     func showTracers(from: GridPoint, to: GridPoint, later: Double) {
         let base = CACurrentMediaTime()

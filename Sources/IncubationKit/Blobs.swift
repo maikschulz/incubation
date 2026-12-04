@@ -25,6 +25,7 @@ public struct BlobSystem {
         public var delay = 0
         public var spin: Float = 0             // model blobs: angle in radians
         public var pivot = SIMD3<Float>.zero   // type 37: the point it circles
+        public var axis = SIMD3<Float>(0, 1, 0)   // type 1 (a beam piece): the way its long side lies
     }
 
     /// A tick of the blob engine in seconds (*a guess*: one per frame at 25 frames a second).
@@ -134,6 +135,72 @@ public struct BlobSystem {
         }
     }
 
+    /// `Blob_CreateDoubleFire` (`0x424d20`; the Double Fire, weapon 4): two rods and two cases like the tracer's but a single pair, at 2400 a tick (the double `0x4b1278`; the life is the larger horizontal difference / 2397),
+    /// from two barrels a little apart, with the scatter -200...400 sideways and -100...200 up (`rand` calls at `0x42502f`...). *Assumed:* the barrels 640 apart, the case speeds as the tracer's.
+    @discardableResult
+    public mutating func doubleFire(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let line = end - start
+        let dominant = max(abs(line.x), abs(line.z))
+        let reach = (line.x * line.x + line.z * line.z).squareRoot()
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        let steps = max(Int(dominant / 2397), 1)
+        let side = SIMD3(direction.z, 0, -direction.x)
+        for sign: Float in [1, -1] {
+            let origin = start + side * (320 * sign)
+            let velocity = direction * 2400 + SIMD3(random(-200, 400), random(-100, 200), random(-200, 400))
+            blobs.append(Blob(kind: .model("A_LINE5.3DI"), type: 15, position: origin, velocity: velocity, life: steps))
+            blobs.append(Blob(kind: .model("A_CASE.3DI"), type: 11, position: origin - velocity / 3, velocity: side * (128 * sign) + SIMD3(0, 320 + random(0, 160), 0), life: 20))
+            blobs.append(Blob(kind: .sprite, type: 50, position: origin + velocity / 5, velocity: .zero, row: 0, size: 10 * 160, life: 8))
+        }
+        return steps
+    }
+
+    /// `Blob_CreateLaser` (`0x426f90`; the Laser Gun, weapon 10): a row of `A_LASERG.3DI` pieces (a rod 3200 long, type 1, life 4, standing still) laid along the line of fire every 2400 from the muzzle for the distance less 3200
+    /// over 2397, all at once, then the impact flash. Returns 1 (the beam is there at once). *Assumed:* the impact (`LaserHit2`, `0x42a9d0`: green flash of row 6 and `A_SPARK` pieces, not read).
+    @discardableResult
+    public mutating func laserBeam(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let line = end - start
+        let dominant = max(abs(line.x), abs(line.z))
+        let reach = (line.x * line.x + line.z * line.z).squareRoot()
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        let pieces = max(Int((dominant - 3200) / 2397), 0)
+        for i in 0...pieces {
+            var piece = Blob(kind: .model("A_LASERG.3DI"), type: 1, position: start + direction * (2400 * Float(i)), velocity: .zero, life: 4)
+            piece.axis = direction
+            blobs.append(piece)
+        }
+        blobs.append(Blob(kind: .sprite, type: 50, position: end, velocity: .zero, row: 6, size: 10 * 160, life: 8, delay: 1))
+        return 1
+    }
+
+    /// `Blob_CreateFlameStream` (`0x427c80`; the Flame Thrower, weapon 7 with 4, 40 with 10): sprite blobs of type 49 that fly along the line at 960 a tick (the double `0x4b12c0`; the life is the larger
+    /// horizontal difference / 1600), growing by a size step a tick (`0x41e7fc` adds 1 to the size byte), showing columns 1 to 4 of row 0 (orange puffs) as their life runs down. *Assumed:* the stagger and the starting size.
+    @discardableResult
+    public mutating func flameStream(from start: SIMD3<Float>, to end: SIMD3<Float>, count: Int) -> Int {
+        let line = end - start
+        let dominant = max(abs(line.x), abs(line.z))
+        let steps = max(Int(dominant / 1600), 4)
+        let reach = (line.x * line.x + line.z * line.z).squareRoot()
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        for i in 0..<count * 3 {
+            let velocity = direction * 960 + SIMD3(random(-160, 160), random(0, 120), random(-160, 160))
+            blobs.append(Blob(kind: .sprite, type: 49, position: start, velocity: velocity, row: 0, size: 4 * 160, life: steps, delay: i / 2))
+        }
+        return steps
+    }
+
+    /// `Blob_CreateFireExplosion` (`0x429a80`; the Mine Thrower's impact, a machine's death): for nine steps (counter 0, 2 ... 16) three puffs of row 0 (orange) in the first five steps and row 2 (dark red) after,
+    /// type 50, 8 ticks, within -1600...3200 of the cell centre both ways, 960 higher with every step plus 0...1600, each (5...15 + counter) ticks late. *Assumed:* the size (12 x 160).
+    public mutating func fireExplosion(x: Float, z: Float, floor: Float) {
+        for step in 0..<9 {
+            let counter = step * 2
+            for _ in 0..<3 {
+                let position = SIMD3(x + random(-1600, 3200), floor + Float(960 * step) + random(0, 1600), z + random(-1600, 3200))
+                blobs.append(Blob(kind: .sprite, type: 50, position: position, velocity: .zero, row: step < 5 ? 0 : 2, size: 12 * 160, life: 8, delay: Int(random(5, 15)) + counter))
+            }
+        }
+    }
+
     // MARK: Time
 
     /// Runs the ticks that have passed up to `seconds` (the clock the caller uses throughout).
@@ -163,6 +230,12 @@ public struct BlobSystem {
                 blob.velocity -= SIMD3(blob.velocity.x / 3, blob.velocity.y / 3, blob.velocity.z / 3)
             case 50:
                 blob.frame = 7 - blob.life
+            case 49:
+                blob.position += blob.velocity
+                blob.size += 160
+                blob.frame = min(7 - blob.life / 2, 4)
+            case 1:
+                break
             case 18:
                 blob.spin += 140 * 2 * .pi / 4096
                 blob.position += blob.velocity

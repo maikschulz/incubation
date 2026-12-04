@@ -73,4 +73,20 @@ import Testing
         system.advance(to: BlobSystem.tick * 42)
         #expect(system.isEmpty, "forty ticks of life and it is over")
     }
+
+    @Test func theOtherHumanWeaponsMakeTheirEffects() {
+        var double = BlobSystem(seed: 2)
+        let ticks = double.doubleFire(from: SIMD3(0, 1280, 0), to: SIMD3(12000, 1000, 0))
+        #expect(ticks == 5 && double.blobs.filter { $0.type == 15 }.count == 2 && double.blobs.filter { $0.type == 11 }.count == 2)
+        var laser = BlobSystem(seed: 2)
+        #expect(laser.laserBeam(from: SIMD3(0, 1280, 0), to: SIMD3(16000, 1280, 0)) == 1)
+        let pieces = laser.blobs.filter { $0.type == 1 }
+        #expect(pieces.count == 6 && pieces.allSatisfy { $0.life == 4 && simd_length($0.axis) > 0.99 }, "(16000 - 3200) / 2397 = 5, so 6 pieces 2400 apart")
+        var flames = BlobSystem(seed: 2)
+        flames.flameStream(from: SIMD3(0, 1280, 0), to: SIMD3(9600, 1000, 0), count: 4)
+        #expect(flames.blobs.count == 12 && flames.blobs.allSatisfy { $0.type == 49 && $0.row == 0 })
+        var fire = BlobSystem(seed: 2)
+        fire.fireExplosion(x: 0, z: 0, floor: 0)
+        #expect(fire.blobs.count == 27 && fire.blobs.filter { $0.row == 0 }.count == 15 && fire.blobs.filter { $0.row == 2 }.count == 12)
+    }
 }
