@@ -202,8 +202,8 @@ final class ItemListScreen: MenuScreen {
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
 }
 
-/// "Unit Menu" (`Menu_b.lcl` `SelectUnits`, `Txtmod_b` 70 and 83-90), after a screenshot of the real one: the squad's soldiers one to a row (his weapon's picture, his name, the skill points he has to spend and his experience), the selected one with a star after his
-/// name, the one under the pointer in white and the others in green, over the dim picture of the upgrade place; the equipment points, the grid positions (a `?` here) and the squad size at the bottom right. A click on a soldier goes to the upgrade menu for him (reported from the real game); Back returns to it with the one that was starred.
+/// "Unit Menu" (`Menu_b.lcl` `SelectUnits`, `Txtmod_b` 70 and 83-90), after a screenshot of the real one: the squad's soldiers one to a row, the most experienced first (the user's report) (his weapon's picture, his name, the skill points he has to spend and his experience), the squad's lead (Bratt) with a star after his
+/// name, the one under the pointer in white and the others in green, over the dim picture of the upgrade place; the equipment points, the grid positions (a `?` here) and the squad size at the bottom right. A click on a soldier goes to the upgrade menu for him (reported from the real game); Back returns to it with the one that was last chosen.
 /// The experience is the roster's (17 for Bratt and 12 for the others at the start, a report from the real game).
 @MainActor
 final class UnitMenuScreen: MenuScreen {
@@ -240,24 +240,37 @@ final class UnitMenuScreen: MenuScreen {
         guard let small = assets.font(0) else { return }
         let rowsShown = min(Self.rows, max(0, roster.types.count - offset))
         for row in 0...rowsShown { canvas.fill(x: Self.left, y: Self.top + 2 + row * Self.pitch, width: Self.width, height: 1, RGBA8(r: 48, g: 48, b: 42)) }
+        let order = ordered
         for row in 0..<rowsShown {
-            let slot = offset + row, y = Self.top + row * Self.pitch
+            let slot = order[offset + row], y = Self.top + row * Self.pitch
             let weapon = roster.weapon(of: slot, rules: rules)
             if let (guns, palette) = assets.library("uweapons"), weapon < guns.sprites.count {
                 let gun = guns.sprites[weapon]
                 canvas.draw(gun, palette: palette, x: 110 - gun.width / 2, y: y + (Self.pitch - gun.height) / 2)
             }
-            let chosen = slot == selected
-            canvas.draw(text: roster.name(of: slot, rules: rules) + (chosen ? " *" : ""), font: small, x: Self.left, y: y + 5, style: slot == hovered ? Self.white : Self.green)
+            // The star marks the squad's lead, Bratt (the hero type), as the user reads the real menu.
+            let lead = roster.types[slot] == GameState.heroTypeID
+            canvas.draw(text: roster.name(of: slot, rules: rules) + (lead ? " *" : ""), font: small, x: Self.left, y: y + 5, style: slot == hovered ? Self.white : Self.green)
+            // What he carries, by its picture (`uequip.LIB`): in the screenshot West's medic kit stands at about x = 321.
+            if let (library, palette) = assets.library("uequip") {
+                for (index, item) in roster.loadouts[slot].equipment.enumerated() {
+                    guard let icon = rules.equipment[item]?.icon, icon < library.sprites.count else { continue }
+                    let image = library.sprites[icon]
+                    canvas.draw(image, palette: palette, centerX: 321 + index * 30, centerY: y + Self.pitch / 2 - 3, scale: 0.58)   // the real picture is about 0.58 of the library's (a screenshot)
+                }
+            }
             canvas.draw(text: "Skills \(roster.skillPoints[slot])", font: small, x: Self.left, y: y + 17, style: .normal)
             canvas.draw(text: "Exp \(roster.experience(of: slot))", font: small, x: Self.left + 60, y: y + 17, style: .normal)
         }
     }
 
+    /// The soldiers' slots by experience, the most first (the order of the real list; equal figures keep the squad's order).
+    private var ordered: [Int] { roster.types.indices.sorted { (-roster.experience(of: $0), $0) < (-roster.experience(of: $1), $1) } }
+
     private func row(atX x: Int, y: Int) -> Int? {
         guard x >= Self.left, x < Self.left + Self.width, y >= Self.top, y < Self.top + Self.rows * Self.pitch else { return nil }
-        let slot = offset + (y - Self.top) / Self.pitch
-        return slot < roster.types.count ? slot : nil
+        let position = offset + (y - Self.top) / Self.pitch
+        return position < roster.types.count ? ordered[position] : nil
     }
 
     override func hitsControl(x: Int, y: Int) -> Bool { row(atX: x, y: y) != nil || arrowHit(x, y, at: (425, 65)) || arrowHit(x, y, at: (425, 98)) || super.hitsControl(x: x, y: y) }

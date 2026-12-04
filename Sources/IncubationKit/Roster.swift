@@ -60,7 +60,10 @@ public struct Roster: Sendable, Equatable, Codable {
             roster.names[slot] = slot < names.count ? names[slot] : ""
             roster.skills[slot] = given[slot]
             roster.skillPoints[slot] = slot == 2 ? 1 : 0
+            // `CreateUnitPoolForCampaign` sets no weapon (the Light Combat Gun, 0) and only one piece of equipment: West's byte +0x30 (the medic kits) is 1. Experience is the byte +0x17 (17, 12, 12), skill points +0x18 (Maxon 12: one level).
+            roster.loadouts[slot] = Loadout(weapon: 0, equipment: slot == 1 ? [Loadout.Item.smallMedicKit] : [])
         }
+        roster.experienceList = roster.types.indices.map { $0 == 0 ? Roster.heroStartExperience : Roster.startExperience }
         return roster
     }
 

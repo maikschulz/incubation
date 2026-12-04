@@ -202,4 +202,23 @@ extension GameData {
         let scriptPath = (mapPath as NSString).deletingPathExtension + ".lcl"
         return MissionScript(text: LCLScript.decode(try data(for: scriptPath)))
     }
+
+    /// The `CreateCameraPath (path, kind, x, y, z)` commands of a mission script, in order (the upgrade places set the camera behind their menus with them). *The meaning of the kind is read from the data: one point of kind 0, then
+    /// the points of kind 1.*
+    public func cameraPath(forMap scriptPath: String) throws -> [CameraPathPoint] {
+        let text = LCLScript.decode(try data(for: scriptPath))
+        var points: [CameraPathPoint] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.drop { $0 == " " || $0 == "\t" }
+            guard trimmed.hasPrefix("CreateCameraPath"), let open = trimmed.firstIndex(of: "("), let close = trimmed.firstIndex(of: ")") else { continue }
+            let numbers = trimmed[trimmed.index(after: open)..<close].split(separator: ",").compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }
+            if numbers.count == 5 { points.append(CameraPathPoint(path: Int(numbers[0]), kind: Int(numbers[1]), x: numbers[2], y: numbers[3], z: numbers[4])) }
+        }
+        return points
+    }
+}
+
+public struct CameraPathPoint: Sendable, Equatable {
+    public let path: Int, kind: Int
+    public let x: Float, y: Float, z: Float
 }

@@ -92,6 +92,21 @@ final class Canvas {
         }
     }
 
+    /// A sprite shrunk (or grown) by `scale` about the point (x, y), sampling the nearest pixel.
+    func draw(_ sprite: Sprite, palette: Palette, centerX x: Int, centerY y: Int, scale: Double) {
+        let width = Int((Double(sprite.width) * scale).rounded()), height = Int((Double(sprite.height) * scale).rounded())
+        for row in 0..<height {
+            let yy = y - height / 2 + row
+            guard (0..<Self.height).contains(yy) else { continue }
+            for column in 0..<width {
+                let xx = x - width / 2 + column
+                guard (0..<Self.width).contains(xx) else { continue }
+                let index = sprite.pixels[min(sprite.height - 1, Int(Double(row) / scale)) * sprite.width + min(sprite.width - 1, Int(Double(column) / scale))]
+                if index != 0 { set(index: yy * Self.width + xx, palette.colors[Int(index)]) }
+            }
+        }
+    }
+
     /// Draws 2-colour glyph sprites (pixel 1 in `main`, pixel 2 in `edge`).
     func draw(glyph: Sprite, x: Int, y: Int, main: RGBA8, edge: RGBA8) {
         for row in 0..<glyph.height {
