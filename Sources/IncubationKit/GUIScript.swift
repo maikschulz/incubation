@@ -94,6 +94,11 @@ extension GameData {
         TextModule(text: LCLScript.decode(try data(for: "DATA/TXT/English/GUI/Txtmod_\(letter).lcl")))
     }
 
+    /// The messages of `DATA/TXT/English/Info/Events.txt`, shown when a box is opened.
+    public func loadEventMessages() throws -> EventMessages {
+        EventMessages(text: LCLScript.decode(try data(for: "DATA/TXT/English/Info/Events.txt")))
+    }
+
     /// The GUI script `DATA/GUI/Menu_<letter>.lcl`.
     public func loadGUIScript(_ letter: String) throws -> GUIScript {
         GUIScript(text: LCLScript.decode(try data(for: "DATA/GUI/Menu_\(letter).lcl")))

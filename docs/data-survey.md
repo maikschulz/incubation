@@ -1071,6 +1071,13 @@ The shot animation is one large function (`0x40c3a0`...`0x40e0aa`) with two swit
 * **Right mouse button** (no binary source: the user's description of the original). While deploying, holding it drags the map with the pointer. The executable's mouse code (`0x41d24f`) calls `0x451000` for one button and `0x4511a0` for another with the mouse movement;
   the game's pan is the same idea (the ground point under the pointer stays under it), not read from those routines.
 
+### Opening a box: the message window (`Events.txt`, from a screenshot, then the executable)
+
+* `ExecuteUse` (`0x46dc60`) switches on the cell's action points less 11 (a table of bytes at `0x46e1dc`): 11...18 and 38...42 each call `0x410780` with the message letter `E` (0x45) and a digit or letter (0x30 + n; 0x41 and up from 10): `E0` nothing, `E1` ammunition, `E2` 50 equipment points, `E3` weapon skills, `E4` condition, `E5` technical skill, `E6` 20 and `E7` 10 equipment points, then 38 `E8` absorber armour (+4 absorber points: record bytes `+0x33` = 1 and `+0x3a` = 4), 39 `E9` crowbar (`+0x32`), 40 `EA` cooler (`+0x34`), 41 `EB` batteries (no flag), 42 `EC` explosion pack (`+0x2a`). The cell's own byte `+0x0b` is cleared (the box is used up). The messages are the sections `{:E<n>}` ... `{*}` of `DATA/TXT/English/Info/Events.txt` (XOR-coded like the other texts): "Examine...", an empty line, "Found Equipment for our stock", an empty line, "+50 Equipment points"; `@` ends a line, `{§1}` is the heading style until `{§0}`.
+* `0x410780` opens the text window (`0x43e740`: the file "Events", text area x = 230, 180 wide), plays `box.wav`, lifts the lid blob by 20 units for 20 frames after 5, waits 15 more, and closes the window (`0x43f130`): about 40 frames, which the stage plays as 40 frames at 25 a second. The window is a dark glass pane with a thin red edge (screenshot: x 223...411, y 198...272 for the five-line message; the text starts at y = 204 and runs on at 15 for a heading line, 11 for the others and each empty one). Heading lines are the second font in white, the others the first in grey. Built: the glass and edge are approximated (the window's own drawing code was not read).
+* Not modelled: the effects of items 38...42 (the message shows, nothing is added); the camera in the screenshot looks at the open crate in first-person; the lid animation.
+* The number in the top bar's right box is the turn counter, centred at x = 554 (it had been at the bar's right end).
+
 ### The end of a battle (the executable, a screenshot)
 
 * `0x47c2c0` is the screen shown after the last move (state 1 of `[0x5229d4]`, jump table `0x47d064`). It sets interface mode 0 and takes text 25 "Mission completed", or 26 "Mission failed" when player 0's

@@ -32,6 +32,8 @@ final class PlaySession {
     var enemyMoves = true { didSet { stage?.enemyMoveShown = enemyMoves } }
     /// Who earned experience with the latest attack, and how many points (nil when it earned none).
     var experienceNotice: (unit: Int, points: Int)? { stage?.experienceNotice }
+    /// The `Events.txt` section of the box being opened while its window shows.
+    var eventMessage: Int? { stage?.eventMessage }
     /// The sprite blobs of hits and kills to draw this frame.
     var spriteBlobs: [BlobSystem.Blob] { stage?.spriteBlobs ?? [] }
     /// The world set of the level (its texture library holds the effect sheets `anim`, `fx_1`, `fx_3`, `fx_4`).
@@ -59,6 +61,15 @@ final class PlaySession {
     func debugHeal(amount: Int, later: Double) {
         guard let selected else { return }
         stage?.skipToHeal(unit: selected, amount: amount)
+        _ = advance(now: 100)
+        _ = advance(now: 100 + later)
+        refresh()
+    }
+
+    /// The window of a box message for the selected soldier, `later` seconds into it (for headless pictures).
+    func debugFound(message: Int, later: Double) {
+        guard let selected else { return }
+        stage?.skipToFound(unit: selected, message: message)
         _ = advance(now: 100)
         _ = advance(now: 100 + later)
         refresh()
@@ -253,7 +264,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .healed: break
+        case .healed, .found: break
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
             let unit = state.units[attacker]

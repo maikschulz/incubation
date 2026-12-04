@@ -63,6 +63,8 @@ public final class FigureStage {
         case skillUp(unit: Int, levels: Int)
         /// First aid: the message, the circle of crosses and the camera round the healed soldier (`0x40fd18`).
         case heal(unit: Int, amount: Int)
+        /// A box was opened (`0x410780`): its message window shows while the lid lifts, 5 + 20 + 15 frames, then closes.
+        case found(unit: Int, message: Int)
     }
 
     private struct Active {
@@ -90,6 +92,8 @@ public final class FigureStage {
     public private(set) var figures: [Int: Figure] = [:]
     /// "<name> received <n> experience points" (texts 17 and 18 of `Txtmod_h`): who got the points of the attack being played, while it plays. The game writes it at the top of the view.
     public private(set) var experienceNotice: (unit: Int, points: Int)?
+    /// The `Events.txt` section (0 = `E0`) of the box being opened, while its window shows.
+    public private(set) var eventMessage: Int?
     private var queue: [Step] = []
     private var active: Active?
 
@@ -125,6 +129,7 @@ public final class FigureStage {
         computerProgress = nil; computerTotal = 0; computerDone = 0
         blobs.clear()
         experienceNotice = nil
+        eventMessage = nil
         cinematic = nil
         pointOfView = nil
     }
@@ -143,6 +148,7 @@ public final class FigureStage {
                 if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
+            case .found(let unit, let message): queue.append(.found(unit: unit, message: message))
             }
         }
     }
@@ -210,6 +216,9 @@ public final class FigureStage {
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
             onSound?("skill")
             return Active(step: step, started: now, last: now)
+        case .found(_, let message):
+            eventMessage = message
+            return Active(step: step, started: now, last: now)
         }
     }
 
@@ -256,6 +265,8 @@ public final class FigureStage {
         let dt = Float(max(0, now - active.last))
         active.last = now
         switch active.step {
+        case .found:
+            return (now - active.started) * 25 < Double(Self.cinematicFrames)
         case .alert, .skillUp, .heal:
             let progress = Float((now - active.started) * 25 / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
@@ -343,6 +354,8 @@ public final class FigureStage {
         switch active.step {
         case .alert, .skillUp, .heal:
             cinematic = nil
+        case .found:
+            eventMessage = nil
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil
@@ -401,6 +414,9 @@ public final class FigureStage {
 
     /// Queues only a heal step (for headless pictures).
     public func skipToHeal(unit: Int, amount: Int) { queue = [.heal(unit: unit, amount: amount)] }
+
+    /// Queues only a box message (for headless pictures).
+    public func skipToFound(unit: Int, message: Int) { queue = [.found(unit: unit, message: message)] }
 
     /// Queues only the skill-up step (for headless pictures).
     public func skipToSkillUp(unit: Int, levels: Int) {

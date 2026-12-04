@@ -196,4 +196,26 @@ struct OriginalVisibilityTests {
         game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)
         #expect(game.units[soldier].skills.lightWeapon == 6 && game.units[soldier].skills.heavyWeapon == 1, "skills stop at 6")
     }
+
+    @Test func eachBoxShowsItsMessageOfTheEventsFile() throws {
+        var game = try game()
+        let soldier = game.squad[0].id
+        var generator = SystemRandomNumberGenerator()
+        let codes: [(code: Int, message: Int)] = [(11, 0), (12, 1), (13, 2), (14, 3), (15, 4), (16, 5), (17, 6), (18, 7), (38, 8), (42, 12)]
+        for (code, message) in codes {
+            game.cellPoints[2] = UInt8(code)
+            let before = game.happenings.count
+            game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)
+            #expect(game.happenings[before...].contains(.found(unit: soldier, message: message)), "code \(code) shows E\(message)")
+        }
+    }
+
+    @Test func theEventMessagesAreCutIntoLinesAndHeadings() {
+        let text = "Header\n{:E2}{§1}Examine...{§0}@\n@\nFound Equipment for our stock@\n@\n{§1}  +50 Equipment points{§0}\n{*}\n\nmore\n{:EC}{§1}Examine...{§0}@@Found Explosion Pack{*}"
+        let messages = EventMessages(text: text)
+        #expect(messages[2]?.map(\.text) == ["Examine...", "", "Found Equipment for our stock", "", "  +50 Equipment points"])
+        #expect(messages[2]?.map(\.heading) == [true, false, false, false, true])
+        #expect(messages[12]?.map(\.text) == ["Examine...", "", "Found Explosion Pack"])
+        #expect(messages[0] == nil)
+    }
 }

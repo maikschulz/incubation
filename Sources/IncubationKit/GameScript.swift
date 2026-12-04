@@ -329,11 +329,12 @@ extension GameState {
     /// A supply box is a cell whose action points are 10...18 (`ExecuteUse` 0x46dc60, with the editor's list of codes): 10 is a random
     /// one of 11...13 (`rand(11, 3)`), 11 holds nothing, 12 refills the weapon's ammunition, 13 gives 50 equipment points, 14
     /// raises light and heavy weapon skill by one, 15 condition, 16 technical skill, 17 gives 20 points and 18 gives 10 (skills
-    /// stop at 6). The box is used up: the cell's action points become 0.
+    /// stop at 6); 38...42 hold items (absorber, crowbar, cooler, batteries, explosion pack: messages `E8`...`EC`). The messages are the sections `E0`...`E7` of `Events.txt` for 11...18 and `E8`...`EC` for 38...42 (the switch index is the code less 11).
+    /// The box is used up: the cell's action points become 0.
     mutating func openSupplyBox<G: RandomNumberGenerator>(at cell: GridPoint, by id: Int, using generator: inout G) {
         let index = cell.y * width + cell.x
         var code = Int(cellPoints[index])
-        guard (10...18).contains(code) else { return }
+        guard (10...18).contains(code) || (38...42).contains(code) else { return }
         if code == 10 { code = Int.random(in: 11...13, using: &generator) }
         func raise(_ value: inout Int) { value = min(value + 1, 6) }
         let name = units[id].name
@@ -350,8 +351,10 @@ extension GameState {
         case 16: raise(&units[id].skills.technical); eventLog.append("\(name) gains technical skill")
         case 17: equipmentPoints += 20; eventLog.append("\(name) finds 20 equipment points")
         case 18: equipmentPoints += 10; eventLog.append("\(name) finds 10 equipment points")
+        case 38...42: eventLog.append("\(name) finds an item")     // absorber armour, crowbar, cooler, batteries, explosion pack: the message shows, the items are not modelled
         default: eventLog.append("\(name) opens an empty box")
         }
+        happenings.append(.found(unit: id, message: code <= 18 ? code - 11 : code - 30))
         cellPoints[index] = 0
     }
 

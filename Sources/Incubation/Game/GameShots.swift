@@ -292,6 +292,12 @@ enum GameShots {
                 screen.session.debugSkillUp(levels: 1, later: later)
                 screen.advance(now: 100 + later)
             }
+            // battle:<mission>:found=<n>@<seconds> shows the window of box message E<n> for the selected soldier.
+            for part in parts where part.hasPrefix("found=") {
+                let spec = part.dropFirst(6).split(separator: "@")
+                screen.session.debugFound(message: spec.first.flatMap { Int($0) } ?? 2, later: spec.count > 1 ? Double(spec[1]) ?? 0.5 : 0.5)
+                screen.advance(now: 100 + (spec.count > 1 ? Double(spec[1]) ?? 0.5 : 0.5))
+            }
             // battle:<mission>:heal@<seconds> shows the cross circle, the message and the camera of a heal for the selected soldier.
             for part in parts where part.hasPrefix("heal") {
                 let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5

@@ -45,6 +45,9 @@ final class GameAssets {
         return library
     }
 
+    /// The messages shown when a box is opened (`Info/Events.txt`).
+    lazy var eventMessages: EventMessages = (try? data.loadEventMessages()) ?? EventMessages(text: "")
+
     func textModule(_ letter: String) -> TextModule {
         if let cached = textModules[letter] { return cached }
         let module = (try? data.loadTextModule(letter)) ?? TextModule(text: "")

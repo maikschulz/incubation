@@ -546,6 +546,7 @@ final class BattleScreen {
         drawDeployText(on: canvas)
         drawExperienceNotice(on: canvas)
         drawSkillNotice(on: canvas)
+        drawEventWindow(on: canvas)
         if inMode3 {
             drawMode3(alert: session.cinematic, on: canvas)
             return
@@ -564,6 +565,30 @@ final class BattleScreen {
         let texts = assets.textModule("h")
         let line = "\(session.state.units[notice.unit].name) \(texts[17] ?? "received") \(notice.points) \(texts[18] ?? "experience points")"
         canvas.draw(text: line, font: font, x: 80, y: 45, style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
+    }
+
+    /// The window of an opened box (`0x43e740` with the text file `Events`, the text area 180 wide from x = 230, and `Events.txt`'s section): a dark glass pane with a red edge over the picture, the heading lines (`{§1}`) in the second
+    /// font in white and the others in the first in grey. The lines are laid down as the file's breaks fall: a heading line is 15 high, any other (and each empty one) 11 (measured from a screenshot of the real window, whose text
+    /// begins at y = 204 and whose frame reaches 6 above and 5 below it). Not read: the window's own drawing code, so the glass and its edge are approximated.
+    private func drawEventWindow(on canvas: Canvas) {
+        guard !overview, let message = session.eventMessage, let lines = assets.eventMessages[message], let small = assets.font(0), let heading = assets.font(1) else { return }
+        let top = 204
+        let height = lines.reduce(0) { $0 + ($1.heading ? 15 : 11) }
+        let frame = (x: 223, y: top - 6, width: 188, height: height + 11)
+        canvas.blend(x: frame.x, y: frame.y, width: frame.width, height: frame.height, RGBA8(r: 0, g: 0, b: 10), alpha: 0.82)
+        let edge = RGBA8(r: 125, g: 6, b: 12)
+        canvas.fill(x: frame.x, y: frame.y, width: frame.width, height: 2, edge)
+        canvas.fill(x: frame.x, y: frame.y + frame.height - 2, width: frame.width, height: 2, edge)
+        canvas.fill(x: frame.x, y: frame.y, width: 2, height: frame.height, edge)
+        canvas.fill(x: frame.x + frame.width - 2, y: frame.y, width: 2, height: frame.height, edge)
+        var y = top
+        for line in lines {
+            if !line.text.isEmpty {
+                canvas.draw(text: line.text, font: line.heading ? heading : small, x: 230, y: y,
+                            style: line.heading ? .bright : TextStyle(main: RGBA8(r: 184, g: 184, b: 188), edge: RGBA8(r: 40, g: 40, b: 44)))
+            }
+            y += line.heading ? 15 : 11
+        }
     }
 
     /// "increased skill level n" (`Txtmod_h` 3 and the number, format `%s %d` at `0x41038c`) while the camera circles the soldier (`0x410190`): centred at x = 320 (the surface's half width plus 60), y = 84 (`0x40bb30`),
@@ -658,7 +683,7 @@ final class BattleScreen {
         var tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && beforeMagnifier != nil ? 33 : $0] } ?? ""
         if tip.isEmpty { tip = session.message }
         canvas.draw(text: !note.isEmpty ? note : tip, font: font, x: 60, y: 8, style: .bright)
-        if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 612, y: 8, align: .right, style: .bright) }
+        if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 554, y: 8, align: .center, style: .bright) }     // centred in the box at the bar's right end (screenshots)
     }
 
     /// The unit panel (bottom left; sprites of `uicons.LIB`, positions from screenshots): the name with its status after it (`Txtmod_h` 72 "- Weapon is hot" in orange, 73 "- Out of

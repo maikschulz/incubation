@@ -28,6 +28,18 @@ final class Canvas {
         for yy in max(y, 0)..<min(y + h, Self.height) { for xx in max(x, 0)..<min(x + w, Self.width) { set(index: yy * Self.width + xx, color) } }
     }
 
+    /// Lays `color` over the pixels already there, `alpha` of it (a glass pane).
+    func blend(x: Int, y: Int, width w: Int, height h: Int, _ color: RGBA8, alpha: Double) {
+        for yy in max(y, 0)..<min(y + h, Self.height) {
+            for xx in max(x, 0)..<min(x + w, Self.width) {
+                let i = (yy * Self.width + xx) * 4
+                pixels[i] = UInt8(Double(pixels[i]) * (1 - alpha) + Double(color.b) * alpha)
+                pixels[i + 1] = UInt8(Double(pixels[i + 1]) * (1 - alpha) + Double(color.g) * alpha)
+                pixels[i + 2] = UInt8(Double(pixels[i + 2]) * (1 - alpha) + Double(color.r) * alpha)
+            }
+        }
+    }
+
     /// Draws an indexed bitmap (index `transparent`, when given, is left out) with its top left corner at (x, y).
     func draw(_ image: IndexedImage, x: Int = 0, y: Int = 0, transparent: UInt8? = nil) {
         for row in 0..<image.height {
