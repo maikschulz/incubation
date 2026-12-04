@@ -56,7 +56,7 @@ public final class FigureStage {
 
     private enum Step {
         case walk(unit: Int, path: [GridPoint])
-        case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool)
+        case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int)
         /// The weapon ran out of ammunition or reached its heat limit: the camera circles the soldier while the message shows.
         case alert(unit: Int, hot: Bool)
     }
@@ -68,6 +68,9 @@ public final class FigureStage {
         var leg = 0
         var waypoints: [SIMD2<Float>] = []
         var fired = false
+        /// The shot's flying effects have been made; the hit lands at `impactAt` (seconds into the animation).
+        var shotMade = false
+        var impactAt = 0.2
         var fallStarted: Double?
         /// When the shot's turn ended and its animation began; its length and hit time in seconds (a blow
         /// without an animation lasts 0.4 s and lands halfway).
@@ -125,8 +128,8 @@ public final class FigureStage {
             case .moved(let unit, let path):
                 queue.append(.walk(unit: unit, path: path))
                 if computerUnits.contains(unit) { computerTotal += 1 }
-            case .shot(let attacker, let target, let hit, let killed, let melee):
-                queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee))
+            case .shot(let attacker, let target, let hit, let killed, let melee, let weapon):
+                queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon))
                 if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             }
@@ -163,7 +166,7 @@ public final class FigureStage {
             active.waypoints = [SIMD2(figure.x, figure.z)] + path.map { SIMD2(Float($0.x) * Battlefield.cellSize, Float($0.y) * Battlefield.cellSize) }
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
-        case .shoot(let attacker, _, _, _, _):
+        case .shoot(let attacker, _, _, _, _, _):
             guard figures[attacker] != nil else { return nil }
             return Active(step: step, started: now, last: now)
         case .alert(let unit, let hot):
@@ -243,7 +246,7 @@ public final class FigureStage {
             }
             return active.leg + 1 < active.waypoints.count
 
-        case .shoot(let attacker, let target, let hit, let killed, let melee):
+        case .shoot(let attacker, let target, let hit, let killed, let melee, let weapon):
             guard var shooter = figures[attacker], let actor = actors[shooter.modelName] else { return false }
             // First turn to the target; then the fight animation, whose BREAK frame is the hit; then wait for a
             // killed target to finish falling.
@@ -262,7 +265,12 @@ public final class FigureStage {
                 return true
             }
             let elapsed = now - active.fightStarted!
-            if !active.fired, elapsed >= active.hitAt {
+            if !active.shotMade, elapsed >= active.hitAt {
+                active.shotMade = true
+                let travel = Double(fireEffects(from: shooter, at: figures[target], target: target, weapon: weapon, melee: melee, now: now)) * BlobSystem.tick
+                active.impactAt = active.hitAt + travel
+            }
+            if active.shotMade, !active.fired, elapsed >= active.impactAt {
                 active.fired = true
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now) }
                 if killed, figures[target] != nil { active.fallStarted = now }
@@ -282,7 +290,7 @@ public final class FigureStage {
     private func finish(_ active: Active) {
         switch active.step {
         case .walk(let unit, _) where computerUnits.contains(unit): computerDone += 1
-        case .shoot(let unit, _, _, _, _) where computerUnits.contains(unit): computerDone += 1
+        case .shoot(let unit, _, _, _, _, _) where computerUnits.contains(unit): computerDone += 1
         default: break
         }
         computerProgress = computerTotal > 0 && computerDone < computerTotal ? (computerDone, computerTotal) : nil
@@ -293,7 +301,7 @@ public final class FigureStage {
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil
-        case .shoot(let attacker, let target, _, let killed, _):
+        case .shoot(let attacker, let target, _, let killed, _, _):
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }
         }
@@ -323,6 +331,28 @@ public final class FigureStage {
         }
     }
 
+    /// The weapons whose shot is a burst of tracer bullets (`Blob_CreateTracerBullet`, `0x4247c0`) and how many bullets the shot makes (the call's count: 10 for the rifles, 5 for the
+    /// combat guns that have no entry of their own, 9 for the Combot weapon and the Rapid Fire's burst, whose real random count is not read).
+    static let tracerBullets: [Int: Int] = [0: 5, 1: 5, 2: 10, 3: 10, 5: 10, 6: 10, 12: 9, 41: 9]
+
+    /// What flies when a weapon fires, at the shot's BREAK frame. Returns how many ticks the first bullet needs to arrive (0: nothing flies, the hit is at once). Only the tracers are drawn so far;
+    /// the other weapons' creators (flames, grenades, lasers, plasma...) are not read.
+    private func fireEffects(from shooter: Figure, at victim: Figure?, target: Int, weapon: Int, melee: Bool, now: Double) -> Int {
+        guard !melee, let victim, let count = Self.tracerBullets[weapon] else { return 0 }
+        let targetHeight = traits[target]?.height ?? 1600
+        let muzzle = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
+        let aim = SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight * 0.6, victim.z)
+        return blobs.tracerBullets(from: muzzle, to: aim, count: count)
+    }
+
+    /// Fires a burst of tracers from one cell to another at `now`, without a shot (for headless pictures).
+    public func spawnTracers(fromCell from: GridPoint, toCell to: GridPoint, count: Int, now: Double) {
+        let size = Battlefield.cellSize
+        let start = SIMD3(Float(from.x) * size, ground(Float(from.x) * size, Float(from.y) * size) + 1280, Float(from.y) * size)
+        let end = SIMD3(Float(to.x) * size, ground(Float(to.x) * size, Float(to.y) * size) + 960, Float(to.y) * size)
+        blobs.tracerBullets(from: start, to: end, count: count)
+    }
+
     /// Starts the effects of a hit (and a kill) on a cell at `now`, without a shot (for headless pictures).
     public func spawnEffects(atCell cell: GridPoint, killed: Bool, now: Double) {
         spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: nil, killed: killed, now: now)
@@ -349,6 +379,11 @@ public final class FigureStage {
                 // blood cards are flat polygons: they face the camera
                 let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
                 mesh.append(prototype) { v in centre + right * Float(v.x) * 0.6 + up * Float(v.z) * 0.6 }
+            } else if blob.type == 15 {
+                // a tracer rod lies along its flight (the model's long axis is y)
+                let along = simd_normalize(blob.velocity)
+                let across = simd_normalize(simd_cross(SIMD3(0, 1, 0), along)), above = simd_cross(along, across)
+                mesh.append(prototype) { v in centre + across * Float(v.x) + along * Float(v.y) + above * Float(v.z) }
             } else {
                 mesh.append(prototype) { v in
                     let (x, y) = (Float(v.x), Float(v.y))
@@ -356,7 +391,7 @@ public final class FigureStage {
                 }
             }
             for i in start..<mesh.vertices.count {
-                mesh.vertices[i].color = SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
+                mesh.vertices[i].color = blob.type == 15 ? SIMD3(1, 0.85, 0.45) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
             }
         }
     }

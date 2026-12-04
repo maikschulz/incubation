@@ -51,6 +51,13 @@ final class PlaySession {
         refresh()
     }
 
+    /// Fires a burst of tracers along a row of cells, then shows them `later` seconds on (for headless pictures).
+    func showTracers(from: GridPoint, to: GridPoint, later: Double) {
+        let base = CACurrentMediaTime()
+        stage?.spawnTracers(fromCell: from, toCell: to, count: 10, now: base)
+        _ = advance(now: base + later)
+    }
+
     /// Starts the effects of a hit or a kill on a cell, then shows them `later` seconds on (for headless pictures).
     func showEffects(atCell cell: GridPoint, killed: Bool, later: Double) {
         let base = CACurrentMediaTime()
@@ -204,7 +211,7 @@ final class PlaySession {
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
-        case .shot(let attacker, let target, let hit, let killed, let melee):
+        case .shot(let attacker, let target, let hit, let killed, let melee, _):
             let unit = state.units[attacker]
             let weapon = melee && unit.isHuman ? 30 : unit.weaponID
             if let name = state.rules.weaponSounds[weapon] { onSound?(name) }

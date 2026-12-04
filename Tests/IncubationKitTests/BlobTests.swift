@@ -46,4 +46,19 @@ import Testing
         system.smallKill(x: 0, z: 0, floor: 0)
         #expect(system.blobs.count == 30 && system.blobs.filter { $0.type == 17 }.count == 15 && system.blobs.filter { $0.type == 43 }.count == 15)
     }
+
+    @Test func aTracerBurstFliesAt2240ATickAndEjectsCases() {
+        var system = BlobSystem(seed: 3)
+        let ticks = system.tracerBullets(from: SIMD3(0, 1280, 0), to: SIMD3(12800, 1000, 0), count: 10)
+        #expect(ticks == 4, "12800 / 2240 = 5, less one")
+        let rods = system.blobs.filter { $0.type == 15 }, cases = system.blobs.filter { $0.type == 11 }
+        #expect(rods.count == 10 && cases.count == 10 && rods.map(\.delay) == Array(0..<10))
+        #expect(rods.allSatisfy { $0.kind == .model("A_LINE5.3DI") && abs($0.velocity.x - 2240) < 400 && $0.life == 4 })
+        #expect(cases.allSatisfy { $0.life == 20 && $0.velocity.y >= 320 })
+        // a rod that has no delay flies by its velocity each tick
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        let moved = system.blobs.first { $0.type == 15 && $0.life == 3 }
+        #expect(moved != nil && moved!.position.x > 1800)
+    }
 }

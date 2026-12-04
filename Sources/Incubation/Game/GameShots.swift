@@ -9,7 +9,7 @@ enum GameShots {
         switch name.split(separator: ":").first.map(String.init) ?? name {
         case "protoinfo":
             let library = try data.loadObjectLibrary(worldSet: "A00")
-            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI"] {
+            for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI"] {
                 if let p = try? library.prototype(named: name) { print(name, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax) } else { print(name, "missing") }
             }
         case "fxtex":
@@ -159,6 +159,13 @@ enum GameShots {
                 if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
                     screen.session.viewYaw = screen.camera.yaw
                     screen.session.showEffects(atCell: GridPoint(at.x + 1, at.y), killed: spec.first == "death", later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2)
+                }
+            }
+            // battle:<mission>:tracer@<seconds> fires a burst of tracers from the selected soldier four cells along the map's x.
+            for part in parts where part.hasPrefix("tracer") {
+                if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
+                    screen.session.viewYaw = screen.camera.yaw
+                    screen.session.showTracers(from: at, to: GridPoint(at.x + 4, at.y), later: part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.1)
                 }
             }
             // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.

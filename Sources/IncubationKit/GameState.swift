@@ -171,7 +171,7 @@ public struct GameState: Sendable {
         /// A unit walked along `path`: the cells it entered, in order, ending at its destination.
         case moved(unit: Int, path: [GridPoint])
         /// A shot (or a blow, when `melee`); `hit` and `killed` tell how it ended.
-        case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool)
+        case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0)
         /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").
         case weaponAlert(unit: Int, hot: Bool)
     }

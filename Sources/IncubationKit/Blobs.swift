@@ -94,6 +94,25 @@ public struct BlobSystem {
         }
     }
 
+    /// `Blob_CreateTracerBullet` (`0x4247c0`): `count` bullets, the i-th `i * spacing` ticks late, each a model `A_LINE5.3DI` (a rod 1600 long; type 15: it flies by its velocity each tick) that leaves at 2240 world units a tick
+    /// along the line of fire (the constant `-2240` at `0x4b1280`; the line's length over 2240, less one, is the life: the number of ticks it flies) with a sideways scatter, and a spent
+    /// case `A_CASE.3DI` (type 11, life 20: thrown up and aside, spinning 10 units a tick, falling 100 a tick) with it. Returns the ticks the first bullet takes to arrive.
+    /// *Not read:* the exact scatter (assumed -160...320 sideways and -80...160 up, added to the speed), the muzzle puff (`0x423720`) and the delay between bullets (assumed 1 tick).
+    @discardableResult
+    public mutating func tracerBullets(from start: SIMD3<Float>, to end: SIMD3<Float>, count: Int, spacing: Int = 1) -> Int {
+        let line = end - start
+        let steps = max(Int(max(abs(line.x), abs(line.z)) / 2240) - 1, 1)
+        let direction = simd_normalize(line)
+        let side = simd_normalize(SIMD3(direction.z, 0, -direction.x))
+        for i in 0..<count {
+            let scatter = SIMD3(random(-160, 320), random(-80, 160), random(-160, 320))
+            blobs.append(Blob(kind: .model("A_LINE5.3DI"), type: 15, position: start, velocity: direction * 2240 + scatter, life: steps, delay: i * spacing))
+            let eject = side * 128 + SIMD3(0, 320 + random(0, 160), 0)
+            blobs.append(Blob(kind: .model("A_CASE.3DI"), type: 11, position: start, velocity: eject, life: 20, delay: i * spacing))
+        }
+        return steps
+    }
+
     // MARK: Time
 
     /// Runs the ticks that have passed up to `seconds` (the clock the caller uses throughout).
@@ -129,6 +148,12 @@ public struct BlobSystem {
             case 17:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
+            case 15:
+                blob.position += blob.velocity
+            case 11:
+                blob.spin += 10 * 2 * .pi / 4096
+                blob.position += blob.velocity
+                blob.velocity.y -= 100
             case 43:
                 blob.position += blob.velocity
                 blob.velocity.y -= blob.life > 10 ? 640 : 32
