@@ -28,6 +28,36 @@ private let noRules = GameRules(script: "")
         #expect(Battlefield.objectName(number: 116, worldSet: "X00") == "L116EX00.3DI")
     }
 
+    @Test func readsTheCatalogueInOrder() {
+        let catalogue = WorldCatalogue(text: """
+            [LCL]
+            *  comment
+            OBJ ("L040EA00.3DI",\t"Equipment",\t"Tube wall - 4 m");
+            OBJ ("S005_00X.3DI", "Symbolobject", "Arrow 2D - large");
+            OBJ ("L043EA00.3DI", "Equipment", "Tube wall ending");
+            [END]
+            """)
+        #expect(catalogue.entries.map(\.fileName) == ["L040EA00.3DI", "S005_00X.3DI", "L043EA00.3DI"])
+        #expect(catalogue.entries[2].description == "Tube wall ending")
+        #expect(catalogue.entries[1].type == "Symbolobject")
+    }
+
+    @Test func aCellNumberIsAPositionInTheCatalogueAndOtherwiseAnLNumber() throws {
+        let catalogue = WorldCatalogue(text: "OBJ (\"L040EA00.3DI\", \"Equipment\", \"a\");\nOBJ (\"L043EA00.3DI\", \"Equipment\", \"b\");")
+        let object = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1)], polygons: [polygonRecord(indices: [0, 1, 2])])
+        let (directory, payload) = makeLibrary([("L040EA00.3DI", object), ("L043EA00.3DI", object), ("L100EX00.3DI", object)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+
+        func resolve(_ number: Int) -> String? {
+            Battlefield.resolveObjectName(number: number, worldSet: "A00", catalogue: catalogue, objects: library)
+        }
+        #expect(resolve(0) == "L040EA00.3DI", "position 0, not the L-number 0")
+        #expect(resolve(1) == "L043EA00.3DI")
+        #expect(resolve(100) == "L100EX00.3DI", "beyond the catalogue: the shared EX object of that L-number")
+        #expect(resolve(77) == nil, "nothing by that number")
+        #expect(Battlefield.resolveObjectName(number: 3, worldSet: "D00", catalogue: nil, objects: nil) == "L003ED00.3DI")
+    }
+
     @Test func eachCellIsFourMetresAndRowZeroIsAtZ0() {
         #expect(Battlefield.cellSize == 3200)
         let mesh = Battlefield.mesh(map: map(width: 3, height: 2), rules: noRules, objects: nil).mesh
@@ -88,6 +118,23 @@ private let noRules = GameRules(script: "")
 /// Runs against the real install when it is present.
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
 struct OriginalBattlefieldTests {
+    /// Ground truth from the game's screens for "Secure the halls": on both sides of the deployment cells
+    /// the game draws a pipe closed by an octagonal cap at each end. Those cells hold 15, 12, 12, 15.
+    @Test func theFirstMissionsPipesResolveToTubeWalls() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_100.lev")
+        let catalogue = try data.loadCatalogue(worldSet: map.worldSet)
+        let library = try data.loadObjectLibrary(worldSet: map.worldSet)
+
+        for row in [8, 11] {
+            let names = (11...14).map {
+                Battlefield.resolveObjectName(number: map.cell(x: $0, y: row).objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: library)
+            }
+            #expect(names == ["L043EA00.3DI", "L040EA00.3DI", "L040EA00.3DI", "L043EA00.3DI"], "row \(row)")
+        }
+        #expect(catalogue.entries[12].description == "Tube wall - 4 m" && catalogue.entries[15].description == "Tube wall ending")
+    }
+
     @Test func everyShippedMapBuildsABattlefield() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules()
@@ -95,7 +142,7 @@ struct OriginalBattlefieldTests {
         for path in try data.missionPaths() {
             let map = try data.loadLevelMap(path)
             if libraries[map.worldSet] == nil { libraries[map.worldSet] = try? data.loadObjectLibrary(worldSet: map.worldSet) }
-            let built = Battlefield.mesh(map: map, rules: rules, objects: libraries[map.worldSet])
+            let built = Battlefield.mesh(map: map, rules: rules, objects: libraries[map.worldSet], catalogue: try? data.loadCatalogue(worldSet: map.worldSet))
             #expect(built.mesh.vertices.count >= map.width * map.height * 4, "\(path)")
             #expect(built.mesh.indices.allSatisfy { Int($0) < built.mesh.vertices.count }, "\(path)")
             let objects = map.cells.filter { $0.objectNumber != 0 }.count

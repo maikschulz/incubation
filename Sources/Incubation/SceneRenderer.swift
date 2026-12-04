@@ -232,7 +232,8 @@ extension SceneLoader {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
-        let built = Battlefield.mesh(map: map, rules: rules, objects: objects)
+        let catalogue = try? data.loadCatalogue(worldSet: map.worldSet)
+        let built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue)
         return (built.mesh, built.statistics, map)
     }
 }

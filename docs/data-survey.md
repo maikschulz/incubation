@@ -153,7 +153,10 @@ terrain class numbers do not carry meaning by themselves: this map uses class 0 
   heat. These are probably runtime values and not stored in the data, and the mission scripts (which
   never set them) do not name any of these bytes. Byte +70 takes the values 0...7 like the last
   argument of `InsertUnit`, but neither facing the nearest human nor facing open ground fits it
-  (20% against 12.5% chance; 41-47% against a 43% baseline), so it is not labelled as a facing.
+  (20% against 12.5% chance; 41-47% against a 43% baseline), so it is not labelled as a facing. The
+  game's deployment screens explain part of why: the player places the squad on the deployment cells and
+  chooses each soldier's facing, so a human unit's facing is not mission data. Whether aliens' facing is
+  stored is still unknown.
   Byte +24 on human units follows (256 - 10 x total skill) mod 256 for 63% of them (e.g. -70, -90),
   but not reliably, so it is left undecoded.
 * The byte at 0x222/0x223 (a small count; not the unit count) and the 0x20A...0x21E block (four 1500s).
@@ -321,14 +324,17 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
   width and construction beams on its left half, which the top-down render also shows, but a perspective
   render cannot confirm an exact placement. The scripts use per-cell heights (`SetHeight`), so the ground
   may be built from the map, with the scene as set dressing.
-* **What a cell's object number selects.** `Battlefield` tries `L<number>E<world set>.3DI` (the catalogue
-  naming, e.g. `L010ED00.3DI`), which draws plausible walls, stairs and machines in worlds D to I. It does not
-  fit world A: its library has no `L001`...`L029`, yet its maps use numbers 11, 12, 15, 29 and 100. The
-  numbers behave like global types: object 12 sits on Wall cells 92% of the time (7,032 cells, worlds A, E, F,
-  G), 15 on 98% (3,887 cells), 6 on 84%, 11 on 86%, in every world. So the number identifies a kind of
-  object in all worlds, and the file that depicts it is chosen another way (probably per world, by a table not
-  yet found); the catalogue's L-numbers coincide with it in some worlds only. Objects wider than 4 cells (the
-  Elevator, 11 cells long) are drawn as markers.
+* **What a cell's object number selects.** Read as a 0-based position in the world's catalogue
+  (`WorldDesc/<world set>.lcl`, plain text, in file order) when the number is within the list, and
+  otherwise as an L-number (`L<number>E<world>.3DI`, with the shared `EX` set for 100 and up). Pinned by the
+  game's screens for the first mission, where the pipes it draws, each closed by an octagonal cap at both ends,
+  stand on cells numbered 15, 12, 12, 15 = "Tube wall ending", "Tube wall - 4 m" x 2, "Tube wall ending"; the
+  same map's other numbers read sensibly too (5 a column, 20 a crate tower, 22 a tube exit, 25 and 29 "Dead"
+  bodies). World D's catalogue is numbered contiguously from L001, so its positions and L-numbers differ by
+  one, which is why the L-number reading looked right there. About 25% of all cells use numbers beyond their
+  world's list (up to 182; 1,573 class-0 cells in world A alone hold 182), and the rule does not explain
+  those. Objects wider than 4 cells (the Elevator) are drawn as markers. Open: the rotation (byte 0 of the
+  object word), and where the oversize numbers point.
 * **Textures.** `texture.lib` is a `VISN` archive: `VISN`, then identical bytes `00 01 00 01 5d 02`, a
   per-texture word (`1d 08` / `1e 08`), then entropy-coded data (7.74 bits per byte). The directory
   (`texture.dir`) has 37 to 62 entries per world, contiguous, many shared between worlds. The
@@ -341,8 +347,25 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
 class: Wall +2,400, Hole -1,600, Deep Hole -6,400, Debris +480, Enormous obstacle +4,000), the scenery named by
 cell object numbers (real meshes where `L<n>E<world>.3DI` exists, markers otherwise), scenery units with their
 models (barrels, crates), other units as pillars (white human, red computer) and the deployment cells as red
-plates. Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. It is a schematic: no
+plates. Object numbers follow the rule in the 3D open questions (catalogue position, else L-number). Row 0 is at z = 0, the bottom edge of a top-down view, as on the game's screens. It is a schematic: no
 textures, no heights beyond the class, no rotation of objects (byte 0 of the object word is unconfirmed),
-and the real scene is not used. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
+and the real scene is not used. On the first mission its pipes, deployment plates and the squad's surroundings
+line up with the game's own screen. `incubation --battlefield Missions/_C_117.lev out.png` renders it; the viewer
 has it as the last Tab section. In `_C_117` it shows the plateau, the central pit, the stairways and structures
 around it and both squads; `_C_104` shows the base on its island in the void with its causeway.
+
+## Cross-checks from the game's own screens
+
+Screenshots of the first mission ("Secure the halls", `_C_100`) taken from gameplay video gave ground truth that
+the files alone could not. (The images are not in the repository.)
+* **Orientation and scale.** The deployment screen draws the map with row 0 at the bottom and column 0 at the
+  left; the three red deployment dots are the three cells with action points 1. On the gameplay camera one cell
+  is about 81 pixels, and the pipes above and below the dots start in the same columns as the cells that hold
+  tube-wall objects (see the object number note above).
+* **Weapon table.** Bratt's panel (Advanced Combat Gun, action points 1, damage 3, ammunition 8/8, fighting
+  strength 3, action points 3) agrees with `SetWeaponInfo` (id 1: action points 1, damage 3, ammunition 8), with
+  the fire points byte (+25 is 3 for every human unit) and with the movement points of the Sgt. Bratt type (3).
+* **Hit points are runtime values.** Bratt shows 6/6 hit points where his type says 5 and the record's hit-point
+  byte is often 0: current and maximum hit points grow with skill and are computed when the game runs.
+* **Facing is the player's choice** for human units: the three soldiers placed in the screenshots face
+  different, arbitrary directions, and the player can turn them in play.

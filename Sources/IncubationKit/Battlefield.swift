@@ -8,8 +8,10 @@ import simd
 /// textures are not usable yet. What is established and used here:
 ///   * a cell is 3,200 vertex units (4 m): the "4 m" wall objects measure 6 x 4 half-cells;
 ///   * terrain classes and their names come from `Info.lcl`;
-///   * a cell object's number selects the library object `L<number>E<world set>.3DI` (the catalogue's
-///     naming, e.g. `L010ED00.3DI`, "Wall - 4 m high"); this is checked visually, not against the engine;
+///   * a cell object's number is a 0-based position in the world's catalogue (`WorldCatalogue`) when it is
+///     in range, and otherwise an L-number (`L<number>E<world set>.3DI`, e.g. `L100EX00.3DI`). Pinned by
+///     the first mission, where the pipes the game draws (two end caps around two pipe pieces) sit on cells
+///     numbered 15, 12, 12, 15 = "Tube wall ending", "Tube wall - 4 m", "Tube wall - 4 m", "Tube wall ending";
 ///   * scenery units use their unit type's model file; other units are drawn as pillars.
 public enum Battlefield {
     public static let cellSize: Float = 3200
@@ -47,9 +49,20 @@ public enum Battlefield {
         SIMD2((Float(x) + 0.5) * cellSize, (Float(y) + 0.5) * cellSize)
     }
 
-    /// The object-library name for a cell object number, e.g. 10 in world "D00" -> "L010ED00.3DI".
+    /// The L-number file name for a cell object number, e.g. 10 in world "D00" -> "L010ED00.3DI".
     public static func objectName(number: Int, worldSet: String) -> String {
         "L" + String(repeating: "0", count: max(0, 3 - String(number).count)) + String(number) + "E\(worldSet).3DI"
+    }
+
+    /// The library object a cell's object number stands for: the catalogue entry at that position when
+    /// there is one, else the L-number name (the shared `EX` objects of numbers 100 and up are tried too).
+    public static func resolveObjectName(number: Int, worldSet: String, catalogue: WorldCatalogue?, objects: ObjectLibrary?) -> String? {
+        if let catalogue, number < catalogue.entries.count {
+            let name = catalogue.entries[number].fileName
+            return objects?.contains(name) ?? true ? name : nil
+        }
+        let candidates = [objectName(number: number, worldSet: worldSet), objectName(number: number, worldSet: "X00")]
+        return candidates.first { objects?.contains($0) ?? true }
     }
 
     /// Objects wider than this (in cells) are drawn as a marker: they are shafts and the like that
@@ -64,7 +77,7 @@ public enum Battlefield {
         public var unitsAsPillars = 0
     }
 
-    public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?) -> (mesh: RenderMesh, statistics: Statistics) {
+    public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?, catalogue: WorldCatalogue? = nil) -> (mesh: RenderMesh, statistics: Statistics) {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
@@ -111,8 +124,8 @@ public enum Battlefield {
                 let cell = map.cell(x: x, y: y)
                 guard cell.objectNumber != 0 else { continue }
                 let ground = tops[y * map.width + x]
-                let name = objectName(number: cell.objectNumber, worldSet: map.worldSet)
-                if let objects, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
+                let name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects)
+                if let objects, let name, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
                     let extent = prototype.boundsMax &- prototype.boundsMin
                     let c = center(x: x, y: y, in: map)
                     if Float(max(extent.x, extent.z)) > largestPlacedObject {
