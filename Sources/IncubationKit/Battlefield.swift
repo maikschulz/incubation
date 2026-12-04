@@ -79,6 +79,18 @@ public enum Battlefield {
         return tops
     }
 
+    /// The picture of the first "Floor" part of a catalogue of editor parts: its first textured polygon's material.
+    static func floorMaterial(catalogue: WorldCatalogue?, objects: ObjectLibrary) -> Int32? {
+        partMaterial(startingWith: "floor", catalogue: catalogue, objects: objects)
+    }
+
+    /// The picture of the first part of a catalogue of editor parts whose description starts with `prefix` ("floor", "wall").
+    static func partMaterial(startingWith prefix: String, catalogue: WorldCatalogue?, objects: ObjectLibrary) -> Int32? {
+        guard let entry = catalogue?.entries.first(where: { $0.description.lowercased().hasPrefix(prefix) }),
+              let prototype = try? objects.prototype(named: entry.fileName) else { return nil }
+        return prototype.polygons.first { $0.material >= 0 }?.material
+    }
+
     /// Whether a world's catalogue is a list of editor parts (`PART_A` ...) for building the level's scene, as the one of worlds
     /// E and F, rather than of things standing on cells: its cell objects are then drawn as plain blocks, not as catalogue pieces.
     public static func usesHeightCodes(_ catalogue: WorldCatalogue?) -> Bool {
@@ -161,6 +173,9 @@ public enum Battlefield {
         let size = cellSize
         let heightCoded = usesHeightCodes(catalogue)
         let tops = cellTops(map: map, catalogue: catalogue)
+        // Worlds E and F build their ground from floor parts: the walkable blocks take the picture of the first one.
+        let floorTexture: Int32? = heightCoded ? objects.flatMap { floorMaterial(catalogue: catalogue, objects: $0) } : nil
+        let wallTexture: Int32? = heightCoded ? objects.flatMap { partMaterial(startingWith: "wall", catalogue: catalogue, objects: $0) } : nil
         let floorLevel = (tops.min() ?? 0) - 800
 
         func top(_ x: Int, _ y: Int) -> Float? { (0..<map.width).contains(x) && (0..<map.height).contains(y) ? tops[y * map.width + x] : nil }
@@ -172,7 +187,18 @@ public enum Battlefield {
                 let height = tops[y * map.width + x]
                 let c = center(x: x, y: y, in: map)
                 let (x0, x1, z0, z1) = (c.x - size / 2, c.x + size / 2, c.y - size / 2, c.y + size / 2)
-                mesh.appendQuad(SIMD3(x0, height, z0), SIMD3(x0, height, z1), SIMD3(x1, height, z1), SIMD3(x1, height, z0), color: color)
+                if let floor = floorTexture, terrain != 2, terrain != 4 {
+                    // A floor tile of the world, one cell of it (its texture covers four cells a side).
+                    let step: Float = 4032 / 32768
+                    let (u0, v0) = (Float((x % 4) * 4032 + 64) / 32768, Float((y % 4) * 4032 + 320) / 32768)
+                    mesh.appendQuad(SIMD3(x0, height, z0), SIMD3(x0, height, z1), SIMD3(x1, height, z1), SIMD3(x1, height, z0), color: SIMD3(0.48, 0.48, 0.48),
+                                    texture: floor, uv: [SIMD2(u0, v0), SIMD2(u0, v0 + step), SIMD2(u0 + step, v0 + step), SIMD2(u0 + step, v0)])
+                } else if let wall = wallTexture, terrain == 2 {
+                    mesh.appendQuad(SIMD3(x0, height, z0), SIMD3(x0, height, z1), SIMD3(x1, height, z1), SIMD3(x1, height, z0), color: SIMD3(0.48, 0.48, 0.48),
+                                    texture: wall, uv: [SIMD2(0.05, 0.05), SIMD2(0.05, 0.17), SIMD2(0.17, 0.17), SIMD2(0.17, 0.05)])
+                } else {
+                    mesh.appendQuad(SIMD3(x0, height, z0), SIMD3(x0, height, z1), SIMD3(x1, height, z1), SIMD3(x1, height, z0), color: color)
+                }
 
                 // Side faces wherever the neighbour is lower (or the map ends), so blocks read as solid.
                 // Row y+1 lies at larger z.
@@ -185,7 +211,14 @@ public enum Battlefield {
                 for n in neighbours {
                     let below = top(x + n.dx, y + n.dy) ?? floorLevel
                     guard below < height else { continue }
-                    mesh.appendQuad(SIMD3(n.a.x, below, n.a.z), SIMD3(n.b.x, below, n.b.z), SIMD3(n.b.x, height, n.b.z), SIMD3(n.a.x, height, n.a.z), color: color * 0.8)
+                    if let wall = wallTexture {
+                        // The side of a block: the wall part's picture, a cell across and a metre and a half (as the cell is wide) high.
+                        let rise = (height - below) / size * 0.12
+                        mesh.appendQuad(SIMD3(n.a.x, below, n.a.z), SIMD3(n.b.x, below, n.b.z), SIMD3(n.b.x, height, n.b.z), SIMD3(n.a.x, height, n.a.z), color: SIMD3(0.4, 0.4, 0.4),
+                                        texture: wall, uv: [SIMD2(0.05, 0.05 + rise), SIMD2(0.17, 0.05 + rise), SIMD2(0.17, 0.05), SIMD2(0.05, 0.05)])
+                    } else {
+                        mesh.appendQuad(SIMD3(n.a.x, below, n.a.z), SIMD3(n.b.x, below, n.b.z), SIMD3(n.b.x, height, n.b.z), SIMD3(n.a.x, height, n.a.z), color: color * 0.8)
+                    }
                 }
             }
         }

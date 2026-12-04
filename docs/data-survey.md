@@ -365,7 +365,12 @@ high as the per-cell height table says, and no catalogue piece. (That table's va
 world, about 260 per step, for example 12 -> 3,280 and 31 -> 8,000 in A, 12 -> 3,200 and 37 -> 9,600 in E. Where the
 object is a wall, a ramp or a post it equals the object's real height (D's "Short ramp", number 25: 6,400 against a 6,401
 high object; tube walls 3,280 against 3,281), but for other things it does not (A's "Dead" bodies read 7,489 against 1,000),
-so what the table field is exactly is not settled.)
+so what the table field is exactly is not settled.) The ground blocks of such cells are textured from the world's own
+parts: walkable tops with the picture of its first "Floor" part (each floor part is a 3 x 3 patch of 12,800-unit tiles
+using quarter regions of one picture; here a cell takes 4,032 of its 16,128 texture units), wall tops and all block sides
+with the picture of the first "Wall" part. That the game builds the ground of these levels from such floor and wall
+parts is a guess, but it fits: E00 has only four level scenes (`LEVEL05A`-`D`) for its 22 maps, so a scene cannot be a
+mission's ground.
 
 **The scene is the map's ground.** A map's `levelName` and world select the scene, and the scene covers the
 grid exactly: **cell (cx, cy) is centred at (3,200 cx, 3,200 cy)** in scene space, so the grid spans

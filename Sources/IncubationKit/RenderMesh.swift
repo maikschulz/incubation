@@ -90,10 +90,16 @@ public struct RenderMesh: Sendable, Equatable {
     }
 
     /// Appends one flat quad (y up). The corners go counter-clockwise seen from the side the normal points to.
-    public mutating func appendQuad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, color: SIMD3<Float>) {
+    ///
+    /// With `texture` (a picture index) and `uv` (one coordinate per corner, 0...1 across the picture) the quad is textured, and
+    /// `color` then tints the picture (mid grey leaves it as it is).
+    public mutating func appendQuad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, color: SIMD3<Float>,
+                                    texture: Int32 = -1, uv: [SIMD2<Float>] = []) {
         let normal = simd_normalize(simd_cross(b - a, d - a))
         let first = UInt32(vertices.count)
-        for point in [a, b, c, d] { vertices.append(MeshVertex(position: point, normal: normal, color: color)) }
+        for (corner, point) in [a, b, c, d].enumerated() {
+            vertices.append(MeshVertex(position: point, normal: normal, color: color, uv: uv.indices.contains(corner) ? uv[corner] : .zero, texture: texture))
+        }
         indices += [first, first + 1, first + 2, first, first + 2, first + 3]
     }
 
