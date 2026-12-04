@@ -164,6 +164,7 @@ enum Snapshot {
     static func write(imageAt path: String, to output: String, data: GameData) throws {
         if path.lowercased().hasSuffix(".3dw") { return try writeScene(at: path, to: output, data: data) }
         if path.lowercased().contains("/objects/") { return try writeObject(at: path, to: output, data: data) }
+        if path.lowercased().contains("/textures") { return try writeTextures(at: path, to: output, data: data) }
         let image = try Viewable.load(path, from: data).image
         let renderer = try PaletteRenderer()
         let bytes = try renderer.renderToBytes(try renderer.upload(image), width: image.width, height: image.height)
@@ -180,6 +181,41 @@ enum Snapshot {
         var mesh = RenderMesh()
         mesh.append(prototype)
         try render(mesh, to: output, label: "\(name): \(prototype.vertices.count) vertices, \(prototype.polygons.count) polygons")
+    }
+
+    /// One texture (`WorldSet/World_D00/Textures/al040000`) or, for the folder itself
+    /// (`WorldSet/World_D00/Textures`), a contact sheet of all of the world's textures at half size.
+    static func writeTextures(at path: String, to output: String, data: GameData) throws {
+        guard let world = SceneLoader.worldSet(ofScenePath: path) else { throw GameDataError.fileNotFound(path) }
+        let library = try data.loadTextureLibrary(worldSet: world)
+        let last = String(path.split(separator: "/").last ?? "")
+        func bgra(_ texture: DecodedTexture) -> [UInt8] {
+            var bytes = texture.rgba8()
+            for i in stride(from: 0, to: bytes.count, by: 4) { bytes.swapAt(i, i + 2) }   // RGBA -> BGRA
+            return bytes
+        }
+        if last.lowercased() != "textures" {
+            let texture = try library.texture(named: last)
+            try writePNG(bgra: bgra(texture), width: texture.width, height: texture.height, to: URL(fileURLWithPath: output))
+            print("\(last): \(texture.width)x\(texture.height) -> \(output)")
+            return
+        }
+        let columns = 8, cell = 128
+        let rows = (library.entries.count + columns - 1) / columns
+        var sheet = [UInt8](repeating: 24, count: columns * cell * rows * cell * 4)
+        for (n, entry) in library.entries.enumerated() {
+            guard let texture = try? library.texture(named: entry.name) else { continue }
+            let pixels = bgra(texture)
+            for y in 0..<cell {
+                for x in 0..<cell {
+                    let source = ((y * 2) * texture.width + x * 2) * 4
+                    let target = ((n / columns * cell + y) * columns * cell + n % columns * cell + x) * 4
+                    for c in 0..<4 { sheet[target + c] = pixels[source + c] }
+                }
+            }
+        }
+        try writePNG(bgra: sheet, width: columns * cell, height: rows * cell, to: URL(fileURLWithPath: output))
+        print("World_\(world): \(library.entries.count) textures -> \(output)")
     }
 
     @MainActor

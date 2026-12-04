@@ -335,10 +335,8 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
   world's list (up to 182; 1,573 class-0 cells in world A alone hold 182), and the rule does not explain
   those. Objects wider than 4 cells (the Elevator) are drawn as markers. Open: the rotation (byte 0 of the
   object word), and where the oversize numbers point.
-* **Textures.** `texture.lib` is a `VISN` archive: `VISN`, then identical bytes `00 01 00 01 5d 02`, a
-  per-texture word (`1d 08` / `1e 08`), then entropy-coded data (7.74 bits per byte). The directory
-  (`texture.dir`) has 37 to 62 entries per world, contiguous, many shared between worlds. The
-  decoder is in `Eng3d.dll`; it has not been disassembled. Nothing public documents the format.
+* **Textures** are decoded (see the VISN section below) but not yet applied to meshes: what a polygon's
+  colour word, material (trailer) and `(u, v)` pairs select, and how `(u, v)` scale, still needs working out.
 * **Characters.** `.cho` names parts and a skeleton; `.cha` animations are undecoded.
 
 ## The schematic 3D battlefield
@@ -369,3 +367,40 @@ the files alone could not. (The images are not in the repository.)
   byte is often 0: current and maximum hit points grow with skill and are computed when the game runs.
 * **Facing is the player's choice** for human units: the three soldiers placed in the screenshots face
   different, arbitrary directions, and the player can turn them in play.
+
+## Decoded: `VISN` textures (`texture.lib`)
+
+Each world's `Textures/texture.lib` is a back-to-back archive of `VISN` pictures, listed by `texture.dir`
+(`name type index offset size timestamp`, offsets chained). The nine worlds list 384 pictures, 133 of them
+distinct (many are shared, e.g. `al040000`); with the cutscene libraries under `Video/` the game has 306
+distinct pictures, **all 256 x 256, quality 93, mode 2**. Implemented in `VISNDecoder` and `TextureLibrary`.
+
+The codec is JPEG-like with a private bit layout. It was worked out by disassembling `Eng3d.dll` (the
+exported `_E3D_decode_picture`, hand-written assembly), and the decoder is verified against the DLL itself,
+run in an emulator: every pixel of all 306 pictures is identical (`tools/reverse/compare_visn.py`).
+
+    bytes 0..3  "VISN"; 4, 6 u16 width, height; 8 quality; 9 mode (2 = 4:4:4 in 8 x 8 blocks)
+    10..        bit stream: little-endian 16-bit words, most significant bit first
+                two Huffman table definitions, then for each 8 x 8 block in raster order: Cb, Cr, Y
+
+* Table definition: 12-bit symbol count, then code lengths as deltas mod 16 written with a fixed 17-symbol
+  canonical Huffman code (lengths 2,2,3,4,8,8,9,9,8,8,8,8,8,5,4,3,4); symbol 16 = a run of zero lengths with
+  a 5-bit count. Codes are canonical (consecutive by length, then symbol). The first table codes the
+  chroma blocks' AC symbols and the second the luma's; both have 129 symbols in the game.
+* Block: 6-bit AC count n, 12-bit DC (value - 2048, stored undequantised), then n AC symbols in zigzag
+  order. Symbols 0..116 mean the value `symbol - 58` directly (zero too: no run lengths), 117..128 are
+  followed by `symbol - 116` raw bits holding a signed value.
+* Dequantisation: `(value * q[rank]) >> 14` with `q = clamp((base * scale + 50) / 100, 1, 255) * aan` where
+  `scale = 5000 / quality` below 50 and `(100 - quality) * 2` above, `base` the standard JPEG luma/chroma
+  tables, `aan` the AAN scale factors x 2^14.
+* Inverse DCT: the integer AAN transform of IJG's `jidctfst` (constants 362, 473, 277, -669 over 256), a column
+  pass then a row pass ending in `>> 3`. Samples are biased by 128 (luma 0...255, chroma centred on 128).
+* Colour: `R = Y + round(1.402 (Cr-128))`, `G = Y + round(-0.34414 (Cb-128)) + round(-0.71414 (Cr-128))`,
+  `B = Y + round(1.772 (Cb-128))`, each clamped to 0...255 and packed to RGB565 as `v * max / 255`. The
+  rounding is the x87 default (to nearest even).
+* The DLL also has `_E3D_decode_picture_halve_size` (half-resolution output, 4 x 4 blocks) for mipmaps; not
+  needed here.
+
+The pictures are the game's art: alien and human skins, weapon sheets, explosion sprites, wall panels,
+skylines, foliage and sky. `incubation --snapshot WorldSet/World_A00/Textures sheet.png` renders a whole
+world's textures; `.../Textures/<name>` renders one.

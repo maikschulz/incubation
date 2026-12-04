@@ -31,6 +31,7 @@ Headless checks (no window needed):
     swift run incubation --snapshot Graphics/Title.bmp /tmp/title.png   # render a bitmap, a .LIB contact sheet or a .lev map overview to a PNG
     swift run incubation --snapshot WorldSet/World_D00/Worlds/LEVEL04C.3DW /tmp/scene.png   # 3D scene or one object (.../Objects/<name>)
     swift run incubation --battlefield Missions/_C_117.lev /tmp/field.png                   # the schematic 3D battlefield of a mission
+    swift run incubation --snapshot WorldSet/World_A00/Textures /tmp/sheet.png      # all textures of a world (or .../Textures/<name>)
     swift run incubation --check-audio                                   # decode every shipped WAV/Ogg file
 
 ## Layout
@@ -38,3 +39,6 @@ Headless checks (no window needed):
 - `Sources/IncubationKit`: the data layer. Original file formats in, plain Swift values out; no UI, GPU or audio.
 - `Sources/Incubation`: the app. Metal rendering (palette lookup in the fragment shader), AVAudioEngine playback, the viewer window.
 - `Tests/IncubationKitTests`: unit tests on synthetic data. One suite also runs against the real install when it exists and is skipped otherwise.
+
+`tools/reverse/` has the Python scripts used to work formats out from the game's own code
+(an emulator that runs `Eng3d.dll` as a reference, and a readable reference decoder); see its README.
