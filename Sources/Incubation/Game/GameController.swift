@@ -694,6 +694,7 @@ final class GameFlow {
     func hover(x: Int, y: Int) -> Bool {
         pointer = (x, y)
         if OptionsBar.button(atX: x, y: y) != nil { dirty = true; return true }
+        if case .upgrade(let screen, _) = phase { screen.hover(x: x, y: y) }
         let id = buttonUnder(x: x, y: y)
         if id != ScreenPainter.hoveredButton {
             ScreenPainter.hoveredButton = id

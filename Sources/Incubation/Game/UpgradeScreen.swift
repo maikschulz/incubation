@@ -29,6 +29,24 @@ final class UpgradeScreen {
     /// The info button (`UpGrade` icon 16): the right window shows the item's text from the data base instead of the turning item, and for a weapon its range, accuracy, damage and action points (a screenshot of the real one).
     private(set) var showsText = false
 
+    /// Where the pointer is, for the tooltips that follow it.
+    private var pointer: (x: Int, y: Int)?
+    func hover(x: Int, y: Int) { pointer = (x, y) }
+
+    /// The tooltips of the window (`Txtmod_b` 160-173; they stand by the pointer while it is over the part they name). *The texts are the game's; the rectangles are read off this window's layout, because the
+    /// executable's own table was not found, and where the text stands beside the pointer is a guess.* The smaller areas come first.
+    static let tooltipAreas: [(x: Int, y: Int, width: Int, height: Int, text: Int)] = [
+        (328, 105, 57, 34, 160), (328, 147, 57, 34, 161), (328, 189, 57, 34, 162), (328, 231, 57, 34, 163), (328, 273, 57, 34, 164), (328, 315, 57, 34, 165),
+        (233, 287, 30, 28, 171),     // the badge
+        (62, 94, 74, 70, 168),       // the soldier's plate
+        (88, 268, 130, 62, 169),     // his weapon
+        (225, 278, 85, 52, 170),     // the rest of his equipment (the gauge)
+        (225, 343, 125, 18, 172),    // the skill points left
+        (403, 108, 181, 154, 167),   // the item
+        (62, 132, 250, 127, 173),    // the unit
+        (60, 70, 524, 24, 166),      // the squad's figures at the top
+    ]
+
     init(roster: Roster, rules: GameRules, assets: GameAssets, renderer: SceneRenderer? = nil, techLevel: Int = 98) {
         self.roster = roster
         self.rules = rules
@@ -162,6 +180,14 @@ final class UpgradeScreen {
         if let (library, palette) = assets.library("buttons"), 44 < library.sprites.count { canvas.draw(library.sprites[44], palette: palette, x: 570, y: 350) }
         canvas.draw(text: String(roster.skillPoints[slot]), font: small, x: 310, y: 349, style: .bright)
         if !notice.isEmpty { canvas.draw(text: notice, font: small, x: 320, y: 362, align: .center, style: .amber) }
+        // The tooltip of the part the pointer is over, beside the pointer.
+        if let pointer, let area = Self.tooltipAreas.first(where: { pointer.x >= $0.x && pointer.x < $0.x + $0.width && pointer.y >= $0.y && pointer.y < $0.y + $0.height }),
+           let text = assets.textModule("b")[area.text] {
+            let width = Canvas.width(of: text, font: small)
+            let x = min(pointer.x + 14, 636 - width), y = min(pointer.y + 16, 470)
+            canvas.fill(x: x - 3, y: y - 2, width: width + 6, height: 15, RGBA8(r: 12, g: 14, b: 12))
+            canvas.draw(text: text, font: small, x: x, y: y, style: .bright)
+        }
     }
 
     private func drawArrow(on canvas: Canvas, x: Int, y: Int, up: Bool) {
