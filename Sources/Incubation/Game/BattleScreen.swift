@@ -112,7 +112,18 @@ final class BattleScreen {
         guard let cell else { return }
         // The camera looks at the soldier at his body height (`0x452b3e`: the unit type's height byte times 160 above his base).
         let body = session.selected.map { session.bodyHeight(of: $0) } ?? 1600
-        camera.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell) + body, Float(cell.y) * Battlefield.cellSize)
+        let goal = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell) + body, Float(cell.y) * Battlefield.cellSize)
+        // The camera glides to the soldier (`CameraGlide`), unless the way is too long to be shown.
+        if let glide = CameraGlide(from: camera.target, to: goal) { self.glide = glide } else { camera.target = goal; glide = nil }
+    }
+
+    /// The glide to the soldier being followed, stepped once a draw (20 a second) by `advance`.
+    private var glide: CameraGlide?
+    private var lastGlideDraw: Int?
+    /// Ends a glide at once (headless pictures, which are taken before any time has passed).
+    func finishGlide() {
+        if let glide { camera.target = glide.goal }
+        glide = nil
     }
 
     /// Whether a side slot shows its button or the blank one, as the executable's slot function (`0x451a70`) decides, with `0x43b280` the turn counter (0 until the first turn begins, so "playing" here),
@@ -354,6 +365,15 @@ final class BattleScreen {
         session.viewYaw = camera.yaw
         _ = session.advance(now: now)
         applyEventCamera()
+        if let glide {
+            let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
+            var steps = lastGlideDraw.map { min(draw - $0, 20) } ?? 1
+            lastGlideDraw = draw
+            while steps > 0 {
+                steps -= 1
+                if !glide.step(&camera.target) { self.glide = nil; break }
+            }
+        } else { lastGlideDraw = nil }
         if lit != nil, now > litUntil { lit = nil }
         func ease(_ t: Double) -> Float { let u = Float(min(max(t, 0), 1)); return u * u * (3 - 2 * u) }
         if let turn = cameraTurn {

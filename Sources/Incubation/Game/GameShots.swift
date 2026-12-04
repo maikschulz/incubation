@@ -357,6 +357,7 @@ enum GameShots {
             if let v = parts.first(where: { $0.hasPrefix("verdict=") }) { screen.verdict = v.hasSuffix("won") }
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
             if parts.contains("hover"), let spot = screen.session.state.deploymentCells.last, let p = screen.spotPosition(spot) { screen.hover(x: p.x, y: p.y) }
+            screen.finishGlide()
             screen.draw(on: canvas, now: 0)
         case "splash":
             // splash:<step>  (a step is 1/30 s: 0...91 the animation, 92...151 the fade-out)
