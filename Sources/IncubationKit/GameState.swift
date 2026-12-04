@@ -181,7 +181,7 @@ public struct GameState: Sendable {
         /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.
         case healed(unit: Int, amount: Int)
         /// A unit opened a box (`ExecuteUse` 0x46dc60): the window of `Events.txt` section `E<message>` ("Examine... Found ...") shows while the lid opens.
-        case found(unit: Int, message: Int)
+        case found(unit: Int, message: Int, cell: GridPoint)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).

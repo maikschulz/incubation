@@ -390,6 +390,9 @@ final class BattleScreen {
             let eye = centre + SIMD3(sin(angle) * reach, 3200, cos(angle) * reach)
             camera.fixed = (eye, centre)
             camera.clip = (100, 400000)
+        } else if let view = session.eventView {
+            camera.fixed = (view.eye, view.target)
+            camera.clip = (100, 400000)
         } else if showsEnemyMoves, let view = session.pointOfView {
             camera.fixed = (view.eye, view.target)
             camera.clip = (100, 400000)

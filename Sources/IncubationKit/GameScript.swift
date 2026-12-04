@@ -358,7 +358,7 @@ extension GameState {
         case 42: giveItem(Loadout.Item.explosionPack, to: id); eventLog.append("\(name) finds an explosion pack")                               // +0x2a
         default: eventLog.append("\(name) opens an empty box")
         }
-        happenings.append(.found(unit: id, message: code <= 18 ? code - 11 : code - 30))
+        happenings.append(.found(unit: id, message: code <= 18 ? code - 11 : code - 30, cell: cell))
         cellPoints[index] = 0
     }
 

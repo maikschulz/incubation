@@ -253,7 +253,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
 
     @Test func aBoxMessageShowsForFortyFramesThenCloses() throws {
         let stage = try stage()
-        stage.enqueue([.found(unit: 0, message: 2)])
+        stage.enqueue([.found(unit: 0, message: 2, cell: GridPoint(2, 0))])
         #expect(stage.advance(now: 0) && stage.eventMessage == 2)
         #expect(stage.advance(now: 1.9), "the window is still up after 1.9 s (40 frames at 20 a second are 2 s)")
         #expect(!stage.advance(now: 2.1) && stage.eventMessage == nil)

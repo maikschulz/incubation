@@ -206,7 +206,7 @@ struct OriginalVisibilityTests {
             game.cellPoints[2] = UInt8(code)
             let before = game.happenings.count
             game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)
-            #expect(game.happenings[before...].contains(.found(unit: soldier, message: message)), "code \(code) shows E\(message)")
+            #expect(game.happenings[before...].contains(.found(unit: soldier, message: message, cell: GridPoint(2, 0))), "code \(code) shows E\(message)")
         }
     }
 

@@ -34,6 +34,8 @@ final class PlaySession {
     var experienceNotice: (unit: Int, points: Int)? { stage?.experienceNotice }
     /// The `Events.txt` section of the box being opened while its window shows.
     var eventMessage: Int? { stage?.eventMessage }
+    /// The camera of the box being opened (the soldier's cell looking at the box).
+    var eventView: FigureStage.PointOfView? { stage?.eventView }
     /// The sprite blobs of hits and kills to draw this frame.
     var spriteBlobs: [BlobSystem.Blob] { stage?.spriteBlobs ?? [] }
     /// The world set of the level (its texture library holds the effect sheets `anim`, `fx_1`, `fx_3`, `fx_4`).
@@ -69,7 +71,8 @@ final class PlaySession {
     /// The window of a box message for the selected soldier, `later` seconds into it (for headless pictures).
     func debugFound(message: Int, later: Double) {
         guard let selected else { return }
-        stage?.skipToFound(unit: selected, message: message)
+        let cell = state.units[selected].position.map { GridPoint($0.x, $0.y + 3) } ?? GridPoint(0, 0)
+        stage?.skipToFound(unit: selected, message: message, cell: cell)
         _ = advance(now: 100)
         _ = advance(now: 100 + later)
         refresh()

@@ -65,7 +65,7 @@ public final class FigureStage {
         /// First aid: the message, the circle of crosses and the camera round the healed soldier (`0x40fd18`).
         case heal(unit: Int, amount: Int)
         /// A box was opened (`0x410780`): its message window shows while the lid lifts, 5 + 20 + 15 frames, then closes.
-        case found(unit: Int, message: Int)
+        case found(unit: Int, message: Int, cell: GridPoint)
     }
 
     private struct Active {
@@ -95,6 +95,8 @@ public final class FigureStage {
     public private(set) var experienceNotice: (unit: Int, points: Int)?
     /// The `Events.txt` section (0 = `E0`) of the box being opened, while its window shows.
     public private(set) var eventMessage: Int?
+    /// The camera while a box opens (see `begin`).
+    public private(set) var eventView: PointOfView?
     private var queue: [Step] = []
     private var active: Active?
 
@@ -131,6 +133,7 @@ public final class FigureStage {
         blobs.clear()
         experienceNotice = nil
         eventMessage = nil
+        eventView = nil
         cinematic = nil
         pointOfView = nil
     }
@@ -149,7 +152,7 @@ public final class FigureStage {
                 if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
-            case .found(let unit, let message): queue.append(.found(unit: unit, message: message))
+            case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             }
         }
     }
@@ -217,8 +220,14 @@ public final class FigureStage {
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
             onSound?("skill")
             return Active(step: step, started: now, last: now)
-        case .found(_, let message):
+        case .found(let unit, let message, let cell):
             eventMessage = message
+            // The camera (`0x410780`: `0x40eee0` with the unit's cell and the box's cell): the eye over the soldier's cell, 4000 above its floor, looking at the box, 800 above its floor; the camera is put back at the end.
+            if let figure = figures[unit] {
+                let size = Battlefield.cellSize
+                let box = SIMD2(Float(cell.x) * size, Float(cell.y) * size)
+                eventView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + 4000, figure.z), target: SIMD3(box.x, ground(box.x, box.y) + 800, box.y))
+            }
             return Active(step: step, started: now, last: now)
         }
     }
@@ -357,6 +366,7 @@ public final class FigureStage {
             cinematic = nil
         case .found:
             eventMessage = nil
+            eventView = nil
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil
@@ -417,7 +427,7 @@ public final class FigureStage {
     public func skipToHeal(unit: Int, amount: Int) { queue = [.heal(unit: unit, amount: amount)] }
 
     /// Queues only a box message (for headless pictures).
-    public func skipToFound(unit: Int, message: Int) { queue = [.found(unit: unit, message: message)] }
+    public func skipToFound(unit: Int, message: Int, cell: GridPoint) { queue = [.found(unit: unit, message: message, cell: cell)] }
 
     /// Queues only the skill-up step (for headless pictures).
     public func skipToSkillUp(unit: Int, levels: Int) {
