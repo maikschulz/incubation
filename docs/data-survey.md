@@ -422,3 +422,21 @@ run in an emulator: every pixel of all 306 pictures is identical (`tools/reverse
 The pictures are the game's art: alien and human skins, weapon sheets, explosion sprites, wall panels,
 skylines, foliage and sky. `incubation --snapshot WorldSet/World_A00/Textures sheet.png` renders a whole
 world's textures; `.../Textures/<name>` renders one.
+
+## Game rules implemented so far (`GameState`)
+
+A first playable slice, headless and tested; the viewer's last Tab section ("play") draws it.
+
+* **The squad is not in the map.** `_C_100` holds only its 13 aliens; the deployment cells (action points 1)
+  are where the player places the squad, which comes from the campaign roster (not in the data). The slice
+  uses the first human unit types (`Human Soldier (n)`: 3 movement points, 5 hit points), one per cell.
+* **Movement (manual, section 7.3):** a unit's action points per turn are its movement points; a step
+  forward or sideways costs 1, a diagonal 2. Terrain classes carry a delay (`Info.lcl`: 0 open, 1 debris, 255
+  impassable): delays below 255 are *added* to the cost of entering (an assumption for debris). Class 0
+  ("Undefined") is ordinary floor, 336 of `_C_100`'s 400 cells; class 2 (Wall) marks the cells blocked by
+  scenery.
+* **Assumptions not in the manual:** no diagonal step past an impassable orthogonal neighbour; turning on the
+  spot is free; units block each other's cells; facing after a move is the direction of the last step unless
+  chosen.
+* **Not implemented yet:** the computer's turn (no moves; the next turn starts at once), combat, defense mode,
+  using objects, resting, stimulants, line of sight, the mission scripts' events and win/lose conditions.

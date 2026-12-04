@@ -1,0 +1,274 @@
+import Foundation
+
+/// A map cell as a column/row pair. Row 0 is the bottom of the top-down view (see `Battlefield`).
+public typealias GridPoint = SIMD2<Int>
+
+/// One of the eight directions a unit can face. `north` is towards larger rows (up the screen).
+public enum Facing: Int, CaseIterable, Sendable {
+    case north, northEast, east, southEast, south, southWest, west, northWest
+
+    public var delta: GridPoint {
+        switch self {
+        case .north: GridPoint(0, 1)
+        case .northEast: GridPoint(1, 1)
+        case .east: GridPoint(1, 0)
+        case .southEast: GridPoint(1, -1)
+        case .south: GridPoint(0, -1)
+        case .southWest: GridPoint(-1, -1)
+        case .west: GridPoint(-1, 0)
+        case .northWest: GridPoint(-1, 1)
+        }
+    }
+
+    /// The facing for a single step, nil when `delta` is not one of the eight neighbours.
+    public init?(delta: GridPoint) {
+        guard let match = Self.allCases.first(where: { $0.delta == delta }) else { return nil }
+        self = match
+    }
+
+    public func turned(by steps: Int) -> Facing {
+        Facing(rawValue: ((rawValue + steps) % 8 + 8) % 8)!
+    }
+}
+
+/// The rules of a mission that can be played without drawing it: who stands where, deployment, movement
+/// with action points, and turns. This is the first, small slice of the game; combat, the mission scripts
+/// and the computer's moves are not here yet.
+///
+/// Rules taken from the game's manual (section 7.3) and `Info.lcl`:
+///   * a unit has as many action points per turn as its movement points;
+///   * a step forward or sideways costs one action point, a diagonal step two;
+///   * terrain classes have a *delay* (`Info.lcl`): 0 for open ground, 1 for debris, 255 for the classes
+///     nothing can enter (walls, holes, enormous obstacles). A delay below 255 is added to the cost of
+///     entering the cell. *(Adding it is an assumption: the manual does not describe debris.)*
+///   * units block each other's cells.
+/// Assumptions not in the manual: a diagonal step is not allowed past an impassable orthogonal neighbour
+/// (no squeezing round a wall corner), turning on the spot is free, and a unit that ends its move may face
+/// any way.
+public struct GameState: Sendable {
+    public enum Phase: Sendable, Equatable {
+        /// The squad is being placed on the deployment cells.
+        case deployment
+        case playing
+    }
+
+    public enum Side: Sendable, Equatable { case human, computer }
+
+    public struct Combatant: Sendable, Equatable, Identifiable {
+        /// Position in `GameState.units`.
+        public let id: Int
+        public let name: String
+        public let typeID: Int
+        public let owner: LevelMap.Owner
+        /// nil while a squad member has not been deployed.
+        public var position: GridPoint?
+        public var facing: Facing
+        /// Action points a unit gets at the start of each turn (its movement points).
+        public let maxActionPoints: Int
+        public var actionPoints: Int
+        public var hitPoints: Int
+        public let maxHitPoints: Int
+
+        public var isAlive: Bool { hitPoints > 0 }
+        public var isHuman: Bool { if case .human = owner { true } else { false } }
+    }
+
+    public enum Failure: Error, Equatable, CustomStringConvertible {
+        case wrongPhase
+        case unknownUnit(Int)
+        case notDeploymentCell(GridPoint)
+        case occupied(GridPoint)
+        case notAllDeployed
+        case unreachable(GridPoint)
+        case notYourUnit(Int)
+
+        public var description: String {
+            switch self {
+            case .wrongPhase: "not possible in this phase"
+            case .unknownUnit(let id): "no unit \(id)"
+            case .notDeploymentCell(let p): "(\(p.x), \(p.y)) is not a deployment cell"
+            case .occupied(let p): "(\(p.x), \(p.y)) is occupied"
+            case .notAllDeployed: "place the whole squad first"
+            case .unreachable(let p): "(\(p.x), \(p.y)) cannot be reached with the action points left"
+            case .notYourUnit(let id): "unit \(id) is not on the human side"
+            }
+        }
+    }
+
+    public let width: Int
+    public let height: Int
+    public let rules: GameRules
+    public let missionID: String
+    public let deploymentCells: [GridPoint]
+    private let delays: [UInt8]
+    public private(set) var units: [Combatant]
+    public private(set) var phase: Phase = .deployment
+    public private(set) var side: Side = .human
+    public private(set) var turn = 1
+
+    /// The default squad: the first human unit types, one per deployment cell (at most four). The real
+    /// game takes the squad from the campaign roster, which is not in the data.
+    public static func defaultSquad(for map: LevelMap, rules: GameRules) -> [Int] {
+        let humans = rules.unitTypes.values.filter { $0.player <= 3 && $0.name.hasPrefix("Human Soldier") }.map(\.id).sorted()
+        return Array(humans.prefix(min(map.deploymentCells.count, 4)))
+    }
+
+    /// Starts a mission: the map's own units (aliens, scenery) in place and `squad` (unit type ids) waiting
+    /// to be deployed.
+    public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil) {
+        self.width = map.width
+        self.height = map.height
+        self.rules = rules
+        self.missionID = map.id
+        self.deploymentCells = map.deploymentCells
+        self.delays = map.cells.map { cell in
+            UInt8(truncatingIfNeeded: rules.terrainClasses[Int(cell.terrainClass)]?.delay ?? 0)
+        }
+
+        var units: [Combatant] = []
+        for unit in map.units {
+            let type = rules.unitTypes[unit.typeID]
+            let hitPoints = unit.hitPoints > 0 ? unit.hitPoints : (type?.hitPoints ?? 1)
+            units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: GridPoint(unit.x, unit.y),
+                                   facing: .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
+                                   hitPoints: hitPoints, maxHitPoints: hitPoints))
+        }
+        for typeID in squad ?? Self.defaultSquad(for: map, rules: rules) {
+            guard let type = rules.unitTypes[typeID] else { continue }
+            units.append(Combatant(id: units.count, name: type.name, typeID: typeID, owner: .human(player: 1), position: nil,
+                                   facing: .north, maxActionPoints: type.movementPoints, actionPoints: type.movementPoints,
+                                   hitPoints: type.hitPoints, maxHitPoints: type.hitPoints))
+        }
+        self.units = units
+    }
+
+    public var squad: [Combatant] { units.filter(\.isHuman) }
+
+    public func contains(_ point: GridPoint) -> Bool {
+        (0..<width).contains(point.x) && (0..<height).contains(point.y)
+    }
+
+    /// The living unit standing on a cell.
+    public func unit(at point: GridPoint) -> Combatant? {
+        units.first { $0.isAlive && $0.position == point }
+    }
+
+    /// Terrain delay of a cell: 0 open, 1 debris, 255 impassable.
+    public func delay(at point: GridPoint) -> Int {
+        contains(point) ? Int(delays[point.y * width + point.x]) : 255
+    }
+
+    public func isPassableTerrain(_ point: GridPoint) -> Bool { delay(at: point) < 255 }
+
+    // MARK: Deployment
+
+    /// Puts a squad member on a deployment cell (moving it if it was already placed).
+    public mutating func place(_ id: Int, at point: GridPoint) throws {
+        guard phase == .deployment else { throw Failure.wrongPhase }
+        guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
+        guard units[id].isHuman else { throw Failure.notYourUnit(id) }
+        guard deploymentCells.contains(point) else { throw Failure.notDeploymentCell(point) }
+        if let occupant = unit(at: point), occupant.id != id { throw Failure.occupied(point) }
+        units[id].position = point
+    }
+
+    /// Takes a squad member back off the map.
+    public mutating func unplace(_ id: Int) throws {
+        guard phase == .deployment else { throw Failure.wrongPhase }
+        guard units.indices.contains(id), units[id].isHuman else { throw Failure.unknownUnit(id) }
+        units[id].position = nil
+    }
+
+    public var isSquadDeployed: Bool { squad.allSatisfy { $0.position != nil } }
+
+    public mutating func startMission() throws {
+        guard phase == .deployment else { throw Failure.wrongPhase }
+        guard isSquadDeployed else { throw Failure.notAllDeployed }
+        phase = .playing
+    }
+
+    // MARK: Movement
+
+    /// The cost of one step onto `to` from a neighbouring cell, nil when it cannot be entered.
+    func stepCost(from: GridPoint, to: GridPoint, ignoring id: Int) -> Int? {
+        let step = to &- from
+        guard abs(step.x) <= 1, abs(step.y) <= 1, step != .zero else { return nil }
+        guard contains(to), isPassableTerrain(to) else { return nil }
+        if let occupant = unit(at: to), occupant.id != id { return nil }
+        let diagonal = step.x != 0 && step.y != 0
+        if diagonal {
+            guard isPassableTerrain(GridPoint(from.x + step.x, from.y)), isPassableTerrain(GridPoint(from.x, from.y + step.y)) else { return nil }
+        }
+        return (diagonal ? 2 : 1) + delay(at: to)
+    }
+
+    /// Every cell the unit can reach this turn with the cost in action points, and for each the cell it is
+    /// entered from (so paths can be read back). The unit's own cell is not included.
+    public func movementField(for id: Int) -> (cost: [GridPoint: Int], parent: [GridPoint: GridPoint]) {
+        guard units.indices.contains(id), let start = units[id].position, units[id].isAlive else { return ([:], [:]) }
+        var cost: [GridPoint: Int] = [start: 0]
+        var parent: [GridPoint: GridPoint] = [:]
+        var frontier: [GridPoint] = [start]
+        let budget = units[id].actionPoints
+        while !frontier.isEmpty {
+            // The field is tiny (a handful of points), so a linear scan for the cheapest cell is fine.
+            let index = frontier.indices.min { cost[frontier[$0]]! < cost[frontier[$1]]! }!
+            let here = frontier.remove(at: index)
+            for facing in Facing.allCases {
+                let next = here &+ facing.delta
+                guard let step = stepCost(from: here, to: next, ignoring: id) else { continue }
+                let total = cost[here]! + step
+                guard total <= budget, total < (cost[next] ?? .max) else { continue }
+                cost[next] = total
+                parent[next] = here
+                if !frontier.contains(next) { frontier.append(next) }
+            }
+        }
+        cost[start] = nil
+        return (cost, parent)
+    }
+
+    public func reachableCells(for id: Int) -> [GridPoint: Int] { movementField(for: id).cost }
+
+    /// The cells walked to reach `target`, start excluded, nil when it is out of reach.
+    public func path(for id: Int, to target: GridPoint) -> [GridPoint]? {
+        let field = movementField(for: id)
+        guard field.cost[target] != nil, let start = units[id].position else { return nil }
+        var path = [target]
+        while let previous = field.parent[path[0]], previous != start { path.insert(previous, at: 0) }
+        return path
+    }
+
+    /// Moves a unit along the cheapest path. It ends facing `facing`, or the way of its last step.
+    public mutating func move(_ id: Int, to target: GridPoint, facing: Facing? = nil) throws {
+        guard phase == .playing else { throw Failure.wrongPhase }
+        guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
+        guard units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        let field = movementField(for: id)
+        guard let price = field.cost[target], let path = path(for: id, to: target), let start = units[id].position else {
+            throw Failure.unreachable(target)
+        }
+        let last = path.count > 1 ? path[path.count - 2] : start
+        units[id].position = target
+        units[id].actionPoints -= price
+        units[id].facing = facing ?? Facing(delta: target &- last) ?? units[id].facing
+    }
+
+    /// Turns a unit on the spot (also while deploying: the squad's facing is the player's choice).
+    public mutating func turn(_ id: Int, to facing: Facing) throws {
+        guard units.indices.contains(id), units[id].isHuman else { throw Failure.notYourUnit(id) }
+        units[id].facing = facing
+    }
+
+    // MARK: Turns
+
+    /// Ends the human turn. The computer's side does nothing yet (its moves come from the mission scripts,
+    /// which are not run), so the next turn begins at once with every unit's action points restored.
+    public mutating func endTurn() throws {
+        guard phase == .playing else { throw Failure.wrongPhase }
+        side = .computer
+        turn += 1
+        for index in units.indices where units[index].isAlive { units[index].actionPoints = units[index].maxActionPoints }
+        side = .human
+    }
+}

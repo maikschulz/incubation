@@ -24,13 +24,14 @@ Needs a Swift 6 toolchain on Apple Silicon (the Command Line Tools are enough; X
 
 The game folder is `--data <path>`, else `$INCUBATION_DATA`, else `~/Games/incubation-original/app`.
 
-Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps / 3D scenes / 3D battlefields (drag to orbit, scroll to zoom), `S` random sound effect, `M` next music track, `.` stop audio.
+Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps / 3D scenes / 3D battlefields / **play** (drag to orbit, scroll to zoom), in the play section: click a red cell to deploy the squad, `Return` to start, click a unit and then a pale cell to move it (1 action point per step, 2 per diagonal), `Q` `E` turn, `N` next unit, `Return` ends the turn; `S` random sound effect, `M` next music track, `.` stop audio.
 
 Headless checks (no window needed):
 
     swift run incubation --snapshot Graphics/Title.bmp /tmp/title.png   # render a bitmap, a .LIB contact sheet or a .lev map overview to a PNG
     swift run incubation --snapshot WorldSet/World_D00/Worlds/LEVEL04C.3DW /tmp/scene.png   # 3D scene or one object (.../Objects/<name>)
     swift run incubation --battlefield Missions/_C_117.lev /tmp/field.png                   # the 3D battlefield of a mission (INCUBATION_SCHEMATIC=1: coloured blocks)
+    swift run incubation --play Missions/_C_100.lev /tmp/play.png                          # a scripted game session: deploy, start, step; also checks picking
     swift run incubation --snapshot WorldSet/World_A00/Textures /tmp/sheet.png      # all textures of a world (or .../Textures/<name>)
     swift run incubation --check-audio                                   # decode every shipped WAV/Ogg file
 

@@ -78,7 +78,7 @@ public enum Battlefield {
     }
 
     public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?, catalogue: WorldCatalogue? = nil,
-                            groundBlocks: Bool = true) -> (mesh: RenderMesh, statistics: Statistics) {
+                            groundBlocks: Bool = true, includeUnits: Bool = true) -> (mesh: RenderMesh, statistics: Statistics) {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
@@ -113,7 +113,7 @@ public enum Battlefield {
         }
 
         // The squad's deployment cells, as the game's red dots.
-        for spot in map.deploymentCells {
+        for spot in map.deploymentCells where includeUnits {
             let c = center(x: spot.x, y: spot.y, in: map)
             let h = tops[spot.y * map.width + spot.x] + 60
             let r = size * 0.3
@@ -144,7 +144,7 @@ public enum Battlefield {
             }
         }
 
-        for unit in map.units {
+        for unit in map.units where includeUnits {
             let ground = tops[unit.y * map.width + unit.x]
             let c = center(x: unit.x, y: unit.y, in: map)
             if let objects, let model = rules.unitTypes[unit.typeID]?.modelFile, unit.owner == .equipment,
@@ -162,6 +162,61 @@ public enum Battlefield {
             }
         }
         return (mesh, stats)
+    }
+
+    // MARK: Play overlay
+
+    /// The moving parts of a game in progress, drawn over the static battlefield: units (humans white, the
+    /// computer's red, with a small nose showing the facing), scenery units such as barrels, the cells the
+    /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
+    /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
+    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?) -> RenderMesh {
+        var mesh = RenderMesh()
+        let size = cellSize
+
+        func plate(_ point: GridPoint, radius: Float, height: Float, color: SIMD3<Float>) {
+            let c = SIMD2(Float(point.x) * size, Float(point.y) * size)
+            let r = size * radius
+            mesh.appendQuad(SIMD3(c.x - r, height, c.y - r), SIMD3(c.x - r, height, c.y + r), SIMD3(c.x + r, height, c.y + r), SIMD3(c.x + r, height, c.y - r), color: color)
+        }
+
+        if state.phase == .deployment {
+            for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
+        }
+        if let selected, state.units.indices.contains(selected) {
+            if state.phase == .playing, state.side == .human {
+                for (point, cost) in state.reachableCells(for: selected) {
+                    let shade: SIMD3<Float> = switch cost {
+                    case 1: SIMD3(0.85, 0.95, 1.0)
+                    case 2: SIMD3(0.55, 0.82, 1.0)
+                    case 3: SIMD3(0.35, 0.65, 1.0)
+                    default: SIMD3(0.25, 0.45, 0.9)
+                    }
+                    plate(point, radius: 0.36, height: 50, color: shade)
+                }
+            }
+            if let position = state.units[selected].position { plate(position, radius: 0.5, height: 60, color: SIMD3(0.2, 1, 0.3)) }
+        }
+
+        for unit in state.units where unit.isAlive {
+            guard let position = unit.position else { continue }
+            let c = SIMD2(Float(position.x) * size, Float(position.y) * size)
+            if unit.owner == .equipment, let objects, let model = state.rules.unitTypes[unit.typeID]?.modelFile,
+               let prototype = try? objects.prototype(named: model), !prototype.polygons.isEmpty {
+                place(prototype, atCell: c, ground: 0, in: &mesh)
+                continue
+            }
+            let color: SIMD3<Float> = switch unit.owner {
+            case .human: SIMD3(0.95, 0.95, 1.0)
+            case .computer: SIMD3(0.92, 0.15, 0.15)
+            default: SIMD3(0.8, 0.7, 0.5)
+            }
+            mesh.appendBox(min: SIMD3(c.x - 450, 80, c.y - 450), max: SIMD3(c.x + 450, 1700, c.y + 450), color: color)
+            let front = SIMD2(Float(unit.facing.delta.x), Float(unit.facing.delta.y))
+            let nose = c + front * 700
+            mesh.appendBox(min: SIMD3(nose.x - 180, 900, nose.y - 180), max: SIMD3(nose.x + 180, 1300, nose.y + 180), color: color * 0.6)
+        }
+        return mesh
     }
 
     /// Stands `prototype` on the ground with the middle of its footprint over the cell centre.

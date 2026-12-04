@@ -1,3 +1,4 @@
+import simd
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -239,6 +240,49 @@ enum Snapshot {
         let built = try SceneLoader.battlefield(path, from: data)
         let stats = built.statistics
         try render(built.mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars")
+    }
+
+    /// A scripted game session, drawn: the default squad is deployed and the mission started, the first
+    /// soldier takes one step, and the position is rendered from above. Also
+    /// verifies picking by projecting every cell's centre to the screen and back.
+    @MainActor
+    static func writePlay(map path: String, to output: String, data: GameData) throws {
+        let renderer = try PaletteRenderer()
+        let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+        let session = try PlaySession(mapPath: path, data: data, renderer: scene)
+        let width = 1280, height = 800
+        var camera = OrbitCamera.framing(session.field)
+        camera.yaw = 0
+        camera.pitch = 1.0
+        let aspect = Float(width) / Float(height)
+
+        // Clicking a cell's centre must pick that cell.
+        var wrong = 0
+        let state = session.state
+        for y in 0..<state.height {
+            for x in 0..<state.width {
+                let world = SIMD4<Float>(Float(x) * Battlefield.cellSize, 0, Float(y) * Battlefield.cellSize, 1)
+                let clip = camera.viewProjection(aspect: aspect, sceneRadius: session.field.radius) * world
+                let ndc = SIMD2(clip.x / clip.w, clip.y / clip.w)
+                guard let ground = camera.groundPoint(ndc: ndc, aspect: aspect, sceneRadius: session.field.radius) else { wrong += 1; continue }
+                let picked = GridPoint(Int((ground.x / Battlefield.cellSize).rounded()), Int((ground.z / Battlefield.cellSize).rounded()))
+                if picked != GridPoint(x, y) { wrong += 1 }
+            }
+        }
+        print("picking: \(state.width * state.height - wrong) of \(state.width * state.height) cells round-trip")
+
+        // Deploy (each click places the selected soldier and selects the next), start, select, show the field.
+        for spot in state.deploymentCells { session.click(cell: spot) }
+        session.confirm()
+        guard let soldier = session.state.squad.first, let start = soldier.position else { throw PaletteRenderer.Failure.setup("no soldier") }
+        session.click(cell: start)
+        if let step = session.state.reachableCells(for: soldier.id).filter({ $0.value == 1 }).keys.min(by: { ($0.x, $0.y) < ($1.x, $1.y) }) {
+            session.click(cell: step)
+        }
+        print(session.headline)
+        let bytes = try scene.renderToBytes(session.meshes, camera: camera, width: width, height: height)
+        try writePNG(bgra: bytes, width: width, height: height, to: URL(fileURLWithPath: output))
+        print("\(path) -> \(output)")
     }
 
     /// Renders a 3D scene from a fixed three-quarter view.

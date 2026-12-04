@@ -52,6 +52,21 @@ struct OrbitCamera {
         return projection * view
     }
 
+    /// The world-space point where the ray through a normalised screen position (-1...1, y up) meets the
+    /// horizontal plane at `height`, nil when it points away from it.
+    func groundPoint(ndc: SIMD2<Float>, aspect: Float, sceneRadius: Float, height: Float = 0) -> SIMD3<Float>? {
+        let inverse = viewProjection(aspect: aspect, sceneRadius: sceneRadius).inverse
+        func unproject(_ z: Float) -> SIMD3<Float> {
+            let p = inverse * SIMD4(ndc.x, ndc.y, z, 1)
+            return SIMD3(p.x, p.y, p.z) / p.w
+        }
+        let near = unproject(0), far = unproject(1)
+        let direction = far - near
+        guard abs(direction.y) > 1e-6 else { return nil }
+        let t = (height - near.y) / direction.y
+        return t > 0 ? near + direction * t : nil
+    }
+
     mutating func orbit(dx: Float, dy: Float) {
         yaw += dx * 0.01
         pitch = min(max(pitch + dy * 0.01, -1.5), 1.5)
@@ -159,7 +174,13 @@ final class SceneRenderer {
 
     @discardableResult
     func draw(_ mesh: GPUMesh, camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil) -> MTLCommandBuffer? {
-        guard let commandBuffer = queue.makeCommandBuffer() else { return nil }
+        draw([mesh], camera: camera, into: color, depth: depth, presenting: drawable)
+    }
+
+    /// Draws several meshes in one pass; the first sets the clipping range (it is the scene, the rest sit in it).
+    @discardableResult
+    func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil) -> MTLCommandBuffer? {
+        guard let mesh = meshes.first, let commandBuffer = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = color
         pass.colorAttachments[0].loadAction = .clear
@@ -175,11 +196,13 @@ final class SceneRenderer {
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depthState)
         encoder.setCullMode(.none)
-        encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
-        encoder.setFragmentTexture(mesh.textures ?? emptyTextures, index: 0)
         encoder.setFragmentSamplerState(sampler, index: 0)
-        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0)
+        for part in meshes {
+            encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
+            encoder.setFragmentTexture(part.textures ?? emptyTextures, index: 0)
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: part.indices, indexBufferOffset: 0)
+        }
         encoder.endEncoding()
 
         if let drawable { commandBuffer.present(drawable) }
@@ -189,11 +212,15 @@ final class SceneRenderer {
 
     /// Renders off-screen and returns BGRA bytes, for `--snapshot`.
     func renderToBytes(_ mesh: GPUMesh, camera: OrbitCamera, width: Int, height: Int) throws -> [UInt8] {
+        try renderToBytes([mesh], camera: camera, width: width, height: height)
+    }
+
+    func renderToBytes(_ meshes: [GPUMesh], camera: OrbitCamera, width: Int, height: Int) throws -> [UInt8] {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: PaletteRenderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
         guard let target = device.makeTexture(descriptor: descriptor), let depth = makeDepthTexture(width: width, height: height),
-              let commandBuffer = draw(mesh, camera: camera, into: target, depth: depth)
+              let commandBuffer = draw(meshes, camera: camera, into: target, depth: depth)
         else { throw PaletteRenderer.Failure.setup("off-screen render failed") }
 
         commandBuffer.waitUntilCompleted()
@@ -360,7 +387,7 @@ extension SceneLoader {
     static let battlefieldCeiling: Float = 9600
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
-    static func battlefield(_ mapPath: String, from data: GameData) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture]) {
+    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture]) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
@@ -369,7 +396,7 @@ extension SceneLoader {
         // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
         let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
         let scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
-        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil)
+        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil, includeUnits: !staticOnly)
         if let scene { built.mesh.append(scene.mesh) }
         return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh))
     }

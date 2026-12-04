@@ -1,0 +1,112 @@
+import IncubationKit
+import Metal
+import simd
+
+/// One mission being played in the viewer: the game state, the static battlefield, and what the player has
+/// selected. The state and the rules live in `GameState`; this class turns clicks and keys into calls on it
+/// and keeps the overlay mesh (units, reachable cells) up to date.
+@MainActor
+final class PlaySession {
+    private(set) var state: GameState
+    let field: GPUMesh
+    private(set) var overlay: GPUMesh?
+    private(set) var selected: Int?
+    private(set) var message = ""
+    private let objects: ObjectLibrary?
+    private let renderer: SceneRenderer
+
+    init(mapPath: String, data: GameData, renderer: SceneRenderer) throws {
+        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
+        self.renderer = renderer
+        self.field = try renderer.upload(built.mesh, textures: built.textures)
+        self.objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
+        self.state = GameState(map: built.map, rules: try data.loadRules())
+        selected = state.squad.first?.id
+        refresh()
+    }
+
+    var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) }
+
+    private func refresh() {
+        overlay = try? renderer.upload(Battlefield.overlay(state: state, selected: selected, objects: objects))
+    }
+
+    // MARK: Text
+
+    var headline: String {
+        let name = selected.map { state.units[$0].name } ?? "no unit"
+        let text: String
+        switch state.phase {
+        case .deployment:
+            let placed = state.squad.filter { $0.position != nil }.count
+            text = "Deployment \(placed)/\(state.squad.count): click a red cell to place \(name) · Q/E turn · N next unit · Return starts"
+        case .playing:
+            if let selected {
+                let unit = state.units[selected]
+                text = "Turn \(state.turn): \(unit.name) AP \(unit.actionPoints)/\(unit.maxActionPoints) HP \(unit.hitPoints)/\(unit.maxHitPoints) · click a blue cell to move · Q/E turn · N next · Return ends turn"
+            } else {
+                text = "Turn \(state.turn): click a unit · Return ends turn"
+            }
+        }
+        return message.isEmpty ? text : "\(text)  [\(message)]"
+    }
+
+    // MARK: Input
+
+    /// A click on a map cell (nil: outside the map).
+    func click(cell: GridPoint?) {
+        message = ""
+        defer { refresh() }
+        guard let cell, state.contains(cell) else { selected = nil; return }
+
+        if let unit = state.unit(at: cell), unit.isHuman {
+            selected = unit.id
+            return
+        }
+        do {
+            switch state.phase {
+            case .deployment:
+                guard state.deploymentCells.contains(cell) else { message = "units go on the red cells"; return }
+                let target = selected.flatMap { state.units[$0].isHuman ? $0 : nil } ?? state.squad.first { $0.position == nil }?.id
+                guard let target else { return }
+                try state.place(target, at: cell)
+                selected = state.squad.first { $0.position == nil }?.id ?? target
+            case .playing:
+                guard let selected else { return }
+                try state.move(selected, to: cell)
+            }
+        } catch {
+            message = "\(error)"
+        }
+    }
+
+    func nextUnit() {
+        let squad = state.squad.map(\.id)
+        guard !squad.isEmpty else { return }
+        let index = selected.flatMap { squad.firstIndex(of: $0) }.map { ($0 + 1) % squad.count } ?? 0
+        selected = squad[index]
+        message = ""
+        refresh()
+    }
+
+    func rotate(by steps: Int) {
+        guard let selected else { return }
+        message = ""
+        try? state.turn(selected, to: state.units[selected].facing.turned(by: steps))
+        refresh()
+    }
+
+    /// Return: begin the mission once the squad is placed, otherwise end the turn.
+    func confirm() {
+        message = ""
+        do {
+            switch state.phase {
+            case .deployment: try state.startMission()
+            case .playing: try state.endTurn()
+            }
+        } catch {
+            message = "\(error)"
+        }
+        refresh()
+    }
+}

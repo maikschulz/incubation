@@ -8,7 +8,18 @@ final class ViewerView: MTKView {
     var onDrag: (@MainActor (_ dx: CGFloat, _ dy: CGFloat) -> Void)?
     var onZoom: (@MainActor (_ amount: CGFloat) -> Void)?
 
-    override func mouseDragged(with event: NSEvent) { onDrag?(event.deltaX, event.deltaY) }
+    /// A click (press and release without dragging), with the position in the view's own points, y up.
+    var onClick: (@MainActor (_ point: CGPoint) -> Void)?
+    private var dragDistance: CGFloat = 0
+
+    override func mouseDown(with event: NSEvent) { dragDistance = 0 }
+    override func mouseUp(with event: NSEvent) {
+        if dragDistance < 4 { onClick?(convert(event.locationInWindow, from: nil)) }
+    }
+    override func mouseDragged(with event: NSEvent) {
+        dragDistance += abs(event.deltaX) + abs(event.deltaY)
+        onDrag?(event.deltaX, event.deltaY)
+    }
     override func scrollWheel(with event: NSEvent) { onZoom?(event.scrollingDeltaY) }
     override func magnify(with event: NSEvent) { onZoom?(event.magnification * 40) }
 
@@ -36,7 +47,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let view: ViewerView
     let window: NSWindow
 
-    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes, battlefields }
+    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes, battlefields, play }
 
     private let bitmapPaths: [String]
     private let libraryPaths: [String]
@@ -44,10 +55,11 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let scenePaths: [String]
     private let sceneRenderer: SceneRenderer
     private var sceneMesh: GPUMesh?
+    private var session: PlaySession?
     private var camera = OrbitCamera()
     private var depthTexture: MTLTexture?
     private var section = Section.bitmaps
-    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0, .battlefields: 0]
+    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0, .battlefields: 0, .play: 0]
     private let soundPaths: [String]
     private let musicPaths: [String]
     private var detail: String?
@@ -94,6 +106,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
             self.camera.orbit(dx: Float(dx), dy: Float(dy))
             self.view.setNeedsDisplay(self.view.bounds)
         }
+        view.onClick = { [weak self] point in self?.handleClick(at: point) }
         view.onZoom = { [weak self] amount in
             guard let self, self.is3D else { return }
             self.camera.zoom(by: Float(exp(-amount * 0.02)))
@@ -128,8 +141,14 @@ final class ViewerController: NSObject, MTKViewDelegate {
             let all = Section.allCases
             section = all[(all.firstIndex(of: section)! + 1) % all.count]
             showImage()
+        case 36 where section == .play:   // return
+            session?.confirm()
+            refreshPlay()
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
+            case "n" where section == .play: session?.nextUnit(); refreshPlay()
+            case "q" where section == .play: session?.rotate(by: -1); refreshPlay()
+            case "e" where section == .play: session?.rotate(by: 1); refreshPlay()
             case "s": playRandomSound()
             case "m": playNextMusic()
             case ".": audio?.stopAll(); status = ""; updateTitle()
@@ -138,7 +157,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         }
     }
 
-    private var is3D: Bool { section == .scenes || section == .battlefields }
+    private var is3D: Bool { section == .scenes || section == .battlefields || section == .play }
 
     private var paths: [String] {
         switch section {
@@ -146,7 +165,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         case .libraries: libraryPaths
         case .maps: mapPaths
         case .scenes: scenePaths
-        case .battlefields: mapPaths
+        case .battlefields, .play: mapPaths
         }
     }
     private var position: Int {
@@ -162,6 +181,21 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private func showImage() {
         let path = paths[position]
         do {
+            session = nil
+            if section == .play {
+                let play = try PlaySession(mapPath: path, data: data, renderer: sceneRenderer)
+                session = play
+                sceneMesh = play.field
+                camera = .framing(play.field)
+                camera.yaw = 0
+                camera.pitch = 1.0
+                current = nil
+                detail = nil
+                status = ""
+                updateTitle()
+                view.setNeedsDisplay(view.bounds)
+                return
+            }
             if is3D {
                 let mesh: GPUMesh
                 if section == .battlefields {
@@ -188,12 +222,30 @@ final class ViewerController: NSObject, MTKViewDelegate {
             status = ""
         } catch {
             current = nil
+            session = nil
             sceneMesh = nil   // never leave the previous scene on screen under a "cannot load" title
             detail = nil
             status = "cannot load: \(error)"
         }
         updateTitle()
         view.setNeedsDisplay(view.bounds)
+    }
+
+    private func refreshPlay() {
+        updateTitle()
+        view.setNeedsDisplay(view.bounds)
+    }
+
+    private func handleClick(at point: CGPoint) {
+        guard section == .play, let session, view.bounds.width > 0, view.bounds.height > 0 else { return }
+        let ndc = SIMD2(Float(point.x / view.bounds.width) * 2 - 1, Float(point.y / view.bounds.height) * 2 - 1)
+        let aspect = Float(view.bounds.width / view.bounds.height)
+        var cell: GridPoint?
+        if let ground = camera.groundPoint(ndc: ndc, aspect: aspect, sceneRadius: session.field.radius) {
+            cell = GridPoint(Int((ground.x / Battlefield.cellSize).rounded()), Int((ground.z / Battlefield.cellSize).rounded()))
+        }
+        session.click(cell: cell)
+        refreshPlay()
     }
 
     private func playRandomSound() {
@@ -221,6 +273,10 @@ final class ViewerController: NSObject, MTKViewDelegate {
     }
 
     private func updateTitle() {
+        if section == .play, let session {
+            window.title = "Incubation – \(paths[position]) [\(position + 1)/\(paths.count)]  " + session.headline
+            return
+        }
         var title = "Incubation – \(paths[position])"
         if let current { title += " (\(current.width)×\(current.height))" }
         if let detail { title += ", \(detail)" }
@@ -239,11 +295,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
         guard let drawable = view.currentDrawable else { return }
         if is3D {
             guard let mesh = sceneMesh else { return }
+            let meshes = section == .play ? (session?.meshes ?? [mesh]) : [mesh]
             let texture = drawable.texture
             if depthTexture?.width != texture.width || depthTexture?.height != texture.height {
                 depthTexture = sceneRenderer.makeDepthTexture(width: texture.width, height: texture.height)
             }
-            if let depthTexture { sceneRenderer.draw(mesh, camera: camera, into: texture, depth: depthTexture, presenting: drawable) }
+            if let depthTexture { sceneRenderer.draw(meshes, camera: camera, into: texture, depth: depthTexture, presenting: drawable) }
             return
         }
         if let current {

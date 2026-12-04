@@ -19,13 +19,16 @@ struct Options {
         case script(map: String)
         /// Render the schematic 3D battlefield of one mission map to a PNG.
         case battlefield(map: String, output: String)
+        /// Deploy the default squad on a mission, start it, move the first soldier as far as it can go, and
+        /// render the result to a PNG. Also checks that clicking any cell on screen picks that cell.
+        case play(map: String, output: String)
     }
 
     var dataRoot: URL
     var mode: Mode
 
     static let usage = """
-    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio | --units <map.lev> | --script <map.lev> | --battlefield <map.lev> <out.png>]
+    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio | --units <map.lev> | --script <map.lev> | --battlefield <map.lev> <out.png> | --play <map.lev> <out.png>]
 
     The game folder defaults to $INCUBATION_DATA, then \(GameData.defaultRoot.path).
     """
@@ -47,6 +50,7 @@ struct Options {
             case "--check-audio": mode = .checkAudio
             case "--units": mode = .units(map: try next(argument))
             case "--script": mode = .script(map: try next(argument))
+            case "--play": mode = .play(map: try next(argument), output: try next(argument))
             case "--battlefield": mode = .battlefield(map: try next(argument), output: try next(argument))
             case "-h", "--help": throw UsageError(description: usage)
             default: throw UsageError(description: "unknown argument \(argument)\n\n\(usage)")
