@@ -180,3 +180,14 @@ import Testing
         #expect(names == ["Scan Module", "Light Armor"], "as in a real item list at the start of a campaign")
     }
 }
+
+@Suite struct CommendationTests {
+    @Test func theMissionScriptsGameControl11IsTheNumberOfCommendationsAndTheRecordKeepsThem() {
+        var roster = Roster(squad: [], points: 0)
+        let report = MissionReport(soldiers: [], equipmentGained: 10, commendations: 2)
+        roster.finish(report)
+        #expect(roster.record.commendations == 2 && roster.points == 10)
+        roster.finish(MissionReport(soldiers: [], equipmentGained: 0))
+        #expect(roster.record.commendations == 2, "a mission without any adds none")
+    }
+}

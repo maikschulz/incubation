@@ -195,6 +195,11 @@ enum GameShots {
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
             ItemListScreen(assets: assets, rules: rules, roster: roster, techLevel: 0, backdrop: BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: scene)).draw(on: canvas, now: 0.3)
+        case "commendation":
+            // commendation[:<seconds>] shows the screen that long after it opened (the medal turns).
+            let screen = CommendationScreen(assets: assets)
+            screen.draw(on: canvas, now: 0)
+            if let seconds = name.split(separator: ":").dropFirst().first.flatMap({ Double($0) }) { screen.draw(on: canvas, now: seconds) }
         case "mainmap":
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)

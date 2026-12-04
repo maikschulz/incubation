@@ -19,7 +19,9 @@ public struct MissionReport: Sendable, Equatable {
     /// The squad in the order it was deployed.
     public let soldiers: [Soldier]
     public let equipmentGained: Int
-    public init(soldiers: [Soldier], equipmentGained: Int) { self.soldiers = soldiers; self.equipmentGained = equipmentGained }
+    /// The commendations the squad earned: the mission script's `SetGameControl (11, n)` (`0x440770` stores it in the global slot 11, which `0x43bb4a` adds to each player's decorations at the end).
+    public let commendations: Int
+    public init(soldiers: [Soldier], equipmentGained: Int, commendations: Int = 0) { self.soldiers = soldiers; self.equipmentGained = equipmentGained; self.commendations = commendations }
 
     public var kills: Int { soldiers.reduce(0) { $0 + $1.kills } }
     public var losses: Int { soldiers.filter { !$0.survived }.count }
@@ -32,7 +34,7 @@ public struct MissionReport: Sendable, Equatable {
 extension GameState {
     public var report: MissionReport {
         MissionReport(soldiers: squad.map { MissionReport.Soldier(name: $0.name, kills: $0.kills, experience: $0.experience, survived: $0.isAlive) },
-                      equipmentGained: equipmentPoints)
+                      equipmentGained: equipmentPoints, commendations: scriptGameControl[11] ?? 0)
     }
 }
 
@@ -53,6 +55,7 @@ extension Roster {
         for (slot, soldier) in report.soldiers.enumerated() where slot < count { skillPoints[slot] += soldier.experience }
         record.kills += report.kills
         record.losses += report.losses
+        record.commendations += report.commendations
         record.result += report.result
         for (slot, soldier) in report.soldiers.enumerated().reversed() where !soldier.survived && slot < count {
             types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot)

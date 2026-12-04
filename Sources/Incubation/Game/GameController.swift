@@ -117,7 +117,7 @@ final class GameFlow {
     enum Splash { case threeDfx, blueByte }
 
     /// What a menu window is for, so the flow knows what its results mean.
-    enum ScreenRole { case campaign, arena, levelOptions, credits, slideShow, map, recruit(mission: String), itemList, loadSave, briefingView, mainMap, confirmExit }
+    enum ScreenRole { case campaign, arena, levelOptions, credits, slideShow, map, recruit(mission: String), itemList, loadSave, briefingView, mainMap, confirmExit, commendation }
 
     /// Where a cut-scene leads when it ends or is skipped.
     enum AfterSequence {
@@ -232,8 +232,10 @@ final class GameFlow {
                 screen.onVerdictClick = { [weak self, weak screen] in
                     guard let self, let screen else { return }
                     self.sounds.playMusic(program: Self.reportProgram)
-                    self.phase = .end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission,
-                                      report: ReportData(report: report, record: self.roster?.record ?? CampaignRecord(), points: self.roster?.points ?? 0))
+                    let ending = Phase.end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission,
+                                           report: ReportData(report: report, record: self.roster?.record ?? CampaignRecord(), points: self.roster?.points ?? 0))
+                    // A squad that earned a commendation sees the medal first (the script's `SetGameControl (11, n)`).
+                    self.phase = outcome == .won && report.commendations > 0 ? .screen(CommendationScreen(assets: self.assets), role: .commendation, back: ending) : ending
                     self.dirty = true
                 }
                 dirty = true
@@ -581,6 +583,7 @@ final class GameFlow {
             if command == "end" { phase = .screen(ConfirmScreen(assets: assets), role: .confirmExit, back: phase) }
             else if command == "save" { openLoadSave(.save, back: phase, mission: nil, screen: nil, mapSave: true) }
             else if command.hasPrefix("enter:"), let location = Int(command.dropFirst(6)) { enter(location: location, from: phase) }
+        case (.commendation, .ok): phase = back
         case (.confirmExit, .ok): sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu
         case (.slideShow, .ok): sounds.playMusic(program: [8]); phase = .screen(CreditsScreen(assets: assets, now: CACurrentMediaTime()), role: .credits, back: .menu)
         case (.credits, .custom("exit")): onQuit?()
