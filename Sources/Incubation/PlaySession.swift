@@ -13,6 +13,8 @@ final class PlaySession {
     private(set) var overlay: GPUMesh?
     private(set) var selected: Int?
     private(set) var message = ""
+    /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
+    var onSound: ((String) -> Void)?
     private let objects: ObjectLibrary?
     private let map: LevelMap
     private let groundHeights: [Float?]?
@@ -112,8 +114,31 @@ final class PlaySession {
 
     /// Queues what the state just did for the stage to play.
     private func play(from mark: Int) {
+        for happening in state.happenings[mark...] { sound(for: happening) }
+        for line in state.eventLog.suffix(state.eventLog.count - min(loggedEvents, state.eventLog.count)) {
+            if line.contains("explodes") { onSound?("explosion") } else if line.contains("finds") || line.contains("trains") || line.contains("gains") { onSound?("box") }
+        }
+        loggedEvents = state.eventLog.count
         guard let stage else { return }
         stage.enqueue(Array(state.happenings[mark...]))
+    }
+
+    private var loggedEvents = 0
+
+    /// The sounds of what the state did: footsteps by kind of unit, the weapon's own sound (`SetWeaponInfo2`) for a shot or a blow, a
+    /// ricochet for a miss, the cry of a killed alien.
+    private func sound(for happening: GameState.Happening) {
+        switch happening {
+        case .moved(let id, _):
+            let unit = state.units[id]
+            let name = unit.name.lowercased()
+            onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
+        case .shot(let attacker, let target, let hit, let killed, let melee):
+            let unit = state.units[attacker]
+            let weapon = melee && unit.isHuman ? 30 : unit.weaponID
+            if let name = state.rules.weaponSounds[weapon] { onSound?(name) }
+            if !hit { onSound?("ricochet") } else if killed && !state.units[target].isHuman { onSound?("alien_scream") } else { onSound?("damage") }
+        }
     }
 
     /// A key or click while units are moving ends the animation instead of acting.

@@ -120,12 +120,15 @@ public struct GameRules: Sendable, Equatable {
     public let unitTypes: [Int: UnitType]
     public let weapons: [Int: Weapon]
     public let equipment: [Int: Equipment]
+    /// The sound a weapon makes: the name of a file in `Waves/` without `.wav`, from `SetWeaponInfo2 (id, "W_LCG_0", ...)`.
+    public let weaponSounds: [Int: String]
 
     public init(script: String) {
         var terrain: [Int: TerrainClass] = [:]
         var units: [Int: UnitType] = [:]
         var weapons: [Int: Weapon] = [:]
         var equipment: [Int: Equipment] = [:]
+        var sounds: [Int: String] = [:]
 
         for statement in LCLScript.statements(in: script) {
             switch statement.name {
@@ -146,6 +149,8 @@ public struct GameRules: Sendable, Equatable {
                         firePoints: n[3], frontArmour: n[4], rearArmour: n[5], defaultWeapon: n[6], special: n[7],
                         species: n[8], experience: n[9], size: n[10], height: n[11], key: statement.text(at: 15) ?? "")
                 }
+            case "SetWeaponInfo2":
+                if let id = statement.number(at: 0), let name = statement.text(at: 1) { sounds[id] = name }
             case "SetWeaponInfo":
                 // id, name, range min, range max, accuracy, damage, defense modifier, LW, HW, TS, CON,
                 // action points, type, tech level, ammunition, heat, cost, special, parameter
@@ -178,6 +183,7 @@ public struct GameRules: Sendable, Equatable {
         unitTypes = units
         self.weapons = weapons
         self.equipment = equipment
+        self.weaponSounds = sounds
     }
 }
 

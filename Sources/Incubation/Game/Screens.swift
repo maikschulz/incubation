@@ -31,8 +31,8 @@ struct ScreenPainter {
 
     /// Draws the elements of a GUI script screen: texts, buttons and icons. `texts` is the screen's text module; `overrides` replaces the
     /// text of a text id (the screens fill in their own numbers and names), `pressed` lists the button ids held down.
-    func draw(screen name: String, script letter: String, on canvas: Canvas, overrides: [Int: String] = [:], pressed: Set<Int> = []) {
-        let script = assets.script(letter), texts = assets.textModule(letter)
+    func draw(screen name: String, script letter: String, texts module: String? = nil, on canvas: Canvas, overrides: [Int: String] = [:], pressed: Set<Int> = [], hiding: Set<Int> = []) {
+        let script = assets.script(letter), texts = assets.textModule(module ?? letter)
         for element in script[name] {
             switch element {
             case .text(let id, let font, let text, let x, let y, _, _, let format):
@@ -40,6 +40,7 @@ struct ScreenPainter {
                 let string = overrides[id] ?? texts[text] ?? ""
                 canvas.draw(text: string, font: face, x: x, y: y, align: format == 1 ? .center : (format == 2 ? .right : .left), style: font == 2 ? .bright : .normal)
             case .button(let id, let font, let text, _, let x, let y, let width):
+                if hiding.contains(id) { continue }
                 button(on: canvas, text: overrides[1000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, pressed: pressed.contains(id), font: font)
             case .textOnly(let id, let font, let text, let x, let y, _, _):
                 guard let face = assets.font(font) else { continue }
@@ -91,6 +92,37 @@ struct ScreenPainter {
             var bottom = picture.y
             if let path, let image = assets.image(path) { canvas.draw(image, x: picture.x, y: picture.y); bottom += image.height }
             canvas.draw(paragraph: picture.caption, font: body, x: picture.x, y: bottom + 4, width: 150, lineHeight: 13, style: .bright)
+        }
+    }
+
+    /// The wait screen shown while a mission loads (`Txtmod_h` 0: "Please wait, loading battle system...").
+    func loading(on canvas: Canvas, progress: Double) {
+        if let image = assets.image("Graphics/MsgScr.bmp") { canvas.draw(image) } else { canvas.clear() }
+        guard let font = assets.font(1) else { return }
+        canvas.draw(text: assets.textModule("h")[0] ?? "Please wait...", font: font, x: 320, y: 400, align: .center, style: .bright)
+        canvas.fill(x: 170, y: 430, width: 300, height: 8, RGBA8(r: 20, g: 40, b: 20))
+        canvas.fill(x: 170, y: 430, width: Int(300 * progress), height: 8, RGBA8(r: 120, g: 230, b: 90))
+    }
+
+    /// "Prepare for battle" before a mission starts (`Txtmod_g`).
+    func prepare(on canvas: Canvas, mission: String) {
+        if let image = assets.image("Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
+        let texts = assets.textModule("g")
+        if let large = assets.font(2), let small = assets.font(0) {
+            canvas.draw(text: texts[20] ?? "Prepare for battle", font: large, x: 320, y: 200, align: .center, style: .bright)
+            canvas.draw(text: "\(texts[11] ?? "Mission") \(mission.split(separator: "_").last.map(String.init) ?? "")", font: small, x: 320, y: 250, align: .center, style: .amber)
+            canvas.draw(text: texts[21] ?? "", font: small, x: 320, y: 330, align: .center)
+        }
+    }
+
+    /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`): the buttons are the main menu, then "Continue" after a
+    /// victory or "Try again" after a defeat.
+    func missionEnd(on canvas: Canvas, won: Bool, pressed: Set<Int> = []) {
+        if let image = assets.image(won ? "Graphics/GUI/plate_4.bmp" : "Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
+        draw(screen: "MainMenu", script: "c", texts: "d", on: canvas, pressed: pressed, hiding: won ? [2, 3] : [1, 3])
+        let texts = assets.textModule("d")
+        if let large = assets.font(2) {
+            canvas.draw(text: texts[won ? 15 : 14] ?? "", font: large, x: 320, y: 200, align: .center, style: won ? .bright : .amber)
         }
     }
 

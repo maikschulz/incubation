@@ -31,6 +31,18 @@ do {
         try Snapshot.writePlay(map: map, to: output, data: data)
     case .checkAudio:
         exit(try AudioCheck.run(data: data) ? 0 : 1)
+    case .gameScript(let script):
+        try MainActor.assumeIsolated {
+            let flow = try GameFlow(data: data, sound: false)
+            flow.onQuit = {}
+            for step in script.split(separator: ";").map({ $0.trimmingCharacters(in: .whitespaces) }) { flow.run(step: step); flow.tick() }
+        }
+    case .game:
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let delegate = GameAppDelegate(data: data)
+        app.delegate = delegate
+        app.run()
     case .viewer:
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)

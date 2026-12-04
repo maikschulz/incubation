@@ -27,6 +27,10 @@ final class AudioEngine {
     private let musicNode = AVAudioPlayerNode()
     private var voices: [AVAudioPlayerNode] = []
     private var nextVoice = 0
+    private var buffers: [URL: AVAudioPCMBuffer] = [:]
+    private var musicPlaylist: [URL] = []
+    private var musicPosition = 0
+    private var musicGeneration = 0
 
     init(voiceCount: Int = 8) {
         engine.attach(musicNode)
@@ -45,7 +49,9 @@ final class AudioEngine {
 
     /// Plays a sound effect on the next free voice, cutting off the oldest one if all are busy.
     func playSound(at url: URL) throws {
-        let buffer = try Self.decode(url)
+        guard engine.isRunning else { return }
+        let buffer: AVAudioPCMBuffer
+        if let cached = buffers[url] { buffer = cached } else { buffer = try Self.decode(url); buffers[url] = buffer }
         let voice = voices[nextVoice]
         nextVoice = (nextVoice + 1) % voices.count
         voice.stop()
@@ -64,7 +70,37 @@ final class AudioEngine {
         musicNode.play()
     }
 
+    /// Plays the files one after the other, over and over (a mission's `CDTrackProgram`), at a quieter level than the effects.
+    func playMusic(playlist: [URL]) {
+        guard engine.isRunning else { return }
+        musicGeneration += 1
+        musicPlaylist = playlist
+        musicPosition = 0
+        musicNode.stop()
+        musicNode.volume = 0.55
+        guard !playlist.isEmpty else { return }
+        scheduleNext(generation: musicGeneration)
+        musicNode.play()
+    }
+
+    private func scheduleNext(generation: Int) {
+        guard generation == musicGeneration, !musicPlaylist.isEmpty else { return }
+        let url = musicPlaylist[musicPosition % musicPlaylist.count]
+        musicPosition += 1
+        guard let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate == Self.mixFormat.sampleRate,
+              file.processingFormat.channelCount == Self.mixFormat.channelCount else { return scheduleNext(generation: generation) }
+        musicNode.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in self?.scheduleNext(generation: generation) }
+        }
+    }
+
+    func stopMusic() {
+        musicGeneration += 1
+        musicNode.stop()
+    }
+
     func stopAll() {
+        musicGeneration += 1
         musicNode.stop()
         voices.forEach { $0.stop() }
     }

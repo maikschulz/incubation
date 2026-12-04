@@ -1,0 +1,277 @@
+import AppKit
+import IncubationKit
+
+/// The view of the game window: shows the 640 x 480 canvas scaled to fit (keeping its proportions), and passes clicks (in canvas
+/// coordinates) and keys on.
+final class GameView: NSView {
+    var onClick: (@MainActor (Int, Int) -> Void)?
+    var onKey: (@MainActor (NSEvent) -> Void)?
+    override var acceptsFirstResponder: Bool { true }
+    override var isFlipped: Bool { true }
+
+    override func awakeFromNib() { super.awakeFromNib() }
+
+    func show(_ image: CGImage?) {
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.contentsGravity = .resizeAspect
+        layer?.magnificationFilter = .linear
+        layer?.contents = image
+    }
+
+    /// The canvas position under a point of the view (nil outside the picture).
+    private func canvasPoint(_ point: CGPoint) -> (Int, Int)? {
+        let scale = min(bounds.width / CGFloat(Canvas.width), bounds.height / CGFloat(Canvas.height))
+        let width = CGFloat(Canvas.width) * scale, height = CGFloat(Canvas.height) * scale
+        let left = (bounds.width - width) / 2, top = (bounds.height - height) / 2
+        let x = Int((point.x - left) / scale), y = Int((point.y - top) / scale)
+        return (0..<Canvas.width).contains(x) && (0..<Canvas.height).contains(y) ? (x, y) : nil
+    }
+
+    @MainActor override func mouseDown(with event: NSEvent) {
+        if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onClick?(x, y) }
+    }
+
+    @MainActor override func keyDown(with event: NSEvent) { onKey?(event) }
+}
+
+/// The game: title, main menu, briefing, loading, battle and the report, in the order the original shows them.
+@MainActor
+final class GameFlow {
+    enum Phase {
+        case title
+        case menu
+        case briefing(mission: String, page: ScreenPainter.BriefingPage)
+        case loading(mission: String, step: Int)
+        case prepare(mission: String)
+        case battle(BattleScreen, mission: String)
+        case end(won: Bool, mission: String, next: String?)
+    }
+
+    /// Called with each new picture and when the player quits.
+    var onFrame: ((CGImage?) -> Void)?
+    var onQuit: (() -> Void)?
+    private let data: GameData
+    private let assets: GameAssets
+    private let painter: ScreenPainter
+    private let canvas = Canvas()
+    private let sounds: GameSounds
+    private let renderer: SceneRenderer
+    private(set) var phase = Phase.title
+    var dirty = true
+    private var notice = ""
+    private var battleFinished = false
+
+    init(data: GameData, sound: Bool = true) throws {
+        self.data = data
+        assets = GameAssets(data: data)
+        painter = ScreenPainter(assets: assets)
+        sounds = GameSounds(data: data, enabled: sound)
+        renderer = try SceneRenderer(device: try PaletteRenderer().device, colorFormat: PaletteRenderer.pixelFormat)
+        sounds.playMusic(program: [2])
+    }
+
+    // MARK: Scripted run (for checking the flow without hands)
+
+    /// One step of `INCUBATION_SCRIPT` / `--game-script`: `click x,y`, `key c`, `tick n`, `shot file.png`, `quit`.
+    func run(step: String) {
+        let parts = step.split(separator: " ", maxSplits: 1).map(String.init)
+        switch parts.first {
+        case "click":
+            let xy = (parts.count > 1 ? parts[1] : "0,0").split(separator: ",").compactMap { Int($0) }
+            if xy.count == 2 { click(x: xy[0], y: xy[1]) }
+        case "key":
+            if let c = parts.dropFirst().first, case .battle(let screen, _) = phase { screen.key(c); dirty = true } else if case .title = phase { phase = .menu; dirty = true }
+        case "shot":
+            render(now: CACurrentMediaTime())
+            if let path = parts.dropFirst().first {
+                try? Snapshot.writePNG(bgra: canvas.pixels, width: Canvas.width, height: Canvas.height, to: URL(fileURLWithPath: path))
+            }
+        case "tick":
+            for _ in 0..<(parts.dropFirst().first.flatMap(Int.init) ?? 1) { tick() }
+        case "quit": onQuit?()
+        default: break
+        }
+    }
+
+    // MARK: Frames
+
+    func tick() {
+        let now = CACurrentMediaTime()
+        switch phase {
+        case .loading(let mission, let step):
+            if step == 0 { dirty = true; phase = .loading(mission: mission, step: 1) } else if step == 1 { loadBattle(mission) }
+        case .battle(let screen, let mission):
+            screen.advance(now: now)
+            if screen.isAnimating { dirty = true }
+            if !battleFinished, case .finished(let outcome) = screen.session.state.phase, !screen.session.isAnimating {
+                battleFinished = true
+                sounds.stopMusic()
+                phase = .end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission)
+                dirty = true
+            }
+        default: break
+        }
+        guard dirty else { return }
+        dirty = false
+        render(now: now)
+        onFrame?(canvas.cgImage())
+    }
+
+    private func render(now: Double) {
+        switch phase {
+        case .title:
+            painter.title(on: canvas)
+            if let font = assets.font(1) { canvas.draw(text: "Press any key", font: font, x: 320, y: 440, align: .center, style: .bright) }
+        case .menu:
+            painter.mainMenu(on: canvas)
+            if let font = assets.font(0), !notice.isEmpty { canvas.draw(text: notice, font: font, x: 320, y: 420, align: .center, style: .amber) }
+        case .briefing(let mission, let page): painter.briefing(on: canvas, mission: mission, page: page)
+        case .loading: painter.loading(on: canvas, progress: 0.4)
+        case .prepare(let mission): painter.prepare(on: canvas, mission: mission)
+        case .battle(let screen, _): screen.draw(on: canvas, now: now)
+        case .end(let won, _, _): painter.missionEnd(on: canvas, won: won)
+        }
+    }
+
+    private func loadBattle(_ mission: String) {
+        do {
+            let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer)
+            screen.session.onSound = { [weak self] name in self?.sounds.play(name) }
+            battleFinished = false
+            phase = .prepare(mission: mission)
+            pendingBattle = screen
+            let program = (try? data.loadMissionScript(forMap: "Missions/\(mission).lev"))?.musicProgram ?? []
+            sounds.playMusic(program: program.isEmpty ? [4] : program)
+        } catch {
+            notice = "could not load \(mission): \(error)"
+            phase = .menu
+        }
+        dirty = true
+    }
+
+    private var pendingBattle: BattleScreen?
+
+    // MARK: Input
+
+    /// The button of a GUI script screen under (x, y), by its id.
+    private func buttonID(screen name: String, script: String, x: Int, y: Int, skipping: Set<Int> = []) -> Int? {
+        for element in assets.script(script)[name] {
+            guard case .button(let id, _, _, _, let bx, let by, let width) = element, !skipping.contains(id) else { continue }
+            let size = ScreenPainter.buttonSize(width: width)
+            if x >= bx, x < bx + size.width, y >= by, y < by + size.height { return id }
+        }
+        return nil
+    }
+
+    func click(x: Int, y: Int) {
+        let now = CACurrentMediaTime()
+        dirty = true
+        switch phase {
+        case .title:
+            sounds.play("click_1"); phase = .menu
+        case .menu:
+            guard let id = buttonID(screen: "MainMenu", script: "a", x: x, y: y) else { return }
+            sounds.play("click_2")
+            switch id {
+            case 0: notice = ""; startBriefing("_C_100")
+            case 5: onQuit?()
+            default: notice = "Not available in this version."
+            }
+        case .briefing(let mission, let page):
+            guard let id = buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2]) else { return }
+            sounds.play("click_2")
+            switch id {
+            case 0: sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu
+            case 1: sounds.stopAll(); phase = .loading(mission: mission, step: 0)
+            case 2: phase = .briefing(mission: mission, page: .tips)
+            default: phase = .briefing(mission: mission, page: .full)
+            }
+        case .prepare:
+            if let screen = pendingBattle, case .prepare(let mission) = phase { phase = .battle(screen, mission: mission); pendingBattle = nil }
+        case .battle(let screen, _):
+            screen.click(x: x, y: y, now: now)
+        case .end(let won, let mission, let next):
+            guard let id = buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: won ? [2, 3] : [1, 3]) else { return }
+            sounds.play("click_2")
+            switch id {
+            case 0: sounds.playMusic(program: [2]); phase = .menu
+            default:
+                if won, let next { startBriefing(next) } else if won { sounds.playMusic(program: [2]); phase = .menu } else { startBriefing(mission) }
+            }
+        case .loading: break
+        }
+    }
+
+    private func startBriefing(_ mission: String) {
+        phase = .briefing(mission: mission, page: .full)
+        sounds.playBriefing(mission: mission)
+    }
+
+    func key(_ characters: String, code: UInt16 = 0) {
+        dirty = true
+        switch phase {
+        case .title: phase = .menu
+        case .prepare: click(x: 0, y: 0)
+        case .battle(let screen, _):
+            if code == 53 { sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
+        default: break
+        }
+    }
+}
+
+
+/// The window around the flow.
+@MainActor
+final class GameController: NSObject {
+    let window: NSWindow
+    private let view = GameView()
+    private let flow: GameFlow
+    private var timer: Timer?
+
+    init(data: GameData) throws {
+        flow = try GameFlow(data: data)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.title = "Incubation"
+        window.contentView = view
+        window.contentAspectRatio = NSSize(width: 4, height: 3)
+        window.center()
+        view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
+        view.onKey = { [weak self] event in self?.flow.key(event.charactersIgnoringModifiers ?? "", code: event.keyCode) }
+        flow.onFrame = { [weak self] image in self?.view.show(image) }
+        flow.onQuit = { NSApp.terminate(nil) }
+        window.makeFirstResponder(view)
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.flow.tick() } }
+    }
+}
+
+@MainActor
+final class GameAppDelegate: NSObject, NSApplicationDelegate {
+    private let data: GameData
+    private var game: GameController?
+
+    init(data: GameData) { self.data = data }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit Incubation", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        NSApp.mainMenu = mainMenu
+        do {
+            let game = try GameController(data: data)
+            self.game = game
+            game.window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+        } catch {
+            FileHandle.standardError.write(Data("incubation: \(error)\n".utf8))
+            NSApp.terminate(nil)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}

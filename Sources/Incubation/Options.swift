@@ -9,6 +9,10 @@ struct Options {
     enum Mode: Equatable {
         /// Open the asset viewer window.
         case viewer
+        /// Play the game: the title, the menu, the briefings and the battles.
+        case game
+        /// Play the game from a script of steps (`click x,y; key e; tick 5; shot out.png`) without a window, for checking the flow.
+        case gameScript(String)
         /// Render one bitmap off-screen to a PNG, 1:1. Used to verify the renderer without a display.
         case snapshot(image: String, output: String)
         /// Decode every shipped sound and music file and report problems.
@@ -33,14 +37,14 @@ struct Options {
     var mode: Mode
 
     static let usage = """
-    usage: incubation [--data <game folder>] [--snapshot <image> <out.png> | --check-audio | --units <map.lev> | --script <map.lev> | --battlefield <map.lev> <out.png> | --play <map.lev> <out.png> | --character <model> <animation|-> <frame> <out.png>]
+    usage: incubation [--data <game folder>] [--game | --viewer] [--screen <name> <out.png>] [--snapshot <image> <out.png> | --check-audio | --units <map.lev> | --script <map.lev> | --battlefield <map.lev> <out.png> | --play <map.lev> <out.png> | --character <model> <animation|-> <frame> <out.png>]
 
     The game folder defaults to $INCUBATION_DATA, then \(GameData.defaultRoot.path).
     """
 
     static func parse(_ arguments: [String], environment: [String: String]) throws -> Options {
         var dataRoot: URL?
-        var mode = Mode.viewer
+        var mode = Mode.game
         var remaining = arguments.dropFirst()
 
         func next(_ flag: String) throws -> String {
@@ -61,6 +65,9 @@ struct Options {
             case "--play": mode = .play(map: try next(argument), output: try next(argument))
             case "--battlefield": mode = .battlefield(map: try next(argument), output: try next(argument))
             case "--screen": mode = .screen(name: try next(argument), output: try next(argument))
+            case "--viewer": mode = .viewer
+            case "--game": mode = .game
+            case "--game-script": mode = .gameScript(try next(argument))
             case "-h", "--help": throw UsageError(description: usage)
             default: throw UsageError(description: "unknown argument \(argument)\n\n\(usage)")
             }
