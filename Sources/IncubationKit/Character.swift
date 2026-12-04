@@ -350,10 +350,13 @@ extension CharacterModel {
             var node = globals[index]
             node.columns.3 = SIMD4(node.columns.3.x * 16, node.columns.3.y * 16, node.columns.3.z * 16, 1)
             let matrix = placement * Self.engineToRenderer * Self.skeletonToEngine * node
+            let first = mesh.vertices.count
             mesh.append(prototype) { v in
                 let p = matrix * SIMD4(Float(v.x), Float(v.y), Float(v.z), 1)
                 return SIMD3(p.x, p.y, p.z)
             }
+            // A planet is one picture wrapped round a coarse ball whose polygons carry no tint (colour 0): lit per polygon it shows every facet, so it is drawn unlit (mode 3: no shading, the picture repeats).
+            if part.name.lowercased().contains("planet") { for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 3 } }
         }
         return mesh
     }

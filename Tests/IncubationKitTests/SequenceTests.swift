@@ -56,6 +56,38 @@ struct CutSceneTests {
         #expect(!first.vertices.isEmpty)
         #expect(first.vertices.count == later.vertices.count)
     }
+    @Test func thePlanetIsDrawnUnlitAndNothingElseIs() throws {
+        // The planet is one picture on a coarse ball of untinted polygons; lit per polygon it shows every facet, so its vertices carry mode 3 (unlit).
+        let scene = try data.loadCutScene("Seq_1")
+        let shot = scene.shots[0]
+        let planet = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 0, only: ["Planet"])
+        #expect(!planet.vertices.isEmpty)
+        #expect(planet.vertices.allSatisfy { $0.clampsEdges == 3 })
+        let rest = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 0)
+        #expect(rest.vertices.filter { $0.clampsEdges == 3 }.count == planet.vertices.count)
+    }
+
+    @Test func theTunnelRoofFacesAwayFromTheCameraAboveIt() throws {
+        // Shot 7 looks straight down at the two soldiers from above the tunnel's roof. The original draws only faces that look at the camera, so the roof (seen from its outside) must be
+        // back-facing and the floor under the soldiers front-facing; drawing both sides put the roof's picture in front of them.
+        let scene = try data.loadCutScene("Seq_1")
+        let shot = scene.shots[6]
+        let frame: Float = 100
+        let camera = try #require(shot.camera(at: frame))
+        let tunnel = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: frame, only: ["tunnel_korpus"])
+        var floor: [Bool] = [], roof: [Bool] = []
+        for i in stride(from: 0, to: tunnel.indices.count, by: 3) {
+            let v = (0..<3).map { tunnel.vertices[Int(tunnel.indices[i + $0])].position }
+            let centre = (v[0] + v[1] + v[2]) / 3
+            guard abs(centre.x - camera.eye.x) < 3000, abs(centre.z - camera.eye.z) < 3000 else { continue }
+            let facing = simd_dot(simd_cross(v[1] - v[0], v[2] - v[0]), camera.eye - v[0]) > 0
+            if centre.y < 6000 { floor.append(facing) } else if centre.y > 7000 && centre.y < camera.eye.y { roof.append(facing) }
+        }
+        #expect(!floor.isEmpty && !roof.isEmpty)
+        #expect(Double(floor.filter { $0 }.count) / Double(max(floor.count, 1)) > 0.9 || Double(floor.filter { !$0 }.count) / Double(max(floor.count, 1)) > 0.9)
+        let floorFront = floor.filter { $0 }.count > floor.count / 2
+        #expect(roof.allSatisfy { $0 != floorFront })
+    }
 }
 
 @Suite struct CutSceneCameraTests {

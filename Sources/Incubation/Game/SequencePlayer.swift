@@ -34,10 +34,13 @@ final class SequencePlayer {
     }
 
     func render(shot: CutScene.Shot, frame: Float, width: Int, height: Int) -> [UInt8]? {
+        // The renderer is shared with the battle and the menus, which draw both sides of every polygon.
+        renderer.cullsBackFaces = true
+        defer { renderer.cullsBackFaces = false }
         let mesh = shot.mesh(objects: scene.objects, frame: frame)
         if ProcessInfo.processInfo.environment["INCUBATION_SEQINFO"] != nil {
             let names = shot.model.nodes.map(\.name).joined(separator: ",")
-            FileHandle.standardError.write(Data("shot \(shot.index + 1): \(shot.model.parts.count) parts (\(shot.model.parts.filter { !$0.mesh.isEmpty }.count) meshes), \(mesh.vertices.count) vertices, camera \(String(describing: shot.camera(at: frame)))\nnodes: \(names)\nmeshes: \(shot.model.parts.map(\.mesh).joined(separator: ","))\n".utf8))
+            FileHandle.standardError.write(Data("shot \(shot.index + 1) (\(Int(shot.duration)) frames): \(shot.model.parts.count) parts (\(shot.model.parts.filter { !$0.mesh.isEmpty }.count) meshes), \(mesh.vertices.count) vertices, camera \(String(describing: shot.camera(at: frame)))\nnodes: \(names)\nmeshes: \(shot.model.parts.map(\.mesh).joined(separator: ","))\n".utf8))
         }
         guard !mesh.vertices.isEmpty, let camera = shot.camera(at: frame) else { return nil }
         let textures = textureArray(for: shot, mesh: mesh)

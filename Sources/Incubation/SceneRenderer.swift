@@ -140,6 +140,8 @@ final class SceneRenderer {
     /// The scene's fixed exposure (the original's pictures are dark by design; the viewer and the menus' backdrops use 1.6 to keep detail readable, the battle 1.0: measured against a real screenshot of the same mission, 1.6 was 1.55 times too bright).
     static let defaultExposure: Float = 1.6
     var exposure: Float = SceneRenderer.defaultExposure
+    /// Draw only the faces that look at the camera (the cut-scenes); the level, the viewer and the figures draw both sides.
+    var cullsBackFaces = false
 
     static let depthFormat = MTLPixelFormat.depth32Float
 
@@ -280,7 +282,9 @@ final class SceneRenderer {
         var viewProjection = camera.viewProjection(aspect: Float(color.width) / Float(color.height), sceneRadius: mesh.radius)
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depthState)
-        encoder.setCullMode(.none)
+        // The cut-scenes cull back faces, as the original does (the camera above the tunnel sees the soldiers through its roof): polygons are wound clockwise seen from the front.
+        encoder.setCullMode(cullsBackFaces ? .back : .none)
+        encoder.setFrontFacing(.clockwise)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
         var exposureValue = exposure
         encoder.setFragmentBytes(&exposureValue, length: MemoryLayout<Float>.size, index: 0)
@@ -370,7 +374,7 @@ final class SceneRenderer {
         float alpha = 1.0;
         if (in.texture >= 0) { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
         if (in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) {
-            float3 picture = (in.clampEdges != 0 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
+            float3 picture = (in.clampEdges == 1 || in.clampEdges == 2 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
             base = saturate(picture * saturate(in.color * 2.0) * exposure);
