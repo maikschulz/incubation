@@ -390,6 +390,11 @@ runs from it into the wall. `Battlefield.mesh` places the post there. Where an e
 wall it is turned half a turn about its footprint's middle (which keeps the footprint), and a straight piece's end
 that faces open ground, with no ending (the long wall of `_C_100` has only straight pieces), is closed with a copy
 of the ending's cap polygon.
+`_C_101` shows the data does not mark every end with an ending: some walls end in a plain straight piece in the
+open (its row 8), and the game's screens put a post there too, so a straight piece with at most one wall
+neighbour, away from the field's border, gets a post (ends against the hall's wall stay open). A wall piece is
+also turned by the cells of its own wall only (other blocked cells, such as the marker symbols beside `_C_101`'s
+short wall, no longer pull it sideways).
 
 ## Cross-checks from the game's own screens
 

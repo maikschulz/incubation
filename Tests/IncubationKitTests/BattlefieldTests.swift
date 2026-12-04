@@ -127,6 +127,24 @@ private let noRules = GameRules(script: "")
         #expect(without.vertices.count < mesh.vertices.count, "no crossing in the catalogue, no post")
     }
 
+    @Test func aStraightWallPieceEndingInTheOpenGetsAPostAndOneAtTheHallsWallDoesNot() throws {
+        let catalogue = WorldCatalogue(text: "OBJ (\"CROSS\", \"Equipment\", \"Tube wall crossing\");\nOBJ (\"STRAIGHT\", \"Equipment\", \"Tube wall - 4 m\");")
+        let post = makeObject(vertices: [SIMD3(-1600, -1600, 0), SIMD3(1600, -1600, 0), SIMD3(1600, 1600, 9000), SIMD3(-1600, 1600, 9000)],
+                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let straight = makeObject(vertices: [SIMD3(-4800, -700, 0), SIMD3(1600, -700, 0), SIMD3(1600, 700, 3000), SIMD3(-4800, 700, 3000)],
+                                  polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let (directory, payload) = makeLibrary([("CROSS", post), ("STRAIGHT", straight)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        // A wall along row 2 of a 7 x 5 field from x = 0 (against the edge) to x = 4 (free end).
+        let wall = map(width: 7, height: 5, terrain: { x, y in y == 2 && x <= 4 ? 2 : 0 }, objectNumber: { x, y in y == 2 && x <= 4 ? 1 : 0 })
+        let mesh = Battlefield.mesh(map: wall, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false).mesh
+        let size = Battlefield.cellSize
+        let top = Battlefield.topHeight(ofTerrainClass: 2) + 9000
+        let xs = mesh.vertices.filter { abs($0.position.y - top) < 1 }.map(\.position.x)
+        #expect(xs.min().map { abs($0 - 3.5 * size) < 1 } == true && xs.max().map { abs($0 - 4.5 * size) < 1 } == true,
+                "one post, on the free end cell 4 (the cell against the edge has none): \(xs)")
+    }
+
     @Test func aCellNumberIsAPositionInTheCatalogueAndOtherwiseAnLNumber() throws {
         let catalogue = WorldCatalogue(text: "OBJ (\"L040EA00.3DI\", \"Equipment\", \"a\");\nOBJ (\"L043EA00.3DI\", \"Equipment\", \"b\");")
         let object = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1)], polygons: [polygonRecord(indices: [0, 1, 2])])

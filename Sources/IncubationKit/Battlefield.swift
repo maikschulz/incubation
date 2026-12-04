@@ -122,6 +122,15 @@ public enum Battlefield {
 
         let wallCap = objects.flatMap { endCapTemplate(catalogue: catalogue, objects: $0) }
         let post = objects.flatMap { wallPost(catalogue: catalogue, objects: $0) }
+        /// How many of the four neighbours of a cell hold a piece of tube wall.
+        func isWall(_ i: Int, _ j: Int) -> Bool {
+            guard (0..<map.width).contains(i), (0..<map.height).contains(j), let catalogue else { return false }
+            let number = map.cell(x: i, y: j).objectNumber
+            return number > 0 && number < catalogue.entries.count && catalogue.entries[number].description.localizedCaseInsensitiveContains("tube wall")
+        }
+        func wallNeighbours(_ x: Int, _ y: Int) -> Int {
+            [(1, 0), (-1, 0), (0, 1), (0, -1)].filter { isWall(x + $0.0, y + $0.1) }.count
+        }
         for y in 0..<map.height {
             for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
@@ -135,11 +144,15 @@ public enum Battlefield {
                         mesh.appendBox(min: SIMD3(c.x - 700, ground, c.y - 700), max: SIMD3(c.x + 700, ground + 2400, c.y + 700), color: SIMD3(0.3, 0.75, 0.85))
                         stats.sceneryTooLarge += 1
                     } else {
-                        placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, wallCap: wallCap, mesh: &mesh)
+                        placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, wallCap: wallCap, belongs: isWall(x, y) ? isWall : nil, mesh: &mesh)
                         // The game closes a wall with a big post (the "Tube wall crossing"), one cell wide, on its ending's cell.
-                        if let post, let catalogue, cell.objectNumber < catalogue.entries.count,
-                           catalogue.entries[cell.objectNumber].description.localizedCaseInsensitiveContains("wall ending") {
-                            place(post, atCell: c, ground: ground, in: &mesh)
+                        if let post, let catalogue, cell.objectNumber < catalogue.entries.count {
+                            let description = catalogue.entries[cell.objectNumber].description
+                            // A straight piece that ends a wall in the open (one wall neighbour at most, not against the hall's own
+                            // wall) gets a post too; the data only marks some of the ends with an ending.
+                            let freeEnd = description.localizedCaseInsensitiveContains("tube wall -") && wallNeighbours(x, y) <= 1
+                                && (1..<map.width - 1).contains(x) && (1..<map.height - 1).contains(y)
+                            if freeEnd || description.localizedCaseInsensitiveContains("wall ending") { place(post, atCell: c, ground: ground, in: &mesh) }
                         }
                         stats.sceneryPlaced += 1
                     }
@@ -234,7 +247,7 @@ public enum Battlefield {
 
     /// How well a footprint (renderer x and z ranges, relative to nothing: absolute) lies over cells of the same
     /// terrain class: the area on such cells minus the area on others and outside the map, in cells.
-    private static func fit(x0: Float, x1: Float, z0: Float, z1: Float, class cls: UInt8, in map: LevelMap) -> Float {
+    private static func fit(x0: Float, x1: Float, z0: Float, z1: Float, class cls: UInt8, in map: LevelMap, belongs: ((Int, Int) -> Bool)? = nil) -> Float {
         var score: Float = 0
         let size = cellSize
         for j in Int((z0 / size).rounded()) - 1...Int((z1 / size).rounded()) + 1 {
@@ -243,7 +256,7 @@ public enum Battlefield {
                 let depth = min(z1, (Float(j) + 0.5) * size) - max(z0, (Float(j) - 0.5) * size)
                 guard width > 0, depth > 0 else { continue }
                 let area = width * depth / (size * size)
-                let same = (0..<map.width).contains(i) && (0..<map.height).contains(j) && map.cell(x: i, y: j).terrainClass == cls
+                let same = (0..<map.width).contains(i) && (0..<map.height).contains(j) && (belongs?(i, j) ?? (map.cell(x: i, y: j).terrainClass == cls))
                 score += same ? area : -area
             }
         }
@@ -291,13 +304,14 @@ public enum Battlefield {
     /// 1.5 cells to one side of their origin and half a cell to the other, and the end pieces 1.25 and 0.5, so that
     /// pieces anchored at their origins and turned to run along their wall cover exactly the blocked cells, where
     /// centring them made walls overhang their ends into open cells. The turn (the cell stores none) and the
-    /// anchor are chosen by which fit lies best over cells of the cell's own terrain class.
+    /// anchor are chosen by which fit lies best over cells of the cell's own terrain class, or over the cells `belongs`
+    /// names (the cells of the same wall: other blocked cells, such as marker symbols, then do not pull a piece sideways).
     ///
     /// The tubes of a wall are open at their ends. An end piece carries a cap on one end only, so it is turned half a
     /// turn about the middle of its footprint (which keeps the footprint) if the cap would face into the wall, and
     /// an end of a straight piece that faces open ground is closed with a copy of `wallCap`.
     static func placeScenery(_ prototype: Prototype, cellX: Int, cellY: Int, in map: LevelMap, ground: Float, wallCap: EndCap? = nil,
-                             mesh: inout RenderMesh) {
+                             belongs: ((Int, Int) -> Bool)? = nil, mesh: inout RenderMesh) {
         let c = center(x: cellX, y: cellY, in: map)
         let cls = map.cell(x: cellX, y: cellY).terrainClass
         guard cls != 0 else { place(prototype, atCell: c, ground: ground, in: &mesh); return }
@@ -316,7 +330,7 @@ public enum Battlefield {
         for (quarter, anchored) in [(0, false), (0, true), (1, true), (2, true), (3, true)] {
             let shift = anchored ? SIMD2<Float>(0, 0) : -middle
             let box = corners(quarter, shift)
-            let score = fit(x0: box.map(\.x).min()!, x1: box.map(\.x).max()!, z0: box.map(\.y).min()!, z1: box.map(\.y).max()!, class: cls, in: map)
+            let score = fit(x0: box.map(\.x).min()!, x1: box.map(\.x).max()!, z0: box.map(\.y).min()!, z1: box.map(\.y).max()!, class: cls, in: map, belongs: belongs)
             if score > best.score + 0.01 { best = (score, quarter, shift) }
         }
         let box = corners(best.quarter, best.shift)
@@ -332,7 +346,7 @@ public enum Battlefield {
             let outward = world(Float(end) + sign, middle.y, flipped: flipped) - point
             let probe = point + outward * (cellSize / 2 / max(simd_length(outward), 0.001))
             let (i, j) = (Int((probe.x / cellSize).rounded()), Int((probe.y / cellSize).rounded()))
-            return !((0..<map.width).contains(i) && (0..<map.height).contains(j) && map.cell(x: i, y: j).terrainClass == cls)
+            return !((0..<map.width).contains(i) && (0..<map.height).contains(j) && (belongs?(i, j) ?? (map.cell(x: i, y: j).terrainClass == cls)))
         }
 
         let ownCap = endCap(of: prototype)
