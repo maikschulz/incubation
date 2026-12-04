@@ -206,19 +206,22 @@ extension GameData {
     /// The `CreateCameraPath (path, kind, x, y, z)` commands of a mission script, in order (the upgrade places set the camera behind their menus with them). *The meaning of the kind is read from the data: one point of kind 0, then
     /// the points of kind 1.*
     public func cameraPath(forMap scriptPath: String) throws -> [CameraPathPoint] {
-        let text = LCLScript.decode(try data(for: scriptPath))
-        var points: [CameraPathPoint] = []
-        for line in text.split(whereSeparator: \.isNewline) {
-            let trimmed = line.drop { $0 == " " || $0 == "\t" }
-            guard trimmed.hasPrefix("CreateCameraPath"), let open = trimmed.firstIndex(of: "("), let close = trimmed.firstIndex(of: ")") else { continue }
-            let numbers = trimmed[trimmed.index(after: open)..<close].split(separator: ",").compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }
-            if numbers.count == 5 { points.append(CameraPathPoint(path: Int(numbers[0]), kind: Int(numbers[1]), x: numbers[2], y: numbers[3], z: numbers[4])) }
-        }
-        return points
+        LCLScript.decode(try data(for: scriptPath)).split(whereSeparator: \.isNewline).compactMap { CameraPathPoint(command: String($0)) }
     }
 }
 
 public struct CameraPathPoint: Sendable, Equatable {
     public let path: Int, kind: Int
     public let x: Float, y: Float, z: Float
+
+    public init(path: Int, kind: Int, x: Float, y: Float, z: Float) { self.path = path; self.kind = kind; self.x = x; self.y = y; self.z = z }
+
+    /// The point a `CreateCameraPath (path, kind, x, y, z);` line gives; nil for any other line.
+    init?(command line: String) {
+        let trimmed = line.drop { $0 == " " || $0 == "\t" }
+        guard trimmed.hasPrefix("CreateCameraPath"), let open = trimmed.firstIndex(of: "("), let close = trimmed.firstIndex(of: ")") else { return nil }
+        let numbers = trimmed[trimmed.index(after: open)..<close].split(separator: ",").compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }
+        guard numbers.count == 5 else { return nil }
+        self.init(path: Int(numbers[0]), kind: Int(numbers[1]), x: numbers[2], y: numbers[3], z: numbers[4])
+    }
 }

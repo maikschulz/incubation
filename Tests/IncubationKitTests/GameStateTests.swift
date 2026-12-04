@@ -460,4 +460,10 @@ struct ItemInfoTextTests {
             #expect(texts[tag: key.uppercased() + "1"] != nil, "equipment \(rules.equipment[id]?.name ?? "?")")
         }
     }
+
+    @Test func theCameraPathCommandsOfAScriptAreRead() throws {
+        let text = "InitMap\nCreateCameraPath (0,0,4542,6545,125);\n\nCreateCameraPath (0,1,4052,-585,125);\nCreateCameraPath (0,1,4647,2302,625);\n"
+        let points = text.split(whereSeparator: \.isNewline).compactMap { CameraPathPoint(command: String($0)) }
+        #expect(points == [CameraPathPoint(path: 0, kind: 0, x: 4542, y: 6545, z: 125), CameraPathPoint(path: 0, kind: 1, x: 4052, y: -585, z: 125), CameraPathPoint(path: 0, kind: 1, x: 4647, y: 2302, z: 625)])
+    }
 }

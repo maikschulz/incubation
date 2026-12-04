@@ -239,10 +239,15 @@ final class UnitMenuScreen: MenuScreen {
         drawArrow(on: canvas, sprite: 32, x: 425, y: 98)
         guard let small = assets.font(0) else { return }
         let rowsShown = min(Self.rows, max(0, roster.types.count - offset))
-        for row in 0...rowsShown { canvas.fill(x: Self.left, y: Self.top + 2 + row * Self.pitch, width: Self.width, height: 1, RGBA8(r: 48, g: 48, b: 42)) }
+        // The divider before the arrows (`0x459642`...`0x459694`, `0x463d80` mode 3): two one-pixel lines down from y = 62, 298 long, at x = 415 (the code gives 0x632c; the user sees it in the font's colour, which is used) and at x = 416 in 0x2945.
+        canvas.fill(x: 415, y: 62, width: 1, height: 298, TextStyle.normal.main)
+        canvas.fill(x: 416, y: 62, width: 1, height: 298, RGBA8(r: 41, g: 40, b: 41))
         let order = ordered
         for row in 0..<rowsShown {
             let slot = order[offset + row], y = Self.top + row * Self.pitch
+            // Each soldier's row has a dark line above and a lighter one below, 240 wide from x = 130 (`0x459965`: y = 71 + 30 row in 0x18e3 and 100 + 30 row in 0x2945).
+            canvas.fill(x: Self.left, y: y + 1, width: 240, height: 1, RGBA8(r: 24, g: 28, b: 24))
+            canvas.fill(x: Self.left, y: y + 30, width: 240, height: 1, RGBA8(r: 41, g: 40, b: 41))
             let weapon = roster.weapon(of: slot, rules: rules)
             if let (guns, palette) = assets.library("uweapons"), weapon < guns.sprites.count {
                 let gun = guns.sprites[weapon]
