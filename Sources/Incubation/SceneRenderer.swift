@@ -23,12 +23,15 @@ struct OrbitCamera {
     var fieldOfView: Float = 0.8
     /// A camera placed by hand (a cut-scene's), overriding the orbit: where it stands and what it looks at.
     var fixed: (eye: SIMD3<Float>, target: SIMD3<Float>)?
+    /// The up direction of a fixed camera (a cut-scene camera can be rolled).
+    var fixedUp: SIMD3<Float>?
     /// Clipping distances for a fixed camera, fitted to the scene it sees (see `fitClipping`).
     var clip: (near: Float, far: Float)?
 
     /// A cut-scene shot's camera.
     init(shot: ShotCamera) {
         fixed = (shot.eye, shot.target)
+        fixedUp = shot.up
         fieldOfView = shot.fieldOfView
         target = shot.target
         distance = max(simd_length(shot.target - shot.eye), 1)
@@ -68,7 +71,8 @@ struct OrbitCamera {
 
     func viewProjection(aspect: Float, sceneRadius: Float) -> float4x4 {
         let forward = simd_normalize(target - eye)
-        let right = simd_normalize(simd_cross(abs(forward.y) > 0.999 ? SIMD3(0, 0, 1) : SIMD3(0, 1, 0), forward))
+        let reference = fixed != nil ? (fixedUp ?? SIMD3(0, 1, 0)) : SIMD3<Float>(0, 1, 0)
+        let right = simd_normalize(simd_cross(abs(simd_dot(reference, forward)) > 0.999 ? SIMD3(0, 0, 1) : reference, forward))
         let up = simd_cross(forward, right)
         let position = eye
         let view = float4x4(columns: (

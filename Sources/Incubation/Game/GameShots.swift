@@ -27,6 +27,11 @@ enum GameShots {
                 if y + texture.height <= 480 { canvas.draw(bgra: bytes, width: texture.width, height: texture.height, x: x, y: y) }
                 x += texture.width + 2; rowHeight = max(rowHeight, texture.height)
             }
+        case "seqinfo":
+            for folder in ["Seq_1", "Seq_3", "Seq_4", "Seq_5", "Dialog_02", "Dialog_03", "Dialog_07", "Dialog_09", "Dialog_14", "Dialog_15", "Dialog_16", "Extro"] {
+                if let scene = try? data.loadCutScene(folder) { for (i, shot) in scene.shots.enumerated() { for event in shot.animation.events where event.name.contains("Switch") || event.name.contains("Sound") || event.name.contains("Fade") || !event.name.hasPrefix("Focus") { print("  ", folder, "shot", i + 1, "frame", event.frame, "of", Int(shot.duration), event.name.replacingOccurrences(of: "\r\n", with: " | ")) } }
+                print(folder, "shots", scene.shots.count, "frames", scene.shots.map { Int($0.duration) }, "seconds", scene.shots.reduce(0) { $0 + Double($1.duration) } / Double(CutScene.framesPerSecond)) }
+            }
         case "title": painter.title(on: canvas)
         case "menu": painter.mainMenu(on: canvas)
         case "briefing":

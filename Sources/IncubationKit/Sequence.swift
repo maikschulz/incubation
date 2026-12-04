@@ -19,9 +19,9 @@ public struct CutScene: Sendable {
     public let objects: ObjectLibrary
     public let textures: TextureLibrary
 
-    /// Animation frames per second (the engine steps its animations at 25 Hz on the original's timer, the keys of a
-    /// 480-frame shot then run 19 s).
-    public static let framesPerSecond: Float = 25
+    /// Animation frames per second. The executable pairs every cut-scene with a CD track (`9,30` for `Seq_1`, ... `0x4cb770`-`0x4cbfb8`) and the tracks run 3 to 7 seconds longer than the animations only at 30
+    /// frames a second (at 25 they would be 8 to 18 seconds shorter), so 30 it is (*inferred, no constant was found*).
+    public static let framesPerSecond: Float = 30
 
     public var totalFrames: Float { shots.reduce(0) { $0 + $1.duration } }
 }
@@ -33,6 +33,8 @@ public struct ShotCamera: Sendable, Equatable {
     public var target: SIMD3<Float>
     /// Vertical field of view in radians.
     public var fieldOfView: Float
+    /// Which way is up for the camera (the camera node's own z axis): a shot can start on its side and turn upright.
+    public var up: SIMD3<Float> = SIMD3(0, 1, 0)
 }
 
 extension CutScene.Shot {
@@ -44,7 +46,14 @@ extension CutScene.Shot {
     /// The lens comes from the animation's "Focus N" event (the last one at or before the frame): N is a focal
     /// length in millimetres on a 35 mm frame, so the vertical field of view is 2·atan(12 / N) for the 36×24 gate.
     public func camera(at frame: Float) -> ShotCamera? {
-        guard let eyeIndex = model.nodeIndex(named: "Cam1") else { return nil }
+        // "Switch N" events choose which camera node (Cam1, Cam2...) is the picture, from that frame on; Cam1 before any.
+        var camera = 1
+        var switched: Float = -.infinity
+        for event in animation.events where event.name.contains("Switch") && event.frame <= frame && event.frame >= switched {
+            if let line = event.name.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("Switch") }),
+               let number = Int(line.dropFirst("Switch".count).trimmingCharacters(in: .whitespaces)) { camera = number; switched = event.frame }
+        }
+        guard let eyeIndex = model.nodeIndex(named: "Cam\(camera)") ?? model.nodeIndex(named: "Cam1") else { return nil }
         let node = model.globalTransforms(animation: animation, frame: frame)[eyeIndex]
         let toRenderer = CharacterModel.engineToRenderer * CharacterModel.skeletonToEngine
         let origin = toRenderer * SIMD4(node.columns.3.x * 16, node.columns.3.y * 16, node.columns.3.z * 16, 1)
@@ -58,7 +67,9 @@ extension CutScene.Shot {
                 latest = event.frame
             }
         }
-        return ShotCamera(eye: eye, target: eye + simd_normalize(SIMD3(heading.x, heading.y, heading.z)) * 1000, fieldOfView: 2 * atan(12 / focus))
+        let upward = toRenderer * SIMD4(node.columns.2.x, node.columns.2.y, node.columns.2.z, 0)
+        let up = simd_length(SIMD3(upward.x, upward.y, upward.z)) > 0 ? simd_normalize(SIMD3(upward.x, upward.y, upward.z)) : SIMD3<Float>(0, 1, 0)
+        return ShotCamera(eye: eye, target: eye + simd_normalize(SIMD3(heading.x, heading.y, heading.z)) * 1000, fieldOfView: 2 * atan(12 / focus), up: up)
     }
 
     /// The stage at `frame` as a render mesh: every part posed, the camera and helper nodes (which have no mesh) left out.

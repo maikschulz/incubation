@@ -138,6 +138,10 @@ final class GameFlow {
 
     /// How long the Blue Byte logo stays: the executable shows it and sleeps 1500 ms (`Sleep(0x5dc)` at `0x44bcf1`) before it puts up the title.
     static let blueByteSeconds = 1.5
+    /// The CD programs the executable sets: the menus play tracks 2 to 7 one after the other (`2,3,4,5,6,7` at `0x4ca1e0`), the mission report 7, 3, 2 (`0x4cae2c`, in the mission-end code), the credits track 8 and the
+    /// mission-control windows 5, 4, 2, 5 (`0x4ca7b0`, not used here).
+    static let menuProgram = [2, 3, 4, 5, 6, 7]
+    static let reportProgram = [7, 3, 2]
 
     init(data: GameData, sound: Bool = true, intro: Bool = false) throws {
         self.data = data
@@ -151,7 +155,7 @@ final class GameFlow {
             splash3dfx = dll.flatMap { ThreeDfxSplash(dll: $0) }
             phase = .splash(.threeDfx, started: CACurrentMediaTime())
         } else {
-            sounds.playMusic(program: [2])
+            sounds.playMusic(program: Self.menuProgram)
         }
     }
 
@@ -204,6 +208,7 @@ final class GameFlow {
                 let report = screen.session.state.report
                 if outcome == .won, !ownSoldiers(mission) { ensureRoster(mission); roster?.finish(report) }
                 else if outcome == .won { roster?.points += report.equipmentGained }
+                sounds.playMusic(program: Self.reportProgram)
                 phase = .end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission,
                              report: ReportData(report: report, record: roster?.record ?? CampaignRecord(), points: roster?.points ?? 0))
                 dirty = true
@@ -212,12 +217,12 @@ final class GameFlow {
             dirty = true
             let length = kind == .threeDfx ? (splash3dfx?.duration ?? 3) : Self.blueByteSeconds
             if now - started >= length {
-                if kind == .threeDfx { phase = .splash(.blueByte, started: now) } else { phase = .title; sounds.playMusic(program: [2]) }
+                if kind == .threeDfx { phase = .splash(.blueByte, started: now) } else { phase = .title; sounds.playMusic(program: Self.menuProgram) }
             }
         case .upgrade: dirty = true
         case .screen(let screen, _, _):
             dirty = true
-            if let credits = screen as? CreditsScreen, credits.isFinished(now: now) { sounds.playMusic(program: [2]); phase = .menu }
+            if let credits = screen as? CreditsScreen, credits.isFinished(now: now) { sounds.playMusic(program: Self.menuProgram); phase = .menu }
         case .sequence(let player, let started, let after):
             if now - started >= player.duration { finishSequence(after) } else { dirty = true }
         default: break
@@ -245,7 +250,6 @@ final class GameFlow {
             }
         case .title:
             painter.title(on: canvas)
-            if let font = assets.font(1) { canvas.draw(text: "Press any key", font: font, x: 320, y: 440, align: .center, style: .bright) }
         case .menu:
             painter.mainMenu(on: canvas)
             if let font = assets.font(0), !notice.isEmpty { canvas.draw(text: notice, font: font, x: 320, y: 420, align: .center, style: .amber) }
@@ -276,6 +280,7 @@ final class GameFlow {
     /// Plays a cut-scene from `Video/<name>`, or carries straight on when it cannot be loaded.
     func startSequence(_ name: String, then after: AfterSequence) {
         guard let scene = try? data.loadCutScene(name) else { finishSequence(after); return }
+        sounds.playSequence(name)
         phase = .sequence(SequencePlayer(scene: scene, renderer: renderer), started: CACurrentMediaTime(), after: after)
         dirty = true
     }
@@ -283,7 +288,7 @@ final class GameFlow {
     private func finishSequence(_ after: AfterSequence) {
         switch after {
         case .briefing(let mission): startBriefing(mission)
-        case .menu: sounds.playMusic(program: [2]); phase = .menu
+        case .menu: sounds.playMusic(program: Self.menuProgram); phase = .menu
         case .slideShow: phase = .screen(SlideShowScreen(assets: assets), role: .slideShow, back: .menu)
         case .mainMap: openMainMap()
         }
@@ -372,7 +377,7 @@ final class GameFlow {
             guard let id = buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [3] : [2]) else { return }
             switch id {
             case 0:
-                if instant == nil, roster?.campaign ?? 0 > 0 { openMainMap() } else { sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu }
+                if instant == nil, roster?.campaign ?? 0 > 0 { openMainMap() } else { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu }
             case 1: phase = .control(mission: mission, notice: "")
             case 2: phase = .briefing(mission: mission, page: .tips)
             default: phase = .briefing(mission: mission, page: .full)
@@ -391,7 +396,7 @@ final class GameFlow {
                 sounds.stopAll(); phase = .loading(mission: mission, step: 0)
             case 0: openUpgrade(mission)
             case 3: openLoadSave(.save, back: phase, mission: mission, screen: nil)
-            case 4: sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu
+            case 4: sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu
             default: break
             }
         case .upgrade(let screen, let mission):
@@ -418,14 +423,14 @@ final class GameFlow {
             guard let id = buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: won ? [2] : [1]) else { return }
             switch id {
             case 3: openLoadSave(.load, back: phase, mission: nil, screen: nil)
-            case 0: sounds.playMusic(program: [2]); phase = .menu
+            case 0: sounds.playMusic(program: Self.menuProgram); phase = .menu
             default:
                 if won, instant == nil, roster?.campaign ?? 0 > 0 {
                     // The campaign map decides what comes next: the battle's place is done and the step moves on (CreateLocationMap), or the campaign is over.
                     let finished = currentLocation.map { roster?.completeBattle(at: $0) ?? false } ?? false
                     currentLocation = nil
                     if finished { startSequence("Extro", then: .slideShow) } else { openMainMap() }
-                } else if won, let next { startBriefing(next) } else if won { phase = .menu; sounds.playMusic(program: [2]) } else { startBriefing(mission) }
+                } else if won, let next { startBriefing(next) } else if won { phase = .menu; sounds.playMusic(program: Self.menuProgram) } else { startBriefing(mission) }
             }
         case .loading: break
         case .sequence(_, _, let after): finishSequence(after)
@@ -521,7 +526,7 @@ final class GameFlow {
         dirty = true
         switch (role, action) {
         case (_, .none): break
-        case (.campaign, .back), (.arena, .back), (.credits, .back): sounds.playMusic(program: [2]); phase = .menu
+        case (.campaign, .back), (.arena, .back), (.credits, .back): sounds.playMusic(program: Self.menuProgram); phase = .menu
         case (.campaign, .custom(let mission)):
             // The first campaign has the three soldiers of the executable's pool, the second none (0x450950, argument 2).
             campaign = mission == "_C_140" ? 2 : 1
@@ -548,8 +553,8 @@ final class GameFlow {
             if command == "end" { phase = .screen(ConfirmScreen(assets: assets), role: .confirmExit, back: phase) }
             else if command == "save" { openLoadSave(.save, back: phase, mission: nil, screen: nil, mapSave: true) }
             else if command.hasPrefix("enter:"), let location = Int(command.dropFirst(6)) { enter(location: location, from: phase) }
-        case (.confirmExit, .ok): sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu
-        case (.slideShow, .ok): phase = .screen(CreditsScreen(assets: assets, now: CACurrentMediaTime()), role: .credits, back: .menu)
+        case (.confirmExit, .ok): sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu
+        case (.slideShow, .ok): sounds.playMusic(program: [8]); phase = .screen(CreditsScreen(assets: assets, now: CACurrentMediaTime()), role: .credits, back: .menu)
         case (.credits, .custom("exit")): onQuit?()
         case (.recruit(let mission), .back):
             if let screen = screen as? RecruitScreen { roster = screen.roster }
@@ -643,7 +648,7 @@ final class GameFlow {
         case .prepare, .sequence: click(x: 0, y: 0)
         case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
         case .battle(let screen, _):
-            if code == 53 { sounds.stopAll(); sounds.playMusic(program: [2]); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
+            if code == 53 { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
         default: break
         }
     }

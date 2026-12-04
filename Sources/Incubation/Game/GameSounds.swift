@@ -37,6 +37,16 @@ final class GameSounds {
         audio.playMusic(playlist: urls)
     }
 
+    /// The CD track each cut-scene is played with (the executable's programs `9,30`, `10,30`... beside each folder's file names, `0x4cb770`-`0x4cbfb8`): `Seq_5` has none and goes on with `Seq_4`'s.
+    static let sequenceTracks: [String: Int] = ["Seq_1": 9, "Seq_3": 10, "Seq_4": 11, "Dialog_02": 12, "Dialog_03": 13, "Dialog_07": 14, "Dialog_09": 15,
+                                                "Dialog_14": 16, "Dialog_15": 17, "Dialog_16": 18, "Extro": 19]
+
+    /// Starts the soundtrack of a cut-scene (music and the dialogue on one track), once and at full level; a scene without a track leaves what plays.
+    func playSequence(_ name: String) {
+        guard !isMuted, let audio, let track = Self.sequenceTracks[name], let url = try? data.url(for: String(format: "music/Track%02d.ogg", track)) else { return }
+        audio.playMusic(playlist: [url], loops: false, volume: 1.0)
+    }
+
     func stopMusic() { audio?.stopMusic() }
     func stopAll() { audio?.stopAll() }
 }

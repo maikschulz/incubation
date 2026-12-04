@@ -71,20 +71,24 @@ final class AudioEngine {
     }
 
     /// Plays the files one after the other, over and over (a mission's `CDTrackProgram`), at a quieter level than the effects.
-    func playMusic(playlist: [URL]) {
+    func playMusic(playlist: [URL], loops: Bool = true, volume: Float = 0.55) {
         guard engine.isRunning else { return }
         musicGeneration += 1
         musicPlaylist = playlist
+        musicLoops = loops
         musicPosition = 0
         musicNode.stop()
-        musicNode.volume = 0.55
+        musicNode.volume = volume
         guard !playlist.isEmpty else { return }
         scheduleNext(generation: musicGeneration)
         musicNode.play()
     }
 
+    private var musicLoops = true
+
     private func scheduleNext(generation: Int) {
         guard generation == musicGeneration, !musicPlaylist.isEmpty else { return }
+        if !musicLoops, musicPosition >= musicPlaylist.count { return }
         let url = musicPlaylist[musicPosition % musicPlaylist.count]
         musicPosition += 1
         guard let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate == Self.mixFormat.sampleRate,

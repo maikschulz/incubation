@@ -57,3 +57,21 @@ struct CutSceneTests {
         #expect(first.vertices.count == later.vertices.count)
     }
 }
+
+@Suite struct CutSceneCameraTests {
+    /// The soldiers' first walk in `Seq_1` is shot with the camera on its side (their feet on the left wall of the station); in the first seconds it turns upright. The camera's own z axis is "up".
+    @Test func theOpeningWalkStartsWithTheCameraOnItsSideAndTurnsUpright() throws {
+        guard let scene = try? GameData(root: GameData.defaultRoot).loadCutScene("Seq_1"), scene.shots.count > 3 else { return }
+        let shot = scene.shots[3]
+        let start = try #require(shot.camera(at: 0)), later = try #require(shot.camera(at: 200))
+        #expect(simd_dot(start.up, SIMD3(0, 1, 0)) < 0.5, "on its side at the start")
+        #expect(simd_dot(later.up, SIMD3(0, 1, 0)) > 0.9, "upright after a while")
+    }
+
+    @Test func aSwitchEventChoosesTheCameraNode() throws {
+        guard let scene = try? GameData(root: GameData.defaultRoot).loadCutScene("Seq_1"), scene.shots.count > 13 else { return }
+        let shot = scene.shots[13]   // "Switch 2" at frame 246
+        let before = try #require(shot.camera(at: 245)), after = try #require(shot.camera(at: 247))
+        #expect(simd_distance(before.eye, after.eye) > 1, "another camera, not the next step of the same one")
+    }
+}
