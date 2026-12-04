@@ -14,7 +14,7 @@ extension GameState {
     /// This is a simple pursuit, not the original's AI, which chooses by unit type and orders.
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices {
-            guard units[index].isAlive, units[index].owner == .computer, units[index].position != nil else { continue }
+            guard units[index].isAlive, units[index].owner == .computer, units[index].position != nil, units[index].awake else { continue }
             guard let nearest = nearestHuman(to: index), nearest.distance <= Self.alertDistance else { continue }
             // The type's special 14 means the unit cannot move.
             let canMove = (rules.unitTypes[units[index].typeID]?.special ?? 0) != 14 && units[index].maxActionPoints > 0

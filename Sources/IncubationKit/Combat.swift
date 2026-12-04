@@ -167,11 +167,12 @@ extension GameState {
         return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
     }
 
-    /// Damage an exploding barrel deals to each unit on its eight neighbouring cells. *A guess:* `Info.lcl` says only that a
-    /// special 12 unit "will be killed by the first attack and attacks the neighbour fields" (16: "attacks neighbour fields when
-    /// dying") and gives the barrels no weapon of their own (the placeholder of weapon 0 is a Light Combat Gun), so the strength
-    /// is a roll of 3...6, an explosive hit that armour reduces as usual.
-    static let explosionDamage = 3...6
+    /// The blast of an exploding barrel: raw damage 30 (`0x4702c0` passes 0x1e to the damage function `0x46c960` for every unit on
+    /// a neighbouring cell), an explosive hit like any other, so armour and the special rules apply (and a barrel or case beside
+    /// it dies at once). The original marks the eight cells around a special 12 unit when it is destroyed.
+    static let explosion = GameRules.Weapon(id: -1, name: "Explosion", rangeMin: 1, rangeMax: 1, accuracy: 100, damage: 30, defenseModifier: 0,
+                                            requirement: Skills(), actionPoints: 0, type: 2, techLevel: 0, ammunition: 255, heat: 0, cost: 0,
+                                            special: 0, parameter: 0)
 
     /// A destroyed unit of special 12 or 16 attacks the cells around it. Other barrels and cases there go off in turn.
     mutating func detonate<G: RandomNumberGenerator>(_ id: Int, using generator: inout G) {
@@ -182,15 +183,12 @@ extension GameState {
                 let neighbour = cell &+ GridPoint(dx, dy)
                 guard contains(neighbour), let victim = units.firstIndex(where: { $0.isAlive && $0.position == neighbour }) else { continue }
                 guard units[victim].typeID != 35 else { continue }   // concrete blocks take nothing
-                let victimSpecial = rules.unitTypes[units[victim].typeID]?.special ?? 0
-                if victimSpecial == 12 || victimSpecial == 13 {
+                let dealt = Self.resolveDamage(weapon: Self.explosion, attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, using: &generator)
+                if dealt.killed || units[victim].hitPoints - dealt.damage <= 0 {
                     units[victim].hitPoints = 0
                 } else {
-                    let armour = units[victim].frontArmour
-                    let absorbed = armour > 0 ? Int.random(in: (armour / 2)...armour, using: &generator) : 0
-                    let damage = max(0, Int.random(in: Self.explosionDamage, using: &generator) - absorbed)
-                    units[victim].hitPoints = max(0, units[victim].hitPoints - damage)
-                    if damage > 0, units[victim].isHuman, units[victim].firePoints > 0, units[victim].firePoints < 255 {
+                    units[victim].hitPoints -= dealt.damage
+                    if dealt.damage > 0, units[victim].isHuman, units[victim].firePoints > 0, units[victim].firePoints < 255 {
                         units[victim].firePoints -= 1
                         refreshLimits(of: victim)
                     }

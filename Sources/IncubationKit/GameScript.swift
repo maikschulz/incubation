@@ -196,6 +196,9 @@ extension GameState {
             let point = GridPoint(number(command, 0), number(command, 1))
             if contains(point), !isPassableTerrain(point) { setTerrain(at: point, to: 1) }
 
+        case "Platform":
+            movePlatform(centre: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), distance: number(command, 3))
+
         case "InsertUnit", "InsertUnitWithGroup":
             let withGroup = command.name == "InsertUnitWithGroup"
             insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "",
@@ -206,7 +209,7 @@ extension GameState {
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "LinkChrWithGroup", "Spores", "FallingSpores",
-             "ParaBombs", "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Platform", "Elevator", "FootBridge",
+             "ParaBombs", "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Elevator", "FootBridge",
              "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "SetHeight", "GetHeight", "GetTurn", "SetAmmoForUnit":
             runtime.skipped[command.name, default: 0] += 1
         default:
@@ -218,6 +221,37 @@ extension GameState {
     private mutating func setTerrain(at point: GridPoint, to type: UInt8) {
         guard contains(point) else { return }
         terrain[point.y * width + point.x] = type
+    }
+
+    // MARK: Platforms
+
+    /// `Platform(x, y, direction, n)` (`PlayPlatformSequence` 0x412a00, read in the original): the 3 x 3 block of cells around
+    /// (x, y) slides `n` cells in `direction` (0 north, -y; 1 west, -x; 2 south, +y; 3 east, +x). Each cell hands its terrain
+    /// class to the cell it lands on and becomes a deep hole itself; units standing on the block are carried along. (The
+    /// original copies a cell's other bytes too, not its action points.)
+    mutating func movePlatform(centre: GridPoint, direction: Int, distance: Int) {
+        let step: GridPoint
+        switch direction {
+        case 0: step = GridPoint(0, -1)
+        case 1: step = GridPoint(-1, 0)
+        case 2: step = GridPoint(0, 1)
+        case 3: step = GridPoint(1, 0)
+        default: return
+        }
+        let shift = GridPoint(step.x * distance, step.y * distance)
+        let sources = (-1...1).flatMap { dy in (-1...1).map { dx in centre &+ GridPoint(dx, dy) } }.filter(contains)
+        let classes = sources.map { terrain[$0.y * width + $0.x] }
+        for source in sources { terrain[source.y * width + source.x] = 4 }
+        for (source, terrainClass) in zip(sources, classes) {
+            let landing = source &+ shift
+            guard contains(landing) else { continue }
+            terrain[landing.y * width + landing.x] = terrainClass
+        }
+        for index in units.indices where units[index].isAlive {
+            guard let position = units[index].position, sources.contains(position) else { continue }
+            let landing = position &+ shift
+            if contains(landing) { units[index].position = landing }
+        }
     }
 
     // MARK: Units appearing
@@ -270,8 +304,39 @@ extension GameState {
         guard let cell = usableCell(for: id) else { throw Failure.nothingToUse }
         guard units[id].actionPoints >= 1 else { throw AttackFailure.notEnoughActionPoints }
         units[id].actionPoints -= 1
+        var generator = SystemRandomNumberGenerator()
+        openSupplyBox(at: cell, by: id, using: &generator)
         fire(.use(x: cell.x, y: cell.y, cellPoints: Int(cellPoints[cell.y * width + cell.x])))
         resolveOutcome()
+    }
+
+    /// A supply box is a cell whose action points are 10...18 (`ExecuteUse` 0x46dc60, with the editor's list of codes): 10 is a random
+    /// one of 11...13 (`rand(11, 3)`), 11 holds nothing, 12 refills the weapon's ammunition, 13 gives 50 equipment points, 14
+    /// raises light and heavy weapon skill by one, 15 condition, 16 technical skill, 17 gives 20 points and 18 gives 10 (skills
+    /// stop at 6). The box is used up: the cell's action points become 0.
+    mutating func openSupplyBox<G: RandomNumberGenerator>(at cell: GridPoint, by id: Int, using generator: inout G) {
+        let index = cell.y * width + cell.x
+        var code = Int(cellPoints[index])
+        guard (10...18).contains(code) else { return }
+        if code == 10 { code = Int.random(in: 11...13, using: &generator) }
+        func raise(_ value: inout Int) { value = min(value + 1, 6) }
+        let name = units[id].name
+        switch code {
+        case 12:
+            let weapon = rules.weapons[units[id].weaponID]
+            if units[id].ammunition != 255, let ammunition = weapon?.ammunition {
+                units[id].ammunition = ammunition * (units[id].equipment.contains(Loadout.Item.ammoPack) ? 2 : 1)
+            }
+            eventLog.append("\(name) finds ammunition")
+        case 13: equipmentPoints += 50; eventLog.append("\(name) finds 50 equipment points")
+        case 14: raise(&units[id].skills.lightWeapon); raise(&units[id].skills.heavyWeapon); eventLog.append("\(name) trains with weapons")
+        case 15: raise(&units[id].skills.condition); eventLog.append("\(name) gains condition")
+        case 16: raise(&units[id].skills.technical); eventLog.append("\(name) gains technical skill")
+        case 17: equipmentPoints += 20; eventLog.append("\(name) finds 20 equipment points")
+        case 18: equipmentPoints += 10; eventLog.append("\(name) finds 10 equipment points")
+        default: eventLog.append("\(name) opens an empty box")
+        }
+        cellPoints[index] = 0
     }
 
     // MARK: Outcome

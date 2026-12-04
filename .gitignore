@@ -6,3 +6,4 @@ original-data/
 .swiftpm/
 *.xcodeproj/xcuserdata/
 .DS_Store
+tools/reverse/.venv/

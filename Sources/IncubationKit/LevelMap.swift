@@ -139,6 +139,12 @@ public struct LevelMap: Sendable, Equatable {
         /// condition waits on; 57 of the 61 group numbers the scripts mention occur in their maps' records.
         public var group: Int { record.count > 78 ? Int(record[78]) : 0 }
 
+        /// The AI order (+71). From the original's AI (`0x409940`, a jump table on this byte): 0 hunts, 8 (and 5 and 6) wait
+        /// until a soldier sees the unit, and 7, 9 and 10 are other orders (patrols and the like) that are not decoded.
+        public var order: Int { record.count > 71 ? Int(record[71]) : 0 }
+        /// The order the unit takes when it is seen (+73): `0x47a810` copies bytes +73/+74 over +71/+72 for the whole group.
+        public var alertOrder: Int { record.count > 73 ? Int(record[73]) : 0 }
+
         /// The start direction code (+70): small numbers 0...7 for aliens, 0 for humans. The engine's
         /// numbering of directions (a permutation of the compass) is not mapped.
         public var facingCode: Int { record.count > 70 ? Int(record[70]) : 0 }

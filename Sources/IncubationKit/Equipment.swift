@@ -14,17 +14,17 @@ public struct Loadout: Sendable, Equatable {
 
     /// Ids named in `Info.lcl`.
     public enum Item {
-        public static let lightStimulant = 3, heavyStimulant = 4, targetSystem = 5, ammoPack = 6, jetPack = 7, banner = 8
+        public static let scanModule = 0, longRangeScan = 1, lightStimulant = 3, heavyStimulant = 4, targetSystem = 5, ammoPack = 6, jetPack = 7, banner = 8
         public static let lightArmour = 10, standardArmour = 11, attackArmour = 12, heavyArmour = 13
         public static let servoSystem = 14, smallMedicKit = 15, largeMedicKit = 16
     }
 
-    /// The slice's default squad: Bratt leads with the assault rifle, standard armour and a medic kit; the
+    /// The slice's default squad (a stand-in; the real one comes from the campaign): Bratt leads with the assault rifle, standard armour, a medic kit and the Long Range Scan; the
     /// first soldier carries the Advanced Combat Gun with light armour, the second the Light Combat Gun and a
     /// stimulant, unarmoured.
     public static func standard(forSlot slot: Int) -> Loadout {
         switch slot {
-        case 0: Loadout(weapon: 2, equipment: [Item.standardArmour, Item.smallMedicKit])
+        case 0: Loadout(weapon: 2, equipment: [Item.longRangeScan, Item.standardArmour, Item.smallMedicKit])
         case 1: Loadout(weapon: 1, equipment: [Item.lightArmour])
         default: Loadout(weapon: 0, equipment: [Item.lightStimulant])
         }

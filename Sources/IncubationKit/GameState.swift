@@ -84,6 +84,10 @@ public struct GameState: Sendable {
         public var equipment: [Int]
         /// The AI group (record byte +78): scripts count and test units by it. 0 for none.
         public var group: Int = 0
+        /// False for an alien that waits until a soldier sees it (orders 5, 6 and 8 of the record): it neither moves nor shoots.
+        public internal(set) var awake = true
+        /// Skill levels, which the supply boxes raise (to at most 6).
+        public internal(set) var skills = Skills()
         /// The unit's movement points before equipment and fighting strength change them; nil means
         /// `maxActionPoints` as created.
         public var movementBase: Int?
@@ -189,6 +193,8 @@ public struct GameState: Sendable {
                                    hitPoints: hitPoints, maxHitPoints: hitPoints, weaponID: unit.weapon, ammunition: unit.ammunition,
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))
+            units[units.count - 1].skills = unit.skills
+            if unit.owner == .computer { units[units.count - 1].awake = !Self.waitingOrders.contains(unit.order) }
         }
         for (slot, typeID) in (squad ?? Self.defaultSquad(for: map, rules: rules)).enumerated() {
             guard let type = rules.unitTypes[typeID] else { continue }
@@ -213,6 +219,12 @@ public struct GameState: Sendable {
         }
         fire(.initMap)
     }
+
+    /// The AI orders that wait to be seen (`0x4794b0` wakes the group of a computer unit with order 8, 5 or 6 when it comes into sight).
+    static let waitingOrders: Set<Int> = [5, 6, 8]
+
+    /// The equipment points the supply boxes have added to the player's pool (spent in the upgrade screens, which are not here).
+    public internal(set) var equipmentPoints = 0
 
     public var squad: [Combatant] { units.filter(\.isHuman) }
 
@@ -257,6 +269,7 @@ public struct GameState: Sendable {
         guard phase == .deployment else { throw Failure.wrongPhase }
         guard isSquadDeployed else { throw Failure.notAllDeployed }
         phase = .playing
+        wakeSeenAliens()
         fire(.nextTurn)
     }
 
@@ -326,6 +339,7 @@ public struct GameState: Sendable {
         units[id].actionPoints -= price
         units[id].facing = facing ?? Facing(delta: target &- last) ?? units[id].facing
         happenings.append(.moved(unit: id, path: path))
+        wakeSeenAliens()
         fire(.moveUnit(x: target.x, y: target.y, actionPoints: units[id].actionPoints, unit: id))
     }
 

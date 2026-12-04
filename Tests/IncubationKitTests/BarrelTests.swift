@@ -76,39 +76,59 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
         return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: 12, height: 3, cells: cells, units: [alien(x: 9, y: 1)], objectHeights: heights)
     }
 
-    private func started(_ map: LevelMap) throws -> GameState {
-        var game = GameState(map: map, rules: rules, squad: [0])
+    private func started(_ map: LevelMap, equipment: [Int] = []) throws -> GameState {
+        var game = GameState(map: map, rules: rules, squad: [0], loadouts: [Loadout(equipment: equipment)])
         try game.place(game.squad[0].id, at: GridPoint(0, 0))
         try game.startMission()
         game.units[game.squad[0].id].position = GridPoint(3, 1)
         return game
     }
 
-    @Test func anAlienBehindATwoMetreWallIsHiddenAndOneInTheOpenIsNot() throws {
+    @Test func anAlienBehindATwoMetreWallIsHiddenAndOneInTheOpenIsNotHoweverFarOff() throws {
         let open = try started(map(wallAt: nil))
         #expect(open.unseenUnits.isEmpty)
+        var far = try started(map(wallAt: nil))
+        far.units[far.squad[0].id].position = GridPoint(0, 1)
+        far.units[far.units.firstIndex { $0.typeID == 50 }!].position = GridPoint(11, 1)
+        #expect(far.unseenUnits.isEmpty, "there is no sight range, only the line")
         let walled = try started(map(wallAt: 6))
         #expect(walled.unseenUnits == [walled.units.firstIndex { $0.typeID == 50 }!])
+        #expect(walled.markedUnits.isEmpty, "without a scanner nothing is marked")
     }
 
-    @Test func anUnseenAlienIsMarkedOnlyWithinNineCellsOfASoldier() throws {
-        var game = try started(map(wallAt: 6))
-        let ray = game.units.firstIndex { $0.typeID == 50 }!
-        game.units[game.squad[0].id].position = GridPoint(3, 1)
-        game.units[ray].position = GridPoint(9, 1)
-        #expect(game.unseenUnits == [ray] && game.markedUnits == [ray], "six cells away behind the wall: a marker")
-        game.units[game.squad[0].id].position = GridPoint(0, 1)
-        game.units[ray].position = GridPoint(11, 1)
-        #expect(game.unseenUnits == [ray] && game.markedUnits.isEmpty, "eleven cells away: not shown at all")
+    @Test func aScannerMarksAnUnseenAlienWithinItsRange() throws {
+        var longRange = try started(map(wallAt: 6), equipment: [Loadout.Item.longRangeScan])
+        let ray = longRange.units.firstIndex { $0.typeID == 50 }!
+        longRange.units[ray].position = GridPoint(9, 1)
+        #expect(longRange.unseenUnits == [ray] && longRange.markedUnits == [ray], "six cells away behind the wall: within 7")
+        longRange.units[longRange.squad[0].id].position = GridPoint(1, 1)
+        #expect(longRange.unseenUnits == [ray] && longRange.markedUnits.isEmpty, "eight cells away: not shown at all")
+        var module = try started(map(wallAt: 6), equipment: [Loadout.Item.scanModule])
+        module.units[ray].position = GridPoint(9, 1)
+        #expect(module.markedUnits.isEmpty, "the Scan Module reaches 5 cells")
+        module.units[ray].position = GridPoint(8, 1)
+        #expect(module.markedUnits == [ray], "5 cells")
     }
 
-    @Test func beforeTheSquadIsPlacedEveryAlienIsUnseenAndTheOnesNearTheDeploymentCellsAreMarked() throws {
+    @Test func beforeTheSquadIsPlacedTheDeploymentCellsScanAsFarAsTheLongRangeScan() throws {
         var game = GameState(map: map(wallAt: nil), rules: rules, squad: [0])
         let ray = game.units.firstIndex { $0.typeID == 50 }!
-        #expect(game.unseenUnits == [ray], "nobody stands on the field yet")
-        #expect(game.markedUnits.isEmpty, "the alien at (9, 1) is 9.06 cells from the deployment cell (0, 0)")
-        game.units[ray].position = GridPoint(8, 0)
-        #expect(game.markedUnits == [ray], "eight cells is within the range")
+        #expect(game.markedUnits.isEmpty, "the alien at (9, 1) is 9 cells from the deployment cell (0, 0)")
+        game.units[ray].position = GridPoint(7, 0)
+        #expect(game.markedUnits == [ray], "seven cells is within the range")
+        game.units[ray].position = GridPoint(4, 0)
+        #expect(game.unseenUnits.isEmpty, "within 5 cells the scan shows the alien outright")
+    }
+
+    @Test func anAlienThatWaitsWakesWithItsGroupWhenASoldierSeesIt() throws {
+        var game = try started(map(wallAt: 6))
+        let ray = game.units.firstIndex { $0.typeID == 50 }!
+        game.units[ray].awake = false
+        game.wakeSeenAliens()
+        #expect(!game.units[ray].awake, "behind the wall nobody sees it")
+        game.terrain[12 + 6] = 1   // the wall is opened
+        game.wakeSeenAliens()
+        #expect(game.units[ray].awake)
     }
 
     @Test func aWallTheScriptHasOpenedNoLongerHidesAnything() throws {
@@ -120,12 +140,56 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
 
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
 struct OriginalVisibilityTests {
-    /// The deployment screen of the first mission shows green markers for 8 of its 13 aliens.
+    /// The deployment screen of the first mission shows green markers for 8 of its 13 aliens: the ones within 7 cells (the range
+    /// of the Long Range Scan, truncated Euclidean distance) of a deployment cell.
     @Test func theFirstMissionsDeploymentScreenMarksEightOfThirteenAliens() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules())
-        #expect(game.units.filter { $0.owner == .computer }.count == 13)
-        #expect(game.unseenUnits.count == 13, "nobody stands on the field yet")
-        #expect(game.markedUnits.count == 8)
+        let aliens = game.units.filter { $0.owner == .computer }
+        #expect(aliens.count == 13)
+        #expect(aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 7 } }.count == 8)
+        #expect(game.unseenUnits.count + aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 5 } }.count == 13)
+        #expect(game.markedUnits.count + aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 5 } }.count == 8)
+    }
+}
+
+@Suite struct PlatformAndBoxTests {
+    private func game() throws -> GameState {
+        var cells = (0..<(10 * 3)).map { _ in LevelMap.Cell(terrainClass: 4, unitIndex: nil, objectWord: 0, actionPoints: 0) }
+        for y in 0..<3 { for x in 0..<3 { cells[y * 10 + x] = LevelMap.Cell(terrainClass: 1, unitIndex: nil, objectWord: 0, actionPoints: x == 2 ? 13 : 0) } }
+        cells[0] = LevelMap.Cell(terrainClass: 1, unitIndex: nil, objectWord: 0, actionPoints: 1)
+        let map = LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: 10, height: 3, cells: cells, units: [])
+        var game = GameState(map: map, rules: GameRules(script: "SetUnitInfo (0, \"Human Soldier (1)\", \"A.3DI\", 0, 3, 5, 3, 255, 255, 0, 0, 0, 10, 0, 18, \"#\");\nSetWeaponInfo ( 0, \"Light Combat Gun\", 1,10, 90, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);"), squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        return game
+    }
+
+    @Test func aPlatformSlidesItsThreeByThreeBlockAndCarriesTheUnitsOnIt() throws {
+        // The 3 x 3 block around (1, 1) is floor; the soldier stands on (0, 0). Slide it 4 cells east (direction 3) onto the void.
+        var game = try game()
+        let soldier = game.squad[0].id
+        game.movePlatform(centre: GridPoint(1, 1), direction: 3, distance: 4)
+        #expect(game.units[soldier].position == GridPoint(4, 0), "carried along with the block")
+        #expect((0..<3).allSatisfy { x in (0..<3).allSatisfy { y in game.terrain[y * 10 + x] == 4 } }, "where the block was is a deep hole now")
+        #expect((4..<7).allSatisfy { x in (0..<3).allSatisfy { y in game.terrain[y * 10 + x] == 1 } }, "the block lies at its new place")
+        game.movePlatform(centre: GridPoint(5, 1), direction: 1, distance: 4)
+        #expect(game.terrain[0] == 1 && game.units[soldier].position == GridPoint(0, 0), "and back again (west is direction 1)")
+    }
+
+    @Test func aSupplyBoxIsUsedUpAndGivesWhatItsCodeSays() throws {
+        var game = try game()
+        let soldier = game.squad[0].id
+        var generator = SystemRandomNumberGenerator()
+        game.units[soldier].ammunition = 2
+        game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)   // code 13: 50 equipment points
+        #expect(game.equipmentPoints == 50 && game.cellPoints[2] == 0)
+        game.cellPoints[2] = 12
+        game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)
+        #expect(game.units[soldier].ammunition == 7, "a full magazine of the Light Combat Gun")
+        game.cellPoints[2] = 14
+        game.units[soldier].skills.lightWeapon = 6
+        game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)
+        #expect(game.units[soldier].skills.lightWeapon == 6 && game.units[soldier].skills.heavyWeapon == 1, "skills stop at 6")
     }
 }
