@@ -297,6 +297,7 @@ final class PlaySession {
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .healed, .found, .planted: break
+        case .hurt(let unit, let killed, _): if killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
             let unit = state.units[attacker]
@@ -438,6 +439,14 @@ final class PlaySession {
     func rest() { act({ try $0.rest($1) }, done: "resting") }
     func stimulant() { act({ try $0.takeStimulant($1) }, done: "stimulant taken") }
     func heal() { act({ try $0.heal($1) }, done: "healed") }
+    /// The weapon-mode button: the unit's weapon becomes its other mode (or the unit has none: the message says so).
+    func weaponMode() {
+        guard let selected, state.units.indices.contains(selected) else { return }
+        guard state.canToggleWeapon(selected) else { message = "This weapon has only one mode."; refresh(); return }
+        act({ try $0.toggleWeaponMode($1) }, done: "")
+        if let weapon = state.rules.weapons[state.units[selected].weaponID] { message = "Weapon mode: \(weapon.name)\(weapon.id >= 20 ? " (B)" : " (A)")" }
+        refresh()
+    }
 
     /// U: use the object in front of the selected unit.
     func use() {

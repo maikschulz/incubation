@@ -189,7 +189,7 @@ final class BattleScreen {
         }
         action(0, "defend", 2) { $0.session.defend() }
         action(1, "heal", 4) { $0.session.heal() }
-        action(2, "weapon mode", 6) { $0.tell(($0.assets.textModule("h")[42] ?? "") + " - only one weapon in this version") }
+        action(2, "weapon mode", 6) { $0.session.weaponMode() }
         action(3, "stimulant", 8) { $0.session.stimulant() }
         action(4, "rest", 10) { $0.session.rest() }
         action(5, "use", 12) { $0.session.use() }

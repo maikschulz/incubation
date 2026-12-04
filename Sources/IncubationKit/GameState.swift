@@ -63,7 +63,7 @@ public struct GameState: Sendable {
         public let id: Int
         public internal(set) var name: String
         public let typeID: Int
-        public let owner: LevelMap.Owner
+        public internal(set) var owner: LevelMap.Owner
         /// nil while a squad member has not been deployed.
         public var position: GridPoint?
         public var facing: Facing
@@ -188,6 +188,8 @@ public struct GameState: Sendable {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
         case planted(unit: Int, cell: GridPoint)
+        /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).
+        case hurt(unit: Int, killed: Bool, weapon: Int)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).
@@ -451,6 +453,8 @@ public struct GameState: Sendable {
             units[index].defending = false
             // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.
             if units[index].heat > 0 { units[index].heat = max(0, units[index].heat - ([4, 6, 41].contains(units[index].weaponID) ? 2 : 1)) }
+            // A second mode lasts one turn (0x478320): a weapon of 20 or more whose toggle is another weapon goes back to it.
+            if units[index].weaponID >= 20, let first = rules.weaponToggles[units[index].weaponID], first != units[index].weaponID { units[index].weaponID = first }
         }
         fire(.nextTurn)
         resolveOutcome()

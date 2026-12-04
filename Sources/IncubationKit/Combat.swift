@@ -148,47 +148,102 @@ extension GameState {
         if usesAmmunition, units[id].ammunition != 255 { units[id].ammunition -= 1 }
         // Every shot heats the weapon by one up to its limit (0x46c2b7).
         if let heatLimit, units[id].heat < heatLimit { units[id].heat += 1 }
+
+        // The Mega Laser's second mode overheats the weapon at once (`0x46b5df`: heat to the limit before the shot).
+        if usesAmmunition, weapon.id == 47, let heatLimit { units[id].heat = heatLimit }
         func alert() {
             guard usesAmmunition, units[id].isAlive else { return }
             // Out of ammunition first, then the heat (0x46d090).
             if units[id].ammunition == 0 { happenings.append(.weaponAlert(unit: id, hot: false)) }
-            else if let heatLimit, units[id].heat == heatLimit { happenings.append(.weaponAlert(unit: id, hot: true)) }
+            else if let heatLimit, units[id].heat >= heatLimit { happenings.append(.weaponAlert(unit: id, hot: true)) }
         }
 
         // The game's own roll is not known; a shot hits when a roll of 1...100 is within the chance.
         let melee = weapon.id != units[id].weaponID
-        guard Int.random(in: 1...100, using: &generator) <= preview.hitChance else {
-            happenings.append(.shot(attacker: id, target: targetID, hit: false, killed: false, melee: melee, weapon: weapon.id))
-            alert()
-            if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
-            return AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
+        guard let targetCell = units[targetID].position else { throw AttackFailure.notAvailable }
+        let scoreBefore = units[id].skillBase + units[id].experience
+        var experience = 0
+        var result = AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
+        var others: [(unit: Int, killed: Bool)] = []
+        // Every unit on a cell the weapon reaches gets its own roll (`0x46b458`): the one aimed at with the previewed chance, the others with the chance of the shot at them.
+        for strike in strikes(weapon: weapon.id, attacker: id, target: targetCell, using: &generator) {
+            guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id else { continue }
+            let aimed = victim == targetID
+            let chance = aimed ? preview.hitChance : areaHitChance(attacker: id, victim: victim, weapon: weapon)
+            let sure = strike.kind >= Strike.field   // kinds 0x54 and 0x55 always hit
+            guard sure || Int.random(in: 1...100, using: &generator) <= chance else { continue }
+            let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: strike.damage(of: weapon.damage), paralysing: strike.kind == Strike.paralysis, using: &generator)
+            if killed { experience += credit(kill: victim, to: id) }
+            if aimed { result = AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt, defenderKilled: killed) } else { others.append((victim, killed)) }
+            if killed { detonate(victim, credit: id, using: &generator) }
         }
-        var dealt = Self.resolveDamage(weapon: weapon, attacker: units[id], defender: units[targetID], rules: rules, difficulty: difficulty, using: &generator)
-        // A damage absorber takes a hit that would do damage and wears down by one point (`0x46bd8a`).
-        if (dealt.damage > 0 || dealt.killed), units[targetID].absorberPoints > 0 {
-            units[targetID].absorberPoints -= 1
-            dealt.damage = 0; dealt.killed = false
+        let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
+        happenings.append(.shot(attacker: id, target: targetID, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
+        for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
+        alert()
+        if let cell = units[targetID].position ?? Optional(targetCell) { fire(.attack(x: cell.x, y: cell.y)) }
+        return result
+    }
+
+    /// Whether the weapon-mode button does anything for a unit: its weapon has a second mode (or is one).
+    public func canToggleWeapon(_ id: Int) -> Bool {
+        guard units.indices.contains(id), units[id].isAlive, let to = rules.weaponToggles[units[id].weaponID] else { return false }
+        return to != units[id].weaponID && rules.weapons[to] != nil
+    }
+
+    /// The weapon-mode button (the third icon of the unit panel, `0x473250` action 5 calling `0x47a8c0`): the unit's weapon becomes the one the table names, for nothing: no action points, and the
+    /// ammunition and the heat stay (they are the unit's, not the mode's). The second modes (ids from 40) go back to the first when the next turn begins.
+    public mutating func toggleWeaponMode(_ id: Int) throws {
+        guard phase == .playing else { throw Failure.wrongPhase }
+        guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        guard canToggleWeapon(id), let to = rules.weaponToggles[units[id].weaponID] else { throw AttackFailure.notAvailable }
+        units[id].weaponID = to
+    }
+
+    /// The chance a weapon has to hit a unit it was not aimed at (the area weapons' other victims): the formula of the aimed shot without the range test, and the weapon's own accuracy when
+    /// the line is blocked (`0x46ba81`).
+    func areaHitChance(attacker id: Int, victim: Int, weapon: GameRules.Weapon) -> Int {
+        guard let from = units[id].position, let to = units[victim].position, let cover = cover(from: from, to: to) else { return min(weapon.accuracy, 100) }
+        var accuracy = min(weapon.accuracy, 100)
+        if accuracy < 100, units[id].equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
+        let distance = shotDistance(from: units[id], to: units[victim]) ?? 0
+        return max(0, min(100, 100 - ((101 - accuracy) / max(weapon.rangeMax, 1)) * distance - cover))
+    }
+
+    /// One unit takes a hit of `damage` (after armour and a damage absorber, `0x46bd73`...): a hit of none does nothing but, for the paralysing kind, takes the victim's action points and
+    /// (unless an absorber is up) holds him for the turn; the Mega Laser's second mode then takes over a survivor without an absorber left (`0x46bdad`). Returns the damage dealt and whether it killed.
+    mutating func hit<G: RandomNumberGenerator>(_ victim: Int, by id: Int, weapon: GameRules.Weapon, damage: Int, paralysing: Bool, using generator: inout G) -> (damage: Int, killed: Bool) {
+        var dealt: (damage: Int, killed: Bool) = (0, false)
+        if damage > 0 {
+            dealt = Self.resolveDamage(weapon: weapon.damaging(damage), attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, using: &generator)
+            // A damage absorber takes a hit that would do damage and wears down by one point (`0x46bd8a`).
+            if (dealt.damage > 0 || dealt.killed), units[victim].absorberPoints > 0 {
+                units[victim].absorberPoints -= 1
+                dealt = (0, false)
+            }
+        } else if paralysing {
+            if units[victim].absorberPoints > 0 { units[victim].absorberPoints -= 1 } else { units[victim].actionPoints = 0 }
         }
         var killed = false
-        if dealt.damage > 0, units[targetID].isHuman, units[targetID].firePoints > 0, units[targetID].firePoints < 255 {
+        if dealt.damage > 0, units[victim].isHuman, units[victim].firePoints > 0, units[victim].firePoints < 255 {
             // Each injury lowers fighting strength (manual 7.5); at 0 and 1 it also cuts action points.
-            units[targetID].firePoints -= 1
-            refreshLimits(of: targetID)
+            units[victim].firePoints -= 1
+            refreshLimits(of: victim)
         }
-        if dealt.killed || (dealt.damage > 0 && units[targetID].hitPoints - dealt.damage <= 0) {
-            units[targetID].hitPoints = 0
+        if dealt.killed || (dealt.damage > 0 && units[victim].hitPoints - dealt.damage <= 0) {
+            units[victim].hitPoints = 0
             killed = true
         } else {
-            units[targetID].hitPoints -= dealt.damage
+            units[victim].hitPoints -= dealt.damage
         }
-        let scoreBefore = units[id].skillBase + units[id].experience
-        let experience = killed ? credit(kill: targetID, to: id) : 0
-        let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
-        happenings.append(.shot(attacker: id, target: targetID, hit: true, killed: killed, melee: melee, weapon: weapon.id, experience: experience, levels: levels))
-        alert()
-        if killed { detonate(targetID, credit: id, using: &generator) }
-        if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
-        return AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt.damage, defenderKilled: killed)
+        if weapon.id == 47, !killed, units[victim].absorberPoints == 0 {
+            units[victim].owner = units[id].owner
+            units[victim].actionPoints = units[victim].maxActionPoints
+            units[victim].awake = true
+            units[victim].defending = false
+            eventLog.append("\(units[victim].name) is taken over")
+        }
+        return (dealt.damage, killed)
     }
 
     /// A soldier gets the kill of an enemy (not of a barrel, a case or one of his own): his count and the experience of its kind go up. *Assumed:* a blast
@@ -273,12 +328,20 @@ extension GameState {
 }
 
 extension Facing {
-    /// The facing closest to a direction vector.
+    /// The facing for a direction vector, by the executable's rule (`0x46a760`, measured by running it on every vector up to 400): the direction is straight along an axis when the slope between the
+    /// other two is under 1/2 (nearly flat) or over 3/2 (nearly upright) and diagonal in between; a zero vector gives north.
     public static func nearest(to vector: GridPoint) -> Facing {
         guard vector != .zero else { return .north }
-        let angle = atan2(Double(vector.x), Double(vector.y))   // 0 = north, clockwise
-        let steps = Int((angle / (Double.pi / 4)).rounded())
-        return Facing(rawValue: (steps % 8 + 8) % 8)!
+        let (ax, ay) = (abs(vector.x), abs(vector.y))
+        let horizontal = vector.y == 0 || 2 * ay < ax, vertical = vector.x == 0 || 2 * ay > 3 * ax
+        if horizontal { return vector.x > 0 ? .east : .west }
+        if vertical { return vector.y > 0 ? .north : .south }
+        switch (vector.x > 0, vector.y > 0) {
+        case (true, true): return .northEast
+        case (true, false): return .southEast
+        case (false, true): return .northWest
+        case (false, false): return .southWest
+        }
     }
 
     /// True when the facings are equal or neighbours (45 degrees apart).

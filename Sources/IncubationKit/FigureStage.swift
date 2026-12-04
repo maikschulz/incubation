@@ -73,6 +73,8 @@ public final class FigureStage {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
         case planted(unit: Int, cell: GridPoint)
+        /// A unit beside the aim takes a blast: the hit's effects and, for a kill, the fall.
+        case hurt(unit: Int, killed: Bool, weapon: Int)
     }
 
     private struct Active {
@@ -163,6 +165,7 @@ public final class FigureStage {
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
+            case .hurt(let unit, let killed, let weapon): queue.append(.hurt(unit: unit, killed: killed, weapon: weapon))
             }
         }
     }
@@ -230,6 +233,12 @@ public final class FigureStage {
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
             onSound?("skill")
             return Active(step: step, started: now, last: now)
+        case .hurt(let unit, let killed, let weapon):
+            guard let victim = figures[unit] else { return nil }
+            spawnEffects(at: victim, unit: unit, killed: killed, now: now, weapon: weapon)
+            var active = Active(step: step, started: now, last: now)
+            if killed { active.fallStarted = now }
+            return active
         case .planted(_, let cell):
             let size = Battlefield.cellSize
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
@@ -293,6 +302,14 @@ public final class FigureStage {
         switch active.step {
         case .found:
             return (now - active.started) * Self.drawsPerSecond < Double(Self.cinematicFrames)
+        case .hurt(let unit, let killed, _):
+            // The blast's effects play where they were spawned; a killed unit falls, then is gone.
+            blobs.advance(to: now)
+            if killed, let started = active.fallStarted {
+                figures[unit]?.fall = Float(min(1, (now - started) / Self.fallTime))
+                return now - started < Self.fallTime
+            }
+            return now - active.started < 0.3
         case .planted:
             // `0x416cf0` draws frames while the blob system still holds a blob (`0x42b4a0`).
             blobs.advance(to: now)
@@ -386,6 +403,8 @@ public final class FigureStage {
             eventView = nil
         case .planted:
             break
+        case .hurt(let unit, let killed, _):
+            if killed { figures[unit] = nil }
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil

@@ -101,6 +101,12 @@ public struct GameRules: Sendable, Equatable {
         public let special: Int
         /// For special 1: the weapon this turns into in close combat.
         public let parameter: Int
+
+        /// The same weapon with another damage (the share of it an area shot passes on to a unit beside the aim).
+        func damaging(_ damage: Int) -> Weapon {
+            Weapon(id: id, name: name, rangeMin: rangeMin, rangeMax: rangeMax, accuracy: accuracy, damage: damage, defenseModifier: defenseModifier, requirement: requirement, actionPoints: actionPoints,
+                   type: type, techLevel: techLevel, ammunition: ammunition, heat: heat, cost: cost, special: special, parameter: parameter)
+        }
     }
 
     /// A piece of equipment (`SetEquipInfo`), including armour, stimulants and medic kits.
@@ -122,6 +128,9 @@ public struct GameRules: Sendable, Equatable {
     public let equipment: [Int: Equipment]
     /// The sound a weapon makes: the name of a file in `Waves/` without `.wav`, from `SetWeaponInfo2 (id, "W_LCG_0", ...)`.
     public let weaponSounds: [Int: String]
+    /// The weapon a unit's weapon-mode button switches to (the first number after the sound in `SetWeaponInfo2`, the "Weapon Toggle" column; `0x47a8c0` copies it into the unit's weapon byte): 6 and 41, 7 and 40, 8 and 42, 9 and 43, 10 and 45, 11 and 44, 13 and 46, 14 and 47
+    /// switch to each other, every other weapon to itself. A weapon of 20 or more (the second modes) goes back to the one it toggles to when the next turn begins (`0x478320`).
+    public let weaponToggles: [Int: Int]
 
     public init(script: String) {
         var terrain: [Int: TerrainClass] = [:]
@@ -129,6 +138,7 @@ public struct GameRules: Sendable, Equatable {
         var weapons: [Int: Weapon] = [:]
         var equipment: [Int: Equipment] = [:]
         var sounds: [Int: String] = [:]
+        var toggles: [Int: Int] = [:]
 
         for statement in LCLScript.statements(in: script) {
             switch statement.name {
@@ -150,7 +160,7 @@ public struct GameRules: Sendable, Equatable {
                         species: n[8], experience: n[9], size: n[10], height: n[11], key: statement.text(at: 15) ?? "")
                 }
             case "SetWeaponInfo2":
-                if let id = statement.number(at: 0), let name = statement.text(at: 1) { sounds[id] = name }
+                if let id = statement.number(at: 0), let name = statement.text(at: 1) { sounds[id] = name; if let toggle = statement.number(at: 2) { toggles[id] = toggle } }
             case "SetWeaponInfo":
                 // id, name, range min, range max, accuracy, damage, defense modifier, LW, HW, TS, CON,
                 // action points, type, tech level, ammunition, heat, cost, special, parameter
@@ -184,6 +194,7 @@ public struct GameRules: Sendable, Equatable {
         self.weapons = weapons
         self.equipment = equipment
         self.weaponSounds = sounds
+        self.weaponToggles = toggles
     }
 }
 
