@@ -217,7 +217,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
                 let play = try PlaySession(mapPath: path, data: data, renderer: sceneRenderer)
                 session = play
                 sceneMesh = play.field
-                camera = .framing(play.field)
+                camera = .framing(gridWidth: play.state.width, gridHeight: play.state.height)
                 camera.yaw = 0
                 camera.pitch = 1.0
                 current = nil
@@ -229,18 +229,20 @@ final class ViewerController: NSObject, MTKViewDelegate {
             }
             if is3D {
                 let mesh: GPUMesh
+                var gridFrame: (Int, Int)?
                 if section == .battlefields {
                     let built = try SceneLoader.battlefield(path, from: data)
                     mesh = try sceneRenderer.upload(built.mesh, textures: built.textures)
                     let stats = built.statistics
                     detail = "\(built.map.width)×\(built.map.height) battlefield, scenery \(stats.sceneryPlaced) placed / \(stats.sceneryMissing + stats.sceneryTooLarge) as markers"
+                    gridFrame = (built.map.width, built.map.height)
                 } else {
                     let loaded = try SceneLoader.load(path, from: data)
                     mesh = try sceneRenderer.upload(loaded.mesh, textures: loaded.textures)
                     detail = "\(loaded.objects) objects, \(loaded.polygons) polygons" + (loaded.skipped.isEmpty ? "" : ", \(loaded.skipped.count) skipped")
                 }
                 sceneMesh = mesh
-                camera = .framing(mesh)
+                camera = gridFrame.map { .framing(gridWidth: $0.0, gridHeight: $0.1) } ?? .framing(mesh)
                 current = nil
                 status = ""
                 updateTitle()

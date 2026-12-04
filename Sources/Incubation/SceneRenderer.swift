@@ -30,6 +30,17 @@ struct OrbitCamera {
         return camera
     }
 
+    /// Frames the grid of a battlefield, however far its scene reaches beyond it (a stray triangle of sky would otherwise
+    /// shrink the map to a speck).
+    static func framing(gridWidth: Int, gridHeight: Int) -> OrbitCamera {
+        var camera = OrbitCamera()
+        let size = Battlefield.cellSize
+        camera.target = SIMD3(Float(gridWidth - 1) * size / 2, 0, Float(gridHeight - 1) * size / 2)
+        let radius = (Float(gridWidth * gridWidth + gridHeight * gridHeight)).squareRoot() * size / 2
+        camera.distance = radius / sin(camera.fieldOfView / 2) * 1.05
+        return camera
+    }
+
     var eye: SIMD3<Float> {
         target + distance * SIMD3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
     }

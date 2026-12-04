@@ -220,11 +220,11 @@ enum Snapshot {
     }
 
     @MainActor
-    private static func render(_ mesh: RenderMesh, textures: [DecodedTexture], to output: String, label: String) throws {
+    private static func render(_ mesh: RenderMesh, textures: [DecodedTexture], to output: String, label: String, grid: (width: Int, height: Int)? = nil) throws {
         let renderer = try PaletteRenderer()
         let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
         let gpuMesh = try scene.upload(mesh, textures: textures)
-        var camera = OrbitCamera.framing(gpuMesh)
+        var camera = grid.map { OrbitCamera.framing(gridWidth: $0.width, gridHeight: $0.height) } ?? OrbitCamera.framing(gpuMesh)
         // INCUBATION_VIEW="yaw,pitch" (radians) overrides the default three-quarter view, for inspection.
         // Optionally ",zoom,cellX,cellY" to look closer at a cell.
         if let view = ProcessInfo.processInfo.environment["INCUBATION_VIEW"]?.split(separator: ",").compactMap({ Float($0) }), view.count == 2 || view.count == 5 {
@@ -270,7 +270,8 @@ enum Snapshot {
                 }
             }
         }
-        try render(mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing/\(stats.sceneryAsHeights) as heights, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars, ground \(stats.groundFromScene ? "scene" : "cells")")
+        try render(mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing/\(stats.sceneryAsHeights) as heights, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars, ground \(stats.groundFromScene ? "scene" : "cells")",
+                   grid: (built.map.width, built.map.height))
     }
 
     /// A posed character from its model and animation files, textured from world set A00 (or
@@ -304,7 +305,7 @@ enum Snapshot {
         let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
         let session = try PlaySession(mapPath: path, data: data, renderer: scene)
         let width = 1280, height = 800
-        var camera = OrbitCamera.framing(session.field)
+        var camera = OrbitCamera.framing(gridWidth: session.state.width, gridHeight: session.state.height)
         camera.yaw = 0
         camera.pitch = 1.0
         let aspect = Float(width) / Float(height)
