@@ -1003,7 +1003,7 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **End of a battle** (`0x47c2c0`, see above).
 * **Main map**: the camera is still not in the executable; it is *fitted*. The tower caps, the junction of the stripes on the roof in front and the places' horizontal positions fit a far, narrow camera as well as a near,
   wide one, so the choice follows what the screenshots show: the camera stands beside the building at the front left (a far camera showed too much of the city) and the roof in front is about 155 pixels wide. Vertical field of
-  view 0.717 (aspect 536 : 312), target cell (5.428, 23.795) at height 4799, 46834 units away, yaw 4.217, pitch 0.122 (the eye is near (-24000, 10400, 99000)); the error over the landmarks is 2 pixels. Places stand at
+  view 0.776 (aspect 536 : 312), target cell (6.645, 23.201) at height 3623, 45101 units away, yaw 4.210, pitch 0.114 (the eye is 22000 from that building; an eye at 27000 was too far); the error over the landmarks is 3 pixels. Places stand at
   their cell's centre moved by (-1172, -748) (from the first place, whose ring is on the junction of two stripes), at the ground plane (-64) plus the cell's object height (3200 on a building); with this all five places of
   a screenshot fall within 3 pixels. (An earlier "floor of 2190" was an artefact of the wrong camera.) **The sky** is an octagon of eight tall faces; lit by their normals they differed in brightness (a seam where two meet) and the
   repeating texture sampler bled an edge line, so the sky is drawn unlit and with clamped textures.
