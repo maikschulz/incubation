@@ -300,16 +300,16 @@ extension GameState {
 
     // MARK: Using objects
 
-    /// The cell a unit would use: the one in front of it, if it holds something usable. Cells the scripts
-    /// address with action points between 2 and 99 and that are blocked terrain (the switches, levers and
-    /// hatches that `Use` handlers test) count as usable. *A guess:* the original's rule for the hand icon is
-    /// not known.
+    /// The cell a unit would use: the one in front of it, if nobody stands on it and its action points are a usable code. The rule is the executable's (`0x47a530`, which the hand cursor and the use button ask): a cell whose
+    /// action points are 10...49 (the supply boxes, levers, doors and hatches the `Use` handlers test), except 32, which is never usable, and 33, a jammed door, which only a soldier with a Hydraulic Crowbar (equipment 17) can use.
     public func usableCell(for id: Int) -> GridPoint? {
         guard units.indices.contains(id), units[id].isAlive, let position = units[id].position else { return nil }
         let front = position &+ units[id].facing.delta
-        guard contains(front), !isPassableTerrain(front) else { return nil }
+        guard contains(front), unit(at: front) == nil else { return nil }
         let points = Int(cellPoints[front.y * width + front.x])
-        return (2..<100).contains(points) ? front : nil
+        guard (10...49).contains(points), points != 32 else { return nil }
+        if points == 33, !units[id].equipment.contains(Loadout.Item.crowbar) { return nil }
+        return front
     }
 
     /// Uses the object in front of the unit for one action point; the script's `Use` handler does the rest.
@@ -351,11 +351,19 @@ extension GameState {
         case 16: raise(&units[id].skills.technical); eventLog.append("\(name) gains technical skill")
         case 17: equipmentPoints += 20; eventLog.append("\(name) finds 20 equipment points")
         case 18: equipmentPoints += 10; eventLog.append("\(name) finds 10 equipment points")
-        case 38...42: eventLog.append("\(name) finds an item")     // absorber armour, crowbar, cooler, batteries, explosion pack: the message shows, the items are not modelled
+        case 38: giveItem(Loadout.Item.absorber, to: id); units[id].absorberPoints = 4; eventLog.append("\(name) finds absorber armour")          // record +0x33 = 1, +0x3a = 4
+        case 39: giveItem(Loadout.Item.crowbar, to: id); eventLog.append("\(name) finds a crowbar")                                             // +0x32
+        case 40: giveItem(Loadout.Item.cooler, to: id); eventLog.append("\(name) finds a cooler")                                               // +0x34
+        case 41: eventLog.append("\(name) finds batteries")                                                                                      // the executable only clears the box
+        case 42: giveItem(Loadout.Item.explosionPack, to: id); eventLog.append("\(name) finds an explosion pack")                               // +0x2a
         default: eventLog.append("\(name) opens an empty box")
         }
         happenings.append(.found(unit: id, message: code <= 18 ? code - 11 : code - 30))
         cellPoints[index] = 0
+    }
+
+    private mutating func giveItem(_ item: Int, to id: Int) {
+        if !units[id].equipment.contains(item) { units[id].equipment.append(item) }
     }
 
     // MARK: Outcome

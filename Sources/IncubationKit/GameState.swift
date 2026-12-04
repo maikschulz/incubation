@@ -102,6 +102,8 @@ public struct GameState: Sendable {
         public var rested = false
         /// The weapon's heat (unit record byte +0x3e): one more with every shot up to the weapon's heat limit (`SetWeaponInfo`, 255 for none), one or two fewer each turn.
         public internal(set) var heat = 0
+        /// What a damage absorber has left (record byte +0x3a): each hit that would do damage is taken instead (`0x46bd8a`) and uses one up; found in a box with 4.
+        public internal(set) var absorberPoints = 0
 
         public var isAlive: Bool { hitPoints > 0 }
         public var isHuman: Bool { if case .human = owner { true } else { false } }

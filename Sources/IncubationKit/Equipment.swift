@@ -17,6 +17,8 @@ public struct Loadout: Sendable, Equatable, Codable {
         public static let scanModule = 0, longRangeScan = 1, lightStimulant = 3, heavyStimulant = 4, targetSystem = 5, ammoPack = 6, jetPack = 7, banner = 8
         public static let lightArmour = 10, standardArmour = 11, attackArmour = 12, heavyArmour = 13
         public static let servoSystem = 14, smallMedicKit = 15, largeMedicKit = 16
+        /// Found in boxes (`ExecuteUse`): the explosion pack (record byte +0x2a), the hydraulic crowbar (+0x32), the damage absorber (+0x33, with 4 points at +0x3a) and the cooler (+0x34).
+        public static let explosionPack = 9, crowbar = 17, absorber = 18, cooler = 19
     }
 
     /// The slice's default squad (a stand-in; the real one comes from the campaign): Bratt leads with the assault rifle, standard armour, a medic kit and the Scan Module (the Long Range Scan is a later purchase: it would show aliens outright within 5 cells through walls); the

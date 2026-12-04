@@ -134,7 +134,8 @@ extension GameState {
         guard let weapon = effectiveWeapon(of: units[id], atDistance: distance) else { throw AttackFailure.notAvailable }
         let usesAmmunition = weapon.id == units[id].weaponID   // the close-combat weapon (a bayonet) uses none
         guard !usesAmmunition || units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
-        let heatLimit = usesAmmunition ? rules.weapons[units[id].weaponID].flatMap { $0.heat == 255 ? nil : $0.heat } : nil
+        // A Cooler (record byte +0x34) doubles the limit (`0x475340`).
+        let heatLimit = usesAmmunition ? rules.weapons[units[id].weaponID].flatMap { $0.heat == 255 ? nil : ($0.heat * (units[id].equipment.contains(Loadout.Item.cooler) ? 2 : 1)) } : nil
         // A weapon at its heat limit cannot fire until it has cooled (the computer's attack test at 0x46cd84; assumed for the player too).
         guard heatLimit == nil || units[id].heat < heatLimit! else { throw AttackFailure.weaponTooHot }
         guard units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
@@ -162,7 +163,12 @@ extension GameState {
             if let cell = units[targetID].position { fire(.attack(x: cell.x, y: cell.y)) }
             return AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
         }
-        let dealt = Self.resolveDamage(weapon: weapon, attacker: units[id], defender: units[targetID], rules: rules, difficulty: difficulty, using: &generator)
+        var dealt = Self.resolveDamage(weapon: weapon, attacker: units[id], defender: units[targetID], rules: rules, difficulty: difficulty, using: &generator)
+        // A damage absorber takes a hit that would do damage and wears down by one point (`0x46bd8a`).
+        if (dealt.damage > 0 || dealt.killed), units[targetID].absorberPoints > 0 {
+            units[targetID].absorberPoints -= 1
+            dealt.damage = 0; dealt.killed = false
+        }
         var killed = false
         if dealt.damage > 0, units[targetID].isHuman, units[targetID].firePoints > 0, units[targetID].firePoints < 255 {
             // Each injury lowers fighting strength (manual 7.5); at 0 and 1 it also cuts action points.

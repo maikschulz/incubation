@@ -114,6 +114,59 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
     }
 }
 
+@Suite struct BoxItemTests {
+    @Test func aDamageAbsorberTakesHitsAndWearsDownByOnePointEach() throws {
+        var game = try game(units: [alien(x: 0, y: 1)])
+        let bratt = game.squad[0].id
+        game.units[0].hitPoints = 100
+        game.units[0].absorberPoints = 2
+        var rng = Seeded(state: 7)
+        var hits = 0, lost = 0
+        for _ in 0..<40 where hits < 3 {
+            game.units[bratt].actionPoints = 9
+            let before = game.units[0].hitPoints
+            let result = try game.attack(bratt, target: 0, using: &rng)
+            if result.hit {
+                hits += 1
+                if hits <= 2 { #expect(game.units[0].hitPoints == before && result.damage == 0, "hit \(hits) was absorbed") } else { lost = before - game.units[0].hitPoints }
+            }
+        }
+        #expect(hits == 3 && game.units[0].absorberPoints == 0 && lost > 0, "the third hit hurts")
+    }
+
+    @Test func aCoolerDoublesTheHeatLimit() throws {
+        func shots(cooler: Bool) throws -> Int {
+            var game = try game(units: [alien(x: 5, y: 0)])
+            let bratt = game.squad[0].id
+            game.units[0].hitPoints = 1000
+            game.units[bratt].weaponID = 0          // the Light Combat Gun: heat limit 2
+            game.units[bratt].ammunition = 50
+            if cooler { game.units[bratt].equipment.append(Loadout.Item.cooler) }
+            var rng = Seeded(state: 3), count = 0
+            while count < 20 {
+                game.units[bratt].actionPoints = 9
+                do { _ = try game.attack(bratt, target: 0, using: &rng); count += 1 } catch GameState.AttackFailure.weaponTooHot { break }
+            }
+            return count
+        }
+        #expect(try shots(cooler: false) == 2 && shots(cooler: true) == 4)
+    }
+
+    @Test func theHandCursorRuleIsTheExecutablesAndAJammedDoorNeedsTheCrowbar() throws {
+        var game = try game()
+        let bratt = game.squad[0].id
+        try game.turn(bratt, to: .north)            // faces (0, 1), the cell of index 24 (the squad stands on the row y = 0)
+        for (points, usable) in [(5, false), (10, true), (31, true), (32, false), (49, true), (50, false)] {
+            game.cellPoints[24] = UInt8(points)
+            #expect((game.usableCell(for: bratt) != nil) == usable, "cell code \(points)")
+        }
+        game.cellPoints[24] = 33
+        #expect(game.usableCell(for: bratt) == nil, "a jammed door needs the crowbar")
+        game.units[bratt].equipment.append(Loadout.Item.crowbar)
+        #expect(game.usableCell(for: bratt) == GridPoint(0, 1))
+    }
+}
+
 @Suite struct ActionTests {
     @Test func defenseModeCostsTwoPointsAndNeedsAProjectileWeapon() throws {
         var state = try game()
