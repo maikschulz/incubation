@@ -229,7 +229,7 @@ private let noRules = GameRules(script: "")
 }
 
 extension BattlefieldTests {
-    @Test func inWorldsEAndFACellObjectNumberIsAHeightClassDrawnAsABlockOfItsTrueHeight() throws {
+    @Test func inWorldsEAndFACellObjectsAreDrawnAsPlainBlocksOfTheTableHeight() throws {
         // A catalogue of editor parts, as the one of world E.
         let parts = (1...25).map { "OBJ (\"P\($0)\", \"PART_A\", \"Floor \($0)\");" }.joined(separator: "\n")
         let catalogue = WorldCatalogue(text: parts)

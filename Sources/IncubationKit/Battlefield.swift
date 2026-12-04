@@ -65,8 +65,8 @@ public enum Battlefield {
         return candidates.first { objects?.contains($0) ?? true }
     }
 
-    /// Whether the cell object numbers of a world are height classes: the catalogue of worlds E and F is a list of editor parts
-    /// (`PART_A` ...) for building the level's scene, not of things standing on cells.
+    /// Whether a world's catalogue is a list of editor parts (`PART_A` ...) for building the level's scene, as the one of worlds
+    /// E and F, rather than of things standing on cells: its cell objects are then drawn as plain blocks, not as catalogue pieces.
     public static func usesHeightCodes(_ catalogue: WorldCatalogue?) -> Bool {
         (catalogue?.entries.filter { $0.type.lowercased().hasPrefix("part") }.count ?? 0) >= 20
     }
@@ -93,7 +93,7 @@ public enum Battlefield {
         public var sceneryPlaced = 0
         public var sceneryMissing = 0
         public var sceneryTooLarge = 0
-        /// Cells whose object number is a height class (worlds E and F), drawn as blocks of that height.
+        /// Cells of worlds E and F, drawn as plain blocks as high as the height table says.
         public var sceneryAsHeights = 0
         /// How often each catalogue entry (by description, else object number) was drawn as a stand-in box.
         public var missingNames: [String: Int] = [:]
@@ -109,8 +109,8 @@ public enum Battlefield {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
-        // In worlds E and F the object number of a cell is a height class (about 267 units a step), not a catalogue entry, and
-        // the level's real scenery is not in the cells at all. Such a cell is drawn as a block of its true height.
+        // The catalogues of worlds E and F are lists of editor parts (24 m floors, facades), not of things standing on cells, and
+        // the level's real scenery is not in the cells. Such a cell is drawn as a plain block as high as the height table says.
         let heightCoded = usesHeightCodes(catalogue)
         var tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
         if heightCoded {

@@ -153,8 +153,9 @@ public struct LevelMap: Sendable, Equatable {
     /// Row-major: the cell at (x, y) is `cells[y * width + x]`.
     public let cells: [Cell]
     public let units: [Unit]
-    /// The height of whatever stands in each cell, in object units (3,280 for a 2 m wall), row-major like `cells`; empty when the
-    /// file has no such table. It comes from the 70-byte per-cell records that fill the end of every `.lev`: a 40 x 40 array
+    /// An obstacle height for each cell, in object units (3,280 for a 2 m wall), row-major like `cells`; empty when the
+    /// file has no such table. It equals the real height for walls, ramps and posts, but rises with the object number in
+    /// general, so it is approximate. It comes from the 70-byte per-cell records that fill the end of every `.lev`: a 40 x 40 array
     /// (cell (x, y) is record `y * width + x`) whose bytes 66...69 repeat the cell's x and y, whose x and y coordinates (in
     /// object units, 3,200 a cell) sit at +16 and +20 and whose height sits at +24. Negative and absurd values mark cells the
     /// game flags differently (those cells hold object numbers of 200 and up).
