@@ -826,7 +826,7 @@ final class BattleScreen {
             canvas.draw(text: unit.ammunition == 255 ? "-" : "\(unit.ammunition)/\(maximum)", font: small, x: 262, y: 443, style: .bright)
         }
         centred("uicons", 17, 314, 446)
-        canvas.draw(text: "\(unit.actionPoints)", font: small, x: 314, y: 440, align: .center, style: .bright)
+        canvas.draw(text: "\(unit.actionPoints)", font: small, x: 313, y: 439, align: .center, style: .bright)
     }
 
     /// The picture of a weapon in `uweapons.LIB` (the fifth column of `SetWeaponInfo2`; it equals the weapon's number for the weapons of the first missions).
