@@ -28,6 +28,16 @@ final class Canvas {
         for yy in max(y, 0)..<min(y + h, Self.height) { for xx in max(x, 0)..<min(x + w, Self.width) { set(index: yy * Self.width + xx, color) } }
     }
 
+    /// Halves the brightness of the pixels in a rectangle (`0x463f00` ANDs each 16-bit pixel with 0xf7de and shifts it right once: every channel loses its lowest bit and half its value).
+    func dim(x: Int, y: Int, width w: Int, height h: Int) {
+        for yy in max(y, 0)..<max(min(y + h, Self.height), 0) {
+            for xx in max(x, 0)..<min(x + w, Self.width) {
+                let i = (yy * Self.width + xx) * 4
+                pixels[i] >>= 1; pixels[i + 1] >>= 1; pixels[i + 2] >>= 1
+            }
+        }
+    }
+
     /// Keeps one colour channel of the pixels already there and clears the others, as the executable's window pane does (`0x43f2b0` ANDs each 16-bit pixel with 0xf800 or 0x001f): the channel loses its low three bits.
     func keep(channel: Channel, x: Int, y: Int, width w: Int, height h: Int) {
         for yy in max(y, 0)..<max(min(y + h, Self.height), 0) {

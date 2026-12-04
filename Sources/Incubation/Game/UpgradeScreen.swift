@@ -29,22 +29,25 @@ final class UpgradeScreen {
     /// The info button (`UpGrade` icon 16): the right window shows the item's text from the data base instead of the turning item, and for a weapon its range, accuracy, damage and action points (a screenshot of the real one).
     private(set) var showsText = false
 
+    /// The item's frames a second: the menu loop (`0x4543a0`) is held to 25 passes a second (`0x47f2e0(10, 25)`) and the item shows frame `counter / 2`, the counter rising once a pass (`0x454679`-`0x454731`).
+    static let itemFramesPerSecond = 12.5
+
     /// Where the pointer is, for the tooltips that follow it.
     private var pointer: (x: Int, y: Int)?
     func hover(x: Int, y: Int) { pointer = (x, y) }
 
-    /// The tooltips of the window (`Txtmod_b` 160-173; they stand by the pointer while it is over the part they name). *The texts are the game's; the rectangles are read off this window's layout, because the
-    /// executable's own table was not found, and where the text stands is read off a screenshot of one tooltip.* The smaller areas come first.
+    /// The tooltips of the window (`Txtmod_b` 160-173), the pointer tests of the executable's upgrade-menu loop (`0x454760`: `text = 160 + index`, a later test overriding an earlier one; the bounds are exclusive there and inclusive here).
+    /// The skill icons are one area split in six rows 42 high (`(y - 105) / 42`).
     static let tooltipAreas: [(x: Int, y: Int, width: Int, height: Int, text: Int)] = [
-        (328, 105, 57, 34, 160), (328, 147, 57, 34, 161), (328, 189, 57, 34, 162), (328, 231, 57, 34, 163), (328, 273, 57, 34, 164), (328, 315, 57, 34, 165),
-        (233, 287, 30, 28, 171),     // the badge
-        (62, 94, 74, 70, 168),       // the soldier's plate
-        (88, 268, 130, 62, 169),     // his weapon
-        (225, 278, 85, 52, 170),     // the rest of his equipment (the gauge)
-        (225, 343, 125, 18, 172),    // the skill points left
-        (403, 108, 181, 154, 167),   // the item
-        (62, 132, 250, 127, 173),    // the unit
-        (60, 70, 524, 24, 166),      // the squad's figures at the top
+        (71, 151, 259, 126, 173),    // the unit
+        (64, 91, 67, 60, 168),       // the soldier's plate
+        (64, 273, 108, 79, 169),     // his weapon
+        (173, 273, 59, 75, 170),
+        (239, 279, 31, 46, 171),     // the badge
+        (271, 279, 43, 81, 172),
+        (406, 94, 161, 269, 167),    // the item
+        (67, 56, 515, 23, 166),      // the squad's figures at the top
+        (336, 106, 37, 41, 160), (336, 147, 37, 42, 161), (336, 189, 37, 42, 162), (336, 231, 37, 42, 163), (336, 273, 37, 42, 164), (336, 315, 37, 28, 165),
     ]
 
     init(roster: Roster, rules: GameRules, assets: GameAssets, renderer: SceneRenderer? = nil, techLevel: Int = 98) {
@@ -173,7 +176,7 @@ final class UpgradeScreen {
                     y += canvas.draw(paragraph: line.text.trimmingCharacters(in: .whitespaces), font: small, x: 406, y: y, width: 175, lineHeight: 12, style: .bright)
                 }
             } else if let (library, palette) = assets.library(mode == .weapons ? "Items/item_w\(item)" : "Items/item_e\(item)"), !library.sprites.isEmpty {
-                let frame = library.sprites[Int(now * 12) % library.sprites.count]
+                let frame = library.sprites[Int(now * Self.itemFramesPerSecond) % library.sprites.count]
                 canvas.draw(frame, palette: palette, x: 403 + (181 - frame.width) / 2, y: 134 + (125 - frame.height) / 2)
             }
             canvas.draw(text: String(cost), font: small, x: 523, y: 290, style: .bright)
@@ -190,7 +193,9 @@ final class UpgradeScreen {
            let text = assets.textModule("b")[area.text] {
             let width = Canvas.width(of: text, font: small)
             // A screenshot of the real one ("Unit to upgrade" over the unit): plain text without a box, its left edge at the pointer and its line just above the fingertip.
-            let x = max(0, min(pointer.x, 630 - width)), y = max(pointer.y - 14, 2)   // kept well inside the right edge
+            // The executable (`0x454760`) darkens a box of the text's width + 4 and 15 high above the pointer to half, and moves the text to end at x = 636 when it would pass x = 640.
+            let x = pointer.x + width + 4 > 640 ? 636 - width : pointer.x, y = max(pointer.y - 15, 2)
+            canvas.dim(x: x - 2, y: pointer.y - 17, width: width + 4, height: 15)
             canvas.draw(text: text, font: small, x: x, y: y, style: .bright)
         }
     }

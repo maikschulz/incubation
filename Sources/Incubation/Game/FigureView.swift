@@ -40,10 +40,13 @@ final class FigureView {
         ready = true
     }
 
+    /// The soldier turns 20 units of 4096 to the turn a pass of the menu loop, 25 passes a second (`0x4545a4`: `SetPropRotation(prop, 0, 0, -20 * counter)`).
+    static let turnPerSecond = Float(20 * 25) / 4096 * 2 * .pi
+
     /// The picture, BGRA, `width` x `height`, the soldier turned a quarter turn a second or so.
     func render(now: Double, width: Int, height: Int) -> [UInt8]? {
         guard ready else { return nil }
-        let turn = Float(now * 0.9)
+        let turn = Float(now) * Self.turnPerSecond
         let around = CharacterModel.placement(x: 0, z: 0, yaw: turn)
         // Turn about the figure's own axis: place it around its centre.
         let mesh = model.mesh(objects: objects, animation: animation, frame: 0, placement: around, showsBanner: showsBanner)
