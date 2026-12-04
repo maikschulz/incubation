@@ -260,6 +260,55 @@ struct OriginalScriptRunTests {
         #expect(unknown.isEmpty, "unknown commands: \(unknown.sorted())")
     }
 
+    /// `_C_110`: "destroy the entry points" and reach the flak. The scripts read 71 at the three tubes with `GetActPt`; an explosion pack makes a cell of 70 into 71 (`ExecuteUse` case 70).
+    @Test func explosionPacksOnTheThreeEntryPointsWinMission110() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_110.lev"), rules: try data.loadRules(),
+                             script: try data.loadMissionScript(forMap: "Missions/_C_110.lev"))
+        for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        let tubes = [GridPoint(8, 7), GridPoint(8, 16), GridPoint(1, 23)]
+        #expect(tubes.map { game.cellPoints[$0.y * game.width + $0.x] } == [70, 70, 70])
+        let soldier = game.squad[0].id
+        game.units[soldier].equipment.append(Loadout.Item.explosionPack)
+        for tube in tubes {
+            game.units[soldier].position = tube &+ GridPoint(0, -1)
+            game.units[soldier].facing = .north
+            game.units[soldier].actionPoints = 9
+            try game.use(soldier)
+        }
+        #expect(tubes.map { game.cellPoints[$0.y * game.width + $0.x] } == [71, 71, 71])
+        game.units[soldier].position = GridPoint(17, 24)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.phase == .finished(.won))
+    }
+
+    /// `_C_148`: "Find batteries" and flip three levers. The batteries are a box of 41 that gives nothing to carry (`ExecuteUse` case 14 only clears it); `NextPlayer` reads the cell with `GetActPt` ("Akku gefunden"): with the
+    /// three levers down the mission is won only once the box is open.
+    @Test func openingTheBatteriesBoxIsPartOfWinningMission148() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_148.lev"), rules: try data.loadRules(),
+                             script: try data.loadMissionScript(forMap: "Missions/_C_148.lev"))
+        for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        let box = GridPoint(19, 12)
+        #expect(game.cellPoints[box.y * game.width + box.x] == 41)
+        for lever in [GridPoint(4, 16), GridPoint(3, 4), GridPoint(19, 8)] { game.setCellPoints(lever, to: 0) }
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.phase == .playing, "the batteries are still in their box")
+        let soldier = game.squad[0].id
+        game.units[soldier].position = box &+ GridPoint(0, -1)
+        game.units[soldier].facing = .north
+        game.units[soldier].actionPoints = 9
+        let carried = game.units[soldier].equipment
+        try game.use(soldier)
+        #expect(game.units[soldier].equipment == carried && game.cellPoints[box.y * game.width + box.x] == 0)
+        try game.endTurn(using: &rng)
+        #expect(game.phase == .finished(.won))
+    }
+
     @Test func theFirstMissionPlaysOutWithAnIdleSquad() throws {
         let data = try GameData(root: GameData.defaultRoot)
         var game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules(),

@@ -53,6 +53,8 @@ public final class FigureStage {
     /// The pace of a character animation's own frames. *Not read:* `0x40b6f0` does not advance them (the Charisma engine does, inside the render); what the executable shows is that it sets the value 1.5 (`0x3fc00000`) on the animation
     /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
     public static let framesPerSecond: Double = 30
+    /// A step to the next cell takes 6 draws (`0x40ebb0`, `0x40ea30`).
+    public static let walkSecondsPerCell = 6 / drawsPerSecond
     /// How fast a figure turns, radians a second.
     public static let turnRate: Float = 9
     /// How long a killed figure takes to fall, seconds.
@@ -69,6 +71,8 @@ public final class FigureStage {
         case heal(unit: Int, amount: Int)
         /// A box was opened (`0x410780`): its message window shows while the lid lifts, 5 + 20 + 15 frames, then closes.
         case found(unit: Int, message: Int, cell: GridPoint)
+        /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
+        case planted(unit: Int, cell: GridPoint)
     }
 
     private struct Active {
@@ -76,6 +80,8 @@ public final class FigureStage {
         var started: Double
         var last: Double
         var leg = 0
+        /// Seconds into the step to the next waypoint.
+        var legTime = 0.0
         var waypoints: [SIMD2<Float>] = []
         var fired = false
         /// The walk of an alien that comes into sight is shown from its own eyes (`0x46e41b`).
@@ -156,6 +162,7 @@ public final class FigureStage {
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
+            case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             }
         }
     }
@@ -223,6 +230,12 @@ public final class FigureStage {
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
             onSound?("skill")
             return Active(step: step, started: now, last: now)
+        case .planted(_, let cell):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
+            blobs.advance(to: now)
+            blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
+            return Active(step: step, started: now, last: now)
         case .found(let unit, let message, let cell):
             eventMessage = message
             // The camera (`0x410780`: `0x40eee0` with the unit's cell and the box's cell): the eye over the soldier's cell, 4000 above its floor, looking at the box, 800 above its floor; the camera is put back at the end.
@@ -280,31 +293,30 @@ public final class FigureStage {
         switch active.step {
         case .found:
             return (now - active.started) * Self.drawsPerSecond < Double(Self.cinematicFrames)
+        case .planted:
+            // `0x416cf0` draws frames while the blob system still holds a blob (`0x42b4a0`).
+            blobs.advance(to: now)
+            return !blobs.isEmpty
         case .alert, .skillUp, .heal:
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
         case .walk(let unit, _):
             guard var figure = figures[unit], let actor = actors[figure.modelName] else { return false }
-            // A walk cycle of the animation covers one cell; without one, two cells a second.
-            let cellsPerSecond = Float(actor.walking.map { $0.duration > 0 ? Self.framesPerSecond / Double($0.duration) : 2 } ?? 2)
-            var distance = cellsPerSecond * Battlefield.cellSize * dt
-            while active.leg + 1 < active.waypoints.count {
-                let here = SIMD2(figure.x, figure.z)
-                let to = active.waypoints[active.leg + 1]
-                let way = to - here
-                let length = simd_length(way)
-                if length > 0.5 { figure.yaw = Self.turn(figure.yaw, toward: atan2(way.x, way.y), by: Self.turnRate * dt) }
-                if length <= distance {
-                    figure.x = to.x; figure.z = to.y
-                    distance -= length
-                    active.leg += 1
-                } else {
-                    figure.x += way.x / length * distance
-                    figure.z += way.y / length * distance
-                    distance = 0
-                    break
-                }
+            // The walk loops `0x40ebb0` and `0x40ea30` (the executable's two ways to move a unit one step) draw 6 frames a cell and move the unit a sixth of the way each, whatever the animation: a cell
+            // takes 6 / 20 = 0.3 s, a diagonal one too. The animation only plays on the figure.
+            var budget = Double(dt)
+            while active.leg + 1 < active.waypoints.count && budget > 0 {
+                let from = active.waypoints[active.leg], to = active.waypoints[active.leg + 1]
+                let way = to - from
+                if simd_length(way) > 0.5 { figure.yaw = Self.turn(figure.yaw, toward: atan2(way.x, way.y), by: Self.turnRate * dt) }
+                let spent = min(budget, Self.walkSecondsPerCell - active.legTime)
+                active.legTime += spent
+                budget -= spent
+                let done = Float(min(active.legTime / Self.walkSecondsPerCell, 1))
+                figure.x = from.x + way.x * done
+                figure.z = from.y + way.y * done
+                if active.legTime >= Self.walkSecondsPerCell - 1e-9 { active.leg += 1; active.legTime = 0 }
             }
             figures[unit] = figure
             if active.pov, let height = eyeHeights[unit] {
@@ -370,6 +382,8 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
+        case .planted:
+            break
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil

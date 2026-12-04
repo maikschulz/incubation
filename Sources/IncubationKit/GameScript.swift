@@ -307,10 +307,17 @@ extension GameState {
         let front = position &+ units[id].facing.delta
         guard contains(front), unit(at: front) == nil else { return nil }
         let points = Int(cellPoints[front.y * width + front.x])
+        if points == Self.entryPoint { return units[id].equipment.contains(Loadout.Item.explosionPack) ? front : nil }   // the hand cursor's second rule (`0x47b410`): a cell of 70 and a soldier with the pack
         guard (10...49).contains(points), points != 32 else { return nil }
         if points == 33, !units[id].equipment.contains(Loadout.Item.crowbar) { return nil }
         return front
     }
+
+    /// Sets a cell's action points (headless pictures and tests; the game changes them through scripts and use).
+    public mutating func setCellPoints(_ cell: GridPoint, to points: Int) { cellPoints[cell.y * width + cell.x] = UInt8(points) }
+
+    /// The action points of an alien entry point (the tubes `OpenTube` opens) and what an explosion pack makes of it. The scripts of the "destroy the entry points" missions read 71 with `GetActPt`.
+    public static let entryPoint = 70, destroyedEntryPoint = 71
 
     /// Uses the object in front of the unit for one action point; the script's `Use` handler does the rest.
     public mutating func use(_ id: Int) throws {
@@ -320,6 +327,13 @@ extension GameState {
         guard units[id].actionPoints >= 1 else { throw AttackFailure.notEnoughActionPoints }
         units[id].actionPoints -= 1
         var generator = SystemRandomNumberGenerator()
+        if Int(cellPoints[cell.y * width + cell.x]) == Self.entryPoint {
+            // `ExecuteUse` case 16 (`0x46e0bf`): the cell becomes 71, the ground sinks by 160 under a fire, `explosion2.wav` and a fire explosion; the pack is not used up.
+            cellPoints[cell.y * width + cell.x] = UInt8(Self.destroyedEntryPoint)
+            happenings.append(.planted(unit: id, cell: cell))
+            eventLog.append("\(units[id].name) blows up the entry point")
+            soundCues.append("explosion2")
+        }
         openSupplyBox(at: cell, by: id, using: &generator)
         if (36...37).contains(Int(cellPoints[cell.y * width + cell.x])) || (34...35).contains(Int(cellPoints[cell.y * width + cell.x])) { soundCues.append("lever") }
         fire(.use(x: cell.x, y: cell.y, cellPoints: Int(cellPoints[cell.y * width + cell.x])))

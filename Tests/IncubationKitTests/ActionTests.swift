@@ -152,6 +152,22 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(try shots(cooler: false) == 2 && shots(cooler: true) == 4)
     }
 
+    @Test func anExplosionPackDestroysAnEntryPointAndIsKept() throws {
+        var game = try game()
+        let bratt = game.squad[0].id
+        try game.turn(bratt, to: .north)
+        game.cellPoints[24] = 70
+        #expect(game.usableCell(for: bratt) == nil, "a cell of 70 needs the pack")
+        game.units[bratt].equipment.append(Loadout.Item.explosionPack)
+        #expect(game.usableCell(for: bratt) == GridPoint(0, 1))
+        let points = game.units[bratt].actionPoints
+        try game.use(bratt)
+        #expect(game.cellPoints[24] == 71 && game.units[bratt].actionPoints == points - 1)
+        #expect(game.units[bratt].equipment.contains(Loadout.Item.explosionPack), "the executable does not use the pack up")
+        #expect(game.happenings.contains(.planted(unit: bratt, cell: GridPoint(0, 1))) && game.soundCues.contains("explosion2"))
+        #expect(game.usableCell(for: bratt) == nil, "a destroyed entry point is not a target")
+    }
+
     @Test func theHandCursorRuleIsTheExecutablesAndAJammedDoorNeedsTheCrowbar() throws {
         var game = try game()
         let bratt = game.squad[0].id

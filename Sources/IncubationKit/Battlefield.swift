@@ -423,10 +423,10 @@ public enum Battlefield {
         if state.phase == .deployment, cellPlates {
             for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
         }
-        // Supply boxes stand on the cells whose action points are 10...18 until they are opened (`ExecuteUse`, which sets the points to 0).
-        if let box = model("A_BOX.3DI") {
-            for (index, points) in state.cellPoints.enumerated() where (10...18).contains(Int(points)) {
-                let cell = GridPoint(index % state.width, index / state.width)
+        // Supply boxes stand on the cells whose action points are 10...18 or 38...42, and stay after they are opened (`ExecuteUse` sets the points to 0). The executable also adds 20 to a word of the
+        // object record (+0x26) twenty times while the message shows; `A_BOX` is a plain cube without a lid, so what that turns is not known and nothing is tilted.
+        if let box = model("L101EX00.3DI") ?? model("A_BOX.3DI") {   // the catalogue's "Supply crate" (an equipment object of every world), a guess for the loot box; the cube `A_BOX` is the fallback
+            for cell in state.supplyBoxCells {
                 place(box, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
             }
         }

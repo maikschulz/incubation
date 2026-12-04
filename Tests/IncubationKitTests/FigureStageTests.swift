@@ -149,8 +149,8 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.figures[soldier]?.x == Float(start.x + 3) * Battlefield.cellSize)
         #expect(abs((stage.figures[soldier]?.yaw ?? 0) - .pi / 2) < 1e-4, "walking east it faces east")
         #expect(stage.figures[soldier]?.clip == nil)
-        // The synthetic walk cycle is ten frames: three cells at 30 animation frames a second (20 draws x 1.5, see `FigureStage.framesPerSecond`) take a second.
-        #expect(abs(seconds - 1.0) < 0.2)
+        // Six draws a cell at 20 a second (`0x40ebb0`): three cells take 0.9 s, whatever the animation.
+        #expect(abs(seconds - 0.9) < 0.15)
     }
 
     @Test func anAlienWalksOnlyBeforeEyesThatWouldSeeIt() throws {
@@ -249,6 +249,16 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(FigureStage.turn(0, toward: .pi / 2, by: 0.3) == 0.3)
         #expect(FigureStage.turn(0, toward: .pi / 2, by: 9) == .pi / 2)
         #expect(FigureStage.turn(0.1, toward: 2 * .pi - 0.1, by: 0.1) == 0.0)
+    }
+
+    @Test func aPlantedPackBurstsInAFireExplosionAndTheStageWaitsForItToEnd() throws {
+        let stage = try stage()
+        stage.enqueue([.planted(unit: 0, cell: GridPoint(2, 0))])
+        #expect(stage.advance(now: 0) && !stage.blobs.isEmpty)
+        #expect(stage.advance(now: 0.5), "the puffs last 8 ticks each, the last 15 + 16 ticks late")
+        var now = 0.5
+        while stage.advance(now: now) && now < 10 { now += 0.05 }
+        #expect(now > 1 && now < 4 && stage.blobs.isEmpty, "over after about \(now) s")
     }
 
     @Test func aBoxMessageShowsForFortyFramesThenCloses() throws {

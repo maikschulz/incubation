@@ -150,6 +150,8 @@ public struct GameState: Sendable {
     /// Every cell's action points: the numbers scripts read and write for mission state, and that tell which
     /// cells can be used.
     public internal(set) var cellPoints: [UInt8]
+    /// The cells that held a supply box when the mission began (action points 10...18, or 38...42 for an item): the box stays in the picture after it is opened, its cell then reading 0.
+    public let supplyBoxCells: [GridPoint]
     /// The height table of the map (`LevelMap.objectHeights`), empty when it has none.
     /// The height of the obstacle in each cell (the cell's object word; `SetHeight` changes it). Empty when the map has no table.
     var objectHeights: [Int]
@@ -182,6 +184,8 @@ public struct GameState: Sendable {
         case healed(unit: Int, amount: Int)
         /// A unit opened a box (`ExecuteUse` 0x46dc60): the window of `Events.txt` section `E<message>` ("Examine... Found ...") shows while the lid opens.
         case found(unit: Int, message: Int, cell: GridPoint)
+        /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
+        case planted(unit: Int, cell: GridPoint)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).
@@ -207,6 +211,8 @@ public struct GameState: Sendable {
         self.deploymentCells = map.deploymentCells
         self.terrain = map.cells.map(\.terrainClass)
         self.cellPoints = map.cells.map(\.actionPoints)
+        self.supplyBoxCells = map.cells.enumerated().filter { (10...18).contains(Int($0.element.actionPoints)) || (38...42).contains(Int($0.element.actionPoints)) }
+            .map { GridPoint($0.offset % map.width, $0.offset / map.width) }
         self.objectHeights = map.objectHeights
         self.script = script
 

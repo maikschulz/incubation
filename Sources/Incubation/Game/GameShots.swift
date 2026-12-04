@@ -304,6 +304,14 @@ enum GameShots {
                 screen.session.debugSkillUp(levels: 1, later: later)
                 screen.advance(now: 100 + later)
             }
+            // battle:<mission>:open=<x>,<y> has the box at that cell opened (its points 0) and looks at it from 6 cells away.
+            for part in parts where part.hasPrefix("open=") {
+                let nums = part.dropFirst(5).split(separator: ",").compactMap { Int($0) }
+                guard nums.count == 2 else { continue }
+                screen.session.debugOpenBox(GridPoint(nums[0], nums[1]))
+                screen.camera.target = SIMD3(Float(nums[0]) * Battlefield.cellSize, 0, Float(nums[1]) * Battlefield.cellSize)
+                screen.camera.distance = 6 * Battlefield.cellSize
+            }
             // battle:<mission>:found=<n>@<seconds> shows the window of box message E<n> for the selected soldier.
             for part in parts where part.hasPrefix("found=") {
                 let spec = part.dropFirst(6).split(separator: "@")

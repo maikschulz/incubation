@@ -188,6 +188,7 @@ struct OriginalVisibilityTests {
         game.units[soldier].ammunition = 2
         game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)   // code 13: 50 equipment points
         #expect(game.equipmentPoints == 50 && game.cellPoints[2] == 0)
+        #expect(game.supplyBoxCells.contains(GridPoint(2, 0)) && game.supplyBoxCells.count == 3, "the opened box stays in the picture: its cell is still a box cell")
         game.cellPoints[2] = 12
         game.openSupplyBox(at: GridPoint(2, 0), by: soldier, using: &generator)
         #expect(game.units[soldier].ammunition == 7, "a full magazine of the Light Combat Gun")

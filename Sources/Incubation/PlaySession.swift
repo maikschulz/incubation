@@ -68,6 +68,12 @@ final class PlaySession {
         refresh()
     }
 
+    /// Opens the box at a cell without the sequence (for headless pictures).
+    func debugOpenBox(_ cell: GridPoint) {
+        state.setCellPoints(cell, to: 0)
+        refresh()
+    }
+
     /// The window of a box message for the selected soldier, `later` seconds into it (for headless pictures).
     func debugFound(message: Int, later: Double) {
         guard let selected else { return }
@@ -133,7 +139,7 @@ final class PlaySession {
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply box) also bring their pictures.
-        if let objects { for name in ["A_BLIB.3DI", "A_BOX.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        if let objects { for name in ["A_BLIB.3DI", "A_BOX.3DI", "L101EX00.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
@@ -267,7 +273,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .healed, .found: break
+        case .healed, .found, .planted: break
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
             let unit = state.units[attacker]
