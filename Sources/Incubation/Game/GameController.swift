@@ -524,7 +524,9 @@ final class GameFlow {
                 current = SaveGame(title: "\(names.name(of: mission)) (\(mission.dropFirst()))", mission: mission, roster: roster, instant: instant)
             }
         }
-        phase = .screen(LoadSaveScreen(assets: assets, mode: mode, store: saves, current: current), role: .loadSave, back: back)
+        let window = LoadSaveScreen(assets: assets, mode: mode, store: saves, current: current)
+        window.backdrop = canvas.pixels   // the window is drawn over the screen that was there
+        phase = .screen(window, role: .loadSave, back: back)
     }
 
     /// What a window's result means.

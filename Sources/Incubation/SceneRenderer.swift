@@ -144,6 +144,7 @@ final class SceneRenderer {
     private let pipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
     private let sampler: MTLSamplerState
+    private let clampedSampler: MTLSamplerState
     /// Bound when a mesh has no textures, so the shader always has something to sample.
     private let emptyTextures: MTLTexture
 
@@ -173,6 +174,10 @@ final class SceneRenderer {
               let empty = Self.makeTextureArray(device: device, queue: queue, slices: [])
         else { throw PaletteRenderer.Failure.setup("no sampler") }
         self.sampler = sampler
+        samplerDescriptor.sAddressMode = .clampToEdge
+        samplerDescriptor.tAddressMode = .clampToEdge
+        guard let clamped = device.makeSamplerState(descriptor: samplerDescriptor) else { throw PaletteRenderer.Failure.setup("no clamped sampler") }
+        clampedSampler = clamped
         self.emptyTextures = empty
         self.device = device
         self.queue = queue
@@ -266,6 +271,7 @@ final class SceneRenderer {
         encoder.setCullMode(.none)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
         encoder.setFragmentSamplerState(sampler, index: 0)
+        encoder.setFragmentSamplerState(clampedSampler, index: 1)
         for part in meshes {
             encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
             encoder.setFragmentTexture(part.textures ?? emptyTextures, index: 0)
@@ -310,6 +316,7 @@ final class SceneRenderer {
         float3 color;
         float2 uv;
         int texture;
+        int clampEdges;
     };
 
     struct VertexOut {
@@ -318,6 +325,7 @@ final class SceneRenderer {
         float3 color;
         float2 uv;
         int texture [[flat]];
+        int clampEdges [[flat]];
     };
 
     vertex VertexOut scene_vertex(uint vertexID [[vertex_id]],
@@ -330,6 +338,7 @@ final class SceneRenderer {
         out.color = v.color;
         out.uv = v.uv;
         out.texture = v.texture;
+        out.clampEdges = v.clampEdges;
         return out;
     }
 
@@ -337,17 +346,19 @@ final class SceneRenderer {
     // polygon winding is not known.
     fragment float4 scene_fragment(VertexOut in [[stage_in]],
                                    texture2d_array<float> pictures [[texture(0)]],
-                                   sampler pictureSampler [[sampler(0)]]) {
+                                   sampler pictureSampler [[sampler(0)]],
+                                   sampler clampedSampler [[sampler(1)]]) {
         float3 light = normalize(float3(-0.4, 0.8, -0.5));
         float shade = 0.4 + 0.6 * abs(dot(normalize(in.normal), light));
         float3 base = saturate(in.color * 1.7);
         if (in.texture >= 0) { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
         if (in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) {
-            float3 picture = pictures.sample(pictureSampler, in.uv, uint(in.texture)).rgb;
+            float3 picture = (in.clampEdges != 0 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
             base = saturate(picture * saturate(in.color * 2.0) * 1.6);
         }
+        if (in.clampEdges != 0) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
         return float4(base * shade, 1.0);
     }
     """

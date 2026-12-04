@@ -993,6 +993,20 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   own dark window (a faint stone texture), the frame stays, the bar at the bottom has its first cell lit, and the game waits for a click (no timer) before the report. Drawn 11 pixels higher than the stored y, as the
   window titles are. *Not found:* any sound or music change at this point (the game stops the battle music here), and whether "Give up" takes the same screen (it goes straight to the report here).
 
+### The load window, the version line and the main map, again (the executable, screenshots)
+
+* **Load / save window** (`0x462440` initialises, `0x4627a0` draws): it keeps a copy of the screen it opens over and draws on that, so it appears as a window on the main menu (or whatever was there). The frame is sprite 0 of
+  `loadsave.LIB` (about 240 x 265, skull header), the title in the small font centred at x = 320 (light grey, RGB565 0xce59 on 0x528a), then ten rows "<slot>_<name>" centred at x = 320 (about 15 pixels apart,
+  measured on a screenshot: the row code itself was not read), the row under the pointer in white on a dark band, and "Exit" in the frame's bottom bar. The password prompts of the mail games are texts 14-17 of `Txtmod_f`.
+* **Version line** (`0x450540`): "Ver.: " + the constant "1.52" + a letter for the language (e, d, j) and "Date: 5/12/98" (the executable's constants; `DATA/Version.gcl` is only read, it holds "1.50e"). The main menu's script
+  has a text for it (id 1, font 3 at 445, 445; its stored text is dots) which the executable fills.
+* **End of a battle** (`0x47c2c0`, see above).
+* **Main map**: the camera is still not in the executable. It is *fitted* now to landmarks (the four towers, the junction of the stripes on the roof in front, five places): vertical field of view 0.571, 66031 units from
+  the target (cell 5.785, 23.551, height 6211), yaw 4.219, pitch 0.121; the error over the landmarks is 3 pixels. The places stand on the highest surface under them, found by casting a ray down through the mesh, where the
+  place is at its cell's centre moved by (-1172, -748) (from the first place, whose ring is on the junction of two stripes in a screenshot); without a surface `floor` + the cell's object height is used. Two places
+  (53 and 11) have no surface under them with that offset, so their heights are fitted guesses. **The sky** is an octagon of eight tall faces; lit by their normals they differed in brightness (a seam where two meet) and the repeating
+  texture sampler bled an edge line, so the sky is drawn unlit and with clamped textures.
+
 ### The opening screens (the executable)
 
 * The first screen is the Glide driver's **3dfx splash** (the game's `ENG3DFX.DLL` imports `grSplash`; Glide loads `3DfxSpl.dll`, `3DfxSpl2.dll` or `3DfxSpl3.dll` for the card). Their resources: `ANIM` (978,550 bytes: "3Dfx Splash

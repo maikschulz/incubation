@@ -80,6 +80,15 @@ enum GameShots {
             let parts = name.split(separator: ":").map(String.init)
             let screen = try MainMapScreen(assets: assets, renderer: scene, campaign: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, step: parts.count > 2 ? Int(parts[2]) ?? 1 : 1, done: [])
             screen.draw(on: canvas, now: 0)
+        case "loadsave":
+            // loadsave:load|save[:hover=<slot>] shows the window over the main menu (with an empty folder of saves).
+            let parts = name.split(separator: ":").map(String.init)
+            painter.mainMenu(on: canvas)
+            let store = SaveStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("incubation-empty-saves", isDirectory: true))
+            let window = LoadSaveScreen(assets: assets, mode: parts.contains("save") ? .save : .load, store: store, current: nil)
+            window.backdrop = canvas.pixels
+            if let h = parts.first(where: { $0.hasPrefix("hover=") }).flatMap({ Int($0.dropFirst(6)) }) { _ = window.hover(x: 320, y: 127 + h * 15 + 4) }
+            window.draw(on: canvas, now: 0)
         case "libsheet":
             // libsheet:<name>: every sprite of Libs/<name>.LIB with its number, for finding the one a screen draws.
             let lib = name.split(separator: ":").dropFirst().first.map(String.init) ?? "map"

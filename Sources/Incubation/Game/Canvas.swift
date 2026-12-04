@@ -8,6 +8,9 @@ final class Canvas {
     static let width = 640, height = 480
     private(set) var pixels = [UInt8](repeating: 0, count: width * height * 4)
 
+    /// Puts back a copy of the pixels taken earlier (a window drawn over the screen that was there, as the executable's load and save windows do).
+    func restore(_ saved: [UInt8]) { if saved.count == pixels.count { pixels = saved } }
+
     func clear(_ color: RGBA8 = RGBA8(r: 0, g: 0, b: 0)) {
         for i in 0..<(Self.width * Self.height) { set(index: i, color) }
     }

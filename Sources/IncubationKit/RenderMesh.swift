@@ -11,7 +11,8 @@ public struct MeshVertex: Sendable, Equatable {
     public var color: SIMD3<Float>
     public var uv: SIMD2<Float> = .zero
     public var texture: Int32 = -1
-    private var padding: Int32 = 0
+    /// 1: the picture is sampled clamped to its edges (the sky box, whose faces must not bleed into each other), 0: repeated.
+    public var clampsEdges: Int32 = 0
 
     public init(position: SIMD3<Float>, normal: SIMD3<Float>, color: SIMD3<Float>, uv: SIMD2<Float> = .zero, texture: Int32 = -1) {
         self.position = position

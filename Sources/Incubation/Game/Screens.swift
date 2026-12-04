@@ -211,6 +211,8 @@ struct ScreenPainter {
     /// the splash before it.
     func mainMenu(on canvas: Canvas, pressed: Set<Int> = []) {
         if let image = assets.image("Graphics/GUI/plate_4.bmp") { canvas.draw(image) } else { canvas.clear() }
-        draw(screen: "MainMenu", script: "a", on: canvas, pressed: pressed)
+        // Text 1 of the script (font 3 at 445, 445) holds dots in the text module; the executable fills it with the version line (`0x450540`): "Ver.: 1.52" and the letter of the
+        // language (e, d or j), then "Date: 5/12/98".
+        draw(screen: "MainMenu", script: "a", on: canvas, overrides: [1: "Ver.: 1.52e Date: 5/12/98"], pressed: pressed)
     }
 }
