@@ -175,6 +175,12 @@ final class PlaySession {
     var figureMesh: GPUMesh? { figures }
     var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (figures.map { [$0] } ?? []) }
 
+    /// Headless pictures: sets a cell's action points and redraws (the planted entry point's fire, for one).
+    func setCellPoints(_ cell: GridPoint, to points: Int) {
+        state.setCellPoints(cell, to: points)
+        refresh()
+    }
+
     /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.
     var isAnimating: Bool { stage?.isBusy ?? false }
     /// True while hidden aliens' markers are on the field: they turn, so the picture is redrawn every frame.

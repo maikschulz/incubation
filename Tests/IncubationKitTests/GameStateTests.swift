@@ -392,6 +392,24 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
         #expect(Battlefield.overlay(state: far, selected: s2, objects: nil).vertices.filter { $0.color == yellow }.isEmpty, "beyond range 10")
     }
 
+    @Test func aDestroyedEntryPointBurnsAsAnEffectModel() throws {
+        // `0x42f840` puts the model `A_FIRE1.3DI` on the cell (see `Battlefield.overlay`); the model is drawn like the other effects (mode 2, black see-through).
+        let fire = makeObject(vertices: [SIMD3(-100, 0, 0), SIMD3(100, 0, 0), SIMD3(0, 0, 500)], polygons: [polygonRecord(indices: [0, 1, 2])])
+        let (directory, payload) = makeLibrary([("A_FIRE1.3DI", fire)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        var game = try started([".....", "....."])
+        let cell = GridPoint(2, 1)
+        let before = Battlefield.overlay(state: game, selected: nil, objects: library).vertices.count
+        game.setCellPoints(cell, to: GameState.entryPoint)
+        #expect(Battlefield.overlay(state: game, selected: nil, objects: library).vertices.count == before, "an intact entry point shows no fire")
+        game.setCellPoints(cell, to: GameState.destroyedEntryPoint)
+        let burning = Battlefield.overlay(state: game, selected: nil, objects: library).vertices
+        #expect(burning.count == before + 3)
+        #expect(burning.suffix(3).allSatisfy { $0.clampsEdges == 2 })
+        // Within the game's jitter of 300 either way of the cell's centre.
+        #expect(burning.suffix(3).allSatisfy { abs($0.position.x - 2 * Battlefield.cellSize) <= 400 && abs($0.position.z - Battlefield.cellSize) <= 400 })
+    }
+
     @Test func facingFromAVectorAndNeighbours() {
         #expect(Facing.nearest(to: GridPoint(0, 3)) == .north)
         #expect(Facing.nearest(to: GridPoint(2, 2)) == .northEast)

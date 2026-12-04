@@ -452,6 +452,21 @@ public enum Battlefield {
             let opened = boxCells.contains(cell) && state.cellPoints[cell.y * state.width + cell.x] == 0
             Self.append(crates[prop.number]!, at: SIMD2(Float(prop.x), Float(prop.y)), ground: floor(cell) + Float(prop.z - lowest), turn: -Float(prop.yaw) * 2 * .pi / 4096, opened: opened, to: &mesh)
         }
+        // An entry point an explosion pack destroyed (cell code 71) burns for the rest of the mission. `0x42f840`, called with kind 6 from `ExecuteUse` case 16 (`0x46e0bf`), copies the name `A_FIRE1.3DI` (kinds 0-1 take
+        // `A_FIRE3`, 2-3 `A_FIRE2`, the rest `A_FIRE1`), creates a scene object (`0x4069c0`, in a table of 80 records of 66 bytes) at the position of the cell's own object record (x, y, height) moved by a random -300...300 along x and y,
+        // and notes the fire in the cell (+0x0e the kind, +0x0f the object, +0x10 a one). The per-frame loop (`0x407179`) only turns objects of kinds 1-5, so the fire stands still: 8 crossed flame strips and a glow on the floor,
+        // drawn like the other effect models (black see-through). (There is no sink by 160: that value is only the height the cell's own may differ from, by under 1,600; the earlier reading of it was wrong.)
+        if let fire = model("A_FIRE1.3DI") {
+            for index in state.cellPoints.indices where Int(state.cellPoints[index]) == GameState.destroyedEntryPoint {
+                let cell = GridPoint(index % state.width, index / state.width)
+                // The game draws the jitter at random when the pack goes off; a hash of the cell stands in, so the picture is the same every time.
+                func jitter(_ salt: Int) -> Float { Float(((cell.x &* 7919 &+ cell.y &* 104729 &+ salt &* 15485863) % 601 + 601) % 601 - 300) }
+                let (x, z, base) = (Float(cell.x) * size + jitter(1), Float(cell.y) * size + jitter(2), floor(cell))
+                let start = mesh.vertices.count
+                mesh.append(fire) { v in SIMD3(x + Float(v.x), base + Float(v.z), z + Float(v.y)) }
+                for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+            }
+        }
         if let selected, state.units.indices.contains(selected) {
             if state.phase == .playing, state.side == .human, cellPlates {
                 for (point, cost) in state.reachableCells(for: selected) {

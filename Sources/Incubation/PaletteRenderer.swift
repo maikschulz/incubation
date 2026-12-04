@@ -362,6 +362,19 @@ enum Snapshot {
         print(session.headline)
         let bytes = try scene.renderToBytes(session.meshes, camera: camera, width: width, height: height)
         try writePNG(bgra: bytes, width: width, height: height, to: URL(fileURLWithPath: output))
+        // An entry point the explosion pack destroyed, seen close from the side (`<out>-fire.png`).
+        if let entry = session.state.cellPoints.indices.first(where: { Int(session.state.cellPoints[$0]) == GameState.entryPoint }) {
+            let cell = GridPoint(entry % session.state.width, entry / session.state.width)
+            session.setCellPoints(cell, to: GameState.destroyedEntryPoint)
+            var close = camera
+            close.target = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell) + 1200, Float(cell.y) * Battlefield.cellSize)
+            close.distance = 9000
+            close.pitch = 0.6
+            close.yaw = 0.4
+            let fire = output.replacingOccurrences(of: ".png", with: "-fire.png")
+            try writePNG(bgra: try scene.renderToBytes(session.meshes, camera: close, width: width, height: height), width: width, height: height, to: URL(fileURLWithPath: fire))
+            print("entry point at (\(cell.x), \(cell.y)) burning: \(fire)")
+        }
         print("\(path) -> \(output)")
     }
 

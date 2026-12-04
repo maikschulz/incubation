@@ -328,7 +328,7 @@ extension GameState {
         units[id].actionPoints -= 1
         var generator = SystemRandomNumberGenerator()
         if Int(cellPoints[cell.y * width + cell.x]) == Self.entryPoint {
-            // `ExecuteUse` case 16 (`0x46e0bf`): the cell becomes 71, the ground sinks by 160 under a fire, `explosion2.wav` and a fire explosion; the pack is not used up.
+            // `ExecuteUse` case 16 (`0x46e0bf`): the cell becomes 71, a fire object (`A_FIRE1`, drawn by `Battlefield.overlay`) stands on it, `explosion2.wav` and a fire explosion; the pack is not used up.
             cellPoints[cell.y * width + cell.x] = UInt8(Self.destroyedEntryPoint)
             happenings.append(.planted(unit: id, cell: cell))
             eventLog.append("\(units[id].name) blows up the entry point")
