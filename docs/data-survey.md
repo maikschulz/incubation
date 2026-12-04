@@ -160,8 +160,13 @@ terrain class numbers do not carry meaning by themselves: this map uses class 0 
   Byte +24 on human units follows (256 - 10 x total skill) mod 256 for 63% of them (e.g. -70, -90),
   but not reliably, so it is left undecoded.
 * The byte at 0x222/0x223 (a small count; not the unit count) and the 0x20A...0x21E block (four 1500s).
-* The ~200 KB after the units: fixed-capacity tables with unused slots, including a 900-entry array
-  of 70-byte records at the end. Not yet examined.
+* The ~200 KB after the units: fixed-capacity tables with unused slots. The last 2,500 x 70 bytes of every file are a
+  per-cell table (`LevelMap.objectHeights`): the first `width * height` records are the cells in row order (a 40 x 40
+  capacity; in 15 files the last 900 records are used for something else), and each repeats the cell's x and y at +68/+69
+  (the check that finds it), holds its world x and y at +16 and +20 (3,200 a cell) and **the height of what stands in the
+  cell at +24** (s32): 3,280 for a tube wall, 4,080 with its post, 19,840 for the hall's solid corner blocks (object numbers
+  77 and 78 of `_C_101`), 0 for open floor. Cells the game flags specially hold negative or huge values. This is the data
+  a line-of-sight test needs. The rest of the block (units capacity of zero bytes, 0xCD fill) is not examined.
 * Terrain height and geometry are not in `.lev`; they belong to the `.3DW` scene.
 
 Terrain classes (from `Info.lcl` `SetCtrlMapInfo`): 0 Undefined, 1 Free Place, 2 Wall, 3 Hole, 4 Deep
@@ -341,7 +346,18 @@ coordinates (`CreateCameraPath`, `CreateBGB`) are in position units, with about 
 show as props floating in space. They are probably the game's in-engine cutscene sets, not battlefields.
 `Battlefield.sceneCovers` therefore accepts a scene as the ground only if it covers the grid and reaches no more than
 five grids beyond it; otherwise `--battlefield` and the play view draw the schematic coloured cell blocks (the label
-says `ground scene` or `ground cells`). What the real ground of those missions is, is not decoded.
+says `ground scene` or `ground cells`). What the real ground of those missions is, is not decoded: a render of the scene
+with the grid marked shows its parts scattered round an empty grid (it looks like a sky of distant buildings), and a
+correlation of the scene's horizontal polygons with the walkable cells found nothing.
+
+**In worlds E and F a cell's object number is a height class, not a catalogue entry.** The catalogues of E00 and F00 are
+lists of editor parts (`PART_A` ...; 24 m floors, facades) and only 9 "Equipment" entries. Against the per-cell height
+table (see the `.lev` section) the number follows the height: number = height / 266.7 to within 10% for 96% of the
+cells of E00 and 97% of F00 (12 is a 2 m obstacle, 37 about 9,600, 18 about 4,800, 100 about 25,600). So a cell holds a
+collision height there, and the visible walls come from elsewhere; `Battlefield.usesHeightCodes` (20 or more `PART`
+entries in the catalogue) draws such a cell as a plain block of its table height, and no catalogue piece. (World A's
+numbers are catalogue entries, as the walls and posts show; the table's heights there come out the same size as the
+objects', e.g. 3,280 for the 3,281 high tube wall.)
 
 **The scene is the map's ground.** A map's `levelName` and world select the scene, and the scene covers the
 grid exactly: **cell (cx, cy) is centred at (3,200 cx, 3,200 cy)** in scene space, so the grid spans

@@ -381,7 +381,8 @@ enum SceneLoader {
                 skipped.append(instance.prototype)
                 continue
             }
-            mesh.append(prototype, at: instance.vertexSpaceOffset, skippingAbove: ceiling)
+            let scale = ProcessInfo.processInfo.environment["INCUBATION_SCENE_SCALE"].flatMap { Int($0) } ?? Scene3DW.positionScale
+            mesh.append(prototype, at: instance.position &* scale, skippingAbove: ceiling)
             objects += 1
             polygons += prototype.polygons.count
         }
@@ -403,7 +404,7 @@ extension SceneLoader {
         // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
         let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
         var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: battlefieldCeiling)
-        if let loaded = scene, loaded.mesh.vertices.isEmpty
+        if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_FORCE_SCENE"] == nil, loaded.mesh.vertices.isEmpty
             || !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
             scene = nil   // a set of props, not this map's ground: draw the cells instead
         }

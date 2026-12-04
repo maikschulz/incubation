@@ -229,6 +229,23 @@ private let noRules = GameRules(script: "")
 }
 
 extension BattlefieldTests {
+    @Test func inWorldsEAndFACellObjectNumberIsAHeightClassDrawnAsABlockOfItsTrueHeight() throws {
+        // A catalogue of editor parts, as the one of world E.
+        let parts = (1...25).map { "OBJ (\"P\($0)\", \"PART_A\", \"Floor \($0)\");" }.joined(separator: "\n")
+        let catalogue = WorldCatalogue(text: parts)
+        #expect(Battlefield.usesHeightCodes(catalogue))
+        #expect(!Battlefield.usesHeightCodes(WorldCatalogue(text: "OBJ (\"L040EA00.3DI\", \"Equipment\", \"Tube wall - 4 m\");")))
+
+        var plain = map(width: 2, height: 2, terrain: { x, y in x == 0 && y == 0 ? 2 : 0 }, objectNumber: { x, y in x == 0 && y == 0 ? 12 : 0 })
+        plain = LevelMap(id: plain.id, levelName: plain.levelName, worldSet: "E00", width: 2, height: 2, cells: plain.cells, units: [],
+                         objectHeights: [3200, 0, 0, 0])
+        let built = Battlefield.mesh(map: plain, rules: noRules, objects: nil, catalogue: catalogue, includeUnits: false)
+        #expect(built.statistics.sceneryAsHeights == 1 && built.statistics.sceneryTooLarge == 0 && built.statistics.sceneryMissing == 0)
+        #expect(built.mesh.vertices.map(\.position.y).max() == 3200, "the block is as high as the table says, and no catalogue piece is drawn")
+    }
+}
+
+extension BattlefieldTests {
     @Test func anObjectNumberWithNoModelIsCountedButNotDrawn() throws {
         // The library knows other objects, but not the one the cell names (the filler numbers of a hall, the Arrow symbol).
         let object = makeObject(vertices: [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), SIMD3(-160, -48, 32)], polygons: [polygonRecord(indices: [0, 1, 2])])
@@ -271,7 +288,7 @@ struct OriginalBattlefieldTests {
             #expect(built.mesh.vertices.count >= map.width * map.height * 4, "\(path)")
             #expect(built.mesh.indices.allSatisfy { Int($0) < built.mesh.vertices.count }, "\(path)")
             let objects = map.cells.filter { $0.objectNumber != 0 }.count
-            #expect(built.statistics.sceneryPlaced + built.statistics.sceneryTooLarge + built.statistics.sceneryMissing == objects, "\(path)")
+            #expect(built.statistics.sceneryPlaced + built.statistics.sceneryTooLarge + built.statistics.sceneryMissing + built.statistics.sceneryAsHeights == objects, "\(path)")
             #expect(built.statistics.unitsAsPillars + built.statistics.unitsWithModels == map.units.count, "\(path)")
         }
     }

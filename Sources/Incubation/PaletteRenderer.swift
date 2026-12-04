@@ -270,7 +270,7 @@ enum Snapshot {
                 }
             }
         }
-        try render(mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars, ground \(stats.groundFromScene ? "scene" : "cells")")
+        try render(mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing/\(stats.sceneryAsHeights) as heights, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars, ground \(stats.groundFromScene ? "scene" : "cells")")
     }
 
     /// A posed character from its model and animation files, textured from world set A00 (or

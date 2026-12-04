@@ -208,6 +208,10 @@ private func makeLevel(
         #expect(try LevelMap(data: makeLevel(width: 2, height: 2)).units.isEmpty)
     }
 
+    @Test func aFileWithoutTheTableAtItsEndHasNoHeights() throws {
+        #expect(try LevelMap(data: makeLevel(width: 3, height: 3)).objectHeights.isEmpty)
+    }
+
     @Test func rejectsTruncatedFiles() {
         #expect(throws: LevelMapError.truncated) { try LevelMap(data: Data(count: 100)) }
         let data = makeLevel(width: 4, height: 4)
@@ -259,6 +263,23 @@ struct OriginalLevelMapTests {
         }
         // 26 maps (mostly multiplayer `_M_`, plus templates) legitimately start with no placed units.
         #expect(totalUnits == 2434)
+    }
+
+    /// The 70-byte per-cell records at the end of every file carry the height of what stands in each cell.
+    @Test func everyMapHasAHeightForEachCellAndTheFirstMissionsWallsAreTwoMetresHigh() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        for path in try data.missionPaths() {
+            let map = try data.loadLevelMap(path)
+            #expect(map.objectHeights.count == map.cells.count, "\(path)")
+        }
+        let map = try data.loadLevelMap("Missions/_C_101.lev")
+        // Tube walls (catalogue entries 12, 13) are 3,281 high (mostly 3,280 in the table), a post on them (entry 15, the bends) 4,081; the
+        // hall's solid corner blocks are 19,840.
+        for (index, cell) in map.cells.enumerated() where [12, 13, 15].contains(cell.objectNumber) {
+            #expect((3000...4200).contains(map.objectHeights[index]), "cell \(index % map.width), \(index / map.width): \(map.objectHeights[index])")
+        }
+        #expect(map.objectHeights[map.width * 0 + 3] == 19_840)
+        #expect(map.objectHeights[map.width * 3 + 3] == 0)
     }
 
     @Test func everyMapNamesARealSceneExceptTheLogoScreen() throws {

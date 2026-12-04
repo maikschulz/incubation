@@ -65,6 +65,12 @@ public enum Battlefield {
         return candidates.first { objects?.contains($0) ?? true }
     }
 
+    /// Whether the cell object numbers of a world are height classes: the catalogue of worlds E and F is a list of editor parts
+    /// (`PART_A` ...) for building the level's scene, not of things standing on cells.
+    public static func usesHeightCodes(_ catalogue: WorldCatalogue?) -> Bool {
+        (catalogue?.entries.filter { $0.type.lowercased().hasPrefix("part") }.count ?? 0) >= 20
+    }
+
     /// Objects wider than this (in cells) are drawn as a marker: they are shafts and the like that
     /// cannot simply be stood on one cell (the Elevator, object 3, is 11 cells long).
     static let largestPlacedObject: Float = 4 * cellSize
@@ -87,6 +93,8 @@ public enum Battlefield {
         public var sceneryPlaced = 0
         public var sceneryMissing = 0
         public var sceneryTooLarge = 0
+        /// Cells whose object number is a height class (worlds E and F), drawn as blocks of that height.
+        public var sceneryAsHeights = 0
         /// How often each catalogue entry (by description, else object number) was drawn as a stand-in box.
         public var missingNames: [String: Int] = [:]
         public var tooLargeNames: [String: Int] = [:]
@@ -101,7 +109,16 @@ public enum Battlefield {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
-        let tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
+        // In worlds E and F the object number of a cell is a height class (about 267 units a step), not a catalogue entry, and
+        // the level's real scenery is not in the cells at all. Such a cell is drawn as a block of its true height.
+        let heightCoded = usesHeightCodes(catalogue)
+        var tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
+        if heightCoded {
+            for (index, cell) in map.cells.enumerated() where cell.objectNumber != 0 && cell.objectNumber < 200 {
+                let height = map.objectHeights.indices.contains(index) ? map.objectHeights[index] : cell.objectNumber * 267
+                if height > 0 { tops[index] = Float(height) }
+            }
+        }
         let floorLevel = (tops.min() ?? 0) - 800
 
         func top(_ x: Int, _ y: Int) -> Float? { (0..<map.width).contains(x) && (0..<map.height).contains(y) ? tops[y * map.width + x] : nil }
@@ -155,6 +172,7 @@ public enum Battlefield {
             for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
                 guard cell.objectNumber != 0 else { continue }
+                if heightCoded { stats.sceneryAsHeights += 1; continue }
                 if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIP"].flatMap({ Int($0) }), skip == cell.objectNumber { continue }
                 let ground = tops[y * map.width + x]
                 let name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects)

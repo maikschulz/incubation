@@ -153,6 +153,12 @@ public struct LevelMap: Sendable, Equatable {
     /// Row-major: the cell at (x, y) is `cells[y * width + x]`.
     public let cells: [Cell]
     public let units: [Unit]
+    /// The height of whatever stands in each cell, in object units (3,280 for a 2 m wall), row-major like `cells`; empty when the
+    /// file has no such table. It comes from the 70-byte per-cell records that fill the end of every `.lev`: a 40 x 40 array
+    /// (cell (x, y) is record `y * width + x`) whose bytes 66...69 repeat the cell's x and y, whose x and y coordinates (in
+    /// object units, 3,200 a cell) sit at +16 and +20 and whose height sits at +24. Negative and absurd values mark cells the
+    /// game flags differently (those cells hold object numbers of 200 and up).
+    public let objectHeights: [Int]
 
     public func cell(x: Int, y: Int) -> Cell {
         cells[y * width + x]
@@ -174,7 +180,7 @@ public struct LevelMap: Sendable, Equatable {
         "WorldSet/World_\(worldSet)/Worlds/\(levelName.uppercased()).3DW"
     }
 
-    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit]) {
+    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = []) {
         precondition(cells.count == width * height)
         self.id = id
         self.followUpMission = followUpMission
@@ -184,6 +190,7 @@ public struct LevelMap: Sendable, Equatable {
         self.height = height
         self.cells = cells
         self.units = units
+        self.objectHeights = objectHeights
     }
 
     public init(data: Data) throws {
@@ -266,6 +273,26 @@ public struct LevelMap: Sendable, Equatable {
         self.worldSet = string(at: Self.worldSetOffset, limit: 4)
         self.cells = cells
         self.units = units
+        self.objectHeights = Self.heightTable(bytes, cellCount: cellCount, width: width)
+    }
+
+    /// Records in the per-cell table at the end of the file, and their size.
+    private static let tableCapacity = 2500, tableRecord = 70
+
+    /// The per-cell height table (see `objectHeights`), or empty when the end of the file does not look like it: every cell's
+    /// record must repeat the cell's own x and y.
+    private static func heightTable(_ bytes: [UInt8], cellCount: Int, width: Int) -> [Int] {
+        let start = bytes.count - tableCapacity * tableRecord
+        guard start > 0, cellCount <= 1600 else { return [] }
+        var heights: [Int] = []
+        heights.reserveCapacity(cellCount)
+        for index in 0..<cellCount {
+            let base = start + index * tableRecord
+            guard Int(bytes[base + 68]) == index % width, Int(bytes[base + 69]) == index / width else { return [] }
+            let value = Int32(bitPattern: UInt32(bytes[base + 24]) | UInt32(bytes[base + 25]) << 8 | UInt32(bytes[base + 26]) << 16 | UInt32(bytes[base + 27]) << 24)
+            heights.append(Int(value))
+        }
+        return heights
     }
 }
 
