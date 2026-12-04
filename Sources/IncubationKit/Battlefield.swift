@@ -76,8 +76,21 @@ public enum Battlefield {
                 if height > 0 { tops[index] = Float(height) }
             }
         }
+        // A supply box's cell is blocked and carries the crate's height, but what stands there is the supply crate (`appendMarkers`), on the floor: the ground is the neighbours' floor.
+        for (index, cell) in map.cells.enumerated() where isSupplyBox(cell) {
+            let (x, y) = (index % map.width, index / map.width)
+            var floors: [Float] = []
+            for dy in -1...1 { for dx in -1...1 where (dx, dy) != (0, 0) && (0..<map.width).contains(x + dx) && (0..<map.height).contains(y + dy) {
+                let other = (y + dy) * map.width + x + dx
+                if map.cells[other].terrainClass != 2 { floors.append(tops[other]) }
+            } }
+            if let floor = floors.min() { tops[index] = floor }
+        }
         return tops
     }
+
+    /// Whether a cell holds a supply box: action points 10...18 (the boxes of `ExecuteUse`) or 38...42 (items).
+    public static func isSupplyBox(_ cell: LevelMap.Cell) -> Bool { (10...18).contains(Int(cell.actionPoints)) || (38...42).contains(Int(cell.actionPoints)) }
 
     /// The picture of the first "Floor" part of a catalogue of editor parts: its first textured polygon's material.
     static func floorMaterial(catalogue: WorldCatalogue?, objects: ObjectLibrary) -> Int32? {
@@ -163,6 +176,8 @@ public enum Battlefield {
         public var sceneryTooLarge = 0
         /// Cells of worlds E and F, drawn as plain blocks as high as the height table says.
         public var sceneryAsHeights = 0
+        /// Cells of supply boxes, which stand as the supply crate and take nothing from the catalogue.
+        public var supplyBoxes = 0
         /// How often each catalogue entry (by description, else object number) was drawn as a stand-in box.
         public var missingNames: [String: Int] = [:]
         public var tooLargeNames: [String: Int] = [:]
@@ -189,7 +204,7 @@ public enum Battlefield {
 
         for y in 0..<map.height where groundBlocks {
             for x in 0..<map.width {
-                let terrain = Int(map.cell(x: x, y: y).terrainClass)
+                let terrain = isSupplyBox(map.cell(x: x, y: y)) ? 1 : Int(map.cell(x: x, y: y).terrainClass)
                 let color = color(ofTerrainClass: terrain)
                 let height = tops[y * map.width + x]
                 let c = center(x: x, y: y, in: map)
@@ -264,6 +279,8 @@ public enum Battlefield {
             cellLoop: for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
                 guard cell.objectNumber != 0 else { continue }
+                // A supply box's cell holds a height (the crate's) and nothing to draw from the catalogue: the box itself is the supply crate that `appendMarkers` stands there.
+                if isSupplyBox(cell) { stats.supplyBoxes += 1; continue }
                 if heightCoded { stats.sceneryAsHeights += 1; continue }
                 if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIP"].flatMap({ Int($0) }), skip == cell.objectNumber { continue }
                 let ground = groundHeights?[y * map.width + x] ?? tops[y * map.width + x]
@@ -423,11 +440,16 @@ public enum Battlefield {
         if state.phase == .deployment, cellPlates {
             for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
         }
-        // Supply boxes stand on the cells whose action points are 10...18 or 38...42, and stay after they are opened (`ExecuteUse` sets the points to 0). The executable also adds 20 to a word of the
-        // object record (+0x26) twenty times while the message shows; `A_BOX` is a plain cube without a lid, so what that turns is not known and nothing is tilted.
-        if let box = model("L101EX00.3DI") ?? model("A_BOX.3DI") {   // the catalogue's "Supply crate" (an equipment object of every world), a guess for the loot box; the cube `A_BOX` is the fallback
+        // Supply boxes stand on the cells whose action points are 10...18 or 38...42 and stay after they are opened (`ExecuteUse` sets the points to 0): the catalogue's "Supply crate" (`L101EX00`, green, a body and
+        // a lid), as in the game's screenshots, which show an opened one with its lid up. The executable opens it by adding 20 to a word of the object record (+0x26) twenty times, 400 of 4096 to a turn (35 degrees), the
+        // first angle of the lid's part; the lid's own origin is its hinge corner. The crates in the screenshots lie at different angles (the ring of seven round a victory marker is not parallel); the map has no
+        // such field, so the angle here is made from the cell and is a stand-in.
+        if let crate = Self.supplyCrate(model("L101EX00.3DI")) {
             for cell in state.supplyBoxCells {
-                place(box, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
+                let opened = state.cellPoints[cell.y * state.width + cell.x] == 0
+                let hash = UInt32(truncatingIfNeeded: cell.x &* 73_856_093 ^ cell.y &* 19_349_663)
+                let turn = Float(hash >> 8 & 0xFFFF) / 65536 * 2 * .pi
+                Self.append(crate, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), turn: turn, opened: opened, to: &mesh)
             }
         }
         if let selected, state.units.indices.contains(selected) {
@@ -676,6 +698,42 @@ public enum Battlefield {
                                    color: wallCap.polygon.color, material: wallCap.polygon.material, vertexIndices: Array(0..<order.count),
                                    textureCoordinates: order.map { wallCap.polygon.textureCoordinates[$0] })])
             mesh.append(capPrototype, mapping: map3)
+        }
+    }
+
+    /// A supply crate split into its body (the polygons on the first eight vertices) and its lid (the rest), with the lid's hinge: the lid's own origin is a corner of its underside, and it lies on the body's top
+    /// at the body's far (largest y) edge, its x from the body's smallest x.
+    struct SupplyCrate {
+        var body: Prototype, lid: Prototype
+        var hinge: SIMD3<Float>, base: Float
+    }
+
+    static func supplyCrate(_ prototype: Prototype?) -> SupplyCrate? {
+        guard let prototype, prototype.vertices.count > 8 else { return nil }
+        let bodyPolygons = prototype.polygons.filter { $0.vertexIndices.allSatisfy { $0 < 8 } }
+        let lidPolygons = prototype.polygons.filter { $0.vertexIndices.allSatisfy { $0 >= 8 } }
+        guard !bodyPolygons.isEmpty, !lidPolygons.isEmpty else { return nil }
+        let body = prototype.vertices[0..<8]
+        let hinge = SIMD3(Float(body.map(\.x).min()!), Float(body.map(\.y).max()!), Float(body.map(\.z).max()!))
+        func part(_ polygons: [Polygon]) -> Prototype {
+            Prototype(name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax, vertices: prototype.vertices, polygons: polygons)
+        }
+        return SupplyCrate(body: part(bodyPolygons), lid: part(lidPolygons), hinge: hinge, base: Float(prototype.boundsMin.z))
+    }
+
+    /// Stands a crate on the ground over a cell centre, turned about the vertical by `turn`, its lid shut or up by 35 degrees (turned about the hinge edge, the x axis of the lid's own origin).
+    static func append(_ crate: SupplyCrate, atCell center: SIMD2<Float>, ground: Float, turn: Float, opened: Bool, to mesh: inout RenderMesh) {
+        let (sine, cosine) = (sin(turn), cos(turn))
+        let lift: Float = opened ? -400.0 / 4096 * 2 * .pi : 0
+        let (lidSine, lidCosine) = (sin(lift), cos(lift))
+        // Object space is x right, y forward, z up; the renderer's is x right, y up, z forward.
+        func place(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> {
+            SIMD3(center.x + x * cosine - y * sine, ground + z - crate.base, center.y + x * sine + y * cosine)
+        }
+        mesh.append(crate.body) { v in place(Float(v.x), Float(v.y), Float(v.z)) }
+        mesh.append(crate.lid) { v in
+            let y = Float(v.y), z = Float(v.z)
+            return place(crate.hinge.x + Float(v.x), crate.hinge.y + y * lidCosine - z * lidSine, crate.hinge.z + y * lidSine + z * lidCosine)
         }
     }
 

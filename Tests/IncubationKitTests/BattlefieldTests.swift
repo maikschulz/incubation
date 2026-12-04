@@ -335,7 +335,7 @@ struct OriginalBattlefieldTests {
             #expect(built.mesh.vertices.count >= map.width * map.height * 4, "\(path)")
             #expect(built.mesh.indices.allSatisfy { Int($0) < built.mesh.vertices.count }, "\(path)")
             let objects = map.cells.filter { $0.objectNumber != 0 }.count
-            #expect(built.statistics.sceneryPlaced + built.statistics.sceneryTooLarge + built.statistics.sceneryMissing + built.statistics.sceneryAsHeights == objects, "\(path)")
+            #expect(built.statistics.sceneryPlaced + built.statistics.sceneryTooLarge + built.statistics.sceneryMissing + built.statistics.sceneryAsHeights + built.statistics.supplyBoxes == objects, "\(path)")
             #expect(built.statistics.unitsAsPillars + built.statistics.unitsWithModels == map.units.count, "\(path)")
         }
     }
