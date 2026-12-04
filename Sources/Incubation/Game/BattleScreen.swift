@@ -412,12 +412,8 @@ final class BattleScreen {
         let v = Self.viewport
         for spot in freeSpots {
             guard let p = spotPosition(spot), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { continue }
-            let hovered = spot == hoveredSpot
-            if !hovered || Int(now * 2.5) % 2 == 0 {
-                let dot = library.sprites[53]
-                canvas.draw(dot, palette: palette, x: p.x - dot.width / 2, y: p.y - dot.height / 2)
-            }
-            if hovered {
+            // The disks themselves are the game's own models (`A_MK_0A`, drawn with the battlefield); only the converging arrows of the spot under the pointer are drawn here.
+            if spot == hoveredSpot {
                 let arrows = library.sprites[48]
                 canvas.draw(arrows, palette: palette, x: p.x - arrows.width / 2, y: p.y - arrows.height / 2)
             }

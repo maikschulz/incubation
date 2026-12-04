@@ -118,6 +118,8 @@ final class PlaySession {
         var pooled = built.mesh
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
+        // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply box) also bring their pictures.
+        if let objects { for name in ["A_MK_0A.3DI", "A_BLIB.3DI", "A_BOX.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {

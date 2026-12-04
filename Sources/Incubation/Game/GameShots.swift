@@ -246,6 +246,12 @@ enum GameShots {
                     screen.session.showTracers(from: at, to: GridPoint(at.x + 4, at.y), later: part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.1)
                 }
             }
+            // battle:<mission>:look=<x>,<y>[,<distance>] points the camera at a cell.
+            if let look = parts.first(where: { $0.hasPrefix("look=") })?.dropFirst(5).split(separator: ",").compactMap({ Float($0) }), look.count >= 2 {
+                screen.viewMode = .free
+                screen.camera.target = SIMD3(look[0] * Battlefield.cellSize, 0, look[1] * Battlefield.cellSize)
+                if look.count > 2 { screen.camera.distance = look[2] }
+            }
             // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.
             // battle:<mission>:verdict=won|lost shows the screen after the last move.
             if let v = parts.first(where: { $0.hasPrefix("verdict=") }) { screen.verdict = v.hasSuffix("won") }

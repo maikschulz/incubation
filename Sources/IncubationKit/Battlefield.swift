@@ -374,8 +374,26 @@ public enum Battlefield {
             mesh.appendQuad(SIMD3(c.x - r, height, c.y - r), SIMD3(c.x - r, height, c.y + r), SIMD3(c.x + r, height, c.y + r), SIMD3(c.x + r, height, c.y - r), color: color)
         }
 
-        if state.phase == .deployment, cellPlates {
-            for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
+        /// The game's own models for the markers: `A_MK_0A` (the red disk of a placement field of player 0, a flat square 3200 wide with its picture), `A_BLIB` (the green spike of a hidden alien) and `A_BOX` (a supply box).
+        func model(_ name: String) -> Prototype? {
+            guard let objects, let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty else { return nil }
+            return prototype
+        }
+        if state.phase == .deployment {
+            if let disk = model("A_MK_0A.3DI") {
+                for spot in state.deploymentCells where !state.units.contains(where: { $0.isHuman && $0.position == spot }) {
+                    place(disk, atCell: SIMD2(Float(spot.x) * size, Float(spot.y) * size), ground: floor(spot) + 30, in: &mesh)
+                }
+            } else if cellPlates {
+                for spot in state.deploymentCells { plate(spot, radius: 0.4, height: 40, color: SIMD3(1, 0.1, 0.1)) }
+            }
+        }
+        // Supply boxes stand on the cells whose action points are 10...18 until they are opened (`ExecuteUse`, which sets the points to 0).
+        if let box = model("A_BOX.3DI") {
+            for (index, points) in state.cellPoints.enumerated() where (10...18).contains(Int(points)) {
+                let cell = GridPoint(index % state.width, index / state.width)
+                place(box, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
+            }
         }
         if let selected, state.units.indices.contains(selected) {
             if state.phase == .playing, state.side == .human, cellPlates {
@@ -403,7 +421,11 @@ public enum Battlefield {
             let c = SIMD2(Float(position.x) * size, Float(position.y) * size)
             let base = floor(position)
             if hidden.contains(unit.id) {
-                // The game marks an alien no soldier sees with a green spike standing in a green ring.
+                // The game marks an alien no soldier sees with a green spike standing in a green ring: its own model `A_BLIB`.
+                if let blip = model("A_BLIB.3DI") {
+                    place(blip, atCell: c, ground: base, in: &mesh)
+                    continue
+                }
                 let green = SIMD3<Float>(0.15, 0.95, 0.3)
                 // An octagonal ring of green light on the floor, and a thin spike rising from its middle.
                 let (inner, outer): (Float, Float) = (size * 0.16, size * 0.24), y = base + 95
