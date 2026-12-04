@@ -999,8 +999,8 @@ earlier green was wrong; all text colours are grey and white), pictures with the
   ogg files `music/TrackNN.ogg` stand for the CD tracks): `Seq_1` (the opening) **9**, `Seq_3` 10, `Seq_4` 11 (`Seq_5` has no track and goes on with it), `Dialog_02` 12, `_03` 13, `_07` 14, `_09` 15, `_14` 16, `_15` 17,
   `_16` 18, `Extro` 19. The tracks hold the music and the spoken dialogue together (the 3-7 s by which each outlasts its animation is the fade-out). The other programs: menus `2,3,4,5,6,7`, mission report `7,3,2`
   (`0x4cae2c`, in the mission-end code), credits `8` (`0x44c075`), mission control `5,4,2,5` (`0x4ca7b0`). The game used to leave the menu's track 2 playing under the opening.
-* **Frame rate: 30.** The animations at 25 a second are 8-18 s shorter than their tracks... no: they run 3-18 s *longer* than the tracks at 25 and 3-7 s *shorter* at 30, which is what an animation that ends a little
-  before its music does, so the keys run at 30 a second (*inferred; the constant was not found*).
+* **Frame rate: 30.** At 25 frames a second the animations would run 3-18 s *longer* than their tracks; at 30 they run 3-7 s *shorter*, as an animation does that ends a little before its music. So the keys run
+  at 30 a second (*inferred from the lengths; the constant was not found*). (The earlier 25 was a guess.)
 * **Camera events.** An animation's text header holds events: `Focus N` (the lens) and **`Switch N` (the picture comes from the camera node `CamN`, from that frame on; before any, `Cam1`)**. The camera's own z axis is
   its up direction, which is why the opening's first walk is shot **on its side** (the soldiers' feet on the station's left wall: the ring's gravity) and the camera turns upright over the first 4 seconds. The
   exe also knows the event words `Fade`, `Soundstart` and `Soundstop`, none of which occurs in the data.
