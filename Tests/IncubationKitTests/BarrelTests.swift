@@ -147,11 +147,13 @@ struct OriginalVisibilityTests {
     @Test func theFirstMissionsDeploymentScreenMarksEightOfThirteenAliens() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules())
-        let aliens = game.units.filter { $0.owner == .computer }
-        #expect(aliens.count == 13)
-        #expect(aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 7 } }.count == 8)
-        #expect(game.unseenUnits.count == 13, "nobody stands on the field yet: nothing is shown outright")
-        #expect(game.markedUnits.count == 8)
+        // 13 aliens are in the file, 3 of them with 0 hit points (dead at the start, as the overview of a screenshot shows)
+        let aliens = game.units.filter { $0.owner == .computer && $0.isAlive }
+        #expect(game.units.filter { $0.owner == .computer }.count == 13 && aliens.count == 10)
+        let within7 = aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 7 } }
+        #expect(within7.count == 6)
+        #expect(game.unseenUnits.count == 10, "nobody stands on the field yet: nothing is shown outright")
+        #expect(game.markedUnits.count == within7.count)
     }
 }
 

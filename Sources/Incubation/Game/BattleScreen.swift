@@ -457,22 +457,33 @@ final class BattleScreen {
         }
     }
 
-    /// The red spots (`mp.LIB` 53) of the cells to deploy on; the one under the pointer blinks on and off and shows four converging yellow arrows (48).
+    /// The red spots of the cells to deploy on (`mp1.LIB` 18); the one under the pointer blinks on and off (100 ms each) inside four converging yellow arrows (`mp.LIB` 48).
+    /// BGRA of the figures alone, magenta where there are none (deployment only).
+    private var figureMask: [UInt8]?
+
     private func drawSpots(on canvas: Canvas, now: Double) {
-        guard isDeploying, !overview, let (library, palette) = assets.library("mp"), library.sprites.count > 53 else { return }
+        guard isDeploying, !overview, let (library, palette) = assets.library("mp1"), library.sprites.count > 18, let (arrowLibrary, arrowPalette) = assets.library("mp"), arrowLibrary.sprites.count > 48 else { return }
         let v = Self.viewport
-        for spot in freeSpots {
+        // The executable's cell overlay (`0x417f93`...): a placement field (cell type 70-73) is `mp1.LIB` sprite 18 (`0x4182c5`), drawn whoever stands on it. For the cell under the pointer the four converging yellow arrows (`mp.LIB`
+        // 48, `0x418334`) are always drawn and the spot itself only while bit 0 of `[0x523068]` is clear: that counter goes up whenever more than 100 ms have passed (`0x47f1da`), so the spot is on for 100 ms and off for 100 ms.
+        for spot in session.state.deploymentCells {
             guard let p = spotPosition(spot), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { continue }
-            // A free spot is a small red disc (`mp.LIB` 53, 10 x 10) that stays lit; the one under the pointer shows four converging yellow arrows (48) and blinks on and off (screenshots of the first mission: the spot
-            // inside the arrows is off, the others on).
             let hovered = spot == hoveredSpot
-            if !hovered || Int(now * 2.5) % 2 == 0 {
-                let dot = library.sprites[53]
-                canvas.draw(dot, palette: palette, x: p.x - dot.width / 2, y: p.y - dot.height / 2)
+            if !hovered || Int(now * 10) % 2 == 0 {
+                let dot = library.sprites[18]
+                let mask = figureMask
+                canvas.draw(dot, palette: palette, x: p.x - dot.width / 2, y: p.y - dot.height / 2, skipping: mask.map { bytes in
+                    { (x: Int, y: Int) -> Bool in
+                        let (mx, my) = (x - v.x, y - v.y)
+                        guard mx >= 0, my >= 0, mx < v.width, my < v.height else { return false }
+                        let i = (my * v.width + mx) * 4
+                        return !(bytes[i] == 255 && bytes[i + 1] == 0 && bytes[i + 2] == 255)   // not the key colour: a figure is there
+                    }
+                })
             }
             if hovered {
-                let arrows = library.sprites[48]
-                canvas.draw(arrows, palette: palette, x: p.x - arrows.width / 2, y: p.y - arrows.height / 2)
+                let arrows = arrowLibrary.sprites[48]
+                canvas.draw(arrows, palette: arrowPalette, x: p.x - arrows.width / 2, y: p.y - arrows.height / 2)
             }
         }
     }
@@ -517,6 +528,11 @@ final class BattleScreen {
             canvas.fill(x: v.x, y: v.y, width: v.width, height: v.height, RGBA8(r: 0, g: 0, b: 0))
             drawOverview(on: canvas)
         } else if let bytes = try? renderer.renderToBytes(session.meshes, camera: camera, width: v.width, height: v.height) {
+            // The placement spots are 2D pictures that go under the soldiers standing on them: where the figures cover the picture is found by drawing them alone against a key colour (magenta).
+            figureMask = nil
+            if isDeploying, let figures = session.figureMesh {
+                figureMask = try? renderer.renderToBytes([session.field, figures], camera: camera, width: v.width, height: v.height, firstDrawn: 1, clear: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1))
+            }
             canvas.draw(bgra: bytes, width: v.width, height: v.height, x: v.x, y: v.y)
         }
         if let frame = assets.image("Graphics/GUI/plate_5.bmp") {

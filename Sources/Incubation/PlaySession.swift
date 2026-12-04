@@ -151,6 +151,8 @@ final class PlaySession {
         refresh()
     }
 
+    /// The figures' mesh alone (soldiers, aliens, effects), for drawing something under them.
+    var figureMesh: GPUMesh? { figures }
     var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (figures.map { [$0] } ?? []) }
 
     /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.

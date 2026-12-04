@@ -261,7 +261,7 @@ public enum Battlefield {
         /// Cells already covered by a big object placed from another cell of the same cluster.
         var claimed = [Bool](repeating: false, count: map.cells.count)
         for y in 0..<map.height {
-            for x in 0..<map.width {
+            cellLoop: for x in 0..<map.width {
                 let cell = map.cell(x: x, y: y)
                 guard cell.objectNumber != 0 else { continue }
                 if heightCoded { stats.sceneryAsHeights += 1; continue }
@@ -275,7 +275,28 @@ public enum Battlefield {
                     let entry = catalogue.entries[cell.objectNumber]
                     let isDead = entry.description.lowercased().hasPrefix("dead")
                     if isDead || entry.type == "Symbolobject" {
-                        if let byHeight = modelByHeight(Int(cell.objectWord)) { name = byHeight }
+                        if let byHeight = modelByHeight(Int(cell.objectWord)) {
+                            name = byHeight
+                            // Two neighbouring cells of crate height are one long crate (`Crate - 2x4 m`), not two (a screenshot of the first mission shows one long box where the cells (14, 12) and (14, 13) are).
+                            if let objects, let small = catalogue.entries.first(where: { $0.description.hasPrefix("Crate - 2x2") })?.fileName, name == small,
+                               let longName = catalogue.entries.first(where: { $0.description.hasPrefix("Crate - 2x4") })?.fileName, let long = try? objects.prototype(named: longName), !long.polygons.isEmpty {
+                                if claimed[y * map.width + x] { continue }
+                                for (dx, dy) in [(1, 0), (0, 1)] where x + dx < map.width && y + dy < map.height {
+                                    let other = (y + dy) * map.width + x + dx
+                                    guard !claimed[other], map.cells[other].objectWord == cell.objectWord else { continue }
+                                    claimed[y * map.width + x] = true; claimed[other] = true
+                                    let middle = SIMD2((Float(x) + Float(x + dx)) / 2 * size, (Float(y) + Float(y + dy)) / 2 * size)
+                                    let midX = (Int(long.boundsMin.x) + Int(long.boundsMax.x)) / 2, midY = (Int(long.boundsMin.y) + Int(long.boundsMax.y)) / 2
+                                    let floorHeight = Float(groundHeights?[y * map.width + x] ?? tops[y * map.width + x]), lowest = Float(long.boundsMin.z)
+                                    mesh.append(long, mapping: { v in
+                                        let (ox, oy) = (Float(Int(v.x) - midX), Float(Int(v.y) - midY))
+                                        return dx == 1 ? SIMD3(middle.x + ox, floorHeight + Float(v.z) - lowest, middle.y + oy) : SIMD3(middle.x + oy, floorHeight + Float(v.z) - lowest, middle.y + ox)
+                                    })
+                                    stats.sceneryPlaced += 2   // both cells (the second is skipped when its turn comes)
+                                    continue cellLoop
+                                }
+                            }
+                        }
                         else if isDead { stats.sceneryPlaced += 1; continue }
                     }
                 }

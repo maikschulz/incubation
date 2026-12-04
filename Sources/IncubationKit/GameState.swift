@@ -210,9 +210,12 @@ public struct GameState: Sendable {
         for unit in map.units {
             let type = rules.unitTypes[unit.typeID]
             let hitPoints = unit.hitPoints > 0 ? unit.hitPoints : (type?.hitPoints ?? 1)
-            units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: GridPoint(unit.x, unit.y),
+            // A computer unit whose record says 0 hit points is dead already: a screenshot of the first mission's overview shows 9 of its 13 aliens, the missing ones being the three with 0 (and the one the view cuts off).
+            // It keeps its place in the list (the cells and the scripts name units by index) but is not on the field.
+            let deadAtStart = unit.owner == .computer && unit.hitPoints == 0
+            units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: deadAtStart ? nil : GridPoint(unit.x, unit.y),
                                    facing: .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
-                                   hitPoints: hitPoints, maxHitPoints: hitPoints, weaponID: unit.weapon, ammunition: unit.ammunition,
+                                   hitPoints: deadAtStart ? 0 : hitPoints, maxHitPoints: hitPoints, weaponID: unit.weapon, ammunition: unit.ammunition,
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))
             units[units.count - 1].skills = unit.skills

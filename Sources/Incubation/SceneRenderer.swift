@@ -260,12 +260,12 @@ final class SceneRenderer {
 
     /// Draws several meshes in one pass; the first sets the clipping range (it is the scene, the rest sit in it).
     @discardableResult
-    func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil) -> MTLCommandBuffer? {
+    func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil, firstDrawn: Int = 0, clear: MTLClearColor = MTLClearColor(red: 0.1, green: 0.12, blue: 0.16, alpha: 1)) -> MTLCommandBuffer? {
         guard let mesh = meshes.first, let commandBuffer = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = color
         pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0.1, green: 0.12, blue: 0.16, alpha: 1)
+        pass.colorAttachments[0].clearColor = clear
         pass.colorAttachments[0].storeAction = .store
         pass.depthAttachment.texture = depth
         pass.depthAttachment.loadAction = .clear
@@ -280,7 +280,8 @@ final class SceneRenderer {
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
         encoder.setFragmentSamplerState(sampler, index: 0)
         encoder.setFragmentSamplerState(clampedSampler, index: 1)
-        for part in meshes {
+        // `firstDrawn` skips the leading meshes: they only give the clipping range (the figures' mask is rendered without the scene).
+        for part in meshes.dropFirst(firstDrawn) {
             encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
             encoder.setFragmentTexture(part.textures ?? emptyTextures, index: 0)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: part.indices, indexBufferOffset: 0)
@@ -297,12 +298,12 @@ final class SceneRenderer {
         try renderToBytes([mesh], camera: camera, width: width, height: height)
     }
 
-    func renderToBytes(_ meshes: [GPUMesh], camera: OrbitCamera, width: Int, height: Int) throws -> [UInt8] {
+    func renderToBytes(_ meshes: [GPUMesh], camera: OrbitCamera, width: Int, height: Int, firstDrawn: Int = 0, clear: MTLClearColor = MTLClearColor(red: 0.1, green: 0.12, blue: 0.16, alpha: 1)) throws -> [UInt8] {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: PaletteRenderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
         guard let target = device.makeTexture(descriptor: descriptor), let depth = makeDepthTexture(width: width, height: height),
-              let commandBuffer = draw(meshes, camera: camera, into: target, depth: depth)
+              let commandBuffer = draw(meshes, camera: camera, into: target, depth: depth, firstDrawn: firstDrawn, clear: clear)
         else { throw PaletteRenderer.Failure.setup("off-screen render failed") }
 
         commandBuffer.waitUntilCompleted()

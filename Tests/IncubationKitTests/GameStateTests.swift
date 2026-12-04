@@ -36,7 +36,7 @@ private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
 }
 
 private func alien(x: Int, y: Int) -> LevelMap.Unit {
-    LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 0, firePoints: 255,
+    LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 2, firePoints: 255,
                   frontArmour: 0, rearArmour: 0, weapon: 0, ammunition: 255, skills: Skills(), equipment: [], record: [])
 }
 
