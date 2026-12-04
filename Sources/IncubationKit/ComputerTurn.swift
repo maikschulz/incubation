@@ -7,7 +7,7 @@ extension GameState {
     ///
     /// The orders are read from the executable (the jump table at `0x40a37c` and its class tables); the *steps* they are made of are `aiAttack` (`0x40a440`), `aiMove` (`0x40a750`),
     /// `aiDefend` (`0x40a710`) and ending the unit's turn (`0x40b380`). What is **not** exact: the move map (`0x430a40`) is the cheapest-path field of `AIGrid` (units block it, heights and
-    /// large units are not weighed), the goal 10 of order 9 (the flight to a safe cell) is not ported and order 9 hunts like order 10, and a unit that is already beside its target ends its
+    /// large units are not weighed), the walk is stopped where the unit's own points run out, and a unit that is already beside its target ends its
     /// turn (its action points go to 0) as the executable does.
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false }
@@ -51,11 +51,8 @@ extension GameState {
             aiMove(i, goal: 2, arg: 0, rangeClass: c, grid: grid, using: &g)
             if c < 3 { attackAll() }
             finishIfActed()
-        case 9:        // *approximated*: hunts like order 10 (the executable's own sequence weighs cover and flees from fire with goal 10, not ported)
-            attackAll()
-            aiMove(i, goal: 2, arg: 0, rangeClass: c, grid: grid, using: &g)
-            if c < 3 { attackAll() }
-            finishIfActed()
+        case 9:        // seeks cover: see `runCoverOrder`
+            runCoverOrder(i, rangeClass: c, grid: grid, using: &g)
         case 1, 2:     // goes to the cell whose code is the argument (goal 6), then shoots
             aiMove(i, goal: 6, arg: o.arg, rangeClass: c, grid: grid, using: &g)
             attackAll()
@@ -98,6 +95,73 @@ extension GameState {
         }
     }
 
+    /// Order 9 (`0x409a1b`): the unit that stands in an enemy's line of fire (a hit chance on its cell from a unit of the other side, those with the weapons 8, 13, 42 and 46 left out) either flees or fights; the others open a door beside them, shoot,
+    /// and by a coin (`rnd(0, 20)` above 10) hold in defence or (when they are melee units, `maximum range 1`) go for the enemy, or go for it from 50 points away (the ranged ones) / flee (the melee ones). Everything ends the unit's turn.
+    /// Only the classes 0...3 do anything.
+    private mutating func runCoverOrder<G: RandomNumberGenerator>(_ i: Int, rangeClass c: Int, grid: AIGrid, using g: inout G) {
+        guard c <= 3 else { return }
+        let melee = (rules.weapons[units[i].weaponID]?.rangeMax ?? 0) == 1
+        let special: Set<Int> = [8, 13, 42, 46]
+        let exposed = units.contains { $0.isAlive && $0.owner != units[i].owner && !special.contains($0.weaponID) && (attackPreview(attacker: $0.id, target: i)?.hitChance ?? 0) > 0 }
+        func attackAll() { var count = 0; while count < 30, aiAttack(i, group: nil, using: &g) { count += 1 } }
+        func attackOnceThenAll() -> Bool { guard aiAttack(i, group: nil, using: &g) else { return false }; attackAll(); return true }
+        func defendIfCanThenEnd() { if units[i].actionPoints >= 2 { aiDefend(i) }; units[i].actionPoints = 0 }
+        if melee, units[i].actionPoints >= 2 {
+            units[i].actionPoints -= 2
+            aiMove(i, goal: 2, arg: 0, rangeClass: 0, grid: grid, using: &g)
+            units[i].actionPoints += 2
+            attackAll()
+            units[i].actionPoints = 0
+        }
+        if exposed {
+            if units[i].hitPoints < 3 {
+                aiMove(i, goal: 10, arg: 0, rangeClass: 2, grid: grid, using: &g)
+                attackAll()
+                defendIfCanThenEnd()
+            } else {
+                attackAll()
+                aiMove(i, goal: 10, arg: 0, rangeClass: 3, grid: grid, using: &g)
+                _ = attackOnceThenAll()
+                defendIfCanThenEnd()
+            }
+            return
+        }
+        aiMove(i, goal: 11, arg: 0, rangeClass: 0, grid: grid, using: &g)
+        aiOpenDoor(i)
+        attackAll()
+        aiOpenDoor(i)
+        if Int.random(in: 0...20, using: &g) > 10 {
+            if !melee { defendIfCanThenEnd() }
+            else { aiMove(i, goal: 10, arg: 0, rangeClass: 2, grid: grid, using: &g); _ = attackOnceThenAll(); units[i].actionPoints = 0 }
+        } else {
+            _ = aiAttack(i, group: nil, using: &g)
+            if !melee {
+                if units[i].actionPoints >= 2 { units[i].actionPoints -= 2 }
+                aiMove(i, goal: 2, arg: 0, rangeClass: 3, grid: grid, using: &g)
+                units[i].actionPoints += 2   // the executable adds the two back whether or not they were taken (`0x409d99`)
+            } else {
+                aiMove(i, goal: 10, arg: 0, rangeClass: 2, grid: grid, using: &g)
+            }
+            attackAll()
+            if !melee { defendIfCanThenEnd() }
+            else { aiMove(i, goal: 10, arg: 0, rangeClass: 2, grid: grid, using: &g); _ = attackOnceThenAll(); units[i].actionPoints = 0 }
+        }
+    }
+
+    /// The open-door step (`0x40a600`): with 2 points a unit turns to a closed door (code 31) beside it and uses it (the script's handler opens it) for one point.
+    private mutating func aiOpenDoor(_ index: Int) {
+        guard units[index].isAlive, units[index].actionPoints >= 2, let here = units[index].position else { return }
+        for direction in Self.neighbourOrder {
+            let near = here &+ direction.delta
+            guard contains(near), cellPoints[near.y * width + near.x] == 31 else { continue }
+            units[index].facing = direction
+            units[index].actionPoints -= 1
+            units[index].orders.acted = true
+            fire(.use(x: near.x, y: near.y, cellPoints: 31))
+            return
+        }
+    }
+
     /// The class the attack map gives a target by the chance to hit it (`0x42ff30`, the default case, which writes the kind 0x1e...0x22 on the target's cell): up to 20, up to 50, up to 70, up to 90, above.
     static func chanceClass(_ chance: Int) -> Int { chance <= 20 ? 0 : chance <= 50 ? 1 : chance <= 70 ? 2 : chance <= 90 ? 3 : 4 }
 
@@ -134,7 +198,7 @@ extension GameState {
     /// The move step (`0x40a750(unit, goal, argument, class)`): builds the move map with the class's budget (the unit's points, twice them, 30, 50, 100 or 250), scans the cells in order for the
     /// goal, takes the one that leaves the most of the budget, and walks there as far as the unit's own points take it. A unit already beside its target stays and loses its points.
     ///
-    /// Goals: 2 a unit of the other side that is not unorganic; 1 and 3 another living alien of its own side; 7 a unit of the group named by the argument; 6 a free cell whose code is the argument; 11 a closed door.
+    /// Goals: 10 the flight (the cell that scores best, below); 2 a unit of the other side that is not unorganic; 1 and 3 another living alien of its own side; 7 a unit of the group named by the argument; 6 a free cell whose code is the argument; 11 a closed door.
     private mutating func aiMove<G: RandomNumberGenerator>(_ index: Int, goal: Int, arg: Int, rangeClass: Int, grid: AIGrid, using generator: inout G) {
         guard units[index].isAlive, units[index].actionPoints > 0, let start = units[index].position, units[index].maxActionPoints > 0,
               (rules.unitTypes[units[index].typeID]?.special ?? 0) != 14 else { return }
@@ -153,6 +217,7 @@ extension GameState {
             default: return false
             }
         }
+        let enemies = units.filter { $0.isAlive && $0.owner != units[index].owner }.compactMap(\.position)
         var best: (cell: GridPoint, remaining: Int)?
         func offer(_ cell: GridPoint, remaining: Int) { if best == nil || remaining > best!.remaining { best = (cell, remaining) } }
         for y in 0..<height {
@@ -161,6 +226,20 @@ extension GameState {
                 if goal == 6 {
                     guard Int(cellPoints[slot]) == arg, occupant[slot] < 0 || occupant[slot] == index, field.cost[slot] != Int.max else { continue }
                     offer(here, remaining: budget - field.cost[slot])
+                    continue
+                }
+                if goal == 10 {
+                    // `0x40b0d0`: the cells of the map score by how far the farthest enemy is (1.5 times the truncated distance), the walls beside them and a bonus for leaving the unit's row or column (5, or 10 for both).
+                    guard field.cost[slot] != Int.max else { continue }
+                    let farthest = enemies.map { Int(Double((($0.x - x) * ($0.x - x)) + (($0.y - y) * ($0.y - y))).squareRoot()) }.max() ?? 0
+                    var score = Int(Double(farthest) * 1.5)
+                    for direction in Facing.allCases {
+                        let near = here &+ direction.delta
+                        if contains(near), terrain[near.y * width + near.x] == 2 { score += 1 }
+                    }
+                    let differX = x != start.x, differY = y != start.y
+                    score += differX && differY ? 10 : (differX || differY ? 5 : 0)
+                    if score > (best?.remaining ?? 0) { best = (here, score) }
                     continue
                 }
                 if goal == 11 { guard cellPoints[slot] == 31 else { continue } }

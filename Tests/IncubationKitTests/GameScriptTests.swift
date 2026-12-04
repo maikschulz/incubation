@@ -191,11 +191,11 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
 }
 
 /// An alien with an AI order (record bytes +71 order, +72 its argument, +73 the alert order, +74 its argument, +78 the group).
-private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, alertArg: Int = 0, group: Int = 0) -> LevelMap.Unit {
+private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, alertArg: Int = 0, group: Int = 0, weapon: Int = 20) -> LevelMap.Unit {
     var record = [UInt8](repeating: 0, count: 91)
     record[71] = UInt8(order); record[72] = UInt8(arg); record[73] = UInt8(alert); record[74] = UInt8(alertArg); record[78] = UInt8(group)
     return LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 2, firePoints: 255,
-                         frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: record)
+                         frontArmour: 0, rearArmour: 0, weapon: weapon, ammunition: 255, skills: Skills(), equipment: [], record: record)
 }
 
 @Suite struct AIOrderTests {
@@ -233,6 +233,15 @@ private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, a
         var rng = Seeded(state: 1)
         try game.endTurn(using: &rng)
         #expect(game.units[0].position == GridPoint(9, 1))
+    }
+
+    @Test func aWoundedCoverSeekerInTheLineOfFireFleesFromTheSquad() throws {
+        // Order 9 with fewer than 3 hit points: out of the line of fire, as far from the enemies as its points take it (goal 10).
+        var game = try started(far, units: [ordered(x: 6, y: 1, order: 9, weapon: 23)], squad: [0], script: nil)   // the Sting Thrower reaches 20 cells
+        var rng = Seeded(state: 3)
+        try game.endTurn(using: &rng)
+        let moved = game.units[0].position!
+        #expect(moved.x > 6 && game.units[0].actionPoints >= 0, "it ran away along the field: \(moved)")
     }
 
     @Test func theMoveMapCostsAStraightStepOneAndADiagonalTwo() throws {
