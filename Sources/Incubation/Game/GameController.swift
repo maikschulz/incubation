@@ -559,7 +559,8 @@ final class GameFlow {
             roster?.done.insert(location)
             sounds.stopAll()
             startSequence(folder, then: .mainMap)
-        case .upgrade:
+        case .upgrade(let place):
+            upgradePlace = place
             roster?.visitUpgradePlace(location)
             guard let roster, let rules = try? data.loadRules() else { return }
             if roster.types.isEmpty { openRecruit(""); return }
@@ -568,10 +569,14 @@ final class GameFlow {
         }
     }
 
-    /// The dim picture of the upgrade place behind the item list (the map of the first upgrade place stands in for all of them).
+    /// The upgrade place the squad is at: `PlayLocationAnimation_Upgrade` loads the map `upgrade_<n>` (`"upgrade_%d"` at `0x4c1710`) of the place's own number, and the item list and the Unit Menu show its still.
+    private var upgradePlace = 1
+
+    /// The dim picture of the upgrade place behind the item list and the Unit Menu.
     private func itemBackdrop() -> [UInt8]? {
-        if backdrops["upgrade_1"] == nil { backdrops["upgrade_1"] = BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: renderer) ?? [] }
-        return backdrops["upgrade_1"].flatMap { $0.isEmpty ? nil : $0 }
+        let map = "upgrade_\(upgradePlace)"
+        if backdrops[map] == nil { backdrops[map] = BriefingBackdrop.make(mission: map, data: data, renderer: renderer) ?? [] }
+        return backdrops[map].flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private func nextBattle() -> String? {
