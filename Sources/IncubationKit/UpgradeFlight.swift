@@ -6,8 +6,8 @@ import Foundation
 /// The map script's `CreateCameraPath` gives one point of kind 0 (what the camera looks at) and several of kind 1 (the route). The eye starts on the first route point and flies toward each following one in turn, as a
 /// smoothed velocity: every frame the wanted velocity is the direction to the waypoint (the larger of its x and y parts is 1, the climb is the height difference over the flat distance) times a speed (800;
 /// toward the *last* waypoint 800 x the Manhattan distance left over the distance at the start of that leg, and the flight ends when that falls under 80), and the velocity moves by a 1/n of the way to it, n
-/// starting at 40 and falling to 5. A leg ends when the eye is within 3,200 of the waypoint on every axis. The flight is short (1 to 16 frames, the first place 10): the picture behind the upgrade menus is the **last frame**, a still.
-/// Units are the script's position units (200 to a cell, x and y on the ground, z up).
+/// starting at 40 and falling to 5. A leg ends when the eye is within 3,200 (one cell) of the waypoint on every axis. The flight takes 85 to 242 frames (4 to 12 s at the frame function's 20 a second) when a place opens; the picture behind the upgrade menus is the **last frame**, a still.
+/// The result is in the stored units, 16 times the script's (3,200 to a cell, x and y on the ground, z up).
 public enum UpgradeFlight {
     public struct Frame: Sendable, Equatable {
         public let eye: SIMD3<Int>
@@ -16,7 +16,8 @@ public enum UpgradeFlight {
 
     /// Every `SetCamera` the routine makes, in order; empty when the script has no kind-0 point or no route.
     public static func frames(path: [CameraPathPoint]) -> [Frame] {
-        func point(_ p: CameraPathPoint) -> SIMD3<Int> { SIMD3(Int(p.x), Int(p.y), Int(p.z)) }
+        // `CreateCameraPath` (`0x416f14`) stores every coordinate shifted left by 4, and the flight works in those units (they are the renderer's world units).
+        func point(_ p: CameraPathPoint) -> SIMD3<Int> { SIMD3(Int(p.x), Int(p.y), Int(p.z)) &* 16 }
         guard let aim = path.first(where: { $0.kind == 0 }) else { return [] }
         let route = path.filter { $0.kind == 1 }.map(point)
         guard let first = route.first else { return [] }

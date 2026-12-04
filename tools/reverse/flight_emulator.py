@@ -22,7 +22,8 @@ uc.mem_map(STACK, 0x100000)
 uc.mem_map(SENTINEL, 0x1000)
 uc.mem_write(SENTINEL, b"\xf4")
 
-pts = [tuple(int(v) for v in a.split(",")) for a in sys.argv[1:]] or [(4542, 6545, 125), (4052, -585, 125), (4647, 2302, 625), (7260, 3637, 1625)]
+# `CreateCameraPath` (0x416f14, 0x416f9d) stores every coordinate shifted left by 4: the table holds 16 times the script's numbers.
+pts = [tuple(16 * int(v) for v in a.split(",")) for a in sys.argv[1:]] or [(4542, 6545, 125), (4052, -585, 125), (4647, 2302, 625), (7260, 3637, 1625)]  # script units
 target, route = pts[0], pts[1:]
 # path 0 of the table: count at +0 (0x4fcbe8), index at +4, the kind-1 points from +8 (12 bytes each), the kind-0 point at +0x80
 T = 0x4fcbe8
@@ -53,4 +54,4 @@ except Exception as e:
     print("stopped:", e, hex(reg(UC_X86_REG_EIP)))
 print(len(cams), "SetCamera calls,", frames[0], "frames")
 for i, (f, c) in enumerate(cams):
-    print(f, c)
+    if i < 3 or i % 25 == 0 or i == len(cams) - 1: print(f, c)

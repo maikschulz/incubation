@@ -5,7 +5,7 @@ import simd
 /// The picture behind the upgrade places' menus (the item list, the Unit Menu...): the place's map in its 3D scene with the squad in it, a **still**.
 ///
 /// What the executable does (`PlayLocationAnimation_Upgrade` `0x417510`): it loads the `upgrade_<n>` map, gives every unit of player 0 in it the model animation `P0_M2_000` (`0x4055e0`, mode 4: a march with the pennant), flies the camera along the script's
-/// `CreateCameraPath` points (`UpgradeFlight`, 1 to 16 frames, so a still in effect) with the 3D surface set to 259 x 153 pixels and blitted double size into (65, 57, 518 x 306) (`0x40b6b0`, `0x40b670`), and leaves the last
+/// `CreateCameraPath` points (`UpgradeFlight`, 85 to 242 frames, about 4 to 12 seconds) with the 3D surface set to 259 x 153 pixels and blitted double size into (65, 57, 518 x 306) (`0x40b6b0`, `0x40b670`), and leaves the last
 /// frame on screen; the menu then halves its brightness twice (`0x455b86`...`0x455bea`: `0x463f00`).
 @MainActor
 enum BriefingBackdrop {
@@ -13,12 +13,18 @@ enum BriefingBackdrop {
     static let (x, y, width, height) = (65, 57, 518, 306)
     /// The surface the scene is drawn to before it is doubled.
     static let surface = (width: 259, height: 153)
-    /// *Assumed:* the animation's time at the still. The executable's last present is after the flight's frames (about 10 at the engine's frame limiter), so about 0.4 s into the march.
-    static let marchFrame: Float = 12
+    /// The animation's frame at the still: the flight's presents are 50 ms apart (the limiter `0x47f2e0(10, 20)` in the frame function `0x40b6f0`) and the animations run at 30 frames a second, so 1.5 frames a present.
+    /// *Assumed:* that the march starts with the flight (the units get their animation just before it).
+    static func marchFrame(flightFrames: Int, duration: Float) -> Float {
+        let frame = Float(max(flightFrames - 1, 0)) * 1.5
+        return duration > 0 ? frame.truncatingRemainder(dividingBy: duration) : 0
+    }
 
     /// BGRA bytes ready to draw, or nil if the level cannot be built. Takes a moment (it loads the level's scene and textures).
     static func make(mission: String, data: GameData, renderer: SceneRenderer) -> [UInt8]? {
         guard let built = try? SceneLoader.battlefield("Missions/\(mission).lev", from: data, staticOnly: true) else { return nil }
+        let path = (try? data.cameraPath(forMap: "Missions/\(mission).lcl")) ?? []
+        let flight = UpgradeFlight.frames(path: path)
 
         // The squad: the map's units of player 0, in the march.
         var pooled = built.mesh
@@ -32,7 +38,7 @@ enum BriefingBackdrop {
                 let ground = built.groundHeights?.indices.contains(index) == true ? (built.groundHeights?[index] ?? 0) : 0
                 let facing = Facing(rawValue: unit.facingCode) ?? .north
                 let placement = CharacterModel.placement(x: Float(unit.x) * Battlefield.cellSize, z: Float(unit.y) * Battlefield.cellSize, yaw: Float(facing.rawValue) * .pi / 4, height: ground)
-                figures.append(model.mesh(objects: objects, animation: march, frame: marchFrame, placement: placement, showsBanner: false))
+                figures.append(model.mesh(objects: objects, animation: march, frame: marchFrame(flightFrames: flight.count, duration: march.duration), placement: placement, showsBanner: false))
             }
         }
         for figure in figures { pooled.append(figure) }
@@ -40,12 +46,12 @@ enum BriefingBackdrop {
         let meshes = [field] + figures.compactMap { try? renderer.upload($0, sharing: field.textures) }
 
         var camera = OrbitCamera.framing(gridWidth: built.map.width, gridHeight: built.map.height)
-        if let path = try? data.cameraPath(forMap: "Missions/\(mission).lcl"), let frame = UpgradeFlight.finalFrame(path: path) {
-            // Position units are 1/16 of the renderer's: x and y on the ground (the renderer's x and z), z up (its y).
-            func world(_ p: SIMD3<Int>) -> SIMD3<Float> { SIMD3(Float(p.x), Float(p.z), Float(p.y)) * 16 }
+        if let frame = flight.last {
+            // The flight's units are the renderer's: x and y on the ground (the renderer's x and z), z up (its y).
+            func world(_ p: SIMD3<Int>) -> SIMD3<Float> { SIMD3(Float(p.x), Float(p.z), Float(p.y)) }
             camera.fixed = (world(frame.eye), world(frame.target))
             camera.target = world(frame.target)
-            // The lens of the battle's picture: the focal length is 10/13 of the surface width (`0x403460`), so half the width is 0.65 of it.
+            // The lens: the menu's draw routine (`0x4559c0`...) passes the window's width to `0x403460`, which makes the focal length 10/13 of it, so half the width is 0.65 of the focal length.
             camera.fieldOfView = 2 * atan(0.65 * Float(surface.height) / Float(surface.width))
             camera.fitClipping(center: SIMD3(Float(built.map.width), 0, Float(built.map.height)) * 1600, radius: Float(max(built.map.width, built.map.height)) * 3200)
         } else {
