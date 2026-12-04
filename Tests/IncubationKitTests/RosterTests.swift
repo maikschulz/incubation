@@ -190,4 +190,11 @@ import Testing
         roster.finish(MissionReport(soldiers: [], equipmentGained: 0))
         #expect(roster.record.commendations == 2, "a mission without any adds none")
     }
+
+    @Test func aCampaignStartsBrattWith17ExperienceAndTheOthersWith12ThenMissionsAddToIt() {
+        var roster = Roster(squad: [GameState.heroTypeID, 0, 0])
+        #expect((0..<3).map { roster.experience(of: $0) } == [17, 12, 12], "a list from before the figure was kept falls back to the starting values")
+        roster.finish(MissionReport(soldiers: [.init(name: "A", kills: 2, experience: 5, survived: true), .init(name: "B", kills: 0, experience: 0, survived: false), .init(name: "C", kills: 1, experience: 3, survived: true)], equipmentGained: 0))
+        #expect(roster.count == 2 && roster.experience(of: 0) == 22 && roster.experience(of: 1) == 15, "the dead soldier's figure leaves with him: \(roster.count) \(String(describing: roster.experienceList))")
+    }
 }

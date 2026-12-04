@@ -203,8 +203,8 @@ final class ItemListScreen: MenuScreen {
 }
 
 /// "Unit Menu" (`Menu_b.lcl` `SelectUnits`, `Txtmod_b` 70 and 83-90), after a screenshot of the real one: the squad's soldiers one to a row (his weapon's picture, his name, the skill points he has to spend and his experience), the selected one with a star after his
-/// name and in white, the others in green, over the dim picture of the upgrade place; the equipment points, the grid positions (a `?` here) and the squad size at the bottom right. A click on a row selects that soldier; Back returns to the upgrade menu with him.
-/// *Assumed:* a click selects and stays (the screenshot shows no click), and the experience is 12 for every skill level (the code's units: a level counts 12); the roster keeps no experience of its own.
+/// name, the one under the pointer in white and the others in green, over the dim picture of the upgrade place; the equipment points, the grid positions (a `?` here) and the squad size at the bottom right. A click on a soldier goes to the upgrade menu for him (reported from the real game); Back returns to it with the one that was starred.
+/// The experience is the roster's (17 for Bratt and 12 for the others at the start, a report from the real game).
 @MainActor
 final class UnitMenuScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("SelectUnits", "b") }
@@ -214,6 +214,8 @@ final class UnitMenuScreen: MenuScreen {
     private let backdrop: [UInt8]?
     private(set) var selected: Int
     private var offset = 0
+    /// The soldier the pointer is over: his name is white, the others' green (the screenshot of the real menu, the pointer on Bratt).
+    private var hovered: Int?
     private static let rows = 9, top = 70, pitch = 30, left = 130, width = 240
 
     init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil) {
@@ -246,11 +248,9 @@ final class UnitMenuScreen: MenuScreen {
                 canvas.draw(gun, palette: palette, x: 110 - gun.width / 2, y: y + (Self.pitch - gun.height) / 2)
             }
             let chosen = slot == selected
-            canvas.draw(text: roster.name(of: slot, rules: rules) + (chosen ? " *" : ""), font: small, x: Self.left, y: y + 5, style: chosen ? Self.white : Self.green)
-            let skills = roster.skills[slot]
-            let levels = skills.condition + skills.lightWeapon + skills.heavyWeapon + skills.technical + skills.medical + skills.leadership
+            canvas.draw(text: roster.name(of: slot, rules: rules) + (chosen ? " *" : ""), font: small, x: Self.left, y: y + 5, style: slot == hovered ? Self.white : Self.green)
             canvas.draw(text: "Skills \(roster.skillPoints[slot])", font: small, x: Self.left, y: y + 17, style: .normal)
-            canvas.draw(text: "Exp \(levels * Roster.pointsPerSkillLevel)", font: small, x: Self.left + 60, y: y + 17, style: .normal)
+            canvas.draw(text: "Exp \(roster.experience(of: slot))", font: small, x: Self.left + 60, y: y + 17, style: .normal)
         }
     }
 
@@ -261,10 +261,10 @@ final class UnitMenuScreen: MenuScreen {
     }
 
     override func hitsControl(x: Int, y: Int) -> Bool { row(atX: x, y: y) != nil || arrowHit(x, y, at: (425, 65)) || arrowHit(x, y, at: (425, 98)) || super.hitsControl(x: x, y: y) }
-    override func hover(x: Int, y: Int) -> Bool { hitsControl(x: x, y: y) }
+    override func hover(x: Int, y: Int) -> Bool { hovered = row(atX: x, y: y); return hitsControl(x: x, y: y) }
 
     override func click(x: Int, y: Int) -> MenuAction {
-        if let slot = row(atX: x, y: y) { selected = slot; return .none }
+        if let slot = row(atX: x, y: y) { selected = slot; return .back }   // a click on a soldier opens the upgrade menu for him
         if arrowHit(x, y, at: (425, 65)) { offset = max(0, offset - 1); return .none }
         if arrowHit(x, y, at: (425, 98)) { offset = min(max(0, roster.types.count - Self.rows), offset + 1); return .none }
         return button(in: "SelectUnits", script: "b", x: x, y: y, skipping: hiddenButtons) == 29 ? .back : .none

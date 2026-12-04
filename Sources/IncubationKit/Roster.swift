@@ -21,6 +21,9 @@ public struct Roster: Sendable, Equatable, Codable {
     public var skills: [Skills]
     /// The skill points each soldier has left to spend on raising skills (`+0x18` of his record).
     public var skillPoints: [Int]
+    /// The experience each soldier has (the Unit Menu's "Exp"): a campaign starts Bratt with 17 and the others with 12 (a screenshot of the real menu); nil in a save from before it was kept.
+    public var experienceList: [Int]?
+    public static let heroStartExperience = 17, startExperience = 12
     public var loadouts: [Loadout]
     public var points: Int
     /// What a soldier recruited from now on starts with (the "Skill Points" of an instant-action game).
@@ -88,7 +91,18 @@ public struct Roster: Sendable, Equatable, Codable {
         names[slot].isEmpty ? rules.unitTypes[types[slot]]?.name ?? "" : names[slot]
     }
 
+    /// The experience of a soldier: the kept figure, else the one a soldier of his kind starts with.
+    public func experience(of slot: Int) -> Int {
+        if let experienceList, experienceList.indices.contains(slot) { return experienceList[slot] }
+        return types.indices.contains(slot) && types[slot] == GameState.heroTypeID ? Self.heroStartExperience : Self.startExperience
+    }
+
+    /// Writes the list out in full so that it can be changed.
+    mutating func materializeExperience() { experienceList = types.indices.map { experience(of: $0) } }
+
     public mutating func add(type: Int, name: String, skills newSkills: Skills, loadout: Loadout = Loadout()) {
+        materializeExperience()
+        experienceList?.append(Self.startExperience)
         types.append(type); names.append(name); skills.append(newSkills); skillPoints.append(recruitSkillPoints); loadouts.append(loadout)
     }
 

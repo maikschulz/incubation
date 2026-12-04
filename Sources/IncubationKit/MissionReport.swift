@@ -52,13 +52,14 @@ extension Roster {
     /// experience: the Result of 120 in a real report is 10 points of the code's 12 units), the totals, and the dead leave the squad.
     public mutating func finish(_ report: MissionReport) {
         points += report.equipmentGained
-        for (slot, soldier) in report.soldiers.enumerated() where slot < count { skillPoints[slot] += soldier.experience }
+        materializeExperience()
+        for (slot, soldier) in report.soldiers.enumerated() where slot < count { skillPoints[slot] += soldier.experience; experienceList?[slot] += soldier.experience }
         record.kills += report.kills
         record.losses += report.losses
         record.commendations += report.commendations
         record.result += report.result
         for (slot, soldier) in report.soldiers.enumerated().reversed() where !soldier.survived && slot < count {
-            types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot)
+            types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot); experienceList?.remove(at: slot)
         }
     }
 }
