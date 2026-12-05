@@ -111,6 +111,34 @@ enum GameShots {
         case "cells":
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             print(try data.loadLevelMap("Missions/\(id).lev").deploymentCells)
+        case "survey":
+            // survey: every mission's units of other owners than the computer, and the script commands that insert or change units.
+            for file in try FileManager.default.contentsOfDirectory(atPath: data.root.appendingPathComponent("Missions").path).sorted() where file.hasSuffix(".lev") {
+                let map = try data.loadLevelMap("Missions/\(file)")
+                let odd = map.units.filter { $0.owner != .computer }
+                var line = "\(file): "
+                line += Dictionary(grouping: odd, by: { "\($0.owner)" }).mapValues(\.count).sorted { $0.key < $1.key }.map { "\($0.key) x\($0.value)" }.joined(separator: ", ")
+                if let script = try? data.loadMissionScript(forMap: "Missions/\(file)") {
+                    let inserts = script.allActions.filter { $0.name.hasPrefix("InsertUnit") }.map { $0.source }
+                    if !inserts.isEmpty { line += " | " + inserts.joined(separator: "; ") }
+                }
+                print(line)
+                for u in odd where u.owner != .equipment { print("    ", u.name, "type", u.typeID, "owner", u.owner, "at", u.x, u.y, "group", u.group, "rec", u.record.map { String(format: "%02x", $0) }.joined()) }
+            }
+        case "script":
+            let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_103"
+            let script = try data.loadMissionScript(forMap: "Missions/\(id).lev")
+            for section in script.sections {
+                print("[\(section.name)]")
+                for item in section.items {
+                    switch item {
+                    case .rule(let rule):
+                        print("  IF", rule.conditions.map { $0.command.source }.joined(separator: " & "))
+                        for a in rule.actions { print("     ->", a.source) }
+                    case .command(let c): print("  ", c.source)
+                    }
+                }
+            }
         case "aliencells":
             // aliencells:<mission>: the object word, terrain class and action points of the cell under each unit, and the object's name.
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
