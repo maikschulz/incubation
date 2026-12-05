@@ -9,10 +9,15 @@ import Foundation
 /// Only a soldier of the player whose turn it is speaks (never the computer's units, never type 20, the ComBot), and the file is played at the speech volume of the options bar (`[0x5129ec]`, the button with
 /// the speech icon; -10000 is silent). A file that does not exist is silent: the variants run from 0 (the counters) or are drawn from 0...5, while the files start at 1 and stop at 3 or 4, so a share of the draws is silent.
 public struct Speech: Sendable {
-    /// What happened to the soldier. The category comes from the call: selecting a soldier (`0x471f00`, `0x4714b0`) is category 1 when he has at least 3 hit points and 3 fire points and category 2 when he
-    /// has not; an attack (`0x46aa10`) is category 4 (a counter); using an object (`ExecuteUse` 0x46dc60) is category 5. *The meanings are inferred from the callers.* Category 3 (a counter; `0x471ad0`, after a click that
-    /// ends on a cell with a soldier of his side who has points left) is not used here.
-    public enum Occasion: Sendable, Equatable { case select(strong: Bool), order, attack, use }
+    /// What the soldier did, and the category of his line (what the callers of `0x47b660` are):
+    ///   * **1 and 2, selected** (the press on a soldier of the player with points left, `0x4714b0`; and `0x471f00`, the select-next and the like, only while he has all his points): category 1 when he has at least
+    ///     3 hit points and 3 fire points, category 2 when he is below either: a soldier who is fit, and one who is hurt or worn;
+    ///   * **3, an order carried out** (`0x471ad0`, the release of the button: after a move the soldier stands on the cell that was clicked, and says it if he still has action points; with none the
+    ///     soldier is let go and says nothing);
+    ///   * **4, a kill** (`0x46c15e`, at the end of the attack's loop over the targets: a flag set when a target died, or an object was destroyed, spoken by the attacker);
+    ///   * **5, an object used** (`ExecuteUse` `0x46dc60`, every use that works: doors, switches, boxes, tubes).
+    ///   * 6 and 7 (files exist) are not asked for by any call in the executable.
+    public enum Occasion: Sendable, Equatable { case select(strong: Bool), order, kill, use }
 
     /// The speaker of each voice: its directory and file prefix (the table at `0x47bc28`). Voices 8 and 9 have no files; 12 is the Spider's, with its own numbering.
     public static let speakers: [Int: (directory: String, prefix: String)] = [
@@ -52,8 +57,8 @@ public struct Speech: Sendable {
         switch occasion {
         case .select(let strong): category = strong ? 1 : 2; variant = Self.draw(strong ? 6 : 5, using: &generator)
         case .order: category = 3; variant = Self.step(&orderCounter)
-        case .attack: category = 4; variant = Self.step(&attackCounter)
-        case .use: category = 5; variant = Self.draw(6, using: &generator)
+        case .kill: category = 4; variant = Self.step(&attackCounter)
+        case .use: category = 5; variant = 1 + Self.draw(5, using: &generator)   // `0x47b78c`: a draw from 1 up to 6, not including it
         }
         return "speech/\(speaker.directory.lowercased())/\(speaker.prefix.lowercased())" + String(format: "%02d%02d.wav", category, variant)
     }

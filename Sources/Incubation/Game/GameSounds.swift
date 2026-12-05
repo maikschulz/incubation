@@ -11,7 +11,7 @@ final class GameSounds {
     /// The soldiers' voices by path under `Waves/` in lower case (`speech/1/mano0101.wav`): the speakers share file names between directories.
     private var speech: [String: String] = [:]
     /// The speech volume's steps (the options bar: -10000, -1024, -512, 0 in hundredths of a decibel of DirectSound: silent, 0.30, 0.55, 1).
-    private var speechScale: Float = 0.55
+    private var speechScale: Float = 0
     private var speechVoice: Int?
     var isMuted = false
 
@@ -19,6 +19,7 @@ final class GameSounds {
         self.data = data
         let engine = AudioEngine()
         audio = enabled && (try? engine.start()) != nil ? engine : nil
+        setLevels(music: 2, effects: 2, speech: 0)   // the options bar's first steps
         for path in (try? data.files(under: "Waves", extensions: ["wav"])) ?? [] {
             waves[URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent.lowercased()] = path
             let lower = path.lowercased()
@@ -67,12 +68,13 @@ final class GameSounds {
         audio.playMusic(playlist: [url], loops: false, volume: 1.0)
     }
 
-    /// The options bar's volume steps (0...3: off, half, as is, half as loud again).
-    func setLevels(music: Int, effects: Int, speech: Int = 2) {
-        speechScale = [0, 0.30, 0.55, 1.0][max(0, min(3, speech))]
-        let scale: [Float] = [0, 0.5, 1, 1.5]
-        audio?.musicScale = scale[max(0, min(3, music))]
-        audio?.effectsScale = scale[max(0, min(3, effects))]
+    /// The options bar's volume steps. The effects and the speech are DirectSound volumes in hundredths of a decibel (-10000 is silent, -1024, -512, 0: the gains 0, 0.31, 0.55, 1 of the file); the music
+    /// is 0, 10000, 25000 or 50000 of the player's volume, so against the default step (25000) 0, 0.4, 1 and 2 times as loud (the player is not asked for more than its full volume).
+    func setLevels(music: Int, effects: Int, speech: Int) {
+        let decibel: [Float] = [0, 0.307, 0.554, 1.0]
+        speechScale = decibel[max(0, min(3, speech))]
+        audio?.musicScale = [0, 0.4, 1, 2][max(0, min(3, music))]
+        audio?.effectsScale = decibel[max(0, min(3, effects))]
     }
 
     func stopMusic() { audio?.stopMusic() }

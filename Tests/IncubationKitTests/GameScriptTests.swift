@@ -147,6 +147,18 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.units[inserted].voice == 4 && game.units[other].voice != 4)
     }
 
+    @Test func aRaytherHasOnePointFewerOnTheEasiestDifficulty() throws {
+        var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
+        let id = try #require(game.units.firstIndex { $0.typeID == 50 })
+        let base = game.rules.unitTypes[50]?.movementPoints ?? 0
+        game.difficulty = 0
+        #expect(game.movementAllowance(of: id) == base - 1)
+        game.difficulty = 1
+        #expect(game.movementAllowance(of: id) == base)
+        game.difficulty = 2
+        #expect(game.movementAllowance(of: id) == base)
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)

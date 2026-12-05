@@ -13,9 +13,10 @@ final class OptionsBar {
 
     /// -1 or 1 (the speaker position).
     var speaker = 1
-    /// 0...3 for the three volumes (the default is the third step: 25000 of 50000 for the music; *the defaults were not read*).
-    var music = 2, effects = 2, speech = 2
-    var cursor = 2, resolution = 1
+    /// 0...3 for the three volumes. The executable's own defaults (`0x460179`, no options file): the music 25000 (step 2), the effects -512 (step 2), the speech -512 (step 2), the cursor and animation level 2,
+    /// the animation resolution 2, Enemy Move on, the difficulty 0. **Speech starts off here**, as asked.
+    var music = 2, effects = 2, speech = 0
+    var cursor = 2, resolution = 2
     var enemyMove = true
     /// 0, 1 or 2 (the damage roll's widening, see `GameState.difficulty`).
     var difficulty = 0
@@ -46,17 +47,21 @@ final class OptionsBar {
         }
     }
 
-    /// A click on a button steps its setting on (the difficulty in the order 0, 2, 1 that the options of the original go through).
-    func click(_ button: Int) {
+    /// A click on a button steps its setting on; the right button steps it back (the executable's two handler sets: `0x4605e6` for the left button, `0x460549` for the right, each passing 0 or 1 on to the handlers
+    /// `0x460a10`...`0x460c30`, which cycle the volumes 0 -> -10000 -> -1024 -> -512 -> 0 with the left and the other way round with the right; the music 0 -> 10000 -> 25000 -> 50000; the cursor level 1 -> 2 -> 3;
+    /// the difficulty 0 -> 1 -> 2 -> 0). The difficulty answers only outside the battle (`0x460780` returns at once in game state 3).
+    func click(_ button: Int, reverse: Bool = false, inBattle: Bool = false) {
+        let step = reverse ? -1 : 1
+        func wrap(_ value: Int, _ count: Int) -> Int { ((value + step) % count + count) % count }
         switch button {
         case 0: speaker = -speaker
-        case 1: music = (music + 1) % 4
-        case 2: effects = (effects + 1) % 4
-        case 3: speech = (speech + 1) % 4
-        case 4: cursor = (cursor + 1) % 3
+        case 1: music = wrap(music, 4)
+        case 2: effects = wrap(effects, 4)
+        case 3: speech = wrap(speech, 4)
+        case 4: cursor = wrap(cursor - 1, 3) + 1
         case 5: enemyMove.toggle()
         case 6: resolution = resolution == 1 ? 2 : 1
-        default: difficulty = [0: 2, 2: 1, 1: 0][difficulty] ?? 0
+        default: if !inBattle { difficulty = wrap(difficulty, 3) }
         }
         onChange?()
     }

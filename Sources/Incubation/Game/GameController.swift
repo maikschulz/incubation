@@ -5,6 +5,7 @@ import IncubationKit
 /// coordinates) and keys on.
 final class GameView: NSView {
     var onClick: (@MainActor (Int, Int) -> Void)?
+    var onRightClick: (@MainActor (Int, Int) -> Void)?
     var onKey: (@MainActor (NSEvent) -> Void)?
     var onScroll: (@MainActor (Float) -> Void)?
     var onDrag: (@MainActor (Float, Float) -> Void)?
@@ -79,6 +80,10 @@ final class GameView: NSView {
     @MainActor override func mouseDown(with event: NSEvent) {
         pressed = true; updateCursor(force: true)
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onClick?(x, y) }
+    }
+
+    @MainActor override func rightMouseDown(with event: NSEvent) {
+        if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onRightClick?(x, y) }
     }
 
     @MainActor override func mouseDragged(with event: NSEvent) {
@@ -459,6 +464,19 @@ final class GameFlow {
         return nil
     }
 
+    /// The right button on the options bar steps a setting back (`0x460549`).
+    func rightClick(x: Int, y: Int) {
+        guard let button = OptionsBar.button(atX: x, y: y) else { return }
+        switch phase {
+        case .splash, .title, .sequence, .loading: return
+        default:
+            sounds.play("click_2")
+            options.click(button, reverse: true, inBattle: { if case .battle = phase { true } else { false } }())
+            applyOptions()
+            dirty = true
+        }
+    }
+
     func click(x: Int, y: Int) {
         let now = CACurrentMediaTime()
         dirty = true
@@ -468,7 +486,7 @@ final class GameFlow {
             case .splash, .title, .sequence, .loading: break
             default:
                 sounds.play("click_2")
-                options.click(button)
+                options.click(button, inBattle: { if case .battle = phase { true } else { false } }())
                 applyOptions()
                 return
             }
@@ -847,6 +865,7 @@ final class GameController: NSObject {
         window.contentAspectRatio = NSSize(width: 4, height: 3)
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
+        view.onRightClick = { [weak self] x, y in self?.flow.rightClick(x: x, y: y) }
         view.pointer = PointerSprites(assets: flow.pointerAssets)
         view.hidesPointer = { [weak self] in self?.flow.hidesPointer ?? false }
         view.onMove = { [weak self] x, y in self?.flow.hover(x: x, y: y) ?? false }

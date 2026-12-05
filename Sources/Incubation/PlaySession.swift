@@ -20,18 +20,19 @@ final class PlaySession {
     private var speech = Speech()
     private var speechRandom = SystemRandomNumberGenerator()
 
-    /// A soldier of the squad says something (`0x47b660`): nothing for a unit of the computer; selecting him speaks only while he still has all his points (`0x471f00`).
+    /// A soldier of the squad says something (`0x47b660`): nothing for a unit of the computer.
     func speak(_ id: Int, _ occasion: Speech.Occasion) {
         guard state.units.indices.contains(id), state.units[id].isHuman, let voice = state.units[id].voice else { return }
         let unit = state.units[id]
-        if case .select = occasion, unit.actionPoints < unit.maxActionPoints { return }
         if let file = speech.line(voice: voice, typeID: unit.typeID, occasion: occasion, using: &speechRandom) { onSpeech?(file) }
     }
 
-    /// Selecting a soldier: category 1 for one with at least 3 hit points and 3 fire points, category 2 for a weak one.
-    private func speakOnSelect(_ id: Int) {
+    /// Selecting a soldier: category 1 for one with at least 3 hit points and 3 fire points, category 2 for a weak one. A press on him speaks while he has action points (`0x4714b0`); the other ways of
+    /// selecting (next soldier, `0x471f00`) only while he has all of them.
+    private func speakOnSelect(_ id: Int, byClick: Bool) {
         guard state.phase == .playing, state.units.indices.contains(id) else { return }
         let unit = state.units[id]
+        guard byClick ? unit.actionPoints > 0 : unit.actionPoints >= unit.maxActionPoints else { return }
         speak(id, .select(strong: unit.hitPoints >= 3 && unit.firePoints >= 3))
     }
     private(set) var message = ""
@@ -442,7 +443,7 @@ final class PlaySession {
 
         if let unit = state.unit(at: cell), unit.isHuman {
             selected = unit.id
-            speakOnSelect(unit.id)
+            speakOnSelect(unit.id, byClick: true)
             return
         }
         do {
@@ -467,7 +468,8 @@ final class PlaySession {
                     guard !state.unseenUnits.contains(target.id) else { message = "you cannot see anything there"; return }
                     var generator = SystemRandomNumberGenerator()
                     let result = try state.attack(selected, target: target.id, using: &generator)
-                    speak(selected, .attack)
+                    // A kill (the attack's loop sets a flag when a target died; the attacker says it, `0x46c15e`).
+                    if state.happenings[mark...].contains(where: { if case .shot(let attacker, _, _, true, _, _, _, _) = $0 { attacker == selected } else if case .hurt(_, true, _) = $0 { true } else { false } }) { speak(selected, .kill) }
                     message = result.hit
                         ? "\(result.hitChance)%: hit, \(result.damage) damage\(result.defenderKilled ? ", \(target.name) killed" : "")"
                         : "\(result.hitChance)%: missed"
@@ -475,6 +477,8 @@ final class PlaySession {
                     try state.jump(selected, to: cell)
                 } else {
                     try state.move(selected, to: cell, facing: facing)
+                    // The order is carried out: the soldier stands on the clicked cell and still has points: he says so (`0x471cf3`).
+                    if state.units[selected].position == cell, state.units[selected].actionPoints > 0 { speak(selected, .order) }
                 }
             }
         } catch {
@@ -528,7 +532,7 @@ final class PlaySession {
         guard !squad.isEmpty else { return }
         let index = selected.flatMap { squad.firstIndex(of: $0) }.map { ($0 + 1) % squad.count } ?? 0
         selected = squad[index]
-        speakOnSelect(squad[index])
+        speakOnSelect(squad[index], byClick: false)
         message = ""
         refresh()
     }

@@ -168,7 +168,11 @@ extension GameState {
     /// a defender that then has no ammunition left or a hot weapon leaves defence (`0x4104a0`, order 0). A defender with a **banner** (equipment 8, flag +0x29) of its own side within four cells, itself included, fires in every direction (`0x46fad0`, `hasBannerNear`).
     /// The movement allowance of `0x475160` as it stands now: the stored limit (type, Servo System, Heavy Armour, fighting strength) and one more for a unit with a banner carrier of its side within three cells, itself included (`0x4751f1`: the call of `0x46fad0` and `inc bl`). A unit whose fighting strength has sunk to 0 or 1 gets 1 or 2 whatever else holds.
     func movementAllowance(of id: Int) -> Int {
-        let limit = units[id].maxActionPoints
+        var limit = units[id].maxActionPoints
+        // `0x475160` starts from the unit type's movement (`[0x51c021 + 126 * type]`), not from the record's byte: for the computer's units the type's figure counts (1669 of the maps' 1760 agree anyway), and
+        // a Ray'Ther (type 50, 0x32) has one point fewer on the easiest difficulty setting (0).
+        if units[id].owner == .computer, let type = rules.unitTypes[units[id].typeID] { limit = type.movementPoints }
+        if units[id].owner == .computer, units[id].typeID == 50, difficulty == 0 { limit = max(0, limit - 1) }
         guard units[id].firePoints >= 2, hasBannerNear(id) else { return limit }
         return limit + 1
     }

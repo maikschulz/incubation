@@ -111,6 +111,18 @@ enum GameShots {
         case "cells":
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             print(try data.loadLevelMap("Missions/\(id).lev").deploymentCells)
+        case "movecheck":
+            // movecheck: how often a computer unit's record movement differs from its type's.
+            let rules = try data.loadRules()
+            var same = 0, differ: [String: Int] = [:]
+            for file in try FileManager.default.contentsOfDirectory(atPath: data.root.appendingPathComponent("Missions").path).sorted() where file.hasSuffix(".lev") {
+                let map = try data.loadLevelMap("Missions/\(file)")
+                for u in map.units where u.owner == .computer {
+                    guard let t = rules.unitTypes[u.typeID] else { continue }
+                    if t.movementPoints == u.movementPoints { same += 1 } else { differ["type \(u.typeID) \(t.name): record \(u.movementPoints) type \(t.movementPoints)", default: 0] += 1 }
+                }
+            }
+            print("same", same); for (k, v) in differ.sorted(by: { $0.value > $1.value }).prefix(15) { print(v, k) }
         case "survey":
             // survey: every mission's units of other owners than the computer, and the script commands that insert or change units.
             for file in try FileManager.default.contentsOfDirectory(atPath: data.root.appendingPathComponent("Missions").path).sorted() where file.hasSuffix(".lev") {

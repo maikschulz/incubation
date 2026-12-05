@@ -18,7 +18,7 @@ import Testing
         // Bratt (voice 10, directory 6, prefix brno), selected and strong: category 1, variant 0 (no such file: silent in the game).
         #expect(speech.line(voice: 10, typeID: 23, occasion: .select(strong: true), using: &generator) == "speech/6/brno0100.wav")
         // The attack counter steps 1, 2, 3, 4, 5, 0, 1...
-        let lines = (0..<7).map { _ in speech.line(voice: 3, typeID: 0, occasion: .attack, using: &generator) ?? "" }
+        let lines = (0..<7).map { _ in speech.line(voice: 3, typeID: 0, occasion: .kill, using: &generator) ?? "" }
         #expect(lines == ["speech/3/maco0401.wav", "speech/3/maco0402.wav", "speech/3/maco0403.wav", "speech/3/maco0404.wav", "speech/3/maco0405.wav", "speech/3/maco0400.wav", "speech/3/maco0401.wav"])
         // The order counter is its own.
         #expect(speech.line(voice: 3, typeID: 0, occasion: .order, using: &generator) == "speech/3/maco0301.wav")
@@ -33,7 +33,13 @@ import Testing
 
     @Test func theSpiderHasNoCategories() {
         var speech = Speech(), generator = Fixed(value: 0)
-        #expect(speech.line(voice: 12, typeID: 24, occasion: .attack, using: &generator) == "speech/8/spdy0000.wav")
+        #expect(speech.line(voice: 12, typeID: 24, occasion: .kill, using: &generator) == "speech/8/spdy0000.wav")
+    }
+
+    @Test func usingAnObjectDrawsFromOneToFive() {
+        var speech = Speech(), low = Fixed(value: 0), high = Fixed(value: UInt64.max)
+        #expect(speech.line(voice: 3, typeID: 0, occasion: .use, using: &low) == "speech/3/maco0501.wav")
+        #expect(speech.line(voice: 3, typeID: 0, occasion: .use, using: &high) == "speech/3/maco0505.wav")
     }
 
     @Test func theFilesOfEveryVoiceThatTheGameHasAreNamedLikeThis() {
