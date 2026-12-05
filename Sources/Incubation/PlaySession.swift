@@ -76,6 +76,14 @@ final class PlaySession {
         refresh()
     }
 
+    /// Drops the mines of a `ParaBombs` over the rectangle and a shield on a cell (for headless pictures).
+    func debugMines(x1: Int, y1: Int, x2: Int, y2: Int, shield: GridPoint?) {
+        var generator = SystemRandomNumberGenerator()
+        state.dropMines(x1: x1, y1: y1, x2: x2, y2: y2, using: &generator)
+        if let shield { state.addShield(at: shield) }
+        refresh()
+    }
+
     /// The window of a box message for the selected soldier, `later` seconds into it (for headless pictures).
     func debugFound(message: Int, later: Double) {
         guard let selected else { return }
@@ -143,7 +151,7 @@ final class PlaySession {
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
-        if let objects { for name in ["A_BLIB.3DI", "A_BLUT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_BLUT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
@@ -428,7 +436,10 @@ final class PlaySession {
                 return
             case .playing:
                 guard let selected else { return }
-                if state.placementTargets(for: selected).contains(cell) {
+                if state.mineTargets(for: selected).contains(cell) {
+                    try state.destroyMine(selected, at: cell)   // a shot at a mine takes it away (`mine.wav`)
+                    onSound?("mine")
+                } else if state.placementTargets(for: selected).contains(cell) {
                     var generator = SystemRandomNumberGenerator()
                     try state.place(selected, at: cell, using: &generator)
                 } else if let target = state.unit(at: cell) {

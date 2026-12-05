@@ -11,6 +11,7 @@ private let rules = GameRules(script: """
     SetWeaponInfo ( 2, "Standard Assault Rifle", 1,20, 4, 4, 1, 3,0,0,0, 1, 1, 0, 10, 4, 30, 1, 30);
     SetWeaponInfo (10, "High Energy Laser", 1,40, 90, 10, 1, 0,5,3,1, 1, 3, 4, 255, 3, 70, 0, 0);
     SetWeaponInfo (17, "Explosives", 1,1, 100, 40, 1, 0,0,0,0, 1, 3, 0, 255, 255, 0, 0, 0);
+    SetWeaponInfo (36, "ParaBomb", 1,1, 100, 100, 1, 0,0,0,0, 1, 2, 0, 255, 0, 0, 0, 0);
     SetWeaponInfo (37, "Mine", 1,1, 100, 5, 1, 0,0,0,0, 1, 2, 0, 255, 0, 0, 0, 0);
     SetWeaponInfo (42, "Mine Thrower", 1,20, 0, 0, 1, 0,0,0,0, 3, 2, 0, 5, 255, 0, 0, 0);
     SetWeaponInfo (43, "Plasma Gun", 1,10, 100, 0, 1, 0,0,0,0, 1, 3, 0, 10, 2, 0, 0, 0);
@@ -341,20 +342,57 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.units.last?.actionPoints == 0, "it is controlled in the turns after")
     }
 
-    @Test func anEnergyFieldShieldsItsSideAndHoldsItInPlaceUntilTheNextTurn() throws {
+    @Test func anEnergyFieldIsOneShieldedCellThatGoesWhenItsUnitFires() throws {
+        // `0x42fb90` puts `A_SHILD.3DI` on the aimed cell (state 3); a unit on it takes no damage (`0x46bbf8`) and the shield goes when that unit fires (`0x46d374`). Revitalising and standing still are the manual's.
         var state = try game(units: [alien(x: 9, y: 1)])
         let shooter = state.squad[0].id, other = state.squad[1].id
         state.units[shooter].weaponID = 43; state.units[shooter].ammunition = 10
         state.units[other].firePoints = 0
         var rng = Seeded(state: 4)
-        try state.place(shooter, at: GridPoint(2, 1), using: &rng)
-        #expect(state.inField(other) && state.units[other].firePoints == 3, "revitalised")
-        #expect(throws: GameState.Failure.inEnergyField) { try state.move(other, to: GridPoint(1, 2)) }
+        let cell = state.units[other].position!
+        // The field is put on the cell of the soldier standing there (a unit is not an obstacle for it).
+        state.units[shooter].position = GridPoint(cell.x - 1, cell.y)
+        try state.place(shooter, at: cell, using: &rng)
+        #expect(state.fields.count == 1 && state.inField(other) && !state.inField(shooter) && state.units[other].firePoints == 3, "one cell, revitalised")
+        #expect(throws: GameState.Failure.inEnergyField) { try state.move(other, to: GridPoint(cell.x, cell.y + 1)) }
         let hitPoints = state.units[other].hitPoints
         let result = state.hit(other, by: 0, weapon: GameRules.Weapon(id: 20, name: "x", rangeMin: 1, rangeMax: 1, accuracy: 100, damage: 10, defenseModifier: 0, requirement: Skills(), actionPoints: 1, type: 3, techLevel: 0, ammunition: 255, heat: 255, cost: 0, special: 0, parameter: 0), damage: 10, paralysing: false, using: &rng)
         #expect(result.damage == 0 && state.units[other].hitPoints == hitPoints, "no damage in the field")
         try state.endTurn()
-        #expect(state.fields.isEmpty, "the field is gone when the side's next turn begins")
+        #expect(state.fields.count == 1, "it does not run out with the turn")
+    }
+
+    @Test func parabombsLayMinesOnFreeCellsAndAlienTreadingOnOneIsBlownUp() throws {
+        var state = try game(units: [alien(x: 9, y: 1)])
+        var rng = Seeded(state: 11)
+        state.dropMines(x1: 4, y1: 0, x2: 8, y2: 2, using: &rng)
+        #expect(!state.mines.isEmpty && state.mines.count <= 60 && state.mines.allSatisfy { $0.side == nil && (4...8).contains($0.cell.x) && (0...2).contains($0.cell.y) })
+        #expect(Set(state.mines.map(\.cell)).count == state.mines.count, "one mine to a cell")
+        #expect(!state.mines.contains { state.unit(at: $0.cell) != nil }, "never under a unit")
+        // The soldiers' move map refuses a mine cell, the aliens' does not (`0x430ceb`).
+        let soldier = state.squad[0].id
+        let mine = state.mines[0].cell
+        #expect(state.moveMap(for: soldier)?.isReached(mine) != true)
+        // An alien ending a step on one sets it off: the blast hurts it (30) and the soldier beside it; the mine is gone.
+        state.units[0].position = mine; state.units[0].hitPoints = 100
+        let neighbour = GridPoint(mine.x + 1, mine.y)
+        state.units[soldier].position = neighbour; state.units[soldier].hitPoints = 100
+        state.triggerMines(of: 0, along: [mine], using: &rng)
+        #expect(!state.mines.contains { $0.cell == mine } && state.units[0].hitPoints < 100 && state.units[soldier].hitPoints < 100, "the blast reaches the neighbours")
+        #expect(state.happenings.contains { if case .planted(_, let cell) = $0 { cell == mine } else { false } })
+    }
+
+    @Test func aShotAtAMineCellTakesTheMineAwayWithoutABlast() throws {
+        var state = try game(units: [alien(x: 14, y: 6)])
+        let soldier = state.squad[0].id
+        let from = state.units[soldier].position!
+        let cell = (2...8).map { GridPoint(from.x + $0, from.y) }.first { state.unit(at: $0) == nil && state.delay(at: $0) < 255 }!
+        state.mines = [GameState.Mine(cell: cell, side: nil)]
+        state.units[soldier].ammunition = 5
+        #expect(state.mineTargets(for: soldier).contains(cell))
+        let points = state.units[soldier].actionPoints
+        try state.destroyMine(soldier, at: cell)
+        #expect(state.mines.isEmpty && state.units[soldier].actionPoints < points && state.units[soldier].hitPoints == 5)
     }
 
     @Test func explosivesBlowTheCarrierUpWithTheirTarget() throws {

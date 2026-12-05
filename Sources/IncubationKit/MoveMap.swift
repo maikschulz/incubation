@@ -102,6 +102,8 @@ extension GameState {
         var occupant = [Int](repeating: -1, count: count)
         for y in 0..<height { for x in 0..<width { delays[y * width + x] = delay(at: GridPoint(x, y)) } }
         for other in units where other.isAlive { if let p = other.position, contains(p) { occupant[p.y * width + p.x] = other.id } }
+        // `0x430ceb`: a mine cell is closed to every unit but the computer's (the move map of a soldier does not reach it; the aliens walk onto mines).
+        if unit.owner != .computer { for mine in mines where contains(mine.cell) { delays[mine.cell.y * width + mine.cell.x] = 255 } }
         let heights = objectHeights.count == count ? objectHeights : []
         let budget = (limit ?? unit.actionPoints) & 0xff
         let ladderExtra = max(0, movementAllowance(of: id) - 1)

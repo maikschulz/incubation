@@ -548,6 +548,16 @@ public enum Battlefield {
             if cellPlates, let position = state.units[selected].position { plate(position, radius: 0.5, height: 60, color: SIMD3(0.2, 1, 0.3)) }
         }
 
+        // The ground objects of the cells (`0x42fa70`, `0x42fb90`): a mine is `A_MINE.3DI` on its cell, a shield `A_SHILD.3DI`.
+        for (name, cells) in [("A_MINE.3DI", state.mines.map(\.cell)), ("A_SHILD.3DI", state.fields.map(\.cell))] {
+            guard let prototype = model(name) else { continue }
+            for cell in cells {
+                let start = mesh.vertices.count
+                place(prototype, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
+                // The shield is an effect model: its picture is drawn on black, which is see-through (mode 2) as for the fire and the alien's marker.
+                if name == "A_SHILD.3DI" { for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 } }
+            }
+        }
         for unit in state.units where unit.isAlive && !drawnElsewhere.contains(unit.id) {
             guard let position = unit.position else { continue }
             let c = SIMD2(Float(position.x) * size, Float(position.y) * size)

@@ -258,7 +258,7 @@ extension GameState {
         units[index].orders.acted = true
         guard best.cell != start, let traced = map.trace(to: best.cell), traced.blocked == 0 else { return }
 
-        let walked = map.walk(traced.path, points: units[index].actionPoints)
+        let walked = map.walk(pathStoppingAtMine(traced.path), points: units[index].actionPoints)   // a step onto a mine ends the walk (`0x46d8a0`)
         var here = start
         for next in walked.cells {
             units[index].facing = Facing(delta: next &- here) ?? units[index].facing

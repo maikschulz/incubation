@@ -212,6 +212,11 @@ extension GameState {
             soundCues.append("platform")
             movePlatform(centre: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), distance: number(command, 3))
 
+        case "ParaBombs":
+            // `ParaBombs (x1, y1, x2, y2, frames, camera, ...)` (`0x442270` -> `0x470790`): sixty tries at a random cell of the rectangle, a mine on each free one (the camera's look at the middle and its twenty draws are not played).
+            var generator = SystemRandomNumberGenerator()
+            dropMines(x1: number(command, 0), y1: number(command, 1), x2: number(command, 2), y2: number(command, 3), using: &generator)
+
         case "InsertUnit", "InsertUnitWithGroup":
             let withGroup = command.name == "InsertUnitWithGroup"
             insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "",
@@ -222,7 +227,7 @@ extension GameState {
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "LinkChrWithGroup", "Spores", "FallingSpores",
-             "ParaBombs", "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Elevator", "FootBridge",
+             "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Elevator", "FootBridge",
              "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "GetTurn", "SetAmmoForUnit":
             if let cue = ["Elevator": "elevator", "FootBridge": "bridge", "FootBridge2": "bridge", "Bridge": "drawbridge", "Barrier": "lbarrier",
                           "FireCircle": "firecircle"][command.name] { soundCues.append(cue) }

@@ -141,6 +141,7 @@ extension GameState {
             if shotCover(attacker: id, target: targetID) != 0 { throw AttackFailure.lineBlocked }
             throw AttackFailure.outOfRange
         }
+        if let from = units[id].position { fields.removeAll { $0.cell == from } }   // a unit that fires loses the shield on its cell (`0x46d374`)
         let distance = shotDistance(from: units[id], to: units[targetID]) ?? 0
         guard let weapon = effectiveWeapon(of: units[id], atDistance: distance) else { throw AttackFailure.notAvailable }
         let usesAmmunition = weapon.id == units[id].weaponID   // the close-combat weapon (a bayonet) uses none
