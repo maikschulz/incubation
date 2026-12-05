@@ -53,7 +53,7 @@ final class AudioEngine {
 
     /// Plays a sound effect on the next free voice, cutting off the oldest one if all are busy.
     @discardableResult
-    func playSound(at url: URL) throws -> Int? {
+    func playSound(at url: URL, volume: Float? = nil) throws -> Int? {
         guard engine.isRunning else { return nil }
         let buffer: AVAudioPCMBuffer
         if let cached = buffers[url] { buffer = cached } else { buffer = try Self.decode(url); buffers[url] = buffer }
@@ -61,6 +61,7 @@ final class AudioEngine {
         let voice = voices[index]
         nextVoice = (nextVoice + 1) % voices.count
         voice.stop()
+        voice.volume = min(1, volume ?? effectsScale)
         voice.scheduleBuffer(buffer, completionHandler: nil)
         voice.play()
         return index

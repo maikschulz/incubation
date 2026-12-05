@@ -100,6 +100,8 @@ public struct GameState: Sendable {
         public var equipment: [Int]
         /// The AI group (record byte +78): scripts count and test units by it. 0 for none.
         public var group: Int = 0
+        /// The unit's voice (record byte +0x55, 1...12; `Speech`): nil when none was set, as in a save from before voices.
+        public var voice: Int?
         /// The computer unit's AI order (record bytes +0x47...+0x4a, `ComputerTurn`); nil for a soldier (and in saves from before the orders were played).
         public internal(set) var ai: AIOrders?
         public var orders: AIOrders { get { ai ?? AIOrders() } set { ai = newValue } }
@@ -284,6 +286,7 @@ public struct GameState: Sendable {
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))
             units[units.count - 1].skills = unit.skills
+            units[units.count - 1].voice = unit.voice
             if unit.owner == .computer {
                 units[units.count - 1].ai = AIOrders(order: unit.order, arg: unit.orderArgument, alertOrder: unit.alertOrder, alertArg: unit.alertArgument)
             }
@@ -303,6 +306,7 @@ public struct GameState: Sendable {
                                       rearArmour: type.rearArmour == 255 ? worn.rear : type.rearArmour, firePoints: 3, equipment: loadout.equipment)
             combatant.movementBase = type.movementPoints
             if let names, slot < names.count, !names[slot].isEmpty { combatant.name = names[slot] }
+            combatant.voice = Speech.squadVoice(typeID: typeID, name: names.flatMap { slot < $0.count ? $0[slot] : nil } ?? "", slot: slot)
             if let skills, slot < skills.count { combatant.skills = skills[slot] }
             if let skillPoints, slot < skillPoints.count { combatant.skillBase = skillPoints[slot] * Roster.pointsPerSkillLevel }
             units.append(combatant)

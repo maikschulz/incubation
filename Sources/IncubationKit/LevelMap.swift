@@ -148,6 +148,9 @@ public struct LevelMap: Sendable, Equatable {
         public var orderArgument: Int { record.count > 72 ? Int(record[72]) : 0 }
         public var alertArgument: Int { record.count > 74 ? Int(record[74]) : 0 }
 
+        /// The voice (+0x55, 1...12; `Speech`), 0 for none.
+        public var voice: Int { record.count > 85 ? Int(record[85]) : 0 }
+
         /// The start direction code (+70), 0...7: the engine's numbering of directions, a permutation of the compass (see `Facing.engineOrder`: 0 north, 1 west, 2 south, 3 east, then the diagonals).
         public var facingCode: Int { record.count > 70 ? Int(record[70]) : 0 }
     }

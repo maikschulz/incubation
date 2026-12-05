@@ -299,7 +299,7 @@ final class GameFlow {
 
     /// Applies the options: the volumes, "Enemy Move" and the difficulty of the battle in progress.
     private func applyOptions() {
-        sounds.setLevels(music: options.music, effects: options.effects)
+        sounds.setLevels(music: options.music, effects: options.effects, speech: options.speech)
         if case .battle(let screen, _) = phase {
             screen.showsEnemyMoves = options.enemyMove
             screen.session.setDifficulty(options.difficulty)
@@ -426,6 +426,7 @@ final class GameFlow {
                 self.phase = .screen(BriefingViewScreen(assets: self.assets, mission: mission), role: .briefingView, back: self.phase)
             }
             screen.session.onSound = { [weak self] name in self?.sounds.play(name) }
+            screen.session.onSpeech = { [weak self] file in self?.sounds.playSpeech(file) }
             screen.onGiveUp = { [weak self, weak screen] in
                 guard let self else { return }
                 self.battleFinished = true

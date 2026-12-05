@@ -217,6 +217,10 @@ extension GameState {
             var generator = SystemRandomNumberGenerator()
             dropMines(x1: number(command, 0), y1: number(command, 1), x2: number(command, 2), y2: number(command, 3), using: &generator)
 
+        case "LinkChrWithGroup":
+            // `LinkChrWithGroup (group, voice)` (`0x440cc0`): byte +0x55 of every living unit of the group (the voice of `Speech`).
+            for index in units.indices where units[index].isAlive && units[index].group == number(command, 0) { units[index].voice = number(command, 1) }
+
         case "InsertUnit", "InsertUnitWithGroup":
             let withGroup = command.name == "InsertUnitWithGroup"
             insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "",
@@ -226,7 +230,7 @@ extension GameState {
 
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
-             "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "LinkChrWithGroup", "Spores", "FallingSpores",
+             "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "Spores", "FallingSpores",
              "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Elevator", "FootBridge",
              "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "GetTurn", "SetAmmoForUnit":
             if let cue = ["Elevator": "elevator", "FootBridge": "bridge", "FootBridge2": "bridge", "Bridge": "drawbridge", "Barrier": "lbarrier",

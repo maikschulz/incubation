@@ -137,6 +137,16 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(added.name == "Ray'Ther" && added.position == GridPoint(20, 1) && added.facing == .east)
     }
 
+    @Test func linkChrWithGroupSetsTheVoiceOfTheGroup() throws {
+        let linking = script(next: ">EnvVarCmpNum(_B,2);\nLinkChrWithGroup(7,4);\n<")
+        var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: linking)
+        let first = game.insertUnit(player: 0, typeID: 0, name: "Dr.Reich", at: GridPoint(10, 1), facing: .north, group: 7)
+        let second = game.insertUnit(player: 0, typeID: 0, name: "Other", at: GridPoint(12, 1), facing: .north, group: 8)
+        let inserted = try #require(first), other = try #require(second)
+        try game.endTurn()   // turn 2 begins and the handler runs
+        #expect(game.units[inserted].voice == 4 && game.units[other].voice != 4)
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)
