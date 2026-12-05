@@ -16,6 +16,9 @@ final class MainMapScreen: MenuScreen {
     private let names: TextModule
     private let map: LevelMap
     private let step: Int
+    private let campaign: Int
+    /// The triangles of the city (the sky left out), for the fires: where the surface is under one and whether a building stands between it and the eye.
+    private let occluders: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]
     private let done: Set<Int>
     private(set) var selected: Int?
     /// The place under the mouse: its marker and name show while the pointer is on it (and the pointer becomes a hand).
@@ -47,6 +50,15 @@ final class MainMapScreen: MenuScreen {
             if extent.y > 20000, max(extent.x, extent.z) > reach.x * 0.15 { for id in ids { built.mesh.vertices[id].clampsEdges = 1 } }
         }
         map = built.map
+        // The solid scene without the sky: what hides a fire and what it stands on.
+        var triangles: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = []
+        for i in stride(from: 0, to: built.mesh.indices.count, by: 3) {
+            let v = (0..<3).map { built.mesh.vertices[Int(built.mesh.indices[i + $0])] }
+            if v.contains(where: { $0.clampsEdges == 1 }) { continue }
+            triangles.append((v[0].position, v[1].position, v[2].position))
+        }
+        occluders = triangles
+        self.campaign = campaign
         self.step = step
         self.done = done
         camera = Self.camera(step: step)
@@ -58,14 +70,78 @@ final class MainMapScreen: MenuScreen {
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
         let v = Self.viewport
         picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
+        updateFires()
         if ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"] != nil {
             for location in openLocations { print("location \(location) at \(String(describing: screenPoint(of: location))) cell \(String(describing: position(of: location))) height \(String(describing: worldPoint(of: location)?.y))") }
         }
     }
 
-    /// Places that burn in the picture (`CreateBGB (n, 7_fire, x, y, z, ...)` of the map's script, in centimetres: 16 world units each). Two of the four stand behind buildings in this
-    /// view, which is why only these show (checked by projecting them through the camera against screenshots).
-    private static let fires: [(x: Float, y: Float, z: Float)] = [(900, 2377, 575), (3857, 4570, 420)]
+    /// Places that burn in the picture (`CreateBGB (n, 7_fire, x, y, z, ...)` of the campaign's script, in centimetres: 16 world units each), the four of each map.
+    private static let fireScripts: [Int: [(x: Float, y: Float, z: Float)]] = [
+        1: [(5905, 2095, 555), (900, 2377, 555), (2975, 1860, 355), (3857, 4570, 420)],
+        2: [(1670, 4777, 330), (3985, 6140, 0), (5195, 11300, 750), (1267, 9182, 500)],
+    ]
+
+    /// A ray against the city's triangles (Moller-Trumbore, both sides): the distance to the nearest hit.
+    private func nearestHit(from origin: SIMD3<Float>, direction: SIMD3<Float>, within limit: Float = .infinity) -> Float? {
+        var best: Float?
+        for (a, b, c) in occluders {
+            let e1 = b - a, e2 = c - a
+            let p = simd_cross(direction, e2)
+            let det = simd_dot(e1, p)
+            guard abs(det) > 1e-9 else { continue }
+            let inverse = 1 / det
+            let t0 = origin - a
+            let u = simd_dot(t0, p) * inverse
+            guard u >= 0, u <= 1 else { continue }
+            let q = simd_cross(t0, e1)
+            let v = simd_dot(direction, q) * inverse
+            guard v >= 0, u + v <= 1 else { continue }
+            let t = simd_dot(e2, q) * inverse
+            if t > 0.01, t < limit, t < (best ?? .infinity) { best = t }
+        }
+        return best
+    }
+
+    /// The fires of this map, standing on the surface under the script's position (the highest surface at or below the script's height, else the ground), and whether the eye sees them (nothing of the city in the way); recomputed when the eye moves.
+    private var fires: [(base: SIMD3<Float>, visible: Bool)] = []
+    private func updateFires() {
+        let eye = orbit.eye(base: MainMapCamera.eye(step: step))
+        var result: [(base: SIMD3<Float>, visible: Bool)] = []
+        for fire in Self.fireScripts[campaign] ?? [] {
+            let column = SIMD3(fire.x * 16, 0, fire.y * 16)
+            // Down from far above: the first surface below the script's height is what the fire stands on.
+            let scriptHeight = fire.z * 16
+            let start = SIMD3(column.x, max(scriptHeight, 0) + 20000, column.z)
+            var height: Float = 0
+            var origin = start
+            for _ in 0..<12 {
+                guard let t = nearestHit(from: origin, direction: SIMD3(0, -1, 0)) else { break }
+                let y = origin.y - t
+                if y <= scriptHeight + 400 { height = y; break }
+                origin = SIMD3(origin.x, y - 1, origin.z)
+            }
+            let base = SIMD3(column.x, height, column.z)
+            // Visible when the way from the eye to a point a little above the foot and to the flames' middle is open (near enough counts as open).
+            let points = [base + SIMD3(0, 160, 0), base + SIMD3(0, 480, 0)]
+            let seen = points.contains { point in
+                let direction = point - eye
+                let distance = simd_length(direction)
+                guard let hit = nearestHit(from: eye, direction: direction / distance, within: distance) else { return true }
+                return hit > distance - 120
+            }
+            if ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"] != nil {
+                let clip = camera.viewProjection(aspect: Float(Self.viewport.width) / Float(Self.viewport.height), sceneRadius: 1) * SIMD4(base.x, base.y, base.z, 1)
+                let blocked = points.map { point -> String in
+                    let direction = point - eye, distance = simd_length(direction)
+                    return nearestHit(from: eye, direction: direction / distance, within: distance).map { "hit \(Int($0)) of \(Int(distance))" } ?? "clear of \(Int(distance))"
+                }
+                print("fire at \(fire) -> surface \(height) (script \(scriptHeight)) screen \(Self.viewport.x + Int((clip.x / clip.w + 1) / 2 * Float(Self.viewport.width))),\(Self.viewport.y + Int((1 - clip.y / clip.w) / 2 * Float(Self.viewport.height))) visible \(seen) \(blocked)")
+            }
+            result.append((base, seen))
+        }
+        fires = result
+    }
 
     /// The camera of the executable (`MainMapCamera`): the eye of the campaign's step looking at the middle of the city, with the lens of the picture's window.
     private static func camera(step: Int) -> OrbitCamera {
@@ -126,6 +202,7 @@ final class MainMapScreen: MenuScreen {
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
         let v = Self.viewport
         picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
+        updateFires()
     }
 
     override func draw(on canvas: Canvas, now: Double) {
@@ -157,13 +234,14 @@ final class MainMapScreen: MenuScreen {
         }
     }
 
-    /// Flames: a few flickering tongues of orange and yellow (the executable's fire is a particle effect; this is a stand-in).
+    /// Flames: a few flickering tongues of orange and yellow (the executable's fire is a particle effect; this is a stand-in) standing on the surface and shown only when nothing of the city hides them.
     private func drawFires(on canvas: Canvas, now: Double) {
         let clip = camera.viewProjection(aspect: Float(Self.viewport.width) / Float(Self.viewport.height), sceneRadius: 1)
-        for (index, fire) in Self.fires.enumerated() {
-            let p = clip * SIMD4(fire.x * 16, fire.z * 16, fire.y * 16, 1)
+        for (index, fire) in fires.enumerated() where fire.visible {
+            let p = clip * SIMD4(fire.base.x, fire.base.y, fire.base.z, 1)
             guard p.w > 0 else { continue }
             let x = Self.viewport.x + Int((p.x / p.w + 1) / 2 * Float(Self.viewport.width)), y = Self.viewport.y + Int((1 - p.y / p.w) / 2 * Float(Self.viewport.height))
+            guard x > Self.viewport.x + 4, x < Self.viewport.x + Self.viewport.width - 4, y > Self.viewport.y, y < Self.viewport.y + Self.viewport.height else { continue }
             for i in 0..<7 {
                 let phase = now * 9 + Double(index * 5 + i) * 1.7
                 let height = 5 + Int((sin(phase) + 1) * 2.5) + (i % 3)
