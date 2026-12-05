@@ -116,7 +116,7 @@ enum GameShots {
             for file in try FileManager.default.contentsOfDirectory(atPath: data.root.appendingPathComponent("Missions").path).sorted() where file.hasSuffix(".lev") {
                 let map = try data.loadLevelMap("Missions/\(file)")
                 let odd = map.units.filter { $0.owner != .computer }
-                var line = "\(file): "
+                var line = "\(file) [\(map.levelName)]: "
                 line += Dictionary(grouping: odd, by: { "\($0.owner)" }).mapValues(\.count).sorted { $0.key < $1.key }.map { "\($0.key) x\($0.value)" }.joined(separator: ", ")
                 if let script = try? data.loadMissionScript(forMap: "Missions/\(file)") {
                     let inserts = script.allActions.filter { $0.name.hasPrefix("InsertUnit") }.map { $0.source }
