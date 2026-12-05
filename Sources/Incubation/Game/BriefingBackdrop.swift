@@ -11,8 +11,10 @@ import simd
 enum BriefingBackdrop {
     /// The window of the 3D picture.
     static let (x, y, width, height) = (65, 57, 518, 306)
-    /// The surface the scene is drawn to before it is doubled.
-    static let surface = (width: 259, height: 153)
+    /// The picture's exposure behind the menus: **1.55**, measured on the white spike surfaces of `upgrade_1` in a real screenshot of the Unit Menu (99th percentile 53 and maximum 59 of 255, against 55 and 61 here at 1.6 and 35 and 54 at the battle's 1.0; the surfaces scale linearly with it). The battle's own 1.0 was measured the same way on its screenshot: the two pictures are lit differently.
+    static let exposure: Float = 1.55
+    /// The surface the scene is drawn to. The executable draws 259 x 153 and has DirectDraw stretch it to double size (`0x40b6b0`, `0x40b670`); this draws the window's own 518 x 306 (the highest resolution, as the 3dfx mode gives the battle), with the lens of the 259 x 153 picture (the same field of view).
+    static let surface = (width: 518, height: 306)
     /// The animation's frame at the still: every present of the flight advances an animation by its speed in frames (`0x4055e0`: 1.0 for the march `P0_M2_000`, `0x405be8`; 2.0 for a stand animation, `0x40599c`), and the flight has `flightFrames` of them.
     /// The march starts at a **random frame between 0 and 10** (`0x405bf2`: `rand(0, 10)` handed to the animation's set-position method, the clamped store of `0x4a0f09`; the stand animation has no such start), so the squad's pose differs from visit to visit.
     /// *Assumed:* that the animations start with the flight (the units get them just before it) and that the menu's own redraws add nothing.
@@ -58,24 +60,24 @@ enum BriefingBackdrop {
             camera.fixed = (world(frame.eye), world(frame.target))
             camera.target = world(frame.target)
             // The lens: the menu's draw routine (`0x4559c0`...) passes the window's width to `0x403460`, which makes the focal length 10/13 of it, so half the width is 0.65 of the focal length.
-            camera.fieldOfView = 2 * atan(0.65 * Float(surface.height) / Float(surface.width))
+            camera.fieldOfView = 2 * atan(0.65 * 153 / 259)
             camera.fitClipping(center: SIMD3(Float(built.map.width), 0, Float(built.map.height)) * 1600, radius: Float(max(built.map.width, built.map.height)) * 3200)
         } else {
             camera.yaw = 0.35
             camera.pitch = 0.7
             camera.distance *= 0.8
         }
+        let savedExposure = renderer.exposure
+        renderer.exposure = ProcessInfo.processInfo.environment["BACKDROP_EXPOSURE"].flatMap(Float.init) ?? Self.exposure
+        defer { renderer.exposure = savedExposure }
         guard let small = try? renderer.renderToBytes(meshes, camera: camera, width: surface.width, height: surface.height) else { return nil }
 
-        // Doubled, then at a quarter of the brightness (halved twice).
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        for row in 0..<height {
-            for column in 0..<width {
-                let from = ((row / 2) * surface.width + min(column / 2, surface.width - 1)) * 4, to = (row * width + column) * 4
-                for channel in 0..<3 { bytes[to + channel] = ProcessInfo.processInfo.environment["BACKDROP_RAW"] != nil ? small[from + channel] : small[from + channel] / 4 }
-                bytes[to + 3] = 255
-            }
+        // At a quarter of the brightness (halved twice, `0x463f00`).
+        var bytes = small
+        if ProcessInfo.processInfo.environment["BACKDROP_RAW"] == nil {
+            for index in 0..<(width * height) { for channel in 0..<3 { bytes[index * 4 + channel] /= 4 } }
         }
+        for index in 0..<(width * height) { bytes[index * 4 + 3] = 255 }
         return bytes
     }
 }
