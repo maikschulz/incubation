@@ -522,7 +522,7 @@ A first playable slice, headless and tested; the viewer's last Tab section ("pla
 * **Assumptions not in the manual:** no diagonal step past an impassable orthogonal neighbour; turning on the
   spot is free; units block each other's cells; facing after a move is the direction of the last step unless
   chosen.
-* **Not implemented yet (the other items of this old list are done):** the jet pack, the original's alien AI, mines and the spider of the second modes, the plasma field.
+* **Not implemented yet (the other items of this old list are done):** mines and the spider of the second modes, the plasma field.
 
 ## Combat (`Combat.swift`), worked out from `Incubation.exe`
 
@@ -538,11 +538,12 @@ the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtu
   doubled only below 100): `chance = 100 - ((101 - X) / rangeMax) * d` (integer division) minus the cover along
   the line, never below 0. So the printed "accuracy" is the fall-off over the weapon's range: the Sniper Rifle
   (20, range 30) hits 98% at one cell and 40% at 30; the High Energy Laser (90) and flame thrower (100) never
-  miss. Weapons with a different ground height pay extra distance (the game adds a height difference, not
-  modelled).
-* **Cover / line of sight** (`0x46c460`, a floating-point ray trace sampling at 0.4 and 0.6 of the way along,
-  four rays): *not reproduced.* The slice steps along the longer axis between the cells: a wall (cover 255)
-  blocks the shot, otherwise the largest cover (`Info.lcl`: 40 for an enormous obstacle) is subtracted.
+  miss. Weapons with a different ground height pay extra distance (see below, modelled).
+* **Cover / line of sight** (`0x46c460` and its ray `0x46c720`, **ported and checked against the executable**: `LineOfSight.swift`; `tools/reverse/ray_emulator.py` runs `0x46c460` on random scenes and 3,000 of them agree). It is a 3D ray between two cells, in steps along the longer axis, with the
+  slope in the other and a climb of `(z2 - z1) / flat` per step (a climb beyond 4,000 either way is blocked at once; `flat` the truncated distance). Each step looks at the cell `(trunc(x + o), trunc(y + o))`: **the offset `o` (0.4 and 0.6 for two rays, 0.5 for one) moves the sampled cell sideways; it is
+  not a height fraction**. A cell whose height (the object word) is above the ray makes the cover **255**; a unit standing on the cell itself whose top (`0x47ad70`: height byte x 160, on the cell's height) reaches the ray makes it **254** (unless it is 255); the result is the smaller value of the rays, so **0, 254 or 255 and nothing between**.
+  The shooting routine `0x46a270` aims from and at `height byte x 80 + 800` on each cell's height (`0x47ad30`), both ends raised by 3,200 for the weapons 8, 13, 42 and 46 (`0x47b600`), with the two rays (0.4, 0.6) from the shooter to the target, but **an alien shoots with the single ray (0.5), cast from the target back to the shooter**; the single-player game never casts the other two. A chance below the cover (always, for 254 and 255) gives chance 0: the shot cannot be made, a unit in the way blocks it. The terrain classes' cover column (40 for an enormous obstacle) is **never read** by the executable: the old cover subtraction was wrong and is gone.
+  The squad's sight (`0x4794b0`) uses the same call with both ends at the top of their unit (`height byte x 160` on the cell's height) and the two rays; 255 hides, 254 does not. Two cells next to each other (distance 1) more than 2,400 apart in height count as `|difference| x 0x1b4e81b5 >> 40` plus one cells apart (`0x46a33f`). A map without a height table (the test fields) falls back to the terrain classes' wall test.
 * **Damage to the defender** (`0x46c960`): raw damage 254 forces 2 hit points; otherwise a roll in
   `[(d + 1) / 2, d]` (the game widens the top by 0, 1 or 2 with its difficulty, not modelled); a defender with
   **fire points** (record +25, "fighting strength") 0 or 1 takes extra rolls of `0...d+1` (two or one);
@@ -562,8 +563,8 @@ the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtu
   off or breaks in turn). Implemented as `GameState.detonate`.
 
 * **Sight and markers (`Visibility.swift`), from the executable:** see "Read in the executable" below. There is no sight range; a
-  soldier sees a unit when a 3D line from his eyes to 0.4 or 0.6 of its height clears every cell's height (the cell's object
-  word); a Scan Module detects within 5 cells, a Long Range Scan within 7 (and sees outright within 5) when the line is blocked.
+  soldier sees a unit when the executable's ray (see "Cover / line of sight") from the top of his body to the top of its body
+  clears every cell's height (the cell's object word); a Scan Module detects within 5 cells, a Long Range Scan within 7 (and sees outright within 5) when the line is blocked.
   A unit that is detected is drawn as a green ring and spike, one that is hidden not at all. The 8 markers of the first
   mission's deployment screen are the aliens within 7 cells of the deployment cells (`OriginalVisibilityTests`).
   Combat's own cover and blocked-line test still use the terrain classes.

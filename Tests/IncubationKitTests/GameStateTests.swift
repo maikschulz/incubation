@@ -24,15 +24,19 @@ private let rules = GameRules(script: """
 
 private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
     // Rows are written top to bottom, as on the screen; row 0 is the last line. '#' wall, ',' debris,
-    // 'D' deployment cell, '.' open ground.
+    // 'D' deployment cell, '.' open ground. 'l' and 'h' are ground objects 2,000 and 3,000 high (the table of heights
+    // is given only to a map that has one of them).
     var cells: [LevelMap.Cell] = []
+    var heights: [Int] = []
     for line in rows.reversed() {
         for character in line {
             let terrain: UInt8 = character == "#" ? 2 : character == "," ? 5 : character == "D" ? 1 : character == "O" ? 7 : 0
             cells.append(LevelMap.Cell(terrainClass: terrain, unitIndex: nil, objectWord: 0, actionPoints: character == "D" ? 1 : 0))
+            heights.append(character == "l" ? 2000 : character == "h" ? 3000 : 0)
         }
     }
-    return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: rows[0].count, height: rows.count, cells: cells, units: units)
+    return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: rows[0].count, height: rows.count, cells: cells, units: units,
+                    objectHeights: rows.contains { $0.contains("l") || $0.contains("h") } ? heights : [])
 }
 
 private func alien(x: Int, y: Int) -> LevelMap.Unit {
@@ -293,7 +297,37 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
         let (clear, s2, a2) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D...."])
         #expect(clear.attackPreview(attacker: s2, target: a2)?.hitChance == 100 - 9 * 4)
         let (covered, s3, a3) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.O.."])
-        #expect(covered.attackPreview(attacker: s3, target: a3)?.hitChance == 100 - 9 * 4 - 40, "an enormous obstacle gives 40% cover but does not stop the shot")
+        #expect(covered.attackPreview(attacker: s3, target: a3)?.hitChance == 100 - 9 * 4, "the terrain classes' cover column is never read by the executable: only the ray's heights count")
+    }
+
+    @Test func aGroundObjectAboveTheRayBlocksTheShotAndOneBelowDoesNot() throws {
+        // `0x46c720`: both ends aim at their height byte x 80 + 800 = 2,240 here; a cell above that makes the cover 255, which a chance never reaches.
+        let (high, s1, a1) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.h.."])
+        #expect(high.attackPreview(attacker: s1, target: a1) == nil && high.shotCover(attacker: s1, target: a1) == 255)
+        let (low, s2, a2) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.l.."])
+        #expect(low.attackPreview(attacker: s2, target: a2)?.hitChance == 100 - 9 * 4)
+    }
+
+    @Test func aUnitInTheWayBlocksTheLineWithCover254() throws {
+        var game = try started([".l.......", "D........"], units: [enemy(50, x: 4, y: 0), enemy(50, x: 2, y: 0)])
+        let soldier = game.squad[0].id
+        game.units[soldier].weaponID = 0
+        game.units[soldier].ammunition = 15
+        #expect(game.shotCover(attacker: soldier, target: 0) == 254 && game.attackPreview(attacker: soldier, target: 0) == nil)
+        #expect(game.attackPreview(attacker: soldier, target: 1) != nil, "the nearer one is open")
+    }
+
+    @Test func aLobbingWeaponRaisesBothEndsOverAnObjectThatBlocksOthers() throws {
+        let (game, soldier, alien) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.h.."])
+        var lobbing = game
+        lobbing.units[soldier].weaponID = 8
+        #expect(game.shotCover(attacker: soldier, target: alien) == 255 && lobbing.shotCover(attacker: soldier, target: alien) == 0, "weapons 8, 13, 42 and 46 add 3,200 (`0x47b600`)")
+    }
+
+    @Test func twoCellsApartInHeightCountAsFarther() throws {
+        let (game, soldier, alien) = try duel(weapon: 0, enemyAt: GridPoint(1, 0), rows: ["Dh.."])
+        // 3,000 apart: (3000 x 0x1b4e81b5 >> 40) + 1 = 2 against the plain distance of 1 (`0x46a33f`).
+        #expect(game.shotDistance(from: game.units[soldier], to: game.units[alien]) == 2)
     }
 
     @Test func attackingSpendsActionPointsAndAmmunitionAndTurnsTheAttacker() throws {

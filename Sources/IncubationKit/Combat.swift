@@ -50,6 +50,9 @@ extension GameState {
         let delta = d &- a
         var distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
         for unit in [attacker, defender] where rules.unitTypes[unit.typeID]?.size == 1 { distance -= 1 }
+        // Two cells next to each other (distance 1) at heights more than 2,400 apart count as farther: `|difference| x 0x1b4e81b5 >> 40` and one more (`0x46a33f`).
+        let difference = abs(floorHeight(at: a) - floorHeight(at: d))
+        if distance == 1, difference > 0x960 { distance = Int((Int64(difference) * 0x1b4e_81b5) >> 40) + 1 }
         return distance
     }
 
@@ -89,18 +92,18 @@ extension GameState {
     public func attackPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
         guard units.indices.contains(id), units.indices.contains(targetID), id != targetID else { return nil }
         let attacker = units[id], defender = units[targetID]
-        guard attacker.isAlive, defender.isAlive, let from = attacker.position, let to = defender.position,
+        guard attacker.isAlive, defender.isAlive, attacker.position != nil, defender.position != nil,
               attacker.owner != defender.owner,
               let distance = shotDistance(from: attacker, to: defender),
               let weapon = effectiveWeapon(of: attacker, atDistance: distance), weapon.rangeMax > 0,
               distance >= weapon.rangeMin, distance <= weapon.rangeMax,
-              let cover = cover(from: from, to: to) else { return nil }
+              shotCover(attacker: id, target: targetID) == 0 else { return nil }
 
         // Accuracy X: the weapon's (capped at 100), doubled by a Target System (equipment 5).
         var accuracy = min(weapon.accuracy, 100)
         if accuracy < 100, attacker.equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
         // A linear fall-off over the weapon's range: 100 - ((101 - X) / range) * distance.
-        let chance = 100 - ((101 - accuracy) / weapon.rangeMax) * distance - cover
+        let chance = 100 - ((101 - accuracy) / weapon.rangeMax) * distance   // a shot with any cover at all is no shot (`0x46a48a`: a chance under the cover's 254 or 255 gives 0)
         return AttackPreview(distance: distance, hitChance: max(0, min(100, chance)), actionPointCost: weapon.actionPoints)
     }
 
@@ -134,8 +137,7 @@ extension GameState {
         guard rules.weapons[units[id].weaponID] != nil else { throw AttackFailure.notAvailable }
         guard let preview = attackPreview(attacker: id, target: targetID) else {
             // Distinguish the two reasons for the message.
-            if let attackerCell = units[id].position, let targetCell = units[targetID].position,
-               cover(from: attackerCell, to: targetCell) == nil { throw AttackFailure.lineBlocked }
+            if shotCover(attacker: id, target: targetID) != 0 { throw AttackFailure.lineBlocked }
             throw AttackFailure.outOfRange
         }
         let distance = shotDistance(from: units[id], to: units[targetID]) ?? 0
@@ -212,11 +214,11 @@ extension GameState {
     /// The chance a weapon has to hit a unit it was not aimed at (the area weapons' other victims): the formula of the aimed shot without the range test, and the weapon's own accuracy when
     /// the line is blocked (`0x46ba81`).
     func areaHitChance(attacker id: Int, victim: Int, weapon: GameRules.Weapon) -> Int {
-        guard let from = units[id].position, let to = units[victim].position, let cover = cover(from: from, to: to) else { return min(weapon.accuracy, 100) }
+        guard units[id].position != nil, units[victim].position != nil, shotCover(attacker: id, target: victim) == 0 else { return min(weapon.accuracy, 100) }
         var accuracy = min(weapon.accuracy, 100)
         if accuracy < 100, units[id].equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
         let distance = shotDistance(from: units[id], to: units[victim]) ?? 0
-        return max(0, min(100, 100 - ((101 - accuracy) / max(weapon.rangeMax, 1)) * distance - cover))
+        return max(0, min(100, 100 - ((101 - accuracy) / max(weapon.rangeMax, 1)) * distance))
     }
 
     /// One unit takes a hit of `damage` (after armour and a damage absorber, `0x46bd73`...): a hit of none does nothing but, for the paralysing kind, takes the victim's action points and

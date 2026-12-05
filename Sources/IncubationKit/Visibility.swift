@@ -5,8 +5,8 @@ import Foundation
 /// *detected* (state 1, drawn as a green spike in a ring) or *hidden* (state 3, not drawn):
 ///
 /// * a unit is visible when some soldier has a clear line to it. There is no sight range: the line is the only limit. It
-///   is traced in 3D from the observer's eyes to two points on the target (at 0.4 and 0.6 of the way up) and is blocked when
-///   it passes a cell whose height (the cell's object word) is above it, which makes the cover value 255;
+///   is the executable's ray (`LineOfSight.swift`), traced in 3D between the two units' tops along two lines sampled
+///   0.4 and 0.6 of a cell sideways, and is blocked when it passes a cell whose height (the cell's object word) is above it, which makes the cover value 255;
 /// * otherwise a soldier with the Scan Module (equipment 0) detects it within 5 cells, and one with the Long Range Scan
 ///   (equipment 1) within 7, and sees it outright within 5 (the distance is the Euclidean one, truncated);
 /// * everything else stays hidden.
@@ -23,25 +23,10 @@ extension GameState {
         return (1...100_000).contains(height) ? height : 0
     }
 
-    /// The height of a unit's eyes, and of the part of a target the line aims at, in object units (1,600 to the metre; the
-    /// unit type's height column is in tenths of a metre and `0x47ad70` scales it by 160). *The fractions are guesses*: the
-    /// original samples its two rays at 0.4 and 0.6 of the target's height; where the eyes are is not known (0.9 here).
-    func eyeHeight(of unit: Combatant) -> Float { Float(rules.unitTypes[unit.typeID]?.height ?? 18) * 160 * 0.9 }
-    func aimHeights(of unit: Combatant) -> [Float] {
-        let top = Float(rules.unitTypes[unit.typeID]?.height ?? 18) * 160
-        return [0.4 * top, 0.6 * top]
-    }
-
-    /// Whether the line from `a` (eyes at `eye`) to `b` (aiming at `aim`) clears every cell between.
-    func lineIsClear(from a: GridPoint, eye: Float, to b: GridPoint, aim: Float) -> Bool {
-        let between = cellsBetween(a, b)
-        guard !between.isEmpty else { return true }
-        let steps = Float(between.count + 1)
-        for (i, cell) in between.enumerated() where contains(cell) {
-            let line = eye + (aim - eye) * Float(i + 1) / steps
-            if Float(obstacleHeight(at: cell)) > line { return false }
-        }
-        return true
+    /// Whether the squad's line from `a` to `b` is clear of the terrain (`0x4794b0`, `0x46c460` with the two rays): both ends at the top of their unit (`0x47ad70`, the height byte x 160) on their cell's height; a unit in
+    /// the way (254) does not hide anything, only the terrain (255) does, and one of the two rays being clear is enough.
+    func lineIsClear(from a: GridPoint, top observer: Int, to b: GridPoint, target: Combatant) -> Bool {
+        lineCover(from: a, z1: observer + floorHeight(at: a), to: b, z2: topHeight(of: target) + floorHeight(at: b), single: false) < 255
     }
 
     /// The cells a line passes (for diagnostics).
@@ -56,29 +41,27 @@ extension GameState {
     /// Where the player's eyes and scanners are: the living soldiers, and while the squad is being placed the deployment cells
     /// (the markers show on the deployment screen before anyone stands there; *assumed* to carry the Long Range Scan, as the
     /// first mission's 8 markers of 13 need a range of 7).
-    private func watchers() -> [(cell: GridPoint, eye: Float, scan: Int?, soldier: Bool)] {
-        var result: [(cell: GridPoint, eye: Float, scan: Int?, soldier: Bool)] = units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in
+    private func watchers() -> [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)] {
+        var result: [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)] = units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in
             guard let cell = unit.position else { return nil }
             let scan = unit.equipment.contains(Loadout.Item.longRangeScan) ? 7 : (unit.equipment.contains(Loadout.Item.scanModule) ? 5 : nil)
-            return (cell, eyeHeight(of: unit), scan, true)
+            return (cell, topHeight(of: unit), scan, true)
         }
         // The placement cells only mark aliens (within 7) before anyone stands there; they never show one outright.
-        if phase == .deployment { result += deploymentCells.map { ($0, 1440, 7, false) } }
+        if phase == .deployment { result += deploymentCells.map { ($0, 18 * 160, 7, false) } }
         return result
     }
 
-    private func isSeenByLine(_ target: Combatant, from watchers: [(cell: GridPoint, eye: Float, scan: Int?, soldier: Bool)]) -> Bool {
+    private func isSeenByLine(_ target: Combatant, from watchers: [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)]) -> Bool {
         guard let to = target.position else { return false }
-        return watchers.contains { watcher in
-            aimHeights(of: target).contains { lineIsClear(from: watcher.cell, eye: watcher.eye, to: to, aim: $0) }
-        }
+        return watchers.contains { lineIsClear(from: $0.cell, top: $0.eye, to: to, target: target) }
     }
 
     /// Whether `observer` has a clear line to `target`.
     public func canSee(_ observer: Int, _ target: Int) -> Bool {
         guard units.indices.contains(observer), units.indices.contains(target), let from = units[observer].position,
               let to = units[target].position else { return false }
-        return aimHeights(of: units[target]).contains { lineIsClear(from: from, eye: eyeHeight(of: units[observer]), to: to, aim: $0) }
+        return lineIsClear(from: from, top: topHeight(of: units[observer]), to: to, target: units[target])
     }
 
     /// The units of the computer that nobody on the player's side can see: they are not drawn as themselves. Empty once the
