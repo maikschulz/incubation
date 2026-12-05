@@ -243,7 +243,7 @@ enum GameShots {
             let place = parts.count > 1 ? parts[1] : "upgrade_1", draw = parts.count > 2 ? Int(parts[2]) ?? 0 : 0
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
-            if let image = assets.image("Graphics/GUI/plate_3.bmp") { canvas.draw(image) }
+            if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) }
             let started = CFAbsoluteTimeGetCurrent()
             if let player = BackdropScene(mission: place, data: data, renderer: scene), let bytes = player.render(draw: draw) {
                 print("flight \(place): \(player.frameCount) draws, picture \(draw) in \(Int((CFAbsoluteTimeGetCurrent() - started) * 1000)) ms with the loading")
@@ -261,6 +261,8 @@ enum GameShots {
             let screen = try MainMapScreen(assets: assets, renderer: scene, campaign: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, step: parts.count > 2 ? Int(parts[2]) ?? 1 : 1, done: [])
             // mainmap:<campaign>:<step>:drag=<dx>,<dy> holds the right button and moves the pointer that far in the first frame, then lets go and runs `frames=<n>` more (default 20).
             screen.draw(on: canvas, now: 0)
+            // mainmap:<campaign>:<step>:run=<n> lets n frames (25 a second) pass, so the flames have burned for a while.
+            if let run = parts.first(where: { $0.hasPrefix("run=") }).flatMap({ Int($0.dropFirst(4)) }) { for frame in 1...max(run, 1) { screen.draw(on: canvas, now: Double(frame) / 25) } }
             if let drag = parts.first(where: { $0.hasPrefix("drag=") }) {
                 let v = drag.dropFirst(5).split(separator: ",").compactMap { Float($0) }
                 screen.rightDrag(dx: v.first ?? 0, dy: v.count > 1 ? v[1] : 0)
