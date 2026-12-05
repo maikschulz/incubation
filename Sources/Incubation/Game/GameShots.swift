@@ -332,7 +332,7 @@ enum GameShots {
                     x += max(sprite.width, 24) + 6; rowHeight = max(rowHeight, sprite.height)
                 }
             }
-        case "loading": painter.loading(on: canvas, progress: 0.6)
+        case "loading": painter.loading(on: canvas)
         case "end":
             // The numbers of a real report: 10 kills by Bratt (7) and Maxon (3), nothing lost, 90 equipment points.
             let soldiers = [MissionReport.Soldier(name: "Bratt", kills: 7, experience: 7, survived: true), MissionReport.Soldier(name: "West", kills: 0, experience: 0, survived: true),

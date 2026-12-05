@@ -357,7 +357,7 @@ final class GameFlow {
             if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) } else { canvas.clear() }   // `0x417510` loads plate_7 (0x417580) and draws it on both buffers before the flight
             if let bytes = flightFrame(scene, started: started, now: now).bytes { canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
         case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
-        case .loading: painter.loading(on: canvas, progress: 0.4)
+        case .loading: painter.loading(on: canvas)
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
         case .end(let won, _, _, let data): painter.missionEnd(on: canvas, won: won, report: data.report, record: data.record, points: data.points)
         case .sequence(let player, let started, _):

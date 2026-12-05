@@ -143,12 +143,10 @@ struct ScreenPainter {
     }
 
     /// The wait screen shown while a mission loads (`Txtmod_h` 0: "Please wait, loading battle system...").
-    func loading(on canvas: Canvas, progress: Double) {
+    func loading(on canvas: Canvas) {
         if let image = assets.image("Graphics/MsgScr.bmp") { canvas.draw(image) } else { canvas.clear() }
         guard let font = assets.font(1) else { return }
         canvas.draw(text: assets.textModule("h")[0] ?? "Please wait...", font: font, x: 320, y: 400, align: .center, style: .bright)
-        canvas.fill(x: 170, y: 430, width: 300, height: 8, RGBA8(r: 20, g: 40, b: 20))
-        canvas.fill(x: 170, y: 430, width: Int(300 * progress), height: 8, RGBA8(r: 120, g: 230, b: 90))
     }
 
     /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`), laid out after a screenshot of the real one: the verdict, the equipment points and
