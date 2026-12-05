@@ -298,7 +298,7 @@ public final class FigureStage {
             let size = Battlefield.cellSize
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
             blobs.advance(to: now)
-            blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
+            blobs.mineBurst(x: x, z: z, floor: ground(x, z))
             return Active(step: step, started: now, last: now)
         case .sparks(let cell):
             let size = Battlefield.cellSize
@@ -524,7 +524,7 @@ public final class FigureStage {
         let (x, z) = (victim.x, victim.z), floor = ground(x, z)
         blobs.advance(to: now)
         // The Mine Thrower's shell bursts in a fire explosion where it lands (the impact switch, `0x40e5d4`).
-        if weapon == 8 { blobs.fireExplosion(x: x, z: z, floor: floor) }
+        if weapon == 8 { blobs.mineBurst(x: x, z: z, floor: floor) }
         if trait.species == 3 || trait.species == 2 {
             if killed { blobs.fireExplosion(x: x, z: z, floor: floor) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
         } else {
@@ -574,7 +574,7 @@ public final class FigureStage {
         else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
-        else if weapon == 8 { blobs.fireExplosion(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
+        else if weapon == 8 { blobs.mineBurst(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
     }
 
     /// Fires a burst of tracers from one cell to another at `now`, without a shot (for headless pictures).

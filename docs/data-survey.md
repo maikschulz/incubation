@@ -1397,3 +1397,9 @@ The fields are 32 high and the rows 22 (23 for 15). *Assumed:* the lit set is fo
 * **`FixedStatue (x, y, direction)`** (`0x442370` -> `0x414000`, 21 uses): the statue topples in the direction (0 +y, 1 -x, 2 -y, 3 +x) and crushes the first unit within ten cells, stopping at a wall; **no cell changes**. (The routine at `0x414550`, which turns a free cell into a wall, class 2, under a statue dropped from 32,000 units up, is another command's, probably `Statue2`: not implemented.)
 * **Still skipped:** `Statue2` (1 use), `GrowingLand` (5 uses in 3 missions: a random growth over cells whose action points match, which also writes class 0xff and clears ground objects), `Spores` and `FallingSpores` (4 uses), `MoveWorld` (1), `RotatingCamera` (1), `BuildVisibleMap` (6: it only rebuilds what is seen) and `Bridge`
   (sound only, see above).
+
+## Impact effects read later (the mine and the Mine Thrower's shell)
+
+The impact switch (`0x40e5d4`) gives weapons 8 and 37 (the Mine Thrower's shell, a mine) three creators at once: `FireExplosion` (done before), **`SparkingPlug`** (`0x42acf0`) and **`Explosion2`** (`0x4295d0`), now `BlobSystem.mineBurst`:
+* `Explosion2`: fifteen `A_DEBRIS.3DI` pieces, blob type 5, life 100, at the prop of the cell; sideways speeds `rand(-300, 600)` twice, rising speed `rand(600, 700)`; the type-5 tick (`0x4202c8`) moves them, takes 90 off the rising speed and turns them 100 units a tick on all three axes (the project turns one).
+* `SparkingPlug`: thirty `A_FUNKE.3DI` sparks, type 20, life 30, from 2,400 above the prop; sideways speeds `rand(-10, 20)` x 16 twice, rising speed `rand(5, 10)` x 32; the type-20 tick (`0x41fd7f`) moves them and takes 40 off the rising speed. (The creators' blob record is: x +0x10, +0x14, +0x18, height +0x1c; speeds +0x48, +0x4c, +0x50 with +0x50 the rising one.)

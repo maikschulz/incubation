@@ -220,6 +220,31 @@ public struct BlobSystem {
         }
     }
 
+    /// `Explosion2` (`0x4295d0`, read): fifteen `A_DEBRIS.3DI` pieces (type 5, life 100) from the prop on the cell, with sideways speeds `rand(-300, 600)` twice and a rising speed `rand(600, 700)`; the tick (`0x4202c8`) moves them
+    /// by their speed, takes 90 off the rising speed (gravity) and turns them 100 units a tick on all three axes (one here).
+    public mutating func explosion2(x: Float, z: Float, floor: Float) {
+        for _ in 0..<15 {
+            blobs.append(Blob(kind: .model("A_DEBRIS.3DI"), type: 5, position: SIMD3(x, floor, z),
+                              velocity: SIMD3(random(-300, 600), random(600, 700), random(-300, 600)), life: 100))
+        }
+    }
+
+    /// `SparkingPlug` (`0x42acf0`, read): thirty `A_FUNKE.3DI` sparks (type 20, life 30) from 2,400 above the prop, sideways speeds `rand(-10, 20)` x 16 twice and a rising speed `rand(5, 10)` x 32; the tick (`0x41fd7f`)
+    /// moves them and takes 40 off the rising speed.
+    public mutating func sparkingPlug(x: Float, z: Float, floor: Float) {
+        for _ in 0..<30 {
+            blobs.append(Blob(kind: .model("A_FUNKE.3DI"), type: 20, position: SIMD3(x, floor + 2400, z),
+                              velocity: SIMD3((random(-10, 20)).rounded(.towardZero) * 16, (random(5, 10)).rounded(.towardZero) * 32, (random(-10, 20)).rounded(.towardZero) * 16), life: 30))
+        }
+    }
+
+    /// The impact of the Mine Thrower's shell and of a mine (`0x40e5d4`: weapons 8 and 37): a fire explosion, the sparking plug and `Explosion2`, all at once.
+    public mutating func mineBurst(x: Float, z: Float, floor: Float) {
+        fireExplosion(x: x, z: z, floor: floor)
+        sparkingPlug(x: x, z: z, floor: floor)
+        explosion2(x: x, z: z, floor: floor)
+    }
+
     /// `0x4294e0` (the Plasma Gun's second mode, after the shield is put up): forty `A_FUNKE.3DI` sparks (a model blob, type 24, life 60) from the cell, with a rising speed `rand(200, 300)` and sideways speeds `rand(-300, 600)`
     /// (the double rand `0x4638e0` takes the two either way round); the tick (`0x420260`) moves them by their speed and takes 50 off the rising speed, so they arc and fall.
     public mutating func plasmaSparks(x: Float, z: Float, height: Float) {
@@ -288,6 +313,13 @@ public struct BlobSystem {
             case 24:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
+            case 20:
+                blob.position += blob.velocity
+                blob.velocity.y -= 40
+            case 5:
+                blob.position += blob.velocity
+                blob.velocity.y -= 90
+                blob.spin += 100 * 2 * .pi / 4096
             case 58:
                 // `0x41f0ac`: moves by its velocity, grows one size step (160) a tick, and shows frame 7 - life / 2 once its life is under 9 (frame 0 before).
                 blob.position += blob.velocity

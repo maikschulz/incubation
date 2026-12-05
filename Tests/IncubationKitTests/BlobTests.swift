@@ -18,6 +18,19 @@ import Testing
         }
     }
 
+    @Test func theMineBurstMakesTheThreeEffectsOfTheImpactSwitch() {
+        var system = BlobSystem(seed: 5)
+        system.mineBurst(x: 0, z: 0, floor: 0)
+        #expect(system.blobs.filter { $0.type == 5 }.count == 15 && system.blobs.filter { $0.type == 20 }.count == 30 && system.blobs.filter { $0.type == 50 }.count == 27)
+        let debris = system.blobs.filter { $0.type == 5 }
+        #expect(debris.allSatisfy { $0.velocity.y >= 600 && $0.velocity.y <= 700 && $0.life == 100 })
+        let sparks = system.blobs.filter { $0.type == 20 }
+        #expect(sparks.allSatisfy { $0.position.y == 2400 && $0.velocity.y >= 160 && $0.velocity.y <= 320 && $0.life == 30 })
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        #expect(system.blobs.first { $0.type == 5 }?.velocity.y ?? 0 < 610, "gravity of 90 a tick on the debris")
+    }
+
     @Test func aBloodSpriteShowsFramesSevenDownToOneAndSlowsByAThirdATick() {
         var system = BlobSystem(seed: 3)
         system.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 1)
