@@ -417,13 +417,19 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
         #expect(GameState.resolveDamage(weapon: rifle, attacker: shooter, defender: target(56), rules: rules, using: &rng).killed, "special 13 dies at once")
     }
 
-    @Test func theOverlayMarksEnemiesInRangeInYellow() throws {
+    @Test func theOverlayPaintsNothingOverTheFloorUnderAnEnemyInRange() throws {
+        // The target reticle is a 2D sprite of the game screen (`mp.LIB` 43-47); a yellow plate under the alien replaced the floor's picture there.
         let (game, soldier, _) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.........."])
         let yellow = SIMD3<Float>(1, 0.85, 0.1)
-        #expect(Battlefield.overlay(state: game, selected: soldier, objects: nil).vertices.filter { $0.color == yellow }.count == 4)
-        #expect(Battlefield.overlay(state: game, selected: nil, objects: nil).vertices.filter { $0.color == yellow }.isEmpty)
-        let (far, s2, _) = try duel(weapon: 0, enemyAt: GridPoint(15, 0), rows: ["D..............."])
-        #expect(Battlefield.overlay(state: far, selected: s2, objects: nil).vertices.filter { $0.color == yellow }.isEmpty, "beyond range 10")
+        #expect(Battlefield.overlay(state: game, selected: soldier, objects: nil).vertices.filter { $0.color == yellow }.isEmpty)
+    }
+
+    @Test func theMostFightingStrengthGrowsWithExperienceOneEveryTwelve() throws {
+        var (game, soldier, _) = try duel(weapon: 0, enemyAt: GridPoint(4, 0), rows: ["D.........."])
+        for (experience, expected) in [(12, 3), (35, 3), (36, 3), (48, 4), (60, 5), (144, 12)] {
+            game.setExperience([experience])
+            #expect(game.maxFirePoints(of: soldier) == expected, "experience \(experience)")
+        }
     }
 
     @Test func aDestroyedEntryPointBurnsAsAnEffectModel() throws {

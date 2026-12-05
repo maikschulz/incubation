@@ -393,9 +393,11 @@ final class SceneRenderer {
             }
             if (in.clampEdges == 2) {
                 float lum = max(picture.r, max(picture.g, picture.b));
+                // The engine draws the marker unshaded (mode 3) and writes every texel but the black key as it is, opaque: a dim green pixel keeps its colour instead of being mixed with the floor.
                 if (lum < 0.04) { discard_fragment(); }
-                alpha = saturate(lum * 3.0);
-                base = saturate(picture * exposure);
+                alpha = saturate((lum - 0.04) * 25.0);
+                // The marker's ring polygons carry the light colour word 0xC638 (about 0.77: twice that is 1.55), its spike mid grey (1.0): the word brightens the picture as it does a lit polygon's.
+                base = saturate(picture * saturate(in.color * 2.0) * exposure);
             }
         }
         if (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness

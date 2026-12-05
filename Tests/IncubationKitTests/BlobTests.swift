@@ -89,4 +89,24 @@ import Testing
         fire.fireExplosion(x: 0, z: 0, floor: 0)
         #expect(fire.blobs.count == 27 && fire.blobs.filter { $0.row == 0 }.count == 15 && fire.blobs.filter { $0.row == 2 }.count == 12)
     }
+
+    @Test func aMainMapFireBurnsForItsLiveCountThenRestsAndPuffsAgeThroughTheSheet() {
+        var system = BlobSystem(seed: 5)
+        system.tickLength = 1
+        system.addFire(x: 100, y: 200, z: 300, live: 30, random: 40)
+        #expect(system.creators.first?.position == SIMD3(1600, 4800, 3200), "the script's numbers are stored times 16")
+        system.advance(to: 0)
+        for tick in 1...30 { system.advance(to: Double(tick)) }
+        #expect(system.creators.first?.counter == 0, "it works for `live` ticks at once, one puff each")
+        // A puff lives 12 ticks (lives 11 down to 0 after the tick that makes them), grows a size step a tick and shows frame 0 until its life is under 9, then 7 - life / 2.
+        let puffs = system.blobs.filter { $0.type == 58 }.sorted { $0.life > $1.life }
+        #expect(puffs.map(\.life) == Array((0...11).reversed()))
+        #expect(puffs.map(\.frame) == [0, 0, 0, 3, 4, 4, 5, 5, 6, 6, 7, 7])
+        #expect(puffs.first.map { $0.size == 6 * 160 && $0.velocity.y >= 160 && $0.velocity.y <= 320 && $0.velocity.x >= -48 && $0.velocity.x <= 96 } == true)
+        #expect(puffs.map { Int($0.size / 160) } == Array(6...17), "a puff grows a size step (160) a tick from 5: \(puffs.map { $0.size / 160 })")
+        // With a random range it then rests until the roll lights it again (one chance in `range` a tick), so on average a fire is idle for as long as `range` ticks.
+        var rests = 0
+        for tick in 31...3030 { system.advance(to: Double(tick)); if system.creators[0].counter == 0 { rests += 1 } }
+        #expect(rests > 1000 && rests < 2600, "about 40 of every 70 ticks it rests: \(rests)")
+    }
 }

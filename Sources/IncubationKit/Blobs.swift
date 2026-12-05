@@ -31,11 +31,30 @@ public struct BlobSystem {
     /// A tick of the blob engine in seconds: one per frame of the battle's frame function, 20 a second (`0x47f2e0 (10, 20)` in `0x40b6f0`; the earlier guess was 25).
     public static let tick = 1.0 / 20
 
+    /// A background-blob creator (`CreateBGB`, the records at `0x4fe408`, 28 bytes each; created by `0x41df10`, which stores the position times 16, the *live* count in both the counter (+0x418) and its reload (+0x419),
+    /// and the *random* range (+0x41a)). Each tick (`0x41e1a0`, run for all twenty creators before the blobs move, `0x41e3d0`): a counter at 0 (or 0xff) is first re-armed: with a random range the creator rolls
+    /// `(int) rand(0, range)` and only a 0 (one chance in `range`) lights it, any other number makes this tick do nothing; the counter then counts down (0xff stays) and the creator does its work, so it works for
+    /// `live` ticks, rests until the roll succeeds, and works again. The `7_fire` creator's work (`Blob_CreateMainMapFire`, `0x42a660`) is one flame puff a tick.
+    public struct Creator: Equatable {
+        public var position: SIMD3<Float>   // x, height, ground y in world units
+        public var live: Int
+        public var random: Int
+        public var counter: Int
+    }
+
     public private(set) var blobs: [Blob] = []
+    public private(set) var creators: [Creator] = []
+    /// The length of a tick in seconds: the battle's 20 a second, or the main map's 25 (`0x454596` limits the menu's frame to 25 a second).
+    public var tickLength = BlobSystem.tick
     private var seed: UInt64
     private var elapsed: Double?
     public init(seed: UInt64 = 1) { self.seed = seed | 1 }
-    public var isEmpty: Bool { blobs.isEmpty }
+    public var isEmpty: Bool { blobs.isEmpty && creators.isEmpty }
+
+    /// `CreateBGB (n, 7_fire, x, y, z, live, random, gamma)`: the script's numbers are 16 units to a world unit shift (`0x41df54`, x, y and z shifted left by 4); the fire burns at once, for `live` ticks.
+    public mutating func addFire(x: Float, y: Float, z: Float, live: Int, random: Int) {
+        creators.append(Creator(position: SIMD3(x * 16, z * 16, y * 16), live: live, random: random, counter: live))
+    }
 
     // MARK: Random
 
@@ -205,18 +224,41 @@ public struct BlobSystem {
 
     /// Runs the ticks that have passed up to `seconds` (the clock the caller uses throughout).
     public mutating func advance(to seconds: Double) {
-        if blobs.isEmpty { elapsed = seconds; return }
+        if blobs.isEmpty && creators.isEmpty { elapsed = seconds; return }
         var clock = elapsed ?? seconds
-        while seconds - clock >= Self.tick {
-            clock += Self.tick
+        // A long pause (the window was hidden) does not run its ticks one after the other.
+        if seconds - clock > 5 { clock = seconds - 5 }
+        while seconds - clock >= tickLength {
+            clock += tickLength
             step(floor: 0)
         }
         elapsed = clock
     }
 
-    public mutating func clear() { blobs = []; elapsed = nil }
+    public mutating func clear() { blobs = []; creators = []; elapsed = nil }
+
+    /// `0x41e1a0` for every creator, then the blobs move (`0x41e3d0`).
+    private mutating func runCreators() {
+        for index in creators.indices {
+            var creator = creators[index]
+            if creator.counter == 0 || creator.counter == 0xff {
+                if creator.random != 0 {
+                    // `(int) rand(0, range)` truncates: only a value under 1 (one chance in `range`) lights the creator.
+                    guard Int(Float(next() % 1_000_000) / 1_000_000 * Float(creator.random)) & 0xff == 0 else { continue }
+                }
+                creator.counter = creator.live
+            }
+            if creator.counter != 0xff { creator.counter -= 1 }
+            creators[index] = creator
+            // `Blob_CreateMainMapFire` (`0x42a660`): kind 3, row 0 and column 0 of `anim`, type 58, 12 ticks, size 5; sideways speeds rand(-48, 96) twice, rising speed rand(320, 160) (the engine's
+            // `rand(a, b)` takes the two either way round: 160 to 320).
+            blobs.append(Blob(kind: .sprite, type: 58, position: creator.position,
+                              velocity: SIMD3(random(-48, 96), random(160, 320), random(-48, 96)), row: 0, size: 5 * 160, life: 12))
+        }
+    }
 
     private mutating func step(floor: Float) {
+        runCreators()
         var kept: [Blob] = []
         var spawned: [Blob] = []
         for var blob in blobs {
@@ -234,6 +276,11 @@ public struct BlobSystem {
                 blob.position += blob.velocity
                 blob.size += 160
                 blob.frame = min(7 - blob.life / 2, 4)
+            case 58:
+                // `0x41f0ac`: moves by its velocity, grows one size step (160) a tick, and shows frame 7 - life / 2 once its life is under 9 (frame 0 before).
+                blob.position += blob.velocity
+                blob.size += 160
+                if blob.life < 9 { blob.frame = 7 - blob.life / 2 }
             case 1:
                 break
             case 18:

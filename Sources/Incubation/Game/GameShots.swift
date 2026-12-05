@@ -110,6 +110,17 @@ enum GameShots {
         case "cells":
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             print(try data.loadLevelMap("Missions/\(id).lev").deploymentCells)
+        case "aliencells":
+            // aliencells:<mission>: the object word, terrain class and action points of the cell under each unit, and the object's name.
+            let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
+            let map = try data.loadLevelMap("Missions/\(id).lev")
+            let catalogue = try? data.loadCatalogue(worldSet: map.worldSet)
+            let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
+            for unit in map.units {
+                let cell = map.cells[unit.y * map.width + unit.x]
+                let object = cell.objectNumber == 0 ? "-" : (Battlefield.resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects) ?? "?")
+                print(id, "unit type", unit.typeID, "at", unit.x, unit.y, "terrain", cell.terrainClass, "object", String(cell.objectWord, radix: 16), object, "ap", cell.actionPoints)
+            }
         case "visinfo":
             // visinfo:<mission>: how the height table and the walls line up, and what the squad sees at the start.
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"

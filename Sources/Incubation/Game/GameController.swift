@@ -340,7 +340,7 @@ final class GameFlow {
             if let font = assets.font(0), !note.isEmpty { canvas.draw(text: note, font: font, x: 320, y: 340, align: .center, style: .amber) }
         case .upgrade(let screen, _): screen.draw(on: canvas, now: now, painter: painter)
         case .supplyFlight(let scene, _, let started, _):
-            if let image = assets.image("Graphics/GUI/plate_3.bmp") { canvas.draw(image) } else { canvas.clear() }
+            if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) } else { canvas.clear() }   // `0x417510` loads plate_7 (0x417580) and draws it on both buffers before the flight
             if let bytes = flightFrame(scene, started: started, now: now).bytes { canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
         case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
         case .loading: painter.loading(on: canvas, progress: 0.4)

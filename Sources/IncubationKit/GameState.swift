@@ -141,7 +141,12 @@ public struct GameState: Sendable {
     /// Sets a unit's weapon state directly (for headless pictures and tests).
     /// Gives the soldiers of the squad their experience scores from the roster (in the order of the squad).
     public mutating func setExperience(_ totals: [Int]) {
-        for (slot, soldier) in squad.enumerated() where slot < totals.count { units[soldier.id].experienceTotal = totals[slot] }
+        for (slot, soldier) in squad.enumerated() where slot < totals.count {
+            let was = maxFirePoints(of: soldier.id)
+            units[soldier.id].experienceTotal = totals[slot]
+            // A soldier at full fighting strength starts a mission at his (higher) maximum.
+            if units[soldier.id].firePoints == was { units[soldier.id].firePoints = maxFirePoints(of: soldier.id) }
+        }
     }
 
     public mutating func setWeaponState(of id: Int, heat: Int? = nil, ammunition: Int? = nil) {

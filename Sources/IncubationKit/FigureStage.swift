@@ -582,7 +582,7 @@ public final class FigureStage {
     /// The sprite blobs to draw (a cell of the `anim` sheet each, added to the picture).
     public var spriteBlobs: [BlobSystem.Blob] { blobs.blobs.filter { $0.delay == 0 && $0.kind == .sprite && $0.life > 0 } }
 
-    /// The model blobs (the pieces of `A_BLUT4` and `A_SPLAT5`) as geometry, in a flat blood red (the models' own pictures are the sheets' animation frames, not drawn here).
+    /// The model blobs (the pieces of `A_BLUT4` and `A_SPLAT5`) as geometry with their own pictures (the blood splashes of the effect sheet, black see-through); the tracer's rods and cases and the heal crosses are flat colours.
     private func appendBlobModels(to mesh: inout RenderMesh) {
         for blob in blobs.blobs where blob.delay == 0 {
             guard case .model(let name) = blob.kind, let prototype = model(name) else { continue }
@@ -613,6 +613,11 @@ public final class FigureStage {
                     let (x, y) = (Float(v.x), Float(v.y))
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
+            }
+            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") {
+                // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
+                for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+                continue
             }
             for i in start..<mesh.vertices.count {
                 mesh.vertices[i].color = blob.type == 15 ? SIMD3(1, 0.85, 0.45) : blob.type == 1 ? SIMD3(0.5, 1, 0.6) : blob.type == 37 ? SIMD3(0.4, 1, 0.5) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)

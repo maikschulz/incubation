@@ -70,17 +70,24 @@ final class MainMapScreen: MenuScreen {
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
         let v = Self.viewport
         picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
+        flames.tickLength = 1.0 / 25
+        for fire in Self.fireScripts[campaign] ?? [] { flames.addFire(x: fire.x, y: fire.y, z: fire.z, live: fire.live, random: fire.random) }
         updateFires()
         if ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"] != nil {
             for location in openLocations { print("location \(location) at \(String(describing: screenPoint(of: location))) cell \(String(describing: position(of: location))) height \(String(describing: worldPoint(of: location)?.y))") }
         }
     }
 
-    /// Places that burn in the picture (`CreateBGB (n, 7_fire, x, y, z, ...)` of the campaign's script, in centimetres: 16 world units each), the four of each map.
-    private static let fireScripts: [Int: [(x: Float, y: Float, z: Float)]] = [
-        1: [(5905, 2095, 555), (900, 2377, 555), (2975, 1860, 355), (3857, 4570, 420)],
-        2: [(1670, 4777, 330), (3985, 6140, 0), (5195, 11300, 750), (1267, 9182, 500)],
+    /// The fires of the campaign's script (`CreateBGB (n, 7_fire, x, y, z, live, random, gamma)` of `_C_XXX.lcl` and `_C_YYY.lcl`; the position in centimetres: the executable stores it times 16).
+    private static let fireScripts: [Int: [(x: Float, y: Float, z: Float, live: Int, random: Int)]] = [
+        1: [(5905, 2095, 555, 30, 40), (900, 2377, 555, 20, 40), (2975, 1860, 355, 50, 50), (3857, 4570, 420, 30, 30)],
+        2: [(1670, 4777, 330, 30, 40), (3985, 6140, 0, 20, 40), (5195, 11300, 750, 50, 50), (1267, 9182, 500, 30, 30)],
     ]
+
+    /// The flame puffs (`BlobSystem`: a creator per fire, 25 ticks a second as the menu's frame) and, for each fire, whether the eye sees its column at five heights (nothing of the city in the way).
+    private var flames = BlobSystem(seed: 7)
+    private var columns: [[Bool]] = []
+    private static let columnStep: Float = 960
 
     /// A ray against the city's triangles (Moller-Trumbore, both sides): the distance to the nearest hit.
     private func nearestHit(from origin: SIMD3<Float>, direction: SIMD3<Float>, within limit: Float = .infinity) -> Float? {
@@ -103,44 +110,19 @@ final class MainMapScreen: MenuScreen {
         return best
     }
 
-    /// The fires of this map, standing on the surface under the script's position (the highest surface at or below the script's height, else the ground), and whether the eye sees them (nothing of the city in the way); recomputed when the eye moves.
-    private var fires: [(base: SIMD3<Float>, visible: Bool)] = []
+    /// Whether the eye sees each fire's column (the script's point and four steps of 960 above it): the engine draws its puffs among the city's polygons, so a building in the way hides them. Recomputed when the eye moves.
     private func updateFires() {
         let eye = orbit.eye(base: MainMapCamera.eye(step: step))
-        var result: [(base: SIMD3<Float>, visible: Bool)] = []
-        for fire in Self.fireScripts[campaign] ?? [] {
-            let column = SIMD3(fire.x * 16, 0, fire.y * 16)
-            // Down from far above: the first surface below the script's height is what the fire stands on.
-            let scriptHeight = fire.z * 16
-            let start = SIMD3(column.x, max(scriptHeight, 0) + 20000, column.z)
-            var height: Float = 0
-            var origin = start
-            for _ in 0..<12 {
-                guard let t = nearestHit(from: origin, direction: SIMD3(0, -1, 0)) else { break }
-                let y = origin.y - t
-                if y <= scriptHeight + 400 { height = y; break }
-                origin = SIMD3(origin.x, y - 1, origin.z)
-            }
-            let base = SIMD3(column.x, height, column.z)
-            // Visible when the way from the eye to a point a little above the foot and to the flames' middle is open (near enough counts as open).
-            let points = [base + SIMD3(0, 160, 0), base + SIMD3(0, 480, 0)]
-            let seen = points.contains { point in
+        columns = (Self.fireScripts[campaign] ?? []).map { fire in
+            let base = SIMD3(fire.x * 16, fire.z * 16, fire.y * 16)
+            return (0..<5).map { i in
+                let point = base + SIMD3(0, Float(i) * Self.columnStep, 0)
                 let direction = point - eye
                 let distance = simd_length(direction)
                 guard let hit = nearestHit(from: eye, direction: direction / distance, within: distance) else { return true }
                 return hit > distance - 120
             }
-            if ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"] != nil {
-                let clip = camera.viewProjection(aspect: Float(Self.viewport.width) / Float(Self.viewport.height), sceneRadius: 1) * SIMD4(base.x, base.y, base.z, 1)
-                let blocked = points.map { point -> String in
-                    let direction = point - eye, distance = simd_length(direction)
-                    return nearestHit(from: eye, direction: direction / distance, within: distance).map { "hit \(Int($0)) of \(Int(distance))" } ?? "clear of \(Int(distance))"
-                }
-                print("fire at \(fire) -> surface \(height) (script \(scriptHeight)) screen \(Self.viewport.x + Int((clip.x / clip.w + 1) / 2 * Float(Self.viewport.width))),\(Self.viewport.y + Int((1 - clip.y / clip.w) / 2 * Float(Self.viewport.height))) visible \(seen) \(blocked)")
-            }
-            result.append((base, seen))
         }
-        fires = result
     }
 
     /// The camera of the executable (`MainMapCamera`): the eye of the campaign's step looking at the middle of the city, with the lens of the picture's window.
@@ -234,20 +216,26 @@ final class MainMapScreen: MenuScreen {
         }
     }
 
-    /// Flames: a few flickering tongues of orange and yellow (the executable's fire is a particle effect; this is a stand-in) standing on the surface and shown only when nothing of the city hides them.
+    /// The flames: the creators' puffs (cells of the world's `anim` sheet, row 0, added to the picture, sized by the camera), each hidden when its fire's column is blocked at its height.
     private func drawFires(on canvas: Canvas, now: Double) {
-        let clip = camera.viewProjection(aspect: Float(Self.viewport.width) / Float(Self.viewport.height), sceneRadius: 1)
-        for (index, fire) in fires.enumerated() where fire.visible {
-            let p = clip * SIMD4(fire.base.x, fire.base.y, fire.base.z, 1)
-            guard p.w > 0 else { continue }
-            let x = Self.viewport.x + Int((p.x / p.w + 1) / 2 * Float(Self.viewport.width)), y = Self.viewport.y + Int((1 - p.y / p.w) / 2 * Float(Self.viewport.height))
-            guard x > Self.viewport.x + 4, x < Self.viewport.x + Self.viewport.width - 4, y > Self.viewport.y, y < Self.viewport.y + Self.viewport.height else { continue }
-            for i in 0..<7 {
-                let phase = now * 9 + Double(index * 5 + i) * 1.7
-                let height = 5 + Int((sin(phase) + 1) * 2.5) + (i % 3)
-                let left = x - 3 + i
-                canvas.fill(x: left, y: y - height, width: 1, height: height, i % 2 == 0 ? RGBA8(r: 255, g: 150, b: 30) : RGBA8(r: 255, g: 220, b: 80))
+        flames.advance(to: now)
+        guard let sheet = assets.effectSheet(worldSet: map.worldSet) else { return }
+        let v = Self.viewport
+        let scripts = Self.fireScripts[campaign] ?? []
+        for blob in flames.blobs where blob.delay == 0 {
+            // The fire this puff came from: the nearest script point on the ground.
+            var owner = 0, best = Float.infinity
+            for (i, fire) in scripts.enumerated() {
+                let d = abs(blob.position.x - fire.x * 16) + abs(blob.position.z - fire.y * 16)
+                if d < best { best = d; owner = i }
             }
+            if columns.indices.contains(owner), scripts.indices.contains(owner) {
+                let rise = max(blob.position.y - scripts[owner].z * 16, 0)
+                if !columns[owner][min(Int((rise / Self.columnStep).rounded()), 4)] { continue }
+            }
+            guard let placed = camera.screenPoint(of: blob.position, size: blob.size, width: v.width, height: v.height, sceneRadius: 1) else { continue }
+            canvas.addCell(of: sheet.rgba, sheetWidth: sheet.width, cellX: min(max(blob.frame, 0), 7) * 32, cellY: blob.row * 32, cellSize: 32,
+                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v)
         }
     }
 

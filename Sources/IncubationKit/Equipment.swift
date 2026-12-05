@@ -173,10 +173,13 @@ extension GameState {
         return limit + 1
     }
 
-    /// The turn-start recovery of fighting strength (`0x478230`): a unit below its maximum (`0x475120`: 3 here; the executable raises it with the experience total from 24 on) gains one after a rest (`+0x41` = 7), then one more
+    /// The most fighting strength a unit can have (`0x475120`): 255 for a type whose own value is 255, otherwise the experience total (+0x17) / 12, at least 3 (a total of 36 gives 3, 48 gives 4, the cap of 144 gives 12).
+    func maxFirePoints(of id: Int) -> Int { max(3, units[id].experienceTotal / 12) }
+
+    /// The turn-start recovery of fighting strength (`0x478230`): a unit below its maximum (`maxFirePoints`) gains one after a rest (`+0x41` = 7), then one more
     /// point a turn (two with a banner of its side within three cells; a unit at 0 recovers only with the banner), never past the maximum.
     mutating func recoverFightingStrength(of id: Int) {
-        let maximum = 3
+        let maximum = maxFirePoints(of: id)
         guard units[id].isHuman, units[id].firePoints < maximum else { return }
         var points = units[id].firePoints
         if units[id].rested, points + 1 < maximum { points += 1 }
