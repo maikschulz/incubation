@@ -28,6 +28,12 @@ extension GameState {
         public static let radius = 0
     }
 
+    /// A cell on fire (ground object state 1, `0x42f840`): `phase` 4 is the centre of a flame thrower's mark (the model `A_FIRE1`), 3 its ring (`A_FIRE2`).
+    public struct Fire: Sendable, Equatable, Codable {
+        public var cell: GridPoint
+        public var phase: Int
+    }
+
     public static let mineWeapon = 42, sparkWeapon = 43, spiderWeapon = 46
     public static let spiderTypeID = 24
     static func placesOnCell(weapon id: Int) -> Bool { id == mineWeapon || id == sparkWeapon || id == spiderWeapon }
@@ -79,6 +85,7 @@ extension GameState {
             eventLog.append("\(units[id].name) launches a spider")
         default:
             fields.append(EnergyField(cell: cell, side: side))
+            happenings.append(.shielded(cell: cell))
             // "Revitalizes exhausted units" (the manual): the soldier on the cell gets his fighting strength back and his points for the turn.
             if let index = units.indices.first(where: { units[$0].isAlive && units[$0].position == cell && units[$0].isHuman }) {
                 units[index].firePoints = max(units[index].firePoints, 3)
@@ -96,10 +103,28 @@ extension GameState {
         return fields.contains { $0.cell == position }
     }
 
+    /// `0x42f840` for the nine cells round a flame thrower's aim (called from the impact table `0x40d962`...: phase 4 for the aim, 3 for the others): a cell that is in the map, of terrain class 0, 1, 6 or 8 and within 1600 of
+    /// the aim's height gets a fire, unless it is shielded; a mine there is replaced by the fire (the old object is deleted first, `0x42f8f0`). *No code that puts a fire out was found:* a fire burns for the rest of the mission.
+    mutating func ignite(around aim: GridPoint) {
+        let level = objectHeights.count == width * height_ ? objectHeights[aim.y * width + aim.x] : 0
+        for dy in -1...1 {
+            for dx in -1...1 {
+                let cell = aim &+ GridPoint(dx, dy)
+                guard contains(cell), [0, 1, 6, 8].contains(Int(terrain[cell.y * width + cell.x])), !fields.contains(where: { $0.cell == cell }) else { continue }
+                if objectHeights.count == width * height_, abs(objectHeights[cell.y * width + cell.x] - level) >= 1600 { continue }
+                mines.removeAll { $0.cell == cell }
+                fires.removeAll { $0.cell == cell }
+                fires.append(Fire(cell: cell, phase: dx == 0 && dy == 0 ? 4 : 3))
+            }
+        }
+    }
+
     /// A shield on a cell (headless pictures and tests).
     public mutating func addShield(at cell: GridPoint) { fields.append(EnergyField(cell: cell, side: .human)) }
 
     /// The cells of a path up to and including the first with a mine under it (`0x46d8a0`: the step onto a mine ends the walk), for a unit that may step on mines (the computer's).
+    private var height_: Int { self.height }
+
     func pathStoppingAtMine(_ path: [GridPoint]) -> [GridPoint] {
         guard let index = path.firstIndex(where: { cell in mines.contains { $0.cell == cell } }) else { return path }
         return Array(path.prefix(index + 1))

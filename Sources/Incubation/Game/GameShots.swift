@@ -43,7 +43,8 @@ enum GameShots {
                     let sprite = library.sprites[index]
                     if x + sprite.width > 636 { x = 4; y += rowHeight + 6; rowHeight = 0 }
                     canvas.draw(sprite, palette: palette, x: x, y: y)
-                    print(index, "\(sprite.width)x\(sprite.height)", "at", x, y)
+                    let corner = sprite.pixels[0], c = palette.colors[Int(corner)]
+                    print(index, "\(sprite.width)x\(sprite.height)", "at", x, y, "corner index", corner, "colour", c.r, c.g, c.b, "indices at edge", Set(sprite.pixels.prefix(sprite.width)).sorted(), "zero count", sprite.pixels.filter { $0 == 0 }.count)
                     x += sprite.width + 6; rowHeight = max(rowHeight, sprite.height)
                 }
             }

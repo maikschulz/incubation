@@ -41,6 +41,8 @@ public final class FigureStage {
         public var lift: Float = 0
         /// 0 upright, 1 lying on its back.
         public var fall: Float = 0
+        /// The jet pack's tilt, radians: the elevation of the line from take-off to landing (`0x403aa0`), nose up when it climbs; 0 on the ground.
+        public var pitch: Float = 0
         /// Where in its stand animation the figure is: seconds added to the clock, different for every unit (the original's figures are out of step; the cause is not read, see `idleFrame`).
         public var idlePhase: Double = 0
     }
@@ -118,6 +120,8 @@ public final class FigureStage {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
         case planted(unit: Int, cell: GridPoint)
+        /// A shield went up on a cell: the sparks fly until they are gone.
+        case sparks(cell: GridPoint)
         /// A unit beside the aim takes a blast: the hit's effects and, for a kill, the fall.
         case hurt(unit: Int, killed: Bool, weapon: Int)
     }
@@ -211,6 +215,7 @@ public final class FigureStage {
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
+            case .shielded(let cell): queue.append(.sparks(cell: cell))
             case .hurt(let unit, let killed, let weapon): queue.append(.hurt(unit: unit, killed: killed, weapon: weapon))
             }
         }
@@ -295,6 +300,12 @@ public final class FigureStage {
             blobs.advance(to: now)
             blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
             return Active(step: step, started: now, last: now)
+        case .sparks(let cell):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
+            blobs.advance(to: now)
+            blobs.plasmaSparks(x: x, z: z, height: ground(x, z) + 1600)
+            return Active(step: step, started: now, last: now)
         case .found(let unit, let message, let cell):
             eventMessage = message
             // The camera (`0x410780`: `0x40eee0` with the unit's cell and the box's cell): the eye over the soldier's cell, 4000 above its floor, looking at the box, 800 above its floor; the camera is put back at the end.
@@ -362,6 +373,9 @@ public final class FigureStage {
                 return now - started < Self.fallTime
             }
             return now - active.started < 0.3
+        case .sparks:
+            blobs.advance(to: now)
+            return !blobs.isEmpty
         case .planted:
             // `0x416cf0` draws frames while the blob system still holds a blob (`0x42b4a0`).
             blobs.advance(to: now)
@@ -376,7 +390,7 @@ public final class FigureStage {
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
             if draw >= flight.frames {
                 flightFocus = nil
-                figure.x = Float(to.x) * Battlefield.cellSize; figure.z = Float(to.y) * Battlefield.cellSize; figure.lift = 0
+                figure.x = Float(to.x) * Battlefield.cellSize; figure.z = Float(to.y) * Battlefield.cellSize; figure.lift = 0; figure.pitch = 0
                 figures[unit] = figure
                 return false
             }
@@ -387,6 +401,10 @@ public final class FigureStage {
             flightFocus = SIMD3(figure.x, ground(figure.x, figure.z) + figure.lift, figure.z)
             // The flight sets the figure's yaw once, at take-off and exactly (`0x403aa0`, `0x4051e0` at `0x41169f`): no turning over time.
             if from != to { figure.yaw = atan2(Float(to.x - from.x), Float(to.y - from.y)) }
+            // ... and its pitch, once: the elevation of the straight line from the floor at take-off to the floor at the landing (`0x403aa0`: the line turned by the yaw, `atan2(...)` less a quarter turn): 0 between cells of one height.
+            let start = SIMD2(Float(from.x), Float(from.y)) * Battlefield.cellSize, end = SIMD2(Float(to.x), Float(to.y)) * Battlefield.cellSize
+            let across = simd_length(end - start)
+            figure.pitch = across > 0 ? atan2(ground(end.x, end.y) - ground(start.x, start.y), across) : 0
             figures[unit] = figure
             return true
         case .walk(let unit, _):
@@ -475,7 +493,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted:
+        case .planted, .sparks:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }
@@ -614,7 +632,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") {
+            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
                 continue
@@ -684,7 +702,7 @@ public final class FigureStage {
                     frame = clip.loops ? frame.truncatingRemainder(dividingBy: clip.animation.duration) : min(frame, clip.animation.duration)
                 }
             }
-            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, height: ground(figure.x, figure.z) + figure.lift)
+            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, pitch: figure.pitch, height: ground(figure.x, figure.z) + figure.lift)
             mesh.append(actor.model.mesh(objects: objects, animation: animation, frame: frame, placement: placement,
                                          showsBanner: figure.banner, inPlace: true))
         }

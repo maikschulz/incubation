@@ -177,7 +177,7 @@ final class UpgradeScreen {
                 }
             } else if let (library, palette) = assets.library(mode == .weapons ? "Items/item_w\(item)" : "Items/item_e\(item)"), !library.sprites.isEmpty {
                 let frame = library.sprites[Int(now * Self.itemFramesPerSecond) % library.sprites.count]
-                canvas.draw(frame, palette: palette, x: 403 + (181 - frame.width) / 2, y: 134 + (125 - frame.height) / 2)
+                canvas.draw(frame, palette: palette, x: 403 + (181 - frame.width) / 2, y: 134 + (125 - frame.height) / 2, keyedOnCorner: true)   // `0x447760` skips the first pixel's colour
             }
             canvas.draw(text: String(cost), font: small, x: 523, y: 290, style: .bright)
             canvas.draw(text: String(skillCost), font: small, x: 523, y: 305, style: roster.skillPoints[slot] >= skillCost ? .bright : .red)

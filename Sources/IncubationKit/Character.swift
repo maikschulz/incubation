@@ -391,13 +391,13 @@ extension CharacterModel {
     }
 
     /// The same for a figure between cells: at renderer (x, z), turned `yaw` radians clockwise seen from above
-    /// (0 faces north), and fallen back by `fall` (0 upright, 1 flat on the ground).
-    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0, height: Float = 0) -> simd_float4x4 {
+    /// (0 faces north), fallen back by `fall` (0 upright, 1 flat on the ground) and tilted nose up by `pitch` radians (the jet pack's flight).
+    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0, pitch: Float = 0, height: Float = 0) -> simd_float4x4 {
         let (s, c) = (sin(angle), cos(angle))
         let yaw = simd_float4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(0, 0, 0, 1)))
         var move = matrix_identity_float4x4
         move.columns.3 = SIMD4(x, height, z, 1)
-        let tilt = -fall * .pi / 2
+        let tilt = -fall * .pi / 2 - pitch   // a figure that flies up leans its head back, like a fall
         let (ts, tc) = (sin(tilt), cos(tilt))
         // About the x axis: y turns toward z by `tilt`, so a negative tilt lays the head down behind the figure.
         let lean = simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, tc, ts, 0), SIMD4(0, -ts, tc, 0), SIMD4(0, 0, 0, 1)))

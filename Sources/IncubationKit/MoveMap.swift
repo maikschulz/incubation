@@ -104,6 +104,8 @@ extension GameState {
         for other in units where other.isAlive { if let p = other.position, contains(p) { occupant[p.y * width + p.x] = other.id } }
         // `0x430ceb`: a mine cell is closed to every unit but the computer's (the move map of a soldier does not reach it; the aliens walk onto mines).
         if unit.owner != .computer { for mine in mines where contains(mine.cell) { delays[mine.cell.y * width + mine.cell.x] = 255 } }
+        // `0x430cd5`: a cell on fire (ground object state 1) is closed to every unit.
+        for fire in fires where contains(fire.cell) { delays[fire.cell.y * width + fire.cell.x] = 255 }
         let heights = objectHeights.count == count ? objectHeights : []
         let budget = (limit ?? unit.actionPoints) & 0xff
         let ladderExtra = max(0, movementAllowance(of: id) - 1)

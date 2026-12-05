@@ -558,6 +558,13 @@ public enum Battlefield {
                 if name == "A_SHILD.3DI" { for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 } }
             }
         }
+        // The flame thrower's fires (`0x42f840`: the model by phase, 4 and up `A_FIRE1`, 2-3 `A_FIRE2`, 0-1 `A_FIRE3`, an effect model with its black see-through).
+        for fire in state.fires {
+            guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
+            let start = mesh.vertices.count
+            place(prototype, atCell: SIMD2(Float(fire.cell.x) * size, Float(fire.cell.y) * size), ground: floor(fire.cell), in: &mesh)
+            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+        }
         for unit in state.units where unit.isAlive && !drawnElsewhere.contains(unit.id) {
             guard let position = unit.position else { continue }
             let c = SIMD2(Float(position.x) * size, Float(position.y) * size)

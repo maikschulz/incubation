@@ -211,6 +211,8 @@ public struct GameState: Sendable {
     public internal(set) var eventLog: [String] = []
     /// The mines laid and the energy fields up (`Placements.swift`).
     public internal(set) var mines: [Mine] = []
+    /// The cells on fire (`Placements.swift`).
+    public internal(set) var fires: [Fire] = []
     public internal(set) var fields: [EnergyField] = []
     /// Names of sound files (`Waves/<name>.wav`) the rules want heard, in order; the UI drains them. The names are the ones the
     /// executable loads for the matching sequences (`door.wav`, `tube.wav`, `platform.wav`, `lever.wav`...).
@@ -236,6 +238,8 @@ public struct GameState: Sendable {
         case planted(unit: Int, cell: GridPoint)
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).
         case hurt(unit: Int, killed: Bool, weapon: Int)
+        /// The Plasma Gun's second mode put a shield on a cell (`0x42fb90`) and the sparks fly (`0x4294e0`).
+        case shielded(cell: GridPoint)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).
@@ -332,11 +336,12 @@ public struct GameState: Sendable {
         var equipmentPoints: Int
         var mines: [Mine]? = nil
         var fields: [EnergyField]? = nil
+        var fires: [Fire]? = nil
     }
 
     public var snapshot: Snapshot {
         Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
-                 runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields)
+                 runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires)
     }
 
     /// Puts a saved battle back on a state made from the same mission's files; false (and nothing changed) if the snapshot is of another mission or map.
@@ -346,7 +351,7 @@ public struct GameState: Sendable {
         terrain = snapshot.terrain; cellPoints = snapshot.cellPoints; objectHeights = snapshot.objectHeights
         units = snapshot.units; phase = snapshot.phase; side = snapshot.side; turn = snapshot.turn; difficulty = snapshot.difficulty
         runtime = snapshot.runtime; equipmentPoints = snapshot.equipmentPoints
-        mines = snapshot.mines ?? []; fields = snapshot.fields ?? []
+        mines = snapshot.mines ?? []; fields = snapshot.fields ?? []; fires = snapshot.fires ?? []
         happenings = []; soundCues = []
         return true
     }

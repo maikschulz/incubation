@@ -308,4 +308,13 @@ struct OriginalCharacterTests {
         #expect(catalogue.animationName(model: "PC_002", category: "S0") == "PC_S0_002")
         #expect(catalogue.animationName(model: "PC_002", category: "F0") == nil)
     }
+
+    @Test func aFigureThatFliesUpLeansItsHeadBackLikeAFall() {
+        let level = CharacterModel.placement(x: 0, z: 0, yaw: 0)
+        let climbing = CharacterModel.placement(x: 0, z: 0, yaw: 0, pitch: 0.1)
+        let fallen = CharacterModel.placement(x: 0, z: 0, yaw: 0, fall: 0.1 / (.pi / 2))
+        let (a, b) = (climbing.columns, fallen.columns)
+        let apart = max(simd_length(a.0 - b.0), simd_length(a.1 - b.1), simd_length(a.2 - b.2), simd_length(a.3 - b.3))
+        #expect(level != climbing && apart < 1e-5, "the same lean as a fall of that angle")
+    }
 }

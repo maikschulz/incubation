@@ -220,6 +220,15 @@ public struct BlobSystem {
         }
     }
 
+    /// `0x4294e0` (the Plasma Gun's second mode, after the shield is put up): forty `A_FUNKE.3DI` sparks (a model blob, type 24, life 60) from the cell, with a rising speed `rand(200, 300)` and sideways speeds `rand(-300, 600)`
+    /// (the double rand `0x4638e0` takes the two either way round); the tick (`0x420260`) moves them by their speed and takes 50 off the rising speed, so they arc and fall.
+    public mutating func plasmaSparks(x: Float, z: Float, height: Float) {
+        for _ in 0..<40 {
+            blobs.append(Blob(kind: .model("A_FUNKE.3DI"), type: 24, position: SIMD3(x, height, z),
+                              velocity: SIMD3(random(-300, 600), random(200, 300), random(-300, 600)), life: 60))
+        }
+    }
+
     // MARK: Time
 
     /// Runs the ticks that have passed up to `seconds` (the clock the caller uses throughout).
@@ -276,6 +285,9 @@ public struct BlobSystem {
                 blob.position += blob.velocity
                 blob.size += 160
                 blob.frame = min(7 - blob.life / 2, 4)
+            case 24:
+                blob.position += blob.velocity
+                blob.velocity.y -= 50
             case 58:
                 // `0x41f0ac`: moves by its velocity, grows one size step (160) a tick, and shows frame 7 - life / 2 once its life is under 9 (frame 0 before).
                 blob.position += blob.velocity

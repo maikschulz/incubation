@@ -76,7 +76,9 @@ final class Canvas {
     }
 
     /// Draws a sprite of a library: index 0 is transparent, and the sprite's anchor is the point (x, y) it is drawn at.
-    func draw(_ sprite: Sprite, palette: Palette, x: Int, y: Int, anchored: Bool = false, columns: Int? = nil, skipping: ((Int, Int) -> Bool)? = nil) {
+    /// `keyedOnCorner`: the library blit of the executable (`0x447760`) skips every pixel equal to the sprite's own first pixel instead of index 0 (the pictures of the upgrade menu's items have their background as index 1 or 15).
+    func draw(_ sprite: Sprite, palette: Palette, x: Int, y: Int, anchored: Bool = false, columns: Int? = nil, keyedOnCorner: Bool = false, skipping: ((Int, Int) -> Bool)? = nil) {
+        let key: UInt8 = keyedOnCorner ? (sprite.pixels.first ?? 0) : 0
         let left = x - (anchored ? Int(sprite.anchorX) : 0), top = y - (anchored ? Int(sprite.anchorY) : 0)
         for row in 0..<sprite.height {
             let yy = top + row
@@ -85,7 +87,7 @@ final class Canvas {
                 let xx = left + column
                 guard (0..<Self.width).contains(xx) else { continue }
                 let index = sprite.pixels[row * sprite.width + column]
-                if index == 0 { continue }
+                if index == key { continue }
                 if let skipping, skipping(xx, yy) { continue }
                 set(index: yy * Self.width + xx, palette.colors[Int(index)])
             }

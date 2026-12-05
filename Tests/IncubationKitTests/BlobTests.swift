@@ -109,4 +109,14 @@ import Testing
         for tick in 31...3030 { system.advance(to: Double(tick)); if system.creators[0].counter == 0 { rests += 1 } }
         #expect(rests > 1000 && rests < 2600, "about 40 of every 70 ticks it rests: \(rests)")
     }
+
+    @Test func theShieldsSparksArcAndFall() {
+        var system = BlobSystem(seed: 3)
+        system.plasmaSparks(x: 0, z: 0, height: 1600)
+        #expect(system.blobs.count == 40 && system.blobs.allSatisfy { $0.type == 24 && $0.life == 60 && $0.velocity.y >= 200 && $0.velocity.y <= 300 })
+        system.tickLength = 1
+        system.advance(to: 0)
+        system.advance(to: 5)
+        #expect(system.blobs.allSatisfy { $0.velocity.y <= 50 && $0.life == 55 } && system.blobs.contains { $0.velocity.y < 0 }, "gravity of 50 a tick: 5 ticks take 250 off a rising speed of 200 to 300")
+    }
 }
