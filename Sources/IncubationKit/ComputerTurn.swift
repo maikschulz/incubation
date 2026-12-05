@@ -7,9 +7,9 @@ extension GameState {
     ///
     /// The orders are read from the executable (the jump table at `0x40a37c` and its class tables); the *steps* they are made of are `aiAttack` (`0x40a440`), `aiMove` (`0x40a750`),
     /// `aiDefend` (`0x40a710`) and ending the unit's turn (`0x40b380`). The move map and the walk are the executable's (`MoveMap`); what is not read is the
-    /// bouncing alien's jump (special 15) and the sounds and camera of an enemy move.
+    /// sounds and camera of an enemy move (the bouncing alien's jump never happens in the AI, see `docs/data-survey.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
-        for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false }
+        for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false }
         for pass in 0..<2 {
             for rangeClass in 0...5 {
                 var again = true
@@ -184,10 +184,14 @@ extension GameState {
         return true
     }
 
-    /// The defend step (`0x40a710`): a unit whose weapon is a projectile one (type 1) or steel (4) takes up its defence, which counts as having acted.
+    /// The defend step (`0x40a710`): a unit whose weapon is a projectile one (type 1) or steel (4) tries to take up its defence (`0x478500`, which `0x4753e0` allows only with 2 action points, ammunition and a weapon of an odd type, so a projectile weapon: the steel ones fail); where it does the unit's state is defence and its
+    /// points go to 0, which ends its turn. A defending alien fires once at a soldier who then moves or jumps into its sight (`reactToMove`) until its next turn starts. Either way the step counts as having acted.
     private mutating func aiDefend(_ index: Int) {
-        guard let type = rules.weapons[units[index].weaponID]?.type, type == 1 || type == 4 else { return }
+        guard let weapon = rules.weapons[units[index].weaponID], weapon.type == 1 || weapon.type == 4 else { return }
         units[index].orders.acted = true
+        guard weapon.type == 1, units[index].actionPoints >= 2, units[index].ammunition > 0, !units[index].defending else { return }
+        units[index].defending = true
+        units[index].actionPoints = 0
     }
 
     /// The exe's order of the eight neighbours (`0x4308c0`).

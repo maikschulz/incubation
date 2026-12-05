@@ -236,6 +236,32 @@ private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, a
         #expect(game.units[0].position == GridPoint(9, 1))
     }
 
+    @Test func aDefendingAlienFiresOnceAtASoldierWhoMovesInFrontOfIt() throws {
+        // `0x46cca0` after a move: an alien in defence with ammunition and a shot at the mover fires, once. It must face him (within one step).
+        var game = try started(["...........", "D.........."], units: [ordered(x: 8, y: 1, order: 8, weapon: 0)], squad: [0], script: nil)
+        var rng = Seeded(state: 5)
+        let alien = 0, soldier = game.squad[0].id
+        game.units[alien].defending = true
+        game.units[alien].facing = .west
+        game.units[alien].ammunition = 7
+        let before = game.units[alien].ammunition
+        game.reactToMove(of: soldier, using: &rng)
+        #expect(game.units[alien].ammunition == before - 1 && game.eventLog.contains { $0.contains("fires in defense") }, "\(game.eventLog)")
+        game.units[alien].facing = .east   // turned away: no shot
+        let after = game.units[alien].ammunition
+        game.reactToMove(of: soldier, using: &rng)
+        #expect(game.units[alien].ammunition == after)
+    }
+
+    @Test func aProjectileAlienThatDefendsKeepsItThroughTheSoldiersTurn() throws {
+        // An order 7 holder with a projectile weapon out of reach goes into defence in class 5 (`0x40a710`, `0x478500`), its points to 0, and the flag outlasts the start of the soldiers' turn.
+        var game = try started(["...............", "D.............."], units: [ordered(x: 14, y: 1, order: 7, weapon: 0)], squad: [0], script: nil)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.units[0].defending, "defending after the computer's turn and the soldiers' refill")
+        game.units[game.squad[0].id].defending = false
+    }
+
     @Test func aWoundedCoverSeekerInTheLineOfFireFleesFromTheSquad() throws {
         // Order 9 with fewer than 3 hit points: out of the line of fire, as far from the enemies as its points take it (goal 10).
         var game = try started(far, units: [ordered(x: 6, y: 1, order: 9, weapon: 23)], squad: [0], script: nil)   // the Sting Thrower reaches 20 cells

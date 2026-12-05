@@ -170,4 +170,19 @@ extension GameState {
             }
         }
     }
+
+    /// The reaction fire after a soldier's move (`0x46cca0`, run after a walk `0x472ee1` and a jump `0x473049`): every alien in defence (`aiDefend`) with ammunition and a weapon that is not too hot fires once at him if it has a shot at him (range, line of fire) and he is in front of it (the same one-step arc as
+    /// the soldiers' own defence). *The order in which several defenders fire (the executable counts them in the order they went into defence, `+0x59`) is that of the unit list here.*
+    mutating func reactToMove<G: RandomNumberGenerator>(of mover: Int, using generator: inout G) {
+        guard units[mover].isHuman else { return }
+        for defender in units.indices where units[defender].owner == .computer && units[defender].defending && units[defender].isAlive && units[mover].isAlive && units[defender].ammunition > 0 {
+            guard let from = units[defender].position, let to = units[mover].position,
+                  Facing.nearest(to: to &- from).isWithinOneStep(of: units[defender].facing),
+                  attackPreview(attacker: defender, target: mover) != nil else { continue }
+            guard let result = try? shoot(defender, at: mover, using: &generator) else { continue }
+            eventLog.append(result.hit
+                ? "\(units[defender].name) fires in defense: hits \(units[mover].name) for \(result.damage)\(result.defenderKilled ? " and kills them" : "") (\(result.hitChance)%)"
+                : "\(units[defender].name) fires in defense and misses \(units[mover].name) (\(result.hitChance)%)")
+        }
+    }
 }

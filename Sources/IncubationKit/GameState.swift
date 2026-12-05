@@ -413,6 +413,8 @@ public struct GameState: Sendable {
         units[id].facing = facing ?? Facing(delta: end &- last) ?? units[id].facing
         happenings.append(.moved(unit: id, path: walked.cells))
         wakeSeenAliens()
+        var generator = SystemRandomNumberGenerator()
+        reactToMove(of: id, using: &generator)
         fire(.moveUnit(x: end.x, y: end.y, actionPoints: units[id].actionPoints, unit: id))
     }
 
@@ -449,7 +451,7 @@ public struct GameState: Sendable {
         for index in units.indices where units[index].isAlive {
             units[index].actionPoints = units[index].maxActionPoints + (units[index].rested ? 1 : 0)
             units[index].rested = false
-            units[index].defending = false
+            if units[index].isHuman { units[index].defending = false }   // the aliens' defence lasts through this turn (it ends when their next turn starts)
             // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.
             if units[index].heat > 0 { units[index].heat = max(0, units[index].heat - ([4, 6, 41].contains(units[index].weaponID) ? 2 : 1)) }
             // A second mode lasts one turn (0x478320): a weapon of 20 or more whose toggle is another weapon goes back to it.

@@ -37,6 +37,8 @@ extension GameState {
         units[id].facing = Facing.nearest(to: target &- start)
         happenings.append(.jumped(unit: id, from: start, to: target))
         wakeSeenAliens()
+        var generator = SystemRandomNumberGenerator()
+        reactToMove(of: id, using: &generator)
         fire(.moveUnit(x: target.x, y: target.y, actionPoints: 0, unit: id))
     }
 }
