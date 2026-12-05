@@ -5,7 +5,7 @@ window and draw calls stubbed, and prints the eye and target of every `SetCamera
 import os, struct, sys
 import pefile
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
-from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX
+from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_FPCW
 
 ROOT = os.environ.get("INCUBATION_DATA", os.path.expanduser("~/Games/incubation-original/app"))
 path = os.path.join(ROOT, "Incubation.exe")
@@ -23,7 +23,7 @@ uc.mem_map(SENTINEL, 0x1000)
 uc.mem_write(SENTINEL, b"\xf4")
 
 # `CreateCameraPath` (0x416f14, 0x416f9d) stores every coordinate shifted left by 4: the table holds 16 times the script's numbers.
-pts = [tuple(16 * int(v) for v in a.split(",")) for a in sys.argv[1:]] or [(4542, 6545, 125), (4052, -585, 125), (4647, 2302, 625), (7260, 3637, 1625)]  # script units
+pts = [tuple(16 * int(v) for v in a.split(",")) for a in sys.argv[1:]] or [tuple(16 * v for v in p) for p in [(4542, 6545, 125), (4052, -585, 125), (4647, 2302, 625), (7260, 3637, 1625)]]  # script units
 target, route = pts[0], pts[1:]
 # path 0 of the table: count at +0 (0x4fcbe8), index at +4, the kind-1 points from +8 (12 bytes each), the kind-0 point at +0x80
 T = 0x4fcbe8
@@ -41,6 +41,8 @@ def hook(uc, address, size, user):
 for a in (0x403560, 0x40b6f0, 0x40b660, 0x40b670, 0x40b6b0, 0x453e00):
     uc.mem_write(a, b"\xB8\x01\x00\x00\x00\xC3")   # mov eax, 1; ret (the present call and the window set-ups)
     uc.hook_add(UC_HOOK_CODE, hook, begin=a, end=a)
+# The executable's startup (0x4aec70) calls _controlfp(_PC_53, _MCW_PC): the FPU rounds to 53 bits (control word 0x27F), not Unicorn's reset 0x37F (64 bits). FPCW=0x37f shows the other.
+uc.reg_write(UC_X86_REG_FPCW, int(os.environ.get("FPCW", "0x27f"), 16))
 esp = STACK + 0x80000
 esp -= 4; uc.mem_write(esp, struct.pack("<I", SENTINEL))
 uc.reg_write(UC_X86_REG_ESP, esp)
