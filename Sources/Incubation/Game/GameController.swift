@@ -755,7 +755,14 @@ final class GameFlow {
     var pointerAssets: GameAssets { assets }
 
     /// The battle draws the pointer itself while the magnifier is on.
-    var hidesPointer: Bool { if case .battle(let screen, _) = phase { return screen.magnifier }; return false }
+    var hidesPointer: Bool {
+        switch phase {
+        case .battle(let screen, _): return screen.magnifier
+        // Nothing to click: the logos, the cut-scenes and the loading screens (the executable hides the pointer around them, `0x45f270`).
+        case .splash, .sequence, .loading, .prepare: return true
+        default: return false
+        }
+    }
 
     func release(x: Int, y: Int) {
         if case .battle(let screen, _) = phase { screen.release(x: x, y: y); dirty = true }
