@@ -184,12 +184,15 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
 }
 
 @Suite struct ActionTests {
-    @Test func defenseModeCostsTwoPointsAndNeedsAProjectileWeapon() throws {
+    @Test func defenseModeNeedsTwoPointsTakesAllOfThemAndNeedsAProjectileWeapon() throws {
         var state = try game()
         let bratt = state.squad[0].id
         try state.defend(bratt)
-        #expect(state.units[bratt].actionPoints == 1 && state.units[bratt].defending)
+        #expect(state.units[bratt].actionPoints == 0 && state.units[bratt].defending && state.units[bratt].defenceOrder == 1, "`0x473341`: the points go to 0")
         #expect(throws: GameState.ActionFailure.needsActionPoints(2)) { try state.defend(bratt) }
+        var one = try game()
+        one.units[one.squad[0].id].actionPoints = 1
+        #expect(throws: GameState.ActionFailure.needsActionPoints(2)) { try one.defend(one.squad[0].id) }
 
         var laser = try game()
         laser.units[laser.squad[0].id].weaponID = 10
@@ -206,6 +209,53 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         try state.endTurn(using: &rng)
         #expect(state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
         #expect(!state.units[bratt].defending, "the mode ends with the turn")
+    }
+
+    @Test func defendersFireInTheOrderTheyWentIntoDefenceOnceEachAndForNoPoints() throws {
+        // `0x46cca0` walks the defenders by `+0x59` (the count `0x478500` made), one shot each, and takes no action points.
+        var state = try game(units: [alien(x: 8, y: 1)])
+        state.units[0].hitPoints = 99
+        let first = state.squad[1].id, second = state.squad[0].id
+        for id in [first, second] { state.units[id].facing = .east }
+        try state.defend(first)
+        try state.defend(second)
+        #expect(state.units[first].defenceOrder == 1 && state.units[second].defenceOrder == 2)
+        var rng = Seeded(state: 3)
+        state.reactionFire(against: 0, using: &rng)
+        let fired = state.eventLog.filter { $0.contains("fires in defense") }
+        #expect(fired.count == 2 && fired[0].hasPrefix(state.units[first].name) && fired[1].hasPrefix(state.units[second].name), "\(fired)")
+        #expect(state.units[first].actionPoints == 0 && state.units[second].actionPoints == 0)
+    }
+
+    @Test func aDefenderOutOfAmmunitionLeavesDefenceAfterItsShot() throws {
+        var state = try game(units: [alien(x: 8, y: 1)])
+        state.units[0].hitPoints = 99
+        let soldier = state.squad[0].id
+        state.units[soldier].facing = .east
+        try state.defend(soldier)
+        state.units[soldier].ammunition = 1
+        var rng = Seeded(state: 3)
+        state.reactionFire(against: 0, using: &rng)
+        #expect(state.units[soldier].ammunition == 0 && !state.units[soldier].defending && state.units[soldier].defenceOrder == 0, "`0x46ce0e`: no ammunition left ends the defence (`0x4104a0`, order 0)")
+    }
+
+    @Test func aShotIsAnsweredLikeAMove() throws {
+        // `0x473224` / `0x40a5ac`: after an attack the other side's defenders fire at the attacker.
+        func unit(x: Int, weapon: Int) -> LevelMap.Unit {
+            LevelMap.Unit(name: "Ray'Ther", index: 0, typeID: 50, owner: .computer, x: x, y: 1, movementPoints: 6, hitPoints: 2, firePoints: 255,
+                          frontArmour: 0, rearArmour: 0, weapon: weapon, ammunition: 7, skills: Skills(), equipment: [], record: [])
+        }
+        var state = try game(units: [unit(x: 6, weapon: 20), unit(x: 9, weapon: 0)])
+        state.units[0].hitPoints = 99
+        let soldier = state.squad[0].id
+        state.units[soldier].facing = .east
+        state.units[1].defending = true
+        state.units[1].defenceOrder = 1
+        state.units[1].facing = .west
+        var rng = Seeded(state: 9)
+        let before = state.units[1].ammunition
+        _ = try state.attack(soldier, target: 0, using: &rng)
+        #expect(state.units[1].ammunition == before - 1 && state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
     }
 
     @Test func aDefenderIgnoresAliensBehindIt() throws {

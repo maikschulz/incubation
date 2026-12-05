@@ -117,11 +117,19 @@ extension GameState {
     public mutating func attack<G: RandomNumberGenerator>(_ id: Int, target targetID: Int, using generator: inout G) throws -> AttackResult {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
-        return try shoot(id, at: targetID, using: &generator)
+        let result = try shoot(id, at: targetID, using: &generator)
+        reactionFire(against: id, using: &generator)   // `0x473224`: the defenders of the other side answer a shot as they answer a move
+        return result
+    }
+
+    /// The weapon's heat limit (`0x475340`: the table's byte, doubled by a Cooler, 255 for none); nil for none.
+    func heatLimit(of id: Int) -> Int? {
+        guard let weapon = rules.weapons[units[id].weaponID], weapon.heat != 255 else { return nil }
+        return weapon.heat * (units[id].equipment.contains(Loadout.Item.cooler) ? 2 : 1)
     }
 
     /// One shot by any unit, whichever side; the checks for whose turn it is are the callers'.
-    mutating func shoot<G: RandomNumberGenerator>(_ id: Int, at targetID: Int, using generator: inout G) throws -> AttackResult {
+    mutating func shoot<G: RandomNumberGenerator>(_ id: Int, at targetID: Int, reaction: Bool = false, using generator: inout G) throws -> AttackResult {
         guard units.indices.contains(id), units.indices.contains(targetID), units[targetID].isAlive, units[id].owner != units[targetID].owner else { throw AttackFailure.notAvailable }
         guard rules.weapons[units[id].weaponID] != nil else { throw AttackFailure.notAvailable }
         guard let preview = attackPreview(attacker: id, target: targetID) else {
@@ -135,16 +143,17 @@ extension GameState {
         let usesAmmunition = weapon.id == units[id].weaponID   // the close-combat weapon (a bayonet) uses none
         guard !usesAmmunition || units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
         // A Cooler (record byte +0x34) doubles the limit (`0x475340`).
-        let heatLimit = usesAmmunition ? rules.weapons[units[id].weaponID].flatMap { $0.heat == 255 ? nil : ($0.heat * (units[id].equipment.contains(Loadout.Item.cooler) ? 2 : 1)) } : nil
+        let heatLimit = usesAmmunition ? self.heatLimit(of: id) : nil
         // A weapon at its heat limit cannot fire until it has cooled (the computer's attack test at 0x46cd84; assumed for the player too).
         guard heatLimit == nil || units[id].heat < heatLimit! else { throw AttackFailure.weaponTooHot }
-        guard units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
+        // Reaction fire (`0x46cca0`) neither asks for action points nor takes them, and the defender keeps its facing.
+        guard reaction || units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
 
-        if let from = units[id].position, let to = units[targetID].position {
+        if !reaction, let from = units[id].position, let to = units[targetID].position {
             let direction = Facing.nearest(to: to &- from)
             units[id].facing = direction
         }
-        units[id].actionPoints -= preview.actionPointCost
+        if !reaction { units[id].actionPoints -= preview.actionPointCost }
         if usesAmmunition, units[id].ammunition != 255 { units[id].ammunition -= 1 }
         // Every shot heats the weapon by one up to its limit (0x46c2b7).
         if let heatLimit, units[id].heat < heatLimit { units[id].heat += 1 }

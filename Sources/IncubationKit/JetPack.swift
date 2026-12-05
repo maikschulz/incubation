@@ -34,11 +34,11 @@ extension GameState {
         guard let start = units[id].position, jumpTargets(for: id).contains(target) else { throw Failure.unreachable(target) }
         units[id].position = target
         units[id].actionPoints = 0
-        units[id].facing = Facing.nearest(to: target &- start)
+        // The facing byte (+0x46) is not written by `0x46ef50`, `0x411460` or the helpers they call (read): the flight only turns the *figure* to the jump's direction (`0x403aa0`, `0x4051e0`), so the unit keeps its facing for the rules.
         happenings.append(.jumped(unit: id, from: start, to: target))
         wakeSeenAliens()
         var generator = SystemRandomNumberGenerator()
-        reactToMove(of: id, using: &generator)
+        reactionFire(against: id, using: &generator)
         fire(.moveUnit(x: target.x, y: target.y, actionPoints: 0, unit: id))
     }
 }

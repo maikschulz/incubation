@@ -242,14 +242,15 @@ private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, a
         var rng = Seeded(state: 5)
         let alien = 0, soldier = game.squad[0].id
         game.units[alien].defending = true
+        game.units[alien].defenceOrder = 1
         game.units[alien].facing = .west
         game.units[alien].ammunition = 7
         let before = game.units[alien].ammunition
-        game.reactToMove(of: soldier, using: &rng)
+        game.reactionFire(against: soldier, using: &rng)
         #expect(game.units[alien].ammunition == before - 1 && game.eventLog.contains { $0.contains("fires in defense") }, "\(game.eventLog)")
         game.units[alien].facing = .east   // turned away: no shot
         let after = game.units[alien].ammunition
-        game.reactToMove(of: soldier, using: &rng)
+        game.reactionFire(against: soldier, using: &rng)
         #expect(game.units[alien].ammunition == after)
     }
 

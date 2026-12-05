@@ -14,9 +14,10 @@ enum BriefingBackdrop {
     /// The surface the scene is drawn to before it is doubled.
     static let surface = (width: 259, height: 153)
     /// The animation's frame at the still: every present of the flight advances an animation by its speed in frames (`0x4055e0`: 1.0 for the march `P0_M2_000`, `0x405be8`; 2.0 for a stand animation, `0x40599c`), and the flight has `flightFrames` of them.
+    /// The march starts at a **random frame between 0 and 10** (`0x405bf2`: `rand(0, 10)` handed to the animation's set-position method, the clamped store of `0x4a0f09`; the stand animation has no such start), so the squad's pose differs from visit to visit.
     /// *Assumed:* that the animations start with the flight (the units get them just before it) and that the menu's own redraws add nothing.
-    static func marchFrame(flightFrames: Int, duration: Float, speed: Float = 1) -> Float {
-        let frame = Float(max(flightFrames - 1, 0)) * speed
+    static func marchFrame(flightFrames: Int, duration: Float, speed: Float = 1, start: Float = 0) -> Float {
+        let frame = start + Float(max(flightFrames - 1, 0)) * speed
         return duration > 0 ? frame.truncatingRemainder(dividingBy: duration) : frame
     }
 
@@ -42,7 +43,7 @@ enum BriefingBackdrop {
                 if case .human = unit.owner {} else { animation = data.loadCharacterAnimation(for: model, named: name, category: "S0", in: catalogue) }
                 var human = false
                 if case .human = unit.owner { human = true }
-                let frame = animation.map { marchFrame(flightFrames: flight.count, duration: $0.duration, speed: human ? 1 : 2) } ?? 0
+                let frame = animation.map { marchFrame(flightFrames: flight.count, duration: $0.duration, speed: human ? 1 : 2, start: human ? Float.random(in: 0...10) : 0) } ?? 0
                 figures.append(model.mesh(objects: objects, animation: animation, frame: frame, placement: placement, showsBanner: false))
             }
         }

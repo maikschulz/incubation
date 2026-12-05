@@ -93,16 +93,24 @@ extension GameState {
         guard units.indices.contains(id), units[id].isHuman, units[id].isAlive, side == .human else { throw Failure.notYourUnit(id) }
     }
 
-    /// Defense mode (manual 7.4): two action points; during the computer's turn the unit fires at opponents
-    /// that come into range in front of it. The handbook lists defense mode for the projectile weapons
-    /// only (Light and Advanced Combat Gun, rifles, machine guns), which is how weapon type 1 is used here.
+    /// Defense mode: the unit needs two action points, ammunition and a projectile weapon and is not in defence already (`0x4753e0`); `0x478500` puts it in the defence state with the next number in its owner's order, and the caller then
+    /// takes **all** its action points (`0x473341`, `0x40a744`). From then on it fires once, at no cost in points, at every enemy that moves, jumps or shoots in front of it (`reactionFire`), as long as it has ammunition and its weapon is not hot.
+    /// The handbook lists defense mode for the projectile weapons only (Light and Advanced Combat Gun, rifles, machine guns), which is how weapon type 1 is used here.
     public mutating func defend(_ id: Int) throws {
         try humanUnit(id)
         guard let weapon = rules.weapons[units[id].weaponID], weapon.type == 1 else { throw ActionFailure.noDefendMode }
         guard units[id].ammunition > 0 else { throw ActionFailure.noAmmunition }
         guard units[id].actionPoints >= 2 else { throw ActionFailure.needsActionPoints(2) }
-        units[id].actionPoints -= 2
+        guard !units[id].defending else { return }
+        enterDefence(id)
+    }
+
+    /// `0x478500` and the caller's `+0x15 = 0`: the defence state, the next place in the owner's order, no action points left.
+    mutating func enterDefence(_ id: Int) {
+        let order = units.filter { $0.owner == units[id].owner && $0.defending }.map(\.defenceOrder).max() ?? 0
         units[id].defending = true
+        units[id].defenceOrder = order + 1
+        units[id].actionPoints = 0
     }
 
     /// Rest (manual): only a unit that has not acted this turn; it spends all its points and starts the next
@@ -155,34 +163,26 @@ extension GameState {
         happenings.append(.healed(unit: patient, amount: units[patient].hitPoints - before))
     }
 
-    /// Humans in defense mode shoot at `intruder` (an alien that just moved) if it is in range and in front.
-    mutating func defendAgainst<G: RandomNumberGenerator>(_ intruder: Int, using generator: inout G) {
-        for defender in units.indices where units[defender].isHuman && units[defender].defending && units[defender].isAlive {
-            while units[intruder].isAlive, units[defender].ammunition > 0,
-                  let from = units[defender].position, let to = units[intruder].position,
+    /// The reaction fire (`0x46cca0`), run after every move (`0x472ee1`, `0x40ac80`), jump (`0x47304e`) and shot (`0x473224`, `0x40a5ac`) of `actor`: the defenders of the other side go through in the order they went into defence (`+0x59`), and each that has
+    /// ammunition, a weapon below its heat limit, the actor in its arc (its facing within one step of the direction to him, `0x4790f0`) and a shot at him with a chance above 0 fires **once**, for no action points (the shot `0x46b450` itself asks for none);
+    /// a defender that then has no ammunition left or a hot weapon leaves defence (`0x4104a0`, order 0). *Not modelled:* `0x46fad0`, which lets a defender with a friend of a certain item (flag +0x29) within four cells ignore the arc.
+    mutating func reactionFire<G: RandomNumberGenerator>(against actor: Int, using generator: inout G) {
+        let defenders = units.indices.filter { units[$0].defending && units[$0].defenceOrder > 0 && units[$0].isAlive && units[$0].owner != units[actor].owner }.sorted { units[$0].defenceOrder < units[$1].defenceOrder }
+        for defender in defenders {
+            guard units[actor].isAlive else { return }
+            guard units[defender].isAlive, units[defender].defending, units[defender].ammunition > 0,
+                  heatLimit(of: defender).map({ units[defender].heat < $0 }) ?? true,
+                  let from = units[defender].position, let to = units[actor].position,
                   Facing.nearest(to: to &- from).isWithinOneStep(of: units[defender].facing),
-                  let preview = attackPreview(attacker: defender, target: intruder), units[defender].actionPoints >= preview.actionPointCost {
-                guard let result = try? shoot(defender, at: intruder, using: &generator) else { break }
-                units[defender].facing = Facing.nearest(to: to &- from)
-                eventLog.append(result.hit
-                    ? "\(units[defender].name) fires in defense: hits \(units[intruder].name) for \(result.damage)\(result.defenderKilled ? " and kills it" : "") (\(result.hitChance)%)"
-                    : "\(units[defender].name) fires in defense and misses \(units[intruder].name) (\(result.hitChance)%)")
-            }
-        }
-    }
-
-    /// The reaction fire after a soldier's move (`0x46cca0`, run after a walk `0x472ee1` and a jump `0x473049`): every alien in defence (`aiDefend`) with ammunition and a weapon that is not too hot fires once at him if it has a shot at him (range, line of fire) and he is in front of it (the same one-step arc as
-    /// the soldiers' own defence). *The order in which several defenders fire (the executable counts them in the order they went into defence, `+0x59`) is that of the unit list here.*
-    mutating func reactToMove<G: RandomNumberGenerator>(of mover: Int, using generator: inout G) {
-        guard units[mover].isHuman else { return }
-        for defender in units.indices where units[defender].owner == .computer && units[defender].defending && units[defender].isAlive && units[mover].isAlive && units[defender].ammunition > 0 {
-            guard let from = units[defender].position, let to = units[mover].position,
-                  Facing.nearest(to: to &- from).isWithinOneStep(of: units[defender].facing),
-                  attackPreview(attacker: defender, target: mover) != nil else { continue }
-            guard let result = try? shoot(defender, at: mover, using: &generator) else { continue }
+                  let preview = attackPreview(attacker: defender, target: actor), preview.hitChance > 0,
+                  let result = try? shoot(defender, at: actor, reaction: true, using: &generator) else { continue }
             eventLog.append(result.hit
-                ? "\(units[defender].name) fires in defense: hits \(units[mover].name) for \(result.damage)\(result.defenderKilled ? " and kills them" : "") (\(result.hitChance)%)"
-                : "\(units[defender].name) fires in defense and misses \(units[mover].name) (\(result.hitChance)%)")
+                ? "\(units[defender].name) fires in defense: hits \(units[actor].name) for \(result.damage)\(result.defenderKilled ? " and kills \(units[actor].isHuman ? "them" : "it")" : "") (\(result.hitChance)%)"
+                : "\(units[defender].name) fires in defense and misses \(units[actor].name) (\(result.hitChance)%)")
+            if units[defender].ammunition == 0 || heatLimit(of: defender).map({ units[defender].heat >= $0 }) ?? false {
+                units[defender].defending = false
+                units[defender].defenceOrder = 0
+            }
         }
     }
 }

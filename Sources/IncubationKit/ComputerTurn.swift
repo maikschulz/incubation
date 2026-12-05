@@ -9,7 +9,7 @@ extension GameState {
     /// `aiDefend` (`0x40a710`) and ending the unit's turn (`0x40b380`). The move map and the walk are the executable's (`MoveMap`); what is not read is the
     /// sounds and camera of an enemy move (the bouncing alien's jump never happens in the AI, see `docs/data-survey.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
-        for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false }
+        for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false; units[index].defenceOrder = 0 }
         for pass in 0..<2 {
             for rangeClass in 0...5 {
                 var again = true
@@ -178,6 +178,7 @@ extension GameState {
         guard let best, let result = try? shoot(index, at: best.id, using: &generator) else { return false }
         units[index].orders.acted = true
         let name = units[index].name, target = units[best.id].name
+        defer { reactionFire(against: index, using: &generator) }   // `0x40a5ac`: the soldiers in defence answer an alien's shot
         eventLog.append(result.hit
             ? "\(name) hits \(target) for \(result.damage)\(result.defenderKilled ? " and kills them" : "") (\(result.hitChance)%)"
             : "\(name) misses \(target) (\(result.hitChance)%)")
@@ -190,8 +191,7 @@ extension GameState {
         guard let weapon = rules.weapons[units[index].weaponID], weapon.type == 1 || weapon.type == 4 else { return }
         units[index].orders.acted = true
         guard weapon.type == 1, units[index].actionPoints >= 2, units[index].ammunition > 0, !units[index].defending else { return }
-        units[index].defending = true
-        units[index].actionPoints = 0
+        enterDefence(index)
     }
 
     /// The exe's order of the eight neighbours (`0x4308c0`).
@@ -267,7 +267,7 @@ extension GameState {
         }
         if !walked.cells.isEmpty { happenings.append(.moved(unit: index, path: walked.cells)) }
         units[index].actionPoints = walked.price > units[index].actionPoints ? 0 : units[index].actionPoints - walked.price
-        defendAgainst(index, using: &generator)
+        reactionFire(against: index, using: &generator)
     }
 }
 

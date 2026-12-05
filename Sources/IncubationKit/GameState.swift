@@ -123,6 +123,8 @@ public struct GameState: Sendable {
         public var movementBase: Int?
         /// Defense mode: the unit fires at opponents that come into range in front of it during the computer's turn.
         public var defending = false
+        /// The place in the order the owner's defenders fire in (`0x478500` counts them up as they go into defence, the byte at +0x59; 0 for none): reaction fire (`0x46cca0`) takes the units in this order.
+        public internal(set) var defenceOrder = 0
         /// Rested last turn: one more action point this turn.
         public var rested = false
         /// The weapon's heat (unit record byte +0x3e): one more with every shot up to the weapon's heat limit (`SetWeaponInfo`, 255 for none), one or two fewer each turn.
@@ -414,7 +416,7 @@ public struct GameState: Sendable {
         happenings.append(.moved(unit: id, path: walked.cells))
         wakeSeenAliens()
         var generator = SystemRandomNumberGenerator()
-        reactToMove(of: id, using: &generator)
+        reactionFire(against: id, using: &generator)
         fire(.moveUnit(x: end.x, y: end.y, actionPoints: units[id].actionPoints, unit: id))
     }
 
@@ -451,7 +453,7 @@ public struct GameState: Sendable {
         for index in units.indices where units[index].isAlive {
             units[index].actionPoints = units[index].maxActionPoints + (units[index].rested ? 1 : 0)
             units[index].rested = false
-            if units[index].isHuman { units[index].defending = false }   // the aliens' defence lasts through this turn (it ends when their next turn starts)
+            if units[index].isHuman { units[index].defending = false; units[index].defenceOrder = 0 }   // the aliens' defence lasts through this turn (it ends when their next turn starts)
             // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.
             if units[index].heat > 0 { units[index].heat = max(0, units[index].heat - ([4, 6, 41].contains(units[index].weaponID) ? 2 : 1)) }
             // A second mode lasts one turn (0x478320): a weapon of 20 or more whose toggle is another weapon goes back to it.
