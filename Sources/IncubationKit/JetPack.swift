@@ -1,0 +1,42 @@
+import Foundation
+
+extension GameState {
+    /// How far a unit can jump (`0x475380`): 5 cells for a soldier carrying the jet pack (equipment 7, the record's flag byte +0x28) while he has an action point left, 7 for the bouncing alien (special 15), otherwise 0.
+    public func jumpRange(for id: Int) -> Int {
+        guard units.indices.contains(id), units[id].isAlive else { return 0 }
+        if units[id].equipment.contains(Loadout.Item.jetPack), units[id].actionPoints >= 1 { return 5 }
+        return rules.unitTypes[units[id].typeID]?.special == 15 ? 7 : 0
+    }
+
+    /// The cells a unit can jump to, the red zeros of the move map (`0x430ee0`, run at the end of `0x430a40` for a unit with a jump range): every cell within the range (the Euclidean distance, truncated) that is free, of terrain class 0, 1 or 8, not
+    /// an action-point value 0x50...0x59 and not already a cell the unit can walk to. Heights do not matter: the jump flies over everything.
+    public func jumpTargets(for id: Int) -> Set<GridPoint> {
+        let range = jumpRange(for: id)
+        guard range > 0, let start = units[id].position, let map = moveMap(for: id) else { return [] }
+        var targets: Set<GridPoint> = []
+        for y in max(0, start.y - range)...min(height - 1, start.y + range) {
+            for x in max(0, start.x - range)...min(width - 1, start.x + range) {
+                let cell = GridPoint(x, y), slot = y * width + x
+                guard !map.reached[slot], map.occupant[slot] < 0, [0, 1, 8].contains(terrain[slot]), !(0x50...0x59).contains(Int(cellPoints[slot])) else { continue }
+                let (dx, dy) = (x - start.x, y - start.y)
+                guard Int(Double(dx * dx + dy * dy).squareRoot()) <= range else { continue }
+                targets.insert(cell)
+            }
+        }
+        return targets
+    }
+
+    /// The jump (`0x472f10`, `0x46ef50` with the flight `0x411460`): the unit lands on the cell at once as far as the rules go; all its action points go (`0x473046`), and the stage plays the flight.
+    public mutating func jump(_ id: Int, to target: GridPoint) throws {
+        guard phase == .playing else { throw Failure.wrongPhase }
+        guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
+        guard units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        guard let start = units[id].position, jumpTargets(for: id).contains(target) else { throw Failure.unreachable(target) }
+        units[id].position = target
+        units[id].actionPoints = 0
+        units[id].facing = Facing.nearest(to: target &- start)
+        happenings.append(.jumped(unit: id, from: start, to: target))
+        wakeSeenAliens()
+        fire(.moveUnit(x: target.x, y: target.y, actionPoints: 0, unit: id))
+    }
+}

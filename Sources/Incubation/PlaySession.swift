@@ -313,6 +313,7 @@ final class PlaySession {
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .healed, .found, .planted: break
+        case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
@@ -430,6 +431,8 @@ final class PlaySession {
                     message = result.hit
                         ? "\(result.hitChance)%: hit, \(result.damage) damage\(result.defenderKilled ? ", \(target.name) killed" : "")"
                         : "\(result.hitChance)%: missed"
+                } else if state.jumpTargets(for: selected).contains(cell) {
+                    try state.jump(selected, to: cell)
                 } else {
                     try state.move(selected, to: cell, facing: facing)
                 }

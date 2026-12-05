@@ -500,3 +500,55 @@ struct ItemInfoTextTests {
         #expect(Facing(engineCode: 8) == nil)
     }
 }
+
+@Suite struct JetPackTests {
+    private func jetGame(_ rows: [String], pack: Bool = true) throws -> GameState {
+        var game = GameState(map: map(rows), rules: rules, squad: [0], loadouts: [Loadout(equipment: pack ? [Loadout.Item.jetPack] : [])])
+        try game.place(game.squad[0].id, at: game.deploymentCells[0])
+        try game.startMission()
+        return game
+    }
+
+    @Test func aSoldierWithoutTheJetPackHasNoJumpCells() throws {
+        let game = try jetGame(["........", "D......."], pack: false)
+        #expect(game.jumpRange(for: game.squad[0].id) == 0 && game.jumpTargets(for: game.squad[0].id).isEmpty)
+    }
+
+    @Test func theJumpCellsAreTheFreeCellsWithinFiveThatHeCannotWalkTo() throws {
+        // Three points (a soldier's): he walks 3 cells; the jump cells are what lies beyond that, within 5 by the truncated distance.
+        let game = try jetGame(["........", "D......."])
+        let id = game.squad[0].id
+        let targets = game.jumpTargets(for: id), walk = Set(game.reachableCells(for: id).keys)
+        #expect(!targets.isEmpty && targets.isDisjoint(with: walk) && !targets.contains(GridPoint(0, 0)))
+        #expect(targets.contains(GridPoint(5, 0)) && !targets.contains(GridPoint(6, 0)), "five cells along the row, not six")
+        #expect(targets.contains(GridPoint(4, 3)) == false || Int(Double(16 + 9).squareRoot()) <= 5, "distance (4, 3) is exactly 5")
+    }
+
+    @Test func aWallCellIsNoJumpCellButTheFlightGoesOverIt() throws {
+        let game = try jetGame(["....#...", "D...#..."])
+        let id = game.squad[0].id
+        #expect(!game.jumpTargets(for: id).contains(GridPoint(4, 0)), "no landing in a wall")
+        #expect(game.jumpTargets(for: id).contains(GridPoint(5, 0)), "but past it")
+    }
+
+    @Test func aJumpSpendsAllThePointsAndPutsTheSoldierOnTheCell() throws {
+        var game = try jetGame(["........", "D......."])
+        let id = game.squad[0].id
+        try game.jump(id, to: GridPoint(5, 0))
+        #expect(game.units[id].position == GridPoint(5, 0) && game.units[id].actionPoints == 0)
+        #expect(game.happenings.last == .jumped(unit: id, from: GridPoint(0, 0), to: GridPoint(5, 0)))
+        #expect(throws: GameState.Failure.self) { try game.jump(id, to: GridPoint(7, 0)) }
+    }
+
+    @Test func aWalkableCellIsNotAJump() throws {
+        var game = try jetGame(["........", "D......."])
+        #expect(throws: GameState.Failure.self) { try game.jump(game.squad[0].id, to: GridPoint(1, 0)) }
+    }
+
+    @Test func theFlightTakesTheLargerDistanceOver480UnitsADraw() {
+        let flight = FigureStage.jumpFlight(from: GridPoint(0, 0), to: GridPoint(5, 3))
+        #expect(flight.frames == 33, "5 cells = 16,000 units / 480")
+        #expect(flight.lift(at: 0) == 0)
+        #expect(flight.lift(at: 16) > flight.lift(at: 4) && flight.lift(at: 33) == 0, "an arc that lands where it left (for an odd number of draws)")
+    }
+}

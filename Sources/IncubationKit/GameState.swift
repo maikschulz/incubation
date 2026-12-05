@@ -203,6 +203,8 @@ public struct GameState: Sendable {
     public enum Happening: Sendable, Equatable {
         /// A unit walked along `path`: the cells it entered, in order, ending at its destination.
         case moved(unit: Int, path: [GridPoint])
+        /// A unit flew from one cell to another with the jet pack (`GameState.jump`).
+        case jumped(unit: Int, from: GridPoint, to: GridPoint)
         /// A shot (or a blow, when `melee`); `hit` and `killed` tell how it ended, `experience` the points its kill gave the soldier, `levels` the skill levels they raised (every 6 points of the soldier's skill points make one, `0x46c221`).
         case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0, experience: Int = 0, levels: Int = 0)
         /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").

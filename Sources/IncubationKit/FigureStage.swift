@@ -37,6 +37,8 @@ public final class FigureStage {
         /// Radians clockwise seen from above, 0 facing north.
         public var yaw: Float
         public var clip: Clip?
+        /// How far above the floor the figure is (the jet pack's flight).
+        public var lift: Float = 0
         /// 0 upright, 1 lying on its back.
         public var fall: Float = 0
     }
@@ -63,6 +65,22 @@ public final class FigureStage {
         figures.values.contains { figure in figure.clip == nil && (actors[figure.modelName]?.standing?.duration ?? 0) > 0 }
     }
 
+    /// The jet pack's flight (`0x411460`): the unit moves the larger of its distances in x and y, 480 world units a draw, so it takes `distance / 480` draws (the cell is 3,200 across); the height starts with an upward speed of 160 x half that
+    /// many draws and loses 160 a draw (a parabola that lands where it left, the floor's own height between the two cells aside), the figure shown at the position of draw 0, 1, 2 and so on and put on the target at the end; `drop.wav` plays on landing.
+    public struct JumpFlight {
+        public let frames: Int
+        /// The height above the floor in the draw `i`.
+        public func lift(at i: Int) -> Float {
+            let start = 160 * (frames / 2)
+            return Float(i * start - 80 * i * (i - 1))
+        }
+    }
+
+    public static func jumpFlight(from: GridPoint, to: GridPoint) -> JumpFlight {
+        let far = max(abs(to.x - from.x), abs(to.y - from.y)) * Int(Battlefield.cellSize)
+        return JumpFlight(frames: far / 480)
+    }
+
     /// The frame of a stand animation `duration` frames long at `now` seconds.
     public static func idleFrame(at now: Double, duration: Float) -> Float {
         duration > 0 ? Float((now * idleFramesPerSecond).truncatingRemainder(dividingBy: Double(duration))) : 0
@@ -76,6 +94,8 @@ public final class FigureStage {
 
     private enum Step {
         case walk(unit: Int, path: [GridPoint])
+        /// The jet pack's flight (`0x411460`).
+        case jump(unit: Int, from: GridPoint, to: GridPoint)
         case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int, experience: Int)
         /// The weapon ran out of ammunition or reached its heat limit: the camera circles the soldier while the message shows.
         case alert(unit: Int, hot: Bool)
@@ -171,6 +191,7 @@ public final class FigureStage {
             case .moved(let unit, let path):
                 queue.append(.walk(unit: unit, path: path))
                 if computerUnits.contains(unit) { computerTotal += 1 }
+            case .jumped(let unit, let from, let to): queue.append(.jump(unit: unit, from: from, to: to))
             case .shot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience, let levels):
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
@@ -227,6 +248,10 @@ public final class FigureStage {
             }
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
+        case .jump(let unit, _, _):
+            guard figures[unit] != nil else { return nil }
+            if !computerUnits.contains(unit) { onSound?("jump") }
+            return Active(step: step, started: now, last: now)
         case .shoot(let attacker, _, _, _, _, _, _):
             guard figures[attacker] != nil else { return nil }
             return Active(step: step, started: now, last: now)
@@ -332,6 +357,22 @@ public final class FigureStage {
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
+        case .jump(let unit, let from, let to):
+            guard var figure = figures[unit] else { return false }
+            let flight = Self.jumpFlight(from: from, to: to)
+            let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
+            if draw >= flight.frames {
+                figure.x = Float(to.x) * Battlefield.cellSize; figure.z = Float(to.y) * Battlefield.cellSize; figure.lift = 0
+                figures[unit] = figure
+                return false
+            }
+            let way = Float(draw) / Float(max(flight.frames, 1))
+            figure.x = Float(from.x) * Battlefield.cellSize + Float(to.x - from.x) * Battlefield.cellSize * way
+            figure.z = Float(from.y) * Battlefield.cellSize + Float(to.y - from.y) * Battlefield.cellSize * way
+            figure.lift = flight.lift(at: draw)
+            if from != to { figure.yaw = Self.turn(figure.yaw, toward: atan2(Float(to.x - from.x), Float(to.y - from.y)), by: Self.turnRate * dt) }
+            figures[unit] = figure
+            return true
         case .walk(let unit, _):
             guard var figure = figures[unit], actors[figure.modelName] != nil else { return false }
             // The walk loops `0x40ebb0` and `0x40ea30` (the executable's two ways to move a unit one step) draw 6 frames a cell and move the unit a sixth of the way each, whatever the animation: a cell
@@ -410,6 +451,8 @@ public final class FigureStage {
         computerProgress = computerTotal > 0 && computerDone < computerTotal ? (computerDone, computerTotal) : nil
         if computerProgress == nil { computerTotal = 0; computerDone = 0 }
         switch active.step {
+        case .jump(let unit, _, _):
+            if !computerUnits.contains(unit) { onSound?("drop") }
         case .alert, .skillUp, .heal:
             cinematic = nil
         case .found:
@@ -619,7 +662,7 @@ public final class FigureStage {
                     frame = clip.loops ? frame.truncatingRemainder(dividingBy: clip.animation.duration) : min(frame, clip.animation.duration)
                 }
             }
-            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, height: ground(figure.x, figure.z))
+            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, height: ground(figure.x, figure.z) + figure.lift)
             mesh.append(actor.model.mesh(objects: objects, animation: animation, frame: frame, placement: placement,
                                          showsBanner: figure.banner, inPlace: true))
         }

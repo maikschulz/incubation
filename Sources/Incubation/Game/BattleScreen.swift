@@ -296,6 +296,13 @@ final class BattleScreen {
             facingCell = cell; facingChoice = nil
             return
         }
+        // A red zero is a jump with the jet pack: the press and the release are the same click (`0x472f10` takes no facing).
+        if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
+           session.state.jumpTargets(for: selected).contains(cell) {
+            session.click(cell: cell)
+            focusOnSelection()
+            return
+        }
         session.click(cell: cell)
         focusOnSelection()
     }
@@ -922,6 +929,8 @@ final class BattleScreen {
             let left = unit.actionPoints - cost
             if left >= 0, let p = markerPoint(cell) { draw("mp1", min(left, 14), at: p) }
         }
+        // The jet pack's jump cells are red zeros (`mp1` 17).
+        for cell in state.jumpTargets(for: selected) { if let p = markerPoint(cell) { draw("mp1", 17, at: p) } }
         if let cell = facingCell {
             for handle in facingHandles(around: cell) {
                 let cardinal: Int? = switch handle.facing { case .north: 0; case .south: 1; case .west: 2; case .east: 3; default: nil }
@@ -935,7 +944,7 @@ final class BattleScreen {
         if let target = state.unit(at: cell), target.owner == .computer, !state.unseenUnits.contains(target.id),
            let preview = state.attackPreview(attacker: selected, target: target.id), let p = markerPoint(cell, lift: 900) {
             draw("mp", 43 + min(4, preview.hitChance / 20), at: p)
-        } else if state.reachableCells(for: selected)[cell] != nil, let p = markerPoint(cell) {
+        } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell)), let p = markerPoint(cell) {
             draw("mp", 48, at: p)
         }
     }
