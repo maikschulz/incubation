@@ -545,7 +545,7 @@ the unit type table at `0x51c027`, 126 bytes per type. Addresses below are virtu
   The shooting routine `0x46a270` aims from and at `height byte x 80 + 800` on each cell's height (`0x47ad30`), both ends raised by 3,200 for the weapons 8, 13, 42 and 46 (`0x47b600`), with the two rays (0.4, 0.6) from the shooter to the target, but **an alien shoots with the single ray (0.5), cast from the target back to the shooter**; the single-player game never casts the other two. A chance below the cover (always, for 254 and 255) gives chance 0: the shot cannot be made, a unit in the way blocks it. The terrain classes' cover column (40 for an enormous obstacle) is **never read** by the executable: the old cover subtraction was wrong and is gone.
   The squad's sight (`0x4794b0`) uses the same call with both ends at the top of their unit (`height byte x 160` on the cell's height) and the two rays; 255 hides, 254 does not. Two cells next to each other (distance 1) more than 2,400 apart in height count as `|difference| x 0x1b4e81b5 >> 40` plus one cells apart (`0x46a33f`). A map without a height table (the test fields) falls back to the terrain classes' wall test.
 * **Damage to the defender** (`0x46c960`): raw damage 254 forces 2 hit points; otherwise a roll in
-  `[(d + 1) / 2, d]` (the game widens the top by 0, 1 or 2 with its difficulty, not modelled); a defender with
+  `[(d + 1) / 2, d]` (the top widens by 0, 1 or 2 with the difficulty, `0x46c9b6`: modelled, `GameState.difficulty`); a defender with
   **fire points** (record +25, "fighting strength") 0 or 1 takes extra rolls of `0...d+1` (two or one);
   **armour** then takes a roll in `[a / 2, a]` off the damage, using the *rear* armour when the attacker's
   facing is the defender's or one step either way, else the front armour (the original's tables at `0x46a930` and
@@ -624,13 +624,12 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
 * **Bayonets:** weapons with special 1 (assault rifle, Advanced Combat Gun) become the weapon named by their
   parameter at distance 1: accuracy 100, damage 3, no ammunition used.
 * **Difficulty:** the damage roll's top is `raw + difficulty` (0, 1, 2; `0x460450`); the executable starts at 0, the toggle in the options goes 0, 2, 1, 0.
-* **Fighting strength** drops by one with each injury (manual 7.5; the amount is a guess) and with it the action
-  points as above.
+* **Fighting strength** drops by one with each damaging hit (`0x46c027` calls `0x47b150(unit, 1)`; by two for a cell marked 0x5c, not modelled) and with it the action points as above. It **comes back** at the start of the unit's turn (`0x478230`): +1 after a rest, then +1 a turn if it is above 0, or +2 with a Banner of its side within three cells (a unit at 0 recovers only that way), up to the maximum `0x475120` (3; from 24 experience points on `total / 6`: not modelled). `GameState.recoverFightingStrength`.
 * **Actions (manual 7.4), parameters from the manual and handbook, not the data:**
   * *Defense mode* (`D`): two action points, only for projectile weapons (type 1: the handbook lists defense mode
     exactly for these); during the computer's turn the unit fires at any alien that is in range and within 45
     degrees of its facing, as long as it has points and rounds, before the alien acts.
-  * *Rest* (`R`): only for a unit that has not acted; spends all points, +1 point next turn (bonus is a guess).
+  * *Rest* (`R`): only for a unit that has not acted; spends all points, +1 point next turn (read: state 7 gives record byte +0x57 = 1 at the next turn start, `0x4782fb`, and `0x475160` adds the point, but only at fighting strength 2 and up).
   * *Stimulants* (`P`): light +1 action point, heavy +2 and fighting strength back to 3 (handbook); used up.
   * *First aid* (`H`): one action point; the small medic kit heals one hit point, the large all of them, of the
     unit or of the one it faces; uses are unlimited (a guess).
@@ -958,8 +957,7 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 
 ### Weapon heat, the alert camera, the alien's eyes, the unit panel and the compass (the executable)
 
-* **Heat** (unit record bytes: +0x3d ammunition, +0x3e heat, +0x3f weapon). The limit is the weapon's `SetWeaponInfo` heat column (`0x475340`; 255 = none, doubled while byte +0x34 is 1, which the
-  computer's use of an item at `0x46dfae` sets; not modelled). Every shot adds one up to the limit (`0x46c2b7`); each turn the weapon cools by one, by two for weapons 4, 6 and 41 (`0x478320`);
+* **Heat** (unit record bytes: +0x3d ammunition, +0x3e heat, +0x3f weapon). The limit is the weapon's `SetWeaponInfo` heat column (`0x475340`; 255 = none, doubled while byte +0x34 is 1, which is the Cooler's flag: the box opening at `0x46dfae` sets it, modelled as equipment 19). Every shot adds one up to the limit (`0x46c2b7`); each turn the weapon cools by one, by two for weapons 4, 6 and 41 (`0x478320`);
   a weapon at its limit is not fired (the computer's test at `0x46cd84`; assumed for the player). After a shot, ammunition 0 gives the alert "Out of ammo!" (text 7), otherwise heat at the limit
   "Weapon runs hot!" (text 6) (`0x46d090`).
 * **The alert** (`0x4104a0`): interface mode 3 (`0x471090`; the side buttons, the unit panel and the compass are gone), the sound `jammed.wav` (a metallic jingle), the message at the top of the

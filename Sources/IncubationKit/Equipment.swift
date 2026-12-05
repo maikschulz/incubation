@@ -173,6 +173,19 @@ extension GameState {
         return limit + 1
     }
 
+    /// The turn-start recovery of fighting strength (`0x478230`): a unit below its maximum (`0x475120`: 3 here; the executable raises it with the experience total from 24 on) gains one after a rest (`+0x41` = 7), then one more
+    /// point a turn (two with a banner of its side within three cells; a unit at 0 recovers only with the banner), never past the maximum.
+    mutating func recoverFightingStrength(of id: Int) {
+        let maximum = 3
+        guard units[id].isHuman, units[id].firePoints < maximum else { return }
+        var points = units[id].firePoints
+        if units[id].rested, points + 1 < maximum { points += 1 }
+        if hasBannerNear(id) { points = points + 2 < maximum ? points + 2 : maximum }
+        else if points > 0 { points = points + 1 < maximum ? points + 1 : maximum }
+        units[id].firePoints = points
+        refreshLimits(of: id, keepingBonus: true)
+    }
+
     /// `0x46fad0` (single-player branch): a living unit of the defender's owner with the banner (flag +0x29) at a truncated Euclidean distance under 4, the defender itself counted (distance 0).
     func hasBannerNear(_ defender: Int) -> Bool {
         guard let here = units[defender].position else { return false }

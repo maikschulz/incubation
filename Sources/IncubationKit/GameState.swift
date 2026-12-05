@@ -452,7 +452,8 @@ public struct GameState: Sendable {
 
         turn += 1
         for index in units.indices where units[index].isAlive {
-            units[index].actionPoints = movementAllowance(of: index) + (units[index].rested ? 1 : 0)
+            recoverFightingStrength(of: index)
+            units[index].actionPoints = movementAllowance(of: index) + (units[index].rested && units[index].firePoints >= 2 ? 1 : 0)   // `0x475160`: the rest bonus only past fighting strength 1
             units[index].rested = false
             if units[index].isHuman { units[index].defending = false; units[index].defenceOrder = 0 }   // the aliens' defence lasts through this turn (it ends when their next turn starts)
             // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.

@@ -274,6 +274,25 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.eventLog.contains { $0.contains("fires in defense") }, "the banner's side fires in every direction")
     }
 
+    @Test func fightingStrengthComesBackOnePointATurnAndTwoNearABanner() throws {
+        // `0x478230`: below its maximum a unit gains one a turn when it has any, two near its side's banner, and a rest adds one; a unit at 0 gets back only through a rest or a banner.
+        var state = try game()
+        let a = state.squad[0].id, b = state.squad[1].id, c = state.squad[2].id
+        state.units[a].firePoints = 1; state.units[b].firePoints = 0; state.units[c].firePoints = 0
+        state.units[b].equipment.append(Loadout.Item.banner)
+        try state.endTurn()
+        #expect(state.units[a].firePoints == 3, "banner within three cells: 1 + 2")
+        #expect(state.units[b].firePoints == 2 && state.units[c].firePoints == 2, "0 + 2 with the banner")
+        var plain = try game()
+        let p = plain.squad[0].id
+        plain.units[p].firePoints = 0
+        try plain.endTurn()
+        #expect(plain.units[p].firePoints == 0, "no banner, nothing at 0")
+        plain.units[p].firePoints = 1
+        try plain.endTurn()
+        #expect(plain.units[p].firePoints == 2)
+    }
+
     @Test func aDefenderIgnoresAliensBehindIt() throws {
         var state = try game(units: [alien(x: 12, y: 1)])
         let bratt = state.squad[0].id
