@@ -61,8 +61,12 @@ final class UpgradeScreen {
 
     private var items: [Int] { mode == .weapons ? Roster.weaponIDs(rules, techLevel: techLevel) : Roster.equipmentIDs(rules, techLevel: techLevel) }
 
+    /// False for a squad of nobody (the second campaign starts without a pool): the menu then shows only the points.
+    private var hasUnit: Bool { roster.types.indices.contains(slot) }
+
     private func owns(_ id: Int) -> Bool {
-        mode == .weapons ? roster.weapon(of: slot, rules: rules) == id : roster.loadouts[slot].equipment.contains(id)
+        guard hasUnit else { return false }
+        return mode == .weapons ? roster.weapon(of: slot, rules: rules) == id : roster.loadouts[slot].equipment.contains(id)
     }
 
     private var requirement: Skills? {
@@ -70,12 +74,12 @@ final class UpgradeScreen {
         return mode == .weapons ? rules.weapons[selected]?.requirement : rules.equipment[selected]?.requirement
     }
 
-    private var skillCost: Int { requirement.map { roster.skillCost($0, slot: slot) } ?? 0 }
+    private var skillCost: Int { !hasUnit ? 0 : requirement.map { roster.skillCost($0, slot: slot) } ?? 0 }
     private var cost: Int { selected.map { (mode == .weapons ? rules.weapons[$0]?.cost : rules.equipment[$0]?.cost) ?? 0 } ?? 0 }
 
     /// Whether Buy Item would work now.
     private var canBuy: Bool {
-        guard let selected, !owns(selected), roster.skillPoints[slot] >= skillCost else { return false }
+        guard hasUnit, let selected, !owns(selected), roster.skillPoints[slot] >= skillCost else { return false }
         if mode == .weapons { return roster.points + (rules.weapons[roster.weapon(of: slot, rules: rules)]?.cost ?? 0) >= cost }
         return roster.points >= cost && roster.loadouts[slot].equipment.count < Roster.equipmentSlots
     }
@@ -101,6 +105,7 @@ final class UpgradeScreen {
         painter.draw(screen: "UpGrade", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiding.union([3000 + 3]))
         guard let small = assets.font(0), let large = assets.font(1) else { return }
         let rules = self.rules
+        guard hasUnit else { drawArrows(on: canvas); return }
 
         // The soldier turning in the left window.
         let weapon = roster.weapon(of: slot, rules: rules)
@@ -182,9 +187,7 @@ final class UpgradeScreen {
             canvas.draw(text: String(cost), font: small, x: 523, y: 290, style: .bright)
             canvas.draw(text: String(skillCost), font: small, x: 523, y: 305, style: roster.skillPoints[slot] >= skillCost ? .bright : .red)
         }
-        drawArrow(on: canvas, x: 575, y: 227, up: true)
-        drawArrow(on: canvas, x: 575, y: 240, up: false)
-        drawArrow(on: canvas, x: 68, y: 237, up: false)
+        drawArrows(on: canvas)
         if let (library, palette) = assets.library("buttons"), 44 < library.sprites.count { canvas.draw(library.sprites[44], palette: palette, x: 570, y: 350) }
         canvas.draw(text: String(roster.skillPoints[slot]), font: small, x: 310, y: 349, style: .bright)
         if !notice.isEmpty { canvas.draw(text: notice, font: small, x: 320, y: 362, align: .center, style: .amber) }
@@ -200,11 +203,27 @@ final class UpgradeScreen {
         }
     }
 
-    private func drawArrow(on canvas: Canvas, x: Int, y: Int, up: Bool) {
-        for i in 0..<5 {
-            let half = up ? i : 4 - i
-            canvas.fill(x: x + 6 - half, y: y + i, width: half * 2 + 1, height: 1, RGBA8(r: 120, g: 230, b: 90))
+    /// The four arrows are `GUI_SetIcon`s of the script: sprites 50 (up) and 48 (down) of `buttons.LIB` at x = 68 (previous and next soldier, y = 227 and 240) and x = 570 (previous and next item).
+    private func drawArrows(on canvas: Canvas) {
+        guard let (library, palette) = assets.library("buttons") else { return }
+        // Each icon has a lit twin (the next sprite: 49 and 51 are the bright ones); it shows under the pointer (*assumed*: the executable's hover rule for icons was not read).
+        let over = pointer.flatMap { arrow(atX: $0.x, y: $0.y) }
+        for (id, sprite, x, y) in arrowIcons {
+            let shown = id == over ? sprite + 1 : sprite
+            if shown < library.sprites.count { canvas.draw(library.sprites[shown], palette: palette, x: x, y: y) }
         }
+    }
+
+    /// The script's arrow icons: id, `buttons.LIB` sprite, position (all 15 x 13).
+    private var arrowIcons: [(id: Int, sprite: Int, x: Int, y: Int)] {
+        assets.script("b")["UpGrade"].compactMap { element in
+            if case .icon(let id, let library, let x, let y) = element, [6, 7, 20, 21].contains(id) { return (id, library, x, y) }
+            return nil
+        }
+    }
+
+    private func arrow(atX x: Int, y: Int) -> Int? {
+        arrowIcons.first { x >= $0.x && x < $0.x + 15 && y >= $0.y && y < $0.y + 13 }?.id
     }
 
     // MARK: Input
@@ -226,26 +245,29 @@ final class UpgradeScreen {
     /// True over a button or one of the arrows.
     func hitsControl(x: Int, y: Int) -> Bool {
         if buttonID(atX: x, y: y) != nil { return true }
-        return (x >= 571 && x < 595 && y >= 227 && y < 253) || (x >= 64 && x < 84 && y >= 237 && y < 253) || (x >= 566 && x < 594 && y >= 350 && y < 374)
+        return arrow(atX: x, y: y) != nil || (x >= 566 && x < 594 && y >= 350 && y < 374)
     }
 
     /// Returns true when the player leaves the screen.
     func click(x: Int, y: Int) -> Bool {
         notice = ""
-        func inside(_ rx: Int, _ ry: Int, _ w: Int = 20, _ h: Int = 13) -> Bool { x >= rx - 4 && x < rx + w && y >= ry && y < ry + h }
-        if inside(575, 227) { step(-1); return false }
-        if inside(575, 240) { step(1); return false }
-        if inside(68, 237, 16, 16) { changeUnit(1); return false }
-        if inside(570, 350, 24, 24) { showsText.toggle(); return false }
+        switch arrow(atX: x, y: y) {
+        case 6?: step(-1); return false
+        case 7?: step(1); return false
+        case 20?: changeUnit(-1); return false
+        case 21?: changeUnit(1); return false
+        default: break
+        }
+        if x >= 570, x < 594, y >= 350, y < 374 { showsText.toggle(); return false }
         for element in assets.script("b")["UpGrade"] {
             guard case .button(let id, _, _, _, let bx, let by, let width) = element else { continue }
             let size = ScreenPainter.buttonSize(width: width)
             guard x >= bx, x < bx + size.width, y >= by, y < by + size.height else { continue }
             switch id {
             case 19: return true
-            case 4: request = .unitMenu
-            case 10: mode = .weapons; selected = items.first; request = .itemList(weapons: true)
-            case 11: mode = .equipment; selected = items.first; request = .itemList(weapons: false)
+            case 4: request = hasUnit ? .unitMenu : .recruit
+            case 10 where hasUnit: mode = .weapons; selected = items.first; request = .itemList(weapons: true)
+            case 11 where hasUnit: mode = .equipment; selected = items.first; request = .itemList(weapons: false)
             case 0 where canBuy, 18: act()
             default: break
             }
@@ -264,11 +286,11 @@ final class UpgradeScreen {
 
     /// The soldier the Unit Menu chose.
     func select(slot index: Int) { if roster.types.indices.contains(index) { slot = index } }
-    private func changeUnit(_ by: Int) { slot = (slot + by + roster.types.count) % roster.types.count }
+    private func changeUnit(_ by: Int) { guard !roster.types.isEmpty else { return }; slot = (slot + by + roster.types.count) % roster.types.count }
 
     /// Buy Item / Undo.
     private func act() {
-        guard let item = selected else { return }
+        guard hasUnit, let item = selected else { return }
         switch mode {
         case .weapons: _ = roster.buyWeapon(item, slot: slot, rules: rules)
         case .equipment:

@@ -133,7 +133,6 @@ final class GameFlow {
         /// A menu-system window (`MenuScreen`); `back` is where it returns to.
         case screen(MenuScreen, role: ScreenRole, back: Phase)
         case loading(mission: String, step: Int)
-        case prepare(mission: String)
         case battle(BattleScreen, mission: String)
         case end(won: Bool, mission: String, next: String?, report: ReportData)
         /// A cut-scene, started at `started` seconds on the media clock; `after` says where it leads.
@@ -359,7 +358,6 @@ final class GameFlow {
             if let bytes = flightFrame(scene, started: started, now: now).bytes { canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
         case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
         case .loading: painter.loading(on: canvas, progress: 0.4)
-        case .prepare(let mission): painter.prepare(on: canvas, mission: mission)
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
         case .end(let won, _, _, let data): painter.missionEnd(on: canvas, won: won, report: data.report, record: data.record, points: data.points)
         case .sequence(let player, let started, _):
@@ -450,7 +448,7 @@ final class GameFlow {
                 self.dirty = true
             }
             battleFinished = false
-            if resumed { phase = .battle(screen, mission: mission) } else { phase = .prepare(mission: mission); pendingBattle = screen }
+            phase = .battle(screen, mission: mission)
             let program = (try? data.loadMissionScript(forMap: "Missions/\(mission).lev"))?.musicProgram ?? []
             sounds.playMusic(program: program.isEmpty ? [4] : program)
         } catch {
@@ -460,7 +458,6 @@ final class GameFlow {
         dirty = true
     }
 
-    private var pendingBattle: BattleScreen?
 
     // MARK: Input
 
@@ -554,8 +551,6 @@ final class GameFlow {
             answerUpgradeRequest(of: screen, mission: mission)
         case .screen(let screen, let role, let back):
             handle(screen.click(x: x, y: y), screen: screen, role: role, back: back)
-        case .prepare:
-            if let screen = pendingBattle, case .prepare(let mission) = phase { phase = .battle(screen, mission: mission); pendingBattle = nil }
         case .battle(let screen, _):
             screen.click(x: x, y: y, now: now)
         case .end(let won, let mission, let next, _):
@@ -624,7 +619,6 @@ final class GameFlow {
             upgradePlace = place
             roster?.visitUpgradePlace(location)
             guard let roster, let rules = try? data.loadRules() else { return }
-            if roster.types.isEmpty { openRecruit(""); return }
             let menu = Phase.upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
             backdrops["upgrade_\(place)"] = nil   // every visit plays the flight again (the picture stays only while the squad is at the place)
             if let scene = BackdropScene(mission: "upgrade_\(place)", data: data, renderer: renderer) {
@@ -734,8 +728,7 @@ final class GameFlow {
         case (.recruit(let mission), .back):
             if let screen = screen as? RecruitScreen { roster = screen.roster }
             if mission.isEmpty, let roster, let rules = try? data.loadRules() {
-                phase = roster.types.isEmpty ? back : .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
-                if roster.types.isEmpty { openMainMap() }
+                phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
             } else { openUpgrade(mission) }
         case (.unitMenu, .back):
             if let menu = screen as? UnitMenuScreen, case .upgrade(let upgrade, _) = back { upgrade.select(slot: menu.selected) }
@@ -825,7 +818,7 @@ final class GameFlow {
         switch phase {
         case .battle(let screen, _): return screen.magnifier ? .magnifier : .hand
         // Nothing to click: the logos, the cut-scenes and the loading screens (the executable hides the pointer around them, `0x45f270`).
-        case .splash, .sequence, .loading, .prepare, .supplyFlight: return .blank
+        case .splash, .sequence, .loading, .supplyFlight: return .blank
         default: return .hand
         }
     }
@@ -850,7 +843,7 @@ final class GameFlow {
         dirty = true
         switch phase {
         case .title: phase = .menu
-        case .prepare, .sequence, .supplyFlight: click(x: 0, y: 0)
+        case .sequence, .supplyFlight: click(x: 0, y: 0)
         case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
         case .battle(let screen, _):
             if code == 53 { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }

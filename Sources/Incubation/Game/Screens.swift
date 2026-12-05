@@ -146,17 +146,6 @@ struct ScreenPainter {
         canvas.fill(x: 170, y: 430, width: Int(300 * progress), height: 8, RGBA8(r: 120, g: 230, b: 90))
     }
 
-    /// "Prepare for battle" before a mission starts (`Txtmod_g`).
-    func prepare(on canvas: Canvas, mission: String) {
-        if let image = assets.image("Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
-        let texts = assets.textModule("g")
-        if let large = assets.font(2), let small = assets.font(0) {
-            canvas.draw(text: texts[20] ?? "Prepare for battle", font: large, x: 320, y: 200, align: .center, style: .bright)
-            canvas.draw(text: "\(texts[11] ?? "Mission") \(mission.split(separator: "_").last.map(String.init) ?? "")", font: small, x: 320, y: 250, align: .center, style: .amber)
-            canvas.draw(text: texts[21] ?? "", font: small, x: 320, y: 330, align: .center)
-        }
-    }
-
     /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`), laid out after a screenshot of the real one: the verdict, the equipment points and
     /// commendations with what this mission added, two blocks ("In Mission", "In Campaign") with kills, losses and the Result, and the best units. The buttons are the
     /// main menu, load game, and "Continue" after a victory or "Try again" after a defeat.

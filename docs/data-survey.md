@@ -782,8 +782,7 @@ posed exactly as a battle figure is.
 
 ## The game's screens (`Sources/Incubation/Game/`)
 
-The flow (`GameFlow`) is title → main menu → (new campaign: intro cut-scene `Seq_1`) → briefing → mission control → loading → "prepare
-for battle" → battle → report → next briefing or, after the last mission, the `Extro` cut-scene. Everything on the screens comes from the
+The flow (`GameFlow`) is title → main menu → (new campaign: intro cut-scene `Seq_1`) → briefing → mission control → loading → battle → report → next briefing or, after the last mission, the `Extro` cut-scene. Everything on the screens comes from the
 install, not from code:
 
 | Screen | Background | Layout | Texts |
@@ -793,7 +792,6 @@ install, not from code:
 | Briefing | `GUI/plate_3.bmp` | `Menu_b.lcl` `Briefing`, pictures from `Briefing/<mission>` | `Txtmod_b`, the briefing file |
 | Mission control | `GUI/plate_1.bmp` | `Menu_b.lcl` `MainMenu` | `Txtmod_b` (10, 12, 13, 18-25, 83-90) |
 | Loading | `Graphics/MsgScr.bmp` | none | `Txtmod_h` 0 |
-| Prepare for battle | `GUI/plate_2.bmp` | none | `Txtmod_g` |
 | Report | `GUI/plate_4.bmp` (lost: `plate_2`) | `Menu_c.lcl` `MainMenu` | `Txtmod_d` |
 | Battle | `GUI/plate_5.bmp` | slots measured from the plate | `mi.LIB`, `ui.LIB`, `uicons.LIB` |
 
@@ -1348,3 +1346,12 @@ The 3D picture behind the lists is drawn in the window (65, 57, 518 x 306) and t
 * **Animation resolution** (`0x4604f0`, 1 = HI, 2 = LO): the attack and frame functions `0x40b6f0` double a coordinate pair when it is 1 or the picture mode is 2: it only changes the size of what the animation frames draw. *Not done.*
 * **Speaker position** (`[0x5129d8]`, 1 or -1, flipped by `0x460990`): the interface sounds (the tick of `click_1.wav` and the click of `click_2.wav` of every window, `0x43c5c0`, `0x450e0e`, `0x4519fe`, `0x4713a5`, `0x472502`) are panned before they play: **`SetPan(1, sound, (320 - pointer x) * speaker * 10)`**, in hundredths of a decibel of DirectSound (`0x436fd0` kind 1 is the vtable's `SetPan`, +0x40; positive is to the right), so with the default 1 a sound for a pointer at the left of the picture comes out of the right side, and -1 mirrors it. Clicking the speaker button plays its click panned by `speaker * 1000` (10 dB, `0x460990`) so that the side can be heard. *Done* (`GameSounds.playInterface`; the equal-power pan of AVAudio is set so that the quieter channel is as many decibels down). The soldiers' voices and the other sounds are not panned.
 * **Enemy Move** (`0x460510`, read in the movement of the computer's units at `0x46e3ae` and `0x46e3ce`): on, an alien's move is shown when a soldier sees it (mode 3) or the camera follows it (mode 2); off, the move is made without either. This is what the game does (`PlaySession.enemyMoves`).
+
+## Equipment places, the upgrade menu's arrows, no "prepare for battle" (user corrections)
+
+* **There is no "Prepare for battle" screen.** It was my invention (a `plate_2` picture with `Txtmod_g` text 20); the loading screen goes straight into the battle, and the screen and its phase are gone.
+* **An equipment place on the main map ends in the Upgrade menu, never in the "Select Soldier" window.** `LocationHandling` (`0x45c7d0`) runs the flight (`0x417510`), reads the camera back, sets the game state to 4 (`0x510a38`, in `0x45c0c0`) and builds the window from the state's
+  jump table (`0x4543a0`): the Upgrade menu (`plate_6`). The "Select Soldier" window (`Recruit`) is not on that path. Before, a squad of nobody (the second campaign, which has no pool: `CreateUnitPoolForCampaign` argument 2) was sent to the recruit window; now the
+  Upgrade menu opens with only its points, "Select Unit" opens the recruit window from there, and the item list is off. *Not known:* how the second campaign's squad gets into the pool (its missions place their own named soldiers, Sgt. Bratt, Rock, Austin, Knox in `_C_140`).
+* **The arrows are `GUI_SetIcon`s of the script, sprites of `buttons.LIB`**, not drawn: ids 20 and 21 (previous / next soldier, sprites 50 up and 48 down at (68, 227) and (68, 240)) and 6 and 7 (previous / next item, at (570, 227) and (570, 240)); each has a lit twin (the next sprite, 49 and 51), shown here under the pointer
+  (*assumed*). Before there were three self-drawn triangles at slightly wrong places and only one for the soldier.
