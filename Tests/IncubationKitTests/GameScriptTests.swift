@@ -203,6 +203,19 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.terrain[4] == 4 && !game.units[walker].isAlive)
     }
 
+    @Test func theFireCircleBurnsTheCellsAroundAndNewCommandsReorderAGroup() throws {
+        let rows = ["..........", "D........."]
+        let handler = script(next: ">EnvVarCmpNum(_B,2);\nNewCommands(7,4,111,2,9);\nFireCircle(6,0);\n<")
+        var game = try started(rows, units: [ordered(x: 5, y: 1, order: 8, group: 7), ordered(x: 8, y: 0, order: 8, group: 7), ordered(x: 6, y: 1, order: 8, group: 3)], squad: [0], script: handler)
+        let ring = try #require(game.units.firstIndex { $0.position == GridPoint(5, 1) })
+        let far = try #require(game.units.firstIndex { $0.position == GridPoint(8, 0) })
+        let other = try #require(game.units.firstIndex { $0.group == 3 })
+        try game.endTurn()
+        #expect(game.units[far].orders.order == 4 && game.units[far].orders.arg == 9 && game.units[far].orders.alertOrder == 2 && game.units[far].orders.alertArg == 9)
+        #expect(game.units[other].orders.order == 8, "another group keeps its orders")
+        #expect(!game.units[ring].isAlive && !game.units[other].isAlive && game.units[far].isAlive, "the cells around the centre burn, the farther one does not")
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)

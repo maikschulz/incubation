@@ -228,6 +228,49 @@ extension GameState {
                        facing: withGroup ? .north : Facing(rawValue: number(command, 7) % 8) ?? .north,
                        group: withGroup ? number(command, 7) : 0)
 
+        case "NewCommands":
+            // `0x4410e0` -> `0x47a850 (group, order, _, alert order, argument)`: every living unit of the group gets the order (+0x47), the argument (+0x48 and the alert's +0x4a, both the fifth number) and the alert order
+            // (+0x49, the fourth); the third number is not read.
+            let group = number(command, 0)
+            for id in units.indices where units[id].isAlive && units[id].group == group {
+                units[id].orders = AIOrders(order: number(command, 1), arg: number(command, 4), alertOrder: number(command, 3), alertArg: number(command, 4))
+            }
+        case "FireCircle":
+            // `0x4424f0 (x, y)` -> `0x4131c0`: every unit on one of the eight cells around (x, y) whose height is within 6,400 of the centre's dies in the flames (loss counted, taken off its cell).
+            soundCues.append("firecircle")
+            let centre = GridPoint(number(command, 0), number(command, 1))
+            if contains(centre) {
+                let base = objectHeights.indices.contains(centre.y * width + centre.x) ? objectHeights[centre.y * width + centre.x] : 0
+                for dy in -1...1 { for dx in -1...1 where dx != 0 || dy != 0 {
+                    let cell = GridPoint(centre.x + dx, centre.y + dy)
+                    guard contains(cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) else { continue }
+                    let height = objectHeights.indices.contains(cell.y * width + cell.x) ? objectHeights[cell.y * width + cell.x] : 0
+                    guard abs(height - base) <= 0x1900 else { continue }
+                    units[victim].hitPoints = 0
+                    eventLog.append("\(units[victim].name) burns in the fire circle")
+                    happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+                } }
+            }
+        case "FixedStatue":
+            // `0x442370 (x, y, direction)` -> `0x414000` (read): a statue on the cell topples in the direction (0 +y, 1 -x, 2 -y, 3 +x: the barrier's table); the first unit on the cells in that direction within ten cells of it,
+            // stopping at a wall, is crushed (`0x42b1d0`, `0x43b8d0` counts a loss, `0x4779c0` takes it off its cell). The routine changes no cell: the prop only slides 5 steps of 640 (an animation). (The
+            // cell-turning-to-wall code at `0x414703` belongs to another routine, `0x414550`, which drops a new statue on a free cell.)
+            soundCues.append("crush")
+            let origin = GridPoint(number(command, 0), number(command, 1))
+            let steps = [GridPoint(0, 1), GridPoint(-1, 0), GridPoint(0, -1), GridPoint(1, 0)]
+            if contains(origin), steps.indices.contains(number(command, 2)) {
+                var cell = origin
+                for _ in 0..<10 {
+                    cell = cell &+ steps[number(command, 2)]
+                    guard contains(cell), terrain[cell.y * width + cell.x] != 2 else { break }
+                    if let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) {
+                        units[victim].hitPoints = 0
+                        eventLog.append("\(units[victim].name) is crushed by a statue")
+                        happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+                        break
+                    }
+                }
+            }
         case "GetTurn":
             set(target, turn)   // `0x442830`: the variable becomes the turn counter `0x43b280` (the same one `CheckCurrentTurn` tests)
         case "SetAmmoForUnit":
@@ -269,10 +312,10 @@ extension GameState {
             fireBarrier(at: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), on: number(command, 3), off: number(command, 4), initial: number(command, 5))
 
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
-        case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
+        case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "SetGroundFire",
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "Spores", "FallingSpores",
-             "GrowingLand", "Statue2", "FixedStatue", "Bridge":
-            if let cue = ["Bridge": "drawbridge", "FireCircle": "firecircle"][command.name] { soundCues.append(cue) }
+             "GrowingLand", "Statue2", "Bridge":
+            if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1
         default:
             runtime.unknownCommands.insert(command.name)
