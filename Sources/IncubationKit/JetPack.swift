@@ -9,15 +9,16 @@ extension GameState {
     }
 
     /// The cells a unit can jump to, the red zeros of the move map (`0x430ee0`, run at the end of `0x430a40` for a unit with a jump range): every cell within the range (the Euclidean distance, truncated) that is free, of terrain class 0, 1 or 8, not
-    /// an action-point value 0x50...0x59 and not already a cell the unit can walk to. Heights do not matter: the jump flies over everything.
+    /// an action-point value 0x50...0x59, with no fire and no mine on it (the ground object state `[cell+0x10]` 1 or 2 clears the cell's flag at `0x430f5a`-`0x430f69`) and not already a cell the unit can walk to. Heights do not matter: the jump flies over everything.
     public func jumpTargets(for id: Int) -> Set<GridPoint> {
         let range = jumpRange(for: id)
         guard range > 0, let start = units[id].position, let map = moveMap(for: id) else { return [] }
         var targets: Set<GridPoint> = []
+        let burning = Set(fires.map(\.cell)), mined = Set(mines.map(\.cell))
         for y in max(0, start.y - range)...min(height - 1, start.y + range) {
             for x in max(0, start.x - range)...min(width - 1, start.x + range) {
                 let cell = GridPoint(x, y), slot = y * width + x
-                guard !map.reached[slot], map.occupant[slot] < 0, [0, 1, 8].contains(terrain[slot]), !(0x50...0x59).contains(Int(cellPoints[slot])) else { continue }
+                guard !map.reached[slot], map.occupant[slot] < 0, [0, 1, 8].contains(terrain[slot]), !(0x50...0x59).contains(Int(cellPoints[slot])), !burning.contains(cell), !mined.contains(cell) else { continue }
                 let (dx, dy) = (x - start.x, y - start.y)
                 guard Int(Double(dx * dx + dy * dy).squareRoot()) <= range else { continue }
                 targets.insert(cell)

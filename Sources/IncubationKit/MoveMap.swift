@@ -9,7 +9,7 @@ import Foundation
 ///
 /// Cells with another unit on them block, unless the map is made for the 30-point class (`passFriends`), where a unit of the same owner does not. A large unit (size 1) needs the cell and its eight neighbours
 /// free, of terrain class 0 or 1 and of the same height (`0x47a410`). Two cells whose heights differ by 2 x 1600 or more are not connected; a ladder cell next to a ladder cell adds the unit's movement allowance less one
-/// (`0x475160`, the same number as its maximum action points: a climb takes all of them). Not read: the jump targets that `0x430ee0` adds for the bouncing alien (special 15) and the jet pack.
+/// (`0x475160`, the same number as its maximum action points: a climb takes all of them). The jump targets that `0x430ee0` adds for the bouncing alien (special 15) and the jet pack are `GameState.jumpTargets`.
 struct MoveMap {
     let width: Int, height: Int
     let origin: GridPoint
