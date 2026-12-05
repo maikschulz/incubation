@@ -161,11 +161,11 @@ final class ItemListScreen: MenuScreen {
         guard let small = assets.font(0) else { return }
         let list = items
         let picture = weapons ? "uweapons" : "uequip"
-        for slot in 0..<(Self.rows * 2) {
-            let index = offset * 2 + slot
+        for place in 0..<(Self.rows * 2) {   // `place` is the cell of the list; `slot` (the property) is the soldier whose skills and weapon are shown
+            let index = offset * 2 + place
             guard index < list.count else { break }
             let id = list[index]
-            let column = Self.columns[slot % 2], y = Self.top + (slot / 2) * Self.pitch
+            let column = Self.columns[place % 2], y = Self.top + (place / 2) * Self.pitch
             let name = weapons ? rules.weapons[id]?.name ?? "" : rules.equipment[id]?.name ?? ""
             let cost = weapons ? rules.weapons[id]?.cost ?? 0 : rules.equipment[id]?.cost ?? 0
             let need = weapons ? rules.weapons[id]?.requirement : rules.equipment[id]?.requirement

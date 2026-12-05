@@ -217,7 +217,7 @@ enum GameShots {
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
-            ItemListScreen(assets: assets, rules: rules, roster: roster, techLevel: 0, backdrop: BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: scene)).draw(on: canvas, now: 0.3)
+            ItemListScreen(assets: assets, rules: rules, roster: roster, techLevel: name.contains(":all") ? 98 : 0, weapons: name.hasSuffix("weapons"), backdrop: BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: scene)).draw(on: canvas, now: 0.3)
         case "unitmenu":
             let placeParts = name.split(separator: ":").map(String.init)
             let place = placeParts.count > 1 ? placeParts[1] : "upgrade_1"
