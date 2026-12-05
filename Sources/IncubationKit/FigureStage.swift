@@ -41,6 +41,8 @@ public final class FigureStage {
         public var lift: Float = 0
         /// 0 upright, 1 lying on its back.
         public var fall: Float = 0
+        /// Where in its stand animation the figure is: seconds added to the clock, different for every unit (the original's figures are out of step; the cause is not read, see `idleFrame`).
+        public var idlePhase: Double = 0
     }
 
     public struct Clip {
@@ -55,11 +57,10 @@ public final class FigureStage {
     /// The pace of a character animation's own frames. *Not read:* `0x40b6f0` does not advance them (the Charisma engine does, inside the render); what the executable shows is that it sets the value 1.5 (`0x3fc00000`) on the animation
     /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
     public static let framesPerSecond: Double = 30
-    /// A standing figure plays its stand animation (`S0`) over and over: the animation setter `0x4055e0` gives the stand mode 100,000 repeats (`0x405992`) at speed 2.0 (`0x405999`...`0x4059a3`), where the move and fight modes get 6.0 and 1.5, and a speed is
-    /// frames to a draw (the length in draws is `0x405b26`: frames x 1/6 for the 6.0). The waiting battle draws through the interface routine `0x41a980`, which renders the scene (`0x417e10` -> `0x4032c0`) behind the limiter `0x47f2e0 (10, 30)`: 30 draws a second at most, so 60
-    /// frames a second: the soldiers turn a little left and right and move their arms (`P0_S0_000` is 90 frames, 1.5 s a round).
-    /// *Inferred, not seen:* that the waiting battle really calls that routine without pause (its limiter and its 3D render say so; the loop that calls it was not found: the executable is driven by window messages), and that all figures start together.
-    public static let idleDrawsPerSecond: Double = 30
+    /// A standing figure plays its stand animation (`S0`) over and over: the animation setter `0x4055e0` gives the stand mode 100,000 repeats (`0x405992`) at speed 2.0 (`0x40599c`), where the move and fight modes get 6.0 and 1.5, and a speed is
+    /// frames to a draw. The draw rate is *not settled*: the interface routine `0x41a980` is limited to 30 a second (`0x47f2e0 (10, 30)`) but a video of the original shows slower motion than 60 frames a second, so the battle's own 20 draws a second are used
+    /// (40 frames a second; the stand animations hold no pauses: `P0_S0_000` is 90 frames, moving throughout, and carries no events). The original's pauses between rounds, for aliens too, were not found in the executable.
+    public static let idleDrawsPerSecond: Double = 20
     public static let idleFramesPerSecond: Double = 2 * idleDrawsPerSecond
 
     /// Whether some figure stands in an animation that moves (so the picture has to be redrawn while the battle waits).
@@ -81,6 +82,13 @@ public final class FigureStage {
     public static func jumpFlight(from: GridPoint, to: GridPoint) -> JumpFlight {
         let far = max(abs(to.x - from.x), abs(to.y - from.y)) * Int(Battlefield.cellSize)
         return JumpFlight(frames: far / 480)
+    }
+
+    /// A fixed, unit-specific offset (0 to 8 seconds) so that the figures do not move in step: the original's soldiers and aliens stand at different points of their animation (seen in a video of it). *What does that in the executable
+    /// was not found:* the stand setter `0x4055e0` starts every unit's animation at 0 with no random start (only the briefing's march gets `rand(0, 10)`), so the offsets here are a stand-in.
+    static func idlePhase(of id: Int) -> Double {
+        let hash = UInt32(truncatingIfNeeded: id) &* 2_654_435_761
+        return Double(hash >> 8 & 0xffff) / 65_536 * 8
     }
 
     /// The frame of a stand animation `duration` frames long at `now` seconds.
@@ -167,7 +175,7 @@ public final class FigureStage {
             if playing, figures[unit.id] != nil { continue }
             figures[unit.id] = Figure(modelName: name, banner: unit.equipment.contains(Loadout.Item.banner),
                                       x: Float(position.x) * Battlefield.cellSize, z: Float(position.y) * Battlefield.cellSize,
-                                      yaw: Float(unit.facing.rawValue) * .pi / 4)
+                                      yaw: Float(unit.facing.rawValue) * .pi / 4, idlePhase: Self.idlePhase(of: unit.id))
         }
         if !playing { figures = figures.filter { seen.contains($0.key) } }
     }
@@ -662,7 +670,7 @@ public final class FigureStage {
             guard let actor = actors[figure.modelName] else { continue }
             var animation = actor.standing
             var frame: Float = 0
-            if figure.clip == nil, let standing = actor.standing { frame = Self.idleFrame(at: now, duration: standing.duration) }
+            if figure.clip == nil, let standing = actor.standing { frame = Self.idleFrame(at: now + figure.idlePhase, duration: standing.duration) }
             if let clip = figure.clip {
                 animation = clip.animation
                 frame = Float((now - clip.started) * Self.framesPerSecond)
