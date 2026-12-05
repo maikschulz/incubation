@@ -13,6 +13,8 @@ final class GameSounds {
     /// The speech volume's steps (the options bar: -10000, -1024, -512, 0 in hundredths of a decibel of DirectSound: silent, 0.30, 0.55, 1).
     private var speechScale: Float = 0
     private var speechVoice: Int?
+    /// The options bar's speaker position, 1 or -1 (`[0x5129d8]`): the stereo side of the interface sounds follows the pointer, mirrored when it is -1.
+    var speaker = 1
     var isMuted = false
 
     init(data: GameData, enabled: Bool = true) {
@@ -30,12 +32,30 @@ final class GameSounds {
     /// The voice the jump sound plays on: the flight releases its buffer when it lands (`0x417750` -> `0x4370d0`, `IUnknown::Release`), which cuts the sound off before `drop.wav` plays.
     private var jumpVoice: Int?
 
-    func play(_ name: String) {
+    /// The DirectSound pan (hundredths of a decibel; positive moves the sound to the right) of an interface sound for a pointer at `x`: `(320 - x) * speaker * 10` (`0x43c5c0` and the like, `SetPan`).
+    func pan(pointerX x: Int) -> Int { (320 - x) * speaker * 10 }
+
+    /// Plays an interface sound (the tick and the click of the buttons) panned by the pointer's place, as the executable does before it plays them; `pan` overrides (the speaker button's own click is
+    /// heard 10 decibels to the side it now stands for, `0x460990`: `speaker * 1000`).
+    func playInterface(_ name: String, pointerX: Int? = nil, pan override: Int? = nil) {
+        playing(name, pan: override ?? pointerX.map { pan(pointerX: $0) })
+    }
+
+    func play(_ name: String) { playing(name, pan: nil) }
+
+    private func playing(_ name: String, pan: Int?) {
         guard !isMuted, let audio else { return }
         if name == "drop", let voice = jumpVoice { audio.stopVoice(voice); jumpVoice = nil }
         guard let path = waves[name.lowercased()], let url = try? data.url(for: path) else { return }
-        let voice = try? audio.playSound(at: url)
+        let voice = try? audio.playSound(at: url, pan: pan.map(Self.pan(fromDirectSound:)) ?? 0)
         if name == "jump" { jumpVoice = voice ?? nil }
+    }
+
+    /// A DirectSound pan as AVAudio's -1...1: the other channel is attenuated by `|pan|` hundredths of a decibel, which an equal-power pan reproduces by `a = 4 atan(1 / r) / pi - 1` for the ratio `r` of the two gains.
+    static func pan(fromDirectSound value: Int) -> Float {
+        let ratio = pow(10.0, -Double(abs(value)) / 2000)
+        let magnitude = Float(4 * atan(1 / ratio) / .pi - 1)
+        return value >= 0 ? magnitude : -magnitude
     }
 
     /// A soldier's line (`Speech`): it cuts off the one before (`0x47bb72` stops the buffer in `0x518350` first), at the speech volume; a file that does not exist is silent.

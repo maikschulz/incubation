@@ -15,26 +15,34 @@ final class GameView: NSView {
     var onMove: (@MainActor (Int, Int) -> Bool)?
     /// Called when the mouse button goes up.
     var onRelease: (@MainActor (Int, Int) -> Void)?
-    /// Whether the game draws the pointer itself (the magnifier's cursor), so the system's is blank.
-    var hidesPointer: (@MainActor () -> Bool)?
+    /// What the pointer is now: the hand, the magnifier (`mouse.LIB` 10) or nothing; and whether the cursor level asks for the system's own cursors (level 3: `0x45f260(1)` sets `[0x511f1c]`, after which `0x45f030`
+    /// loads the system's arrow, or its cross for the magnifier, and the game draws no pointer of its own, `0x45f0f0`).
+    enum PointerMode { case hand, magnifier, blank }
+    var pointerMode: (@MainActor () -> PointerMode)?
+    var usesSystemCursor: (@MainActor () -> Bool)?
+    private var shownMode = PointerMode.hand, shownSystem = false
     /// The game's own hand (`mouse.LIB`), the pointer everywhere; without it the system's arrow.
     var pointer: PointerSprites?
     private var pressed = false
-    private var pointerHidden = false
     private static let blankCursor = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)), hotSpot: .zero)
 
     /// The pointer to show now: blank where the game draws its own, else the hand, in its second picture while a button is down (`0x45f030(1)` on the press, `0(0)` on the release).
     private var currentCursor: NSCursor {
-        if pointerHidden { return Self.blankCursor }
+        let system = usesSystemCursor?() ?? false
+        switch shownMode {
+        case .blank: return Self.blankCursor
+        case .magnifier: return system ? NSCursor.crosshair : Self.blankCursor
+        case .hand: if system { return NSCursor.arrow }
+        }
         guard let pointer else { return NSCursor.arrow }
         let scale = min(bounds.width / CGFloat(Canvas.width), bounds.height / CGFloat(Canvas.height))
         return pointer.cursor(pressed ? 1 : 0, scale: scale, backing: window?.backingScaleFactor ?? 2)
     }
 
     @MainActor private func updateCursor(force: Bool = false) {
-        let hidden = hidesPointer?() ?? false
-        if hidden != pointerHidden || force {
-            pointerHidden = hidden
+        let mode = pointerMode?() ?? .hand, system = usesSystemCursor?() ?? false
+        if mode != shownMode || system != shownSystem || force {
+            shownMode = mode; shownSystem = system
             window?.invalidateCursorRects(for: self)
             currentCursor.set()
         }
@@ -305,6 +313,8 @@ final class GameFlow {
     /// Applies the options: the volumes, "Enemy Move" and the difficulty of the battle in progress.
     private func applyOptions() {
         sounds.setLevels(music: options.music, effects: options.effects, speech: options.speech)
+        sounds.speaker = options.speaker
+        if case .battle(let screen, _) = phase { screen.systemCursor = options.cursor == 3 }
         if case .battle(let screen, _) = phase {
             screen.showsEnemyMoves = options.enemyMove
             screen.session.setDifficulty(options.difficulty)
@@ -470,9 +480,9 @@ final class GameFlow {
         switch phase {
         case .splash, .title, .sequence, .loading: return
         default:
-            sounds.play("click_2")
             options.click(button, reverse: true, inBattle: { if case .battle = phase { true } else { false } }())
             applyOptions()
+            sounds.playInterface("click_2", pointerX: x, pan: button == 0 ? options.speaker * 1000 : nil)
             dirty = true
         }
     }
@@ -485,19 +495,19 @@ final class GameFlow {
             switch phase {
             case .splash, .title, .sequence, .loading: break
             default:
-                sounds.play("click_2")
                 options.click(button, inBattle: { if case .battle = phase { true } else { false } }())
                 applyOptions()
+                sounds.playInterface("click_2", pointerX: x, pan: button == 0 ? options.speaker * 1000 : nil)
                 return
             }
         }
         // A click on a control answers with the executable's click sound (PlayGUIClickSound(1) = `click_2.wav`); the tick of `click_1.wav` came when the pointer reached it.
-        if clickHitsControl(x: x, y: y) { sounds.play("click_2") }
+        if clickHitsControl(x: x, y: y) { sounds.playInterface("click_2", pointerX: x) }
         ScreenPainter.hoveredButton = nil
         switch phase {
         case .splash: break   // the logos are not interrupted (the executable sleeps through them)
         case .title:
-            sounds.play("click_1"); phase = .menu
+            sounds.playInterface("click_1", pointerX: x); phase = .menu
         case .menu:
             guard let id = buttonID(screen: "MainMenu", script: "a", x: x, y: y) else { return }
             notice = ""
@@ -785,7 +795,7 @@ final class GameFlow {
         let id = buttonUnder(x: x, y: y)
         if id != ScreenPainter.hoveredButton {
             ScreenPainter.hoveredButton = id
-            if id != nil { sounds.play("click_1") }
+            if id != nil { sounds.playInterface("click_1", pointerX: x) }
             dirty = true
         }
         // On the briefing pages the pointer is the hand everywhere, not only over a button (screenshots of the real game).
@@ -795,13 +805,13 @@ final class GameFlow {
         if case .battle(let screen, _) = phase {
             let before = screen.hoveredButton
             screen.hover(x: x, y: y)
-            if screen.hoveredButton != nil, screen.hoveredButton != before { sounds.play("click_1") }
+            if screen.hoveredButton != nil, screen.hoveredButton != before { sounds.playInterface("click_1", pointerX: x) }
             if screen.isDeploying { hand = true }
         }
         if case .screen(let screen, _, _) = phase {
             let before = (screen as? MainMapScreen)?.hovered
             hand = screen.hover(x: x, y: y) || hand
-            if let map = screen as? MainMapScreen, map.hovered != nil, map.hovered != before { sounds.play("click_1") }
+            if let map = screen as? MainMapScreen, map.hovered != nil, map.hovered != before { sounds.playInterface("click_1", pointerX: x) }
         }
         dirty = true
         return hand
@@ -810,15 +820,18 @@ final class GameFlow {
     /// The sprites the window makes its pointer from.
     var pointerAssets: GameAssets { assets }
 
-    /// The battle draws the pointer itself while the magnifier is on.
-    var hidesPointer: Bool {
+    /// The battle draws the pointer itself while the magnifier is on (unless the cursor level asks for the system's own).
+    var pointerMode: GameView.PointerMode {
         switch phase {
-        case .battle(let screen, _): return screen.magnifier
+        case .battle(let screen, _): return screen.magnifier ? .magnifier : .hand
         // Nothing to click: the logos, the cut-scenes and the loading screens (the executable hides the pointer around them, `0x45f270`).
-        case .splash, .sequence, .loading, .prepare, .supplyFlight: return true
-        default: return false
+        case .splash, .sequence, .loading, .prepare, .supplyFlight: return .blank
+        default: return .hand
         }
     }
+
+    /// The cursor level 3 of the options bar: the system's cursors (`0x45f260`).
+    var usesSystemCursor: Bool { options.cursor == 3 }
 
     func release(x: Int, y: Int) {
         if case .battle(let screen, _) = phase { screen.release(x: x, y: y); dirty = true }
@@ -867,7 +880,8 @@ final class GameController: NSObject {
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
         view.onRightClick = { [weak self] x, y in self?.flow.rightClick(x: x, y: y) }
         view.pointer = PointerSprites(assets: flow.pointerAssets)
-        view.hidesPointer = { [weak self] in self?.flow.hidesPointer ?? false }
+        view.pointerMode = { [weak self] in self?.flow.pointerMode ?? .hand }
+        view.usesSystemCursor = { [weak self] in self?.flow.usesSystemCursor ?? false }
         view.onMove = { [weak self] x, y in self?.flow.hover(x: x, y: y) ?? false }
         view.onRelease = { [weak self] x, y in self?.flow.release(x: x, y: y) }
         view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }

@@ -33,6 +33,8 @@ final class BattleScreen {
     /// The magnifier (command 13, `0x45391c`: a flag at `0x5106cc` the button and the key G toggle, with the pointer turning into `mouse.LIB` 10 and back): while it is on, a click in the picture on a visible alien
     /// (`0x432ab0`: the cell's unit belongs to the computer and its visible state is 0) opens the window of the data base text (`info`); clicks elsewhere in the picture do nothing; the buttons still work.
     private(set) var magnifier = false
+    /// The cursor level 3 of the options bar: the system draws the pointer, the game does not (`0x45f0f0` returns at once).
+    var systemCursor = false
     /// The open information window: the name and the wrapped lines.
     private var info: (title: String, lines: [String])?
     private var pointer: (x: Int, y: Int)?
@@ -689,7 +691,7 @@ final class BattleScreen {
 
     /// The pointer while the magnifier is on (`0x45f030` with 10: the cursor picture 10 of `mouse.LIB`).
     private func drawMagnifierCursor(on canvas: Canvas) {
-        guard magnifier, let pointer, let (library, palette) = assets.library("mouse"), library.sprites.indices.contains(10) else { return }
+        guard magnifier, !systemCursor, let pointer, let (library, palette) = assets.library("mouse"), library.sprites.indices.contains(10) else { return }
         canvas.draw(library.sprites[10], palette: palette, x: pointer.x, y: pointer.y, anchored: true)
     }
 
