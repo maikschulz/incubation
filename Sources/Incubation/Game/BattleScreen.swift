@@ -290,6 +290,11 @@ final class BattleScreen {
         }
         if magnifier, inViewport(x, y) { if let cell = cell(atX: x, y: y) { showInfo(at: cell) }; return }
         guard let cell = cell(atX: x, y: y) else { if inViewport(x, y) { session.click(cell: nil); focusOnSelection() }; return }
+        // A second mode that acts on a cell (a mine, the spider, the energy field) is placed with the click itself.
+        if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.placementTargets(for: selected).contains(cell) {
+            session.click(cell: cell)
+            return
+        }
         // A press on a cell the selected soldier can walk to starts the choice of the direction he will face there; the move happens when the button is released.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
            session.state.reachableCells(for: selected)[cell] != nil {
@@ -631,6 +636,7 @@ final class BattleScreen {
         drawSkillNotice(on: canvas)
         drawEventWindow(on: canvas)
         drawInfoWindow(on: canvas)
+        drawPlacements(on: canvas)
         drawMagnifierCursor(on: canvas)
         if inMode3 {
             drawMode3(alert: session.cinematic, on: canvas)
@@ -920,6 +926,28 @@ final class BattleScreen {
         facingChoice = best?.0
     }
 
+    /// The mines laid (a dark red disc with a yellow centre) and the energy fields up (a blue dot on every cell they cover); *drawn here as plain marks*, the executable's own pictures for them were not found.
+    private func drawPlacements(on canvas: Canvas) {
+        let state = session.state
+        guard !overview, !state.mines.isEmpty || !state.fields.isEmpty else { return }
+        let v = Self.viewport
+        func inside(_ p: (x: Int, y: Int)) -> Bool { p.x >= v.x + 4 && p.x < v.x + v.width - 4 && p.y >= v.y + 4 && p.y < v.y + v.height - 4 }
+        for field in state.fields {
+            for dy in -GameState.EnergyField.radius...GameState.EnergyField.radius {
+                for dx in -GameState.EnergyField.radius...GameState.EnergyField.radius {
+                    let cell = field.cell &+ GridPoint(dx, dy)
+                    guard state.contains(cell), let p = markerPoint(cell), inside(p) else { continue }
+                    canvas.fill(x: p.x - 2, y: p.y - 1, width: 4, height: 2, RGBA8(r: 90, g: 190, b: 255))
+                }
+            }
+        }
+        for mine in state.mines {
+            guard let p = markerPoint(mine.cell), inside(p) else { continue }
+            canvas.fill(x: p.x - 4, y: p.y - 3, width: 8, height: 6, RGBA8(r: 140, g: 20, b: 20))
+            canvas.fill(x: p.x - 1, y: p.y - 1, width: 2, height: 2, RGBA8(r: 255, g: 220, b: 60))
+        }
+    }
+
     /// While a soldier is selected on his turn: his cell has the four green corners (`mp.LIB` 51), every cell he can walk to the number of action points he has left there
     /// (`mp1.LIB` 0-14), the one under the pointer yellow arrows (`mp.LIB` 48), an alien under it the target reticle (`mp.LIB` 43-47, a gauge of bars that fills from red to
     /// green), and a held button the eight directions to face (`dir.LIB`: grey letters N S W E, a dot between, an X in the middle; green when chosen).
@@ -954,7 +982,7 @@ final class BattleScreen {
         if let target = state.unit(at: cell), target.owner == .computer, !state.unseenUnits.contains(target.id),
            let preview = state.attackPreview(attacker: selected, target: target.id), let p = markerPoint(cell, lift: 900) {
             draw("mp", 43 + min(4, preview.hitChance / 20), at: p)
-        } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell)), let p = markerPoint(cell) {
+        } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell) || state.placementTargets(for: selected).contains(cell)), let p = markerPoint(cell) {
             draw("mp", 48, at: p)
         }
     }

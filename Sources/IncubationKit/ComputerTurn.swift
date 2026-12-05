@@ -267,6 +267,7 @@ extension GameState {
         }
         if !walked.cells.isEmpty { happenings.append(.moved(unit: index, path: walked.cells)) }
         units[index].actionPoints = walked.price > units[index].actionPoints ? 0 : units[index].actionPoints - walked.price
+        triggerMines(of: index, along: walked.cells, using: &generator)
         reactionFire(against: index, using: &generator)
     }
 }

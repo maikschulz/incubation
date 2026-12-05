@@ -522,7 +522,7 @@ A first playable slice, headless and tested; the viewer's last Tab section ("pla
 * **Assumptions not in the manual:** no diagonal step past an impassable orthogonal neighbour; turning on the
   spot is free; units block each other's cells; facing after a move is the direction of the last step unless
   chosen.
-* **Not implemented yet (the other items of this old list are done):** mines and the spider of the second modes, the plasma field.
+* **Not implemented yet:** nothing of this old list (mines, the spider and the field now exist, from the manual).
 
 ## Combat (`Combat.swift`), worked out from `Incubation.exe`
 
@@ -1193,7 +1193,7 @@ The shot animation is one large function (`0x40c3a0`...`0x40e0aa`) with two swit
   **11 Multi-target Destroyer** the same without the sight test; **44** every unit nearer than 4 to the aim from any side; **5 Heavy Machine Gun and 41 Rapid Fire B** a sweep: units within 1 of the aim (2 if the shooter is more than 2 away, 3 beyond 5) lying exactly along
   the line of fire. The ids 18, 19, 28, 33-35 and 37-39 log an error (no area). The direction rule (`0x46a760`, measured on every vector): along an axis when the slope is under 1/2 or over 3/2, diagonal in between (`Facing.nearest`; the earlier rounding to 45 degrees was wrong at the edges).
 * **The Mega Laser's second mode (47)** sets the heat to the limit before the shot (`0x46b5df`) and, after a hit, **takes over** a survivor whose absorber is spent (`0x46bdad`: its owner byte becomes the shooter's, its action points are refilled).
-  *Not found:* what lays a mine (42) and the spider (46) (their strike has no damage), and what the plasma field (43) does besides the sure hit; they are drawn as nothing here.
+  *Not found in the executable:* what lays a mine (42) and the spider (46) (their strike has no damage), and what the plasma field (43) does besides the sure hit. **Implemented from the manual** (`Placements.swift`, `GameState.place`): a shot of these weapons is aimed at a *cell* (range, line as for any shot; a free cell for the mine and the spider; the weapon's action points and one round), the Mine Thrower's mode B lays a mine that does the Mine's damage (weapon 37, 5) to the first enemy that steps on it, the Enhanced Mine Thrower's mode B makes a Spider unit (type 24: 10 points, 1 hit point, the Explosives weapon 17, which blows its carrier up with its target: the strike list holds the shooter's own cell at full damage) that the squad controls from the next turn, and the Plasma Gun's mode B raises a field (*a guess:* 5 x 5 cells, until the side's next turn) in which the side's units take no damage and cannot move, and whose soldiers get their fighting strength and points back. The marks on the map are plain stand-ins.
 
 ### The alien AI: what was read, what was not
 

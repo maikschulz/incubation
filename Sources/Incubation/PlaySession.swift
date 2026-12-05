@@ -428,7 +428,10 @@ final class PlaySession {
                 return
             case .playing:
                 guard let selected else { return }
-                if let target = state.unit(at: cell) {
+                if state.placementTargets(for: selected).contains(cell) {
+                    var generator = SystemRandomNumberGenerator()
+                    try state.place(selected, at: cell, using: &generator)
+                } else if let target = state.unit(at: cell) {
                     guard !state.unseenUnits.contains(target.id) else { message = "you cannot see anything there"; return }
                     var generator = SystemRandomNumberGenerator()
                     let result = try state.attack(selected, target: target.id, using: &generator)

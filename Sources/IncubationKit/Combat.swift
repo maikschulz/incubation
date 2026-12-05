@@ -92,6 +92,7 @@ extension GameState {
     public func attackPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
         guard units.indices.contains(id), units.indices.contains(targetID), id != targetID else { return nil }
         let attacker = units[id], defender = units[targetID]
+        guard !Self.placesOnCell(weapon: attacker.weaponID) else { return nil }   // mines, the spider and the field are placed on a cell (`place`)
         guard attacker.isAlive, defender.isAlive, attacker.position != nil, defender.position != nil,
               attacker.owner != defender.owner,
               let distance = shotDistance(from: attacker, to: defender),
@@ -178,7 +179,7 @@ extension GameState {
         var others: [(unit: Int, killed: Bool)] = []
         // Every unit on a cell the weapon reaches gets its own roll (`0x46b458`): the one aimed at with the previewed chance, the others with the chance of the shot at them.
         for strike in strikes(weapon: weapon.id, attacker: id, target: targetCell, using: &generator) {
-            guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id else { continue }
+            guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id || [17, 22].contains(weapon.id) else { continue }
             let aimed = victim == targetID
             let chance = aimed ? preview.hitChance : areaHitChance(attacker: id, victim: victim, weapon: weapon)
             let sure = strike.kind >= Strike.field   // kinds 0x54 and 0x55 always hit
@@ -225,6 +226,7 @@ extension GameState {
     /// (unless an absorber is up) holds him for the turn; the Mega Laser's second mode then takes over a survivor without an absorber left (`0x46bdad`). Returns the damage dealt and whether it killed.
     mutating func hit<G: RandomNumberGenerator>(_ victim: Int, by id: Int, weapon: GameRules.Weapon, damage: Int, paralysing: Bool, using generator: inout G) -> (damage: Int, killed: Bool) {
         var dealt: (damage: Int, killed: Bool) = (0, false)
+        if inField(victim) { return (0, false) }   // the energy field shields from every attack
         if damage > 0 {
             dealt = Self.resolveDamage(weapon: weapon.damaging(damage), attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, using: &generator)
             // A damage absorber takes a hit that would do damage and wears down by one point (`0x46bd8a`).

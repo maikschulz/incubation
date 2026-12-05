@@ -31,6 +31,7 @@ extension GameState {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
         guard units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        guard !inField(id) else { throw Failure.inEnergyField }
         guard let start = units[id].position, jumpTargets(for: id).contains(target) else { throw Failure.unreachable(target) }
         units[id].position = target
         units[id].actionPoints = 0
@@ -38,6 +39,7 @@ extension GameState {
         happenings.append(.jumped(unit: id, from: start, to: target))
         wakeSeenAliens()
         var generator = SystemRandomNumberGenerator()
+        triggerMines(of: id, along: [target], using: &generator)
         reactionFire(against: id, using: &generator)
         fire(.moveUnit(x: target.x, y: target.y, actionPoints: 0, unit: id))
     }

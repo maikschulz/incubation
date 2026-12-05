@@ -151,6 +151,7 @@ public struct GameState: Sendable {
     }
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
+        case inEnergyField
         case wrongPhase
         case unknownUnit(Int)
         case notDeploymentCell(GridPoint)
@@ -162,6 +163,7 @@ public struct GameState: Sendable {
 
         public var description: String {
             switch self {
+            case .inEnergyField: "the unit is in an energy field and cannot move"
             case .wrongPhase: "not possible in this phase"
             case .unknownUnit(let id): "no unit \(id)"
             case .notDeploymentCell(let p): "(\(p.x), \(p.y)) is not a deployment cell"
@@ -202,6 +204,9 @@ public struct GameState: Sendable {
     var runtime = ScriptRuntime()
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
     public internal(set) var eventLog: [String] = []
+    /// The mines laid and the energy fields up (`Placements.swift`).
+    public internal(set) var mines: [Mine] = []
+    public internal(set) var fields: [EnergyField] = []
     /// Names of sound files (`Waves/<name>.wav`) the rules want heard, in order; the UI drains them. The names are the ones the
     /// executable loads for the matching sequences (`door.wav`, `tube.wav`, `platform.wav`, `lever.wav`...).
     public internal(set) var soundCues: [String] = []
@@ -320,11 +325,13 @@ public struct GameState: Sendable {
         var difficulty: Int
         var runtime: ScriptRuntime
         var equipmentPoints: Int
+        var mines: [Mine]? = nil
+        var fields: [EnergyField]? = nil
     }
 
     public var snapshot: Snapshot {
         Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
-                 runtime: runtime, equipmentPoints: equipmentPoints)
+                 runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields)
     }
 
     /// Puts a saved battle back on a state made from the same mission's files; false (and nothing changed) if the snapshot is of another mission or map.
@@ -334,6 +341,7 @@ public struct GameState: Sendable {
         terrain = snapshot.terrain; cellPoints = snapshot.cellPoints; objectHeights = snapshot.objectHeights
         units = snapshot.units; phase = snapshot.phase; side = snapshot.side; turn = snapshot.turn; difficulty = snapshot.difficulty
         runtime = snapshot.runtime; equipmentPoints = snapshot.equipmentPoints
+        mines = snapshot.mines ?? []; fields = snapshot.fields ?? []
         happenings = []; soundCues = []
         return true
     }
@@ -412,6 +420,7 @@ public struct GameState: Sendable {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
         guard units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        guard !inField(id) else { throw Failure.inEnergyField }
         guard let map = moveMap(for: id), let start = units[id].position, map.isReached(target), target != start, let traced = map.trace(to: target), traced.blocked == 0 else {
             throw Failure.unreachable(target)
         }
@@ -424,6 +433,7 @@ public struct GameState: Sendable {
         happenings.append(.moved(unit: id, path: walked.cells))
         wakeSeenAliens()
         var generator = SystemRandomNumberGenerator()
+        triggerMines(of: id, along: walked.cells, using: &generator)
         reactionFire(against: id, using: &generator)
         fire(.moveUnit(x: end.x, y: end.y, actionPoints: units[id].actionPoints, unit: id))
     }
@@ -458,6 +468,7 @@ public struct GameState: Sendable {
         guard phase == .playing else { return }
 
         turn += 1
+        fields.removeAll { $0.until < turn }   // a field lasts through the other side's turn
         for index in units.indices where units[index].isAlive {
             recoverFightingStrength(of: index)
             units[index].actionPoints = movementAllowance(of: index) + (units[index].rested && units[index].firePoints >= 2 ? 1 : 0)   // `0x475160`: the rest bonus only past fighting strength 1

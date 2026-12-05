@@ -10,6 +10,11 @@ private let rules = GameRules(script: """
     SetWeaponInfo ( 1, "Advanced Combat Gun", 1,10, 3, 3, 1, 1,0,0,0, 1, 1, 0, 8, 3, 20, 1, 31);
     SetWeaponInfo ( 2, "Standard Assault Rifle", 1,20, 4, 4, 1, 3,0,0,0, 1, 1, 0, 10, 4, 30, 1, 30);
     SetWeaponInfo (10, "High Energy Laser", 1,40, 90, 10, 1, 0,5,3,1, 1, 3, 4, 255, 3, 70, 0, 0);
+    SetWeaponInfo (17, "Explosives", 1,1, 100, 40, 1, 0,0,0,0, 1, 3, 0, 255, 255, 0, 0, 0);
+    SetWeaponInfo (37, "Mine", 1,1, 100, 5, 1, 0,0,0,0, 1, 2, 0, 255, 0, 0, 0, 0);
+    SetWeaponInfo (42, "Mine Thrower", 1,20, 0, 0, 1, 0,0,0,0, 3, 2, 0, 5, 255, 0, 0, 0);
+    SetWeaponInfo (43, "Plasma Gun", 1,10, 100, 0, 1, 0,0,0,0, 1, 3, 0, 10, 2, 0, 0, 0);
+    SetWeaponInfo (46, "Mine Thrower Enhanced", 1,20, 0, 0, 1, 0,0,0,0, 3, 2, 0, 5, 255, 0, 0, 0);
     SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
     SetWeaponInfo (30, "Light Bayonet", 1,1, 100, 3, 0, 0,0,0,0, 1, 4, 4, 255, 255,20, 1, 2);
     SetWeaponInfo (31, "Light Bayonet", 1,1, 100, 3, 0, 0,0,0,0, 1, 4, 4, 255, 255,20, 1, 1);
@@ -17,6 +22,7 @@ private let rules = GameRules(script: """
     SetUnitInfo (1, "Human Soldier (2)", "A.3DI", 1, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (2, "Human Soldier (3)", "A.3DI", 2, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (23, "Sgt. Bratt", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
+    SetUnitInfo (24, "Spider", "A.3DI", 0, 10, 1, 255, 0, 0, 17, 0, 3, 0, 0, 4, "#");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
     """)
 
@@ -301,6 +307,65 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(GameState.experienceScore(after: 3, total: 120, difficulty: 0) == 121, "half of 3 is 1.5 and the sum 121.5 is cut")
         #expect(GameState.experienceScore(after: 1, total: 120, difficulty: 0) == 120, "a figure of 1 gives nothing at all up there")
         #expect(GameState.experienceScore(after: 9, total: 140, difficulty: 0) == 144)
+    }
+
+    @Test func aMineLaidOnACellHurtsTheFirstEnemyThatStepsOnIt() throws {
+        // From the manual: mode B of the Mine Thrower places mines. The Mine (weapon 37) does 5.
+        var state = try game(units: [alien(x: 9, y: 1)])
+        let soldier = state.squad[0].id
+        state.units[soldier].weaponID = 42; state.units[soldier].ammunition = 5; state.units[soldier].facing = .east
+        var rng = Seeded(state: 4)
+        try state.place(soldier, at: GridPoint(6, 1), using: &rng)
+        #expect(state.mines.count == 1 && state.units[soldier].ammunition == 4 && state.units[soldier].actionPoints == 0)
+        #expect(throws: GameState.AttackFailure.self) { try state.place(soldier, at: GridPoint(5, 1), using: &rng) }
+        // An enemy walking over it takes the damage and the mine is gone; one of the layer's own side would not.
+        state.units[0].hitPoints = 20
+        state.triggerMines(of: 0, along: [GridPoint(8, 1), GridPoint(7, 1), GridPoint(6, 1)], using: &rng)
+        #expect(state.mines.isEmpty && state.units[0].hitPoints < 20)
+        var own = try game()
+        let layer = own.squad[0].id
+        own.units[layer].weaponID = 42; own.units[layer].ammunition = 5
+        try own.place(layer, at: GridPoint(5, 1), using: &rng)
+        own.triggerMines(of: own.squad[1].id, along: [GridPoint(5, 1)], using: &rng)
+        #expect(own.mines.count == 1, "a mine does not go off under a soldier of the side that laid it")
+    }
+
+    @Test func aSpiderLaunchedAtACellBecomesAUnitTheSquadControls() throws {
+        var state = try game()
+        let soldier = state.squad[0].id
+        state.units[soldier].weaponID = 46; state.units[soldier].ammunition = 5
+        var rng = Seeded(state: 4)
+        let before = state.units.count
+        try state.place(soldier, at: GridPoint(6, 1), using: &rng)
+        #expect(state.units.count == before + 1 && state.units.last?.typeID == 24 && state.units.last?.isHuman == true && state.units.last?.position == GridPoint(6, 1))
+        #expect(state.units.last?.actionPoints == 0, "it is controlled in the turns after")
+    }
+
+    @Test func anEnergyFieldShieldsItsSideAndHoldsItInPlaceUntilTheNextTurn() throws {
+        var state = try game(units: [alien(x: 9, y: 1)])
+        let shooter = state.squad[0].id, other = state.squad[1].id
+        state.units[shooter].weaponID = 43; state.units[shooter].ammunition = 10
+        state.units[other].firePoints = 0
+        var rng = Seeded(state: 4)
+        try state.place(shooter, at: GridPoint(2, 1), using: &rng)
+        #expect(state.inField(other) && state.units[other].firePoints == 3, "revitalised")
+        #expect(throws: GameState.Failure.inEnergyField) { try state.move(other, to: GridPoint(1, 2)) }
+        let hitPoints = state.units[other].hitPoints
+        let result = state.hit(other, by: 0, weapon: GameRules.Weapon(id: 20, name: "x", rangeMin: 1, rangeMax: 1, accuracy: 100, damage: 10, defenseModifier: 0, requirement: Skills(), actionPoints: 1, type: 3, techLevel: 0, ammunition: 255, heat: 255, cost: 0, special: 0, parameter: 0), damage: 10, paralysing: false, using: &rng)
+        #expect(result.damage == 0 && state.units[other].hitPoints == hitPoints, "no damage in the field")
+        try state.endTurn()
+        #expect(state.fields.isEmpty, "the field is gone when the side's next turn begins")
+    }
+
+    @Test func explosivesBlowTheCarrierUpWithTheirTarget() throws {
+        // The strike list of weapon 17 holds the shooter's own cell at full damage (`AreaOfEffect`): a spider with one hit point does not survive its own attack.
+        var state = try game(units: [alien(x: 1, y: 1)])
+        let soldier = state.squad[0].id
+        state.units[soldier].weaponID = 17; state.units[soldier].hitPoints = 1; state.units[soldier].ammunition = 255
+        state.units[0].hitPoints = 99
+        var rng = Seeded(state: 4)
+        _ = try state.attack(soldier, target: 0, using: &rng)
+        #expect(!state.units[soldier].isAlive)
     }
 
     @Test func aDefenderIgnoresAliensBehindIt() throws {
