@@ -138,8 +138,8 @@ final class ArenaScreen: MenuScreen {
         // The focused field shows a caret.
         if let focused, let font = assets.font(0) {
             for element in assets.script("a")["ArenaMode"] {
-                if case .textButton(let id, _, _, _, let x, let y, let width) = element, id == focused {
-                    painter.field(on: canvas, text: names[focused], x: x, y: y, width: width, height: 28, font: 0, focused: true)
+                if case .textButton(let id, _, _, let style, let x, let y, let width) = element, id == focused {
+                    painter.field(on: canvas, text: names[focused], x: x, y: y, width: width, style: style, font: 0, focused: true)
                     _ = font
                 }
             }
@@ -208,10 +208,10 @@ final class LevelOptionsScreen: MenuScreen {
         // The list rows are drawn here (the generic painter leaves them out), then the rest.
         painter.draw(screen: "Leveloptions", script: "a", texts: "a", on: canvas, overrides: overrides)
         for element in assets.script("a")["Leveloptions"] {
-            guard case .listbox(let id, let font, _, _, let x, let y, let width) = element else { continue }
+            guard case .listbox(let id, let font, _, let style, let x, let y, let width) = element else { continue }
             let index = offset + id
             let map = maps.indices.contains(index) ? maps[index] : nil
-            painter.field(on: canvas, text: map.map(title(of:)) ?? "", x: x, y: y, width: width, height: 20, font: font, selected: map == options.map)
+            painter.field(on: canvas, text: map.map(title(of:)) ?? "", x: x, y: y, width: width, style: style, font: font, selected: map == options.map)
         }
         drawArrow(on: canvas, sprite: 30, x: 320, y: 120)
         drawArrow(on: canvas, sprite: 32, x: 320, y: 155)

@@ -32,15 +32,20 @@ struct ScreenPainter {
         }
     }
 
-    /// An input field (`GUI_SetTextButton`) or a row of a list (`GUI_SetListbox`): a dark panel `width` tiles wide with its text.
-    func field(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, height: Int = 22, font: Int = 0, selected: Bool = false, focused: Bool = false) {
-        let w = width * Self.fieldTile
-        canvas.fill(x: x, y: y, width: w, height: height, RGBA8(r: 8, g: 18, b: 12))
-        let edge = focused ? RGBA8(r: 200, g: 255, b: 120) : (selected ? RGBA8(r: 120, g: 230, b: 90) : RGBA8(r: 40, g: 70, b: 45))
-        canvas.fill(x: x, y: y, width: w, height: 1, edge); canvas.fill(x: x, y: y + height - 1, width: w, height: 1, edge)
-        canvas.fill(x: x, y: y, width: 1, height: height, edge); canvas.fill(x: x + w - 1, y: y, width: 1, height: height, edge)
+    /// An input field (`GUI_SetTextButton`, style 6) or a row of a list (`GUI_SetListbox`, style 12 for the first row, 18 for the middle ones, 24 for the last): `width` tiles of `buttons.LIB`, 32 pixels each. A style
+    /// is six sprites, in the order of a button's (left cap, right cap, middle tile: `style`, `+1`, `+2`; measured on sprites 6-8, whose border columns say so), then the same three lit (`+3`...`+5`, the lighter green). *Assumed:* that lit means
+    /// focused or chosen, and that the rows' styles 12, 18 and 24 are built the same way: the executable's gadget draw for these two kinds was not read.
+    func field(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, style: Int = 6, font: Int = 0, selected: Bool = false, focused: Bool = false) {
+        guard let (library, palette) = assets.library("buttons"), library.sprites.indices.contains(style + 5) else { return }
+        let base = style + (selected || focused ? 3 : 0)
+        let tiles = max(width, 1)
+        for tile in 0..<tiles {
+            let sprite = library.sprites[base + (tile == 0 ? 0 : (tile == tiles - 1 ? 1 : 2))]
+            canvas.draw(sprite, palette: palette, x: x + tile * Self.fieldTile, y: y)
+        }
+        let height = library.sprites[base].height
         if let face = assets.font(font) {
-            canvas.draw(text: text + (focused ? "_" : ""), font: face, x: x + 6, y: y + (height - 12) / 2, style: selected || focused ? .bright : .normal)
+            canvas.draw(text: text + (focused ? "_" : ""), font: face, x: x + 8, y: y + (height - 12) / 2 + 1, style: selected || focused ? .bright : .normal)
         }
     }
 
@@ -61,9 +66,9 @@ struct ScreenPainter {
             case .textOnly(let id, let font, let text, let x, let y, _, _):
                 guard let face = assets.font(font) else { continue }
                 canvas.draw(text: overrides[2000 + id] ?? texts[text] ?? "", font: face, x: x, y: y)
-            case .textButton(let id, let font, let text, _, let x, let y, let width):
+            case .textButton(let id, let font, let text, let style, let x, let y, let width):
                 if hiding.contains(3000 + id) { continue }
-                field(on: canvas, text: overrides[3000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, height: 28, font: font)
+                field(on: canvas, text: overrides[3000 + id] ?? texts[text] ?? "", x: x, y: y, width: width, style: style, font: font)
             case .listbox, .icon, .window: break
             }
         }
