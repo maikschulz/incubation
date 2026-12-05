@@ -897,7 +897,7 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **Item list.** What is on offer at the current tech level, in two columns (icon, name in red or white, "Cost n", "Skills n"), over a dim picture of the upgrade place, with "Toggle List" and "Back".
   A campaign starts at tech level 0, where only the Scan Module and the Light Armor have tech 0, exactly the two entries of the screenshot. *Assumed:* the level goes up by one at the first visit of each
   upgrade place; the executable's rule was not found (the map header has equipment, skill and tech values at 0x20A-0x21E for the instant-action maps, 0 for campaign maps).
-* **Hover and sounds.** A button under the mouse lights its LED (the pressed sprites 3-5 of `buttons.LIB`) and brightens its text, and the pointer is a hand over buttons and places. The executable's
+* **Hover and sounds.** **The pointer is the game's own hand everywhere** (`mouse.LIB` picture 0, the normal one, and 1 while a button is held, `0x45f030`; picture 10 is the battle's magnifier; the pointer is hidden where the game hides it): `PointerSprites` builds system cursors from them at the size the screen is shown at, with the sprite's anchor as the hot spot. A button under the mouse lights its LED (the pressed sprites 3-5 of `buttons.LIB`) and brightens its text, and the pointer is a hand over buttons and places. The executable's
   `PlayGUIClickSound` (0x43e5e0) has two cases: 0 plays `click_1.wav` (15 ms, a tick) and 1 plays `click_2.wav` (62 ms, the beep); the message loop (0x44b930) plays 0 when the pointer enters a
   gadget and 1 when one is activated, so a click is the tick of the hover followed by the beep. `textbeep.wav` is loaded with them (typing).
 

@@ -14,16 +14,33 @@ final class GameView: NSView {
     var onMove: (@MainActor (Int, Int) -> Bool)?
     /// Called when the mouse button goes up.
     var onRelease: (@MainActor (Int, Int) -> Void)?
-    private var showsHand = false
     /// Whether the game draws the pointer itself (the magnifier's cursor), so the system's is blank.
     var hidesPointer: (@MainActor () -> Bool)?
+    /// The game's own hand (`mouse.LIB`), the pointer everywhere; without it the system's arrow.
+    var pointer: PointerSprites?
+    private var pressed = false
     private var pointerHidden = false
     private static let blankCursor = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)), hotSpot: .zero)
 
-    @MainActor private func updateCursor() {
-        let hidden = hidesPointer?() ?? false
-        if hidden != pointerHidden { pointerHidden = hidden; (hidden ? Self.blankCursor : (showsHand ? NSCursor.pointingHand : NSCursor.arrow)).set() }
+    /// The pointer to show now: blank where the game draws its own, else the hand, in its second picture while a button is down (`0x45f030(1)` on the press, `0(0)` on the release).
+    private var currentCursor: NSCursor {
+        if pointerHidden { return Self.blankCursor }
+        guard let pointer else { return NSCursor.arrow }
+        let scale = min(bounds.width / CGFloat(Canvas.width), bounds.height / CGFloat(Canvas.height))
+        return pointer.cursor(pressed ? 1 : 0, scale: scale, backing: window?.backingScaleFactor ?? 2)
     }
+
+    @MainActor private func updateCursor(force: Bool = false) {
+        let hidden = hidesPointer?() ?? false
+        if hidden != pointerHidden || force {
+            pointerHidden = hidden
+            window?.invalidateCursorRects(for: self)
+            currentCursor.set()
+        }
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: currentCursor) }
+    override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); window?.invalidateCursorRects(for: self) }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -33,8 +50,7 @@ final class GameView: NSView {
 
     @MainActor override func mouseMoved(with event: NSEvent) {
         guard let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) else { return }
-        let hand = onMove?(x, y) ?? false
-        if hand != showsHand { showsHand = hand; if !pointerHidden { (hand ? NSCursor.pointingHand : NSCursor.arrow).set() } }
+        _ = onMove?(x, y)
         updateCursor()
     }
     override var acceptsFirstResponder: Bool { true }
@@ -61,6 +77,7 @@ final class GameView: NSView {
     }
 
     @MainActor override func mouseDown(with event: NSEvent) {
+        pressed = true; updateCursor(force: true)
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onClick?(x, y) }
     }
 
@@ -70,6 +87,7 @@ final class GameView: NSView {
     }
 
     @MainActor override func mouseUp(with event: NSEvent) {
+        pressed = false; updateCursor(force: true)
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onRelease?(x, y) }
     }
 
@@ -733,6 +751,9 @@ final class GameFlow {
         return hand
     }
 
+    /// The sprites the window makes its pointer from.
+    var pointerAssets: GameAssets { assets }
+
     /// The battle draws the pointer itself while the magnifier is on.
     var hidesPointer: Bool { if case .battle(let screen, _) = phase { return screen.magnifier }; return false }
 
@@ -781,6 +802,7 @@ final class GameController: NSObject {
         window.contentAspectRatio = NSSize(width: 4, height: 3)
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
+        view.pointer = PointerSprites(assets: flow.pointerAssets)
         view.hidesPointer = { [weak self] in self?.flow.hidesPointer ?? false }
         view.onMove = { [weak self] x, y in self?.flow.hover(x: x, y: y) ?? false }
         view.onRelease = { [weak self] x, y in self?.flow.release(x: x, y: y) }
