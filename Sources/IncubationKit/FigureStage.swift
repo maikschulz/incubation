@@ -57,10 +57,11 @@ public final class FigureStage {
     /// The pace of a character animation's own frames. *Not read:* `0x40b6f0` does not advance them (the Charisma engine does, inside the render); what the executable shows is that it sets the value 1.5 (`0x3fc00000`) on the animation
     /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
     public static let framesPerSecond: Double = 30
-    /// A standing figure plays its stand animation (`S0`) over and over: the animation setter `0x4055e0` gives the stand mode 100,000 repeats (`0x405992`) at speed 2.0 (`0x40599c`), where the move and fight modes get 6.0 and 1.5, and a speed is
-    /// frames to a draw. The draw rate is *not settled*: the interface routine `0x41a980` is limited to 30 a second (`0x47f2e0 (10, 30)`) but a video of the original shows slower motion than 60 frames a second, so the battle's own 20 draws a second are used
-    /// (40 frames a second; the stand animations hold no pauses: `P0_S0_000` is 90 frames, moving throughout, and carries no events). The original's pauses between rounds, for aliens too, were not found in the executable.
-    public static let idleDrawsPerSecond: Double = 20
+    /// A standing figure plays its stand animation (`S0`, named by `0x42ddf0`) over and over: the animation setter `0x4055e0` gives it 100,000 repeats at speed 2.0, a speed being frames to a draw.
+    /// *Measured, not read:* in a video of the original (the start of `_C_100`, three soldiers and an alien, 60 frames a second) the soldiers' loops take 3.15 and 3.85 s (the animation is 90 frames) and the alien's 3.1 s (127 frames): 24 to 40 animation frames
+    /// a second, 30 on average, so 15 draws a second at 2.0 frames each are used. The executable's own draw rate was not found (its interface routine is limited to 30 a second, `0x47f2e0 (10, 30)`). Each loop is mostly a calm stretch with one burst of the arms (the
+    /// animation data itself), which is the video's "pauses".
+    public static let idleDrawsPerSecond: Double = 15
     public static let idleFramesPerSecond: Double = 2 * idleDrawsPerSecond
 
     /// Whether some figure stands in an animation that moves (so the picture has to be redrawn while the battle waits).
