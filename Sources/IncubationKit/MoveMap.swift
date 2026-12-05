@@ -8,8 +8,8 @@ import Foundation
 /// "a diagonal costs 2". Because the first wave to reach a cell keeps it, a cell reached by fewer steps over debris is not improved by a longer way round; a cell left with 0 points counts as unvisited again.
 ///
 /// Cells with another unit on them block, unless the map is made for the 30-point class (`passFriends`), where a unit of the same owner does not. A large unit (size 1) needs the cell and its eight neighbours
-/// free, of terrain class 0 or 1 and of the same height (`0x47a410`). Two cells whose heights differ by 2 x 1600 or more are not connected; a ladder cell next to a ladder cell adds the unit's step effort
-/// (`0x475160`, 1 for a soldier on his feet, so nothing here). Not read: the jump targets that `0x430ee0` adds for the bouncing alien (special 15) and the jet pack.
+/// free, of terrain class 0 or 1 and of the same height (`0x47a410`). Two cells whose heights differ by 2 x 1600 or more are not connected; a ladder cell next to a ladder cell adds the unit's movement allowance less one
+/// (`0x475160`, the same number as its maximum action points: a climb takes all of them). Not read: the jump targets that `0x430ee0` adds for the bouncing alien (special 15) and the jet pack.
 struct MoveMap {
     let width: Int, height: Int
     let origin: GridPoint
@@ -104,6 +104,7 @@ extension GameState {
         for other in units where other.isAlive { if let p = other.position, contains(p) { occupant[p.y * width + p.x] = other.id } }
         let heights = objectHeights.count == count ? objectHeights : []
         let budget = (limit ?? unit.actionPoints) & 0xff
+        let ladderExtra = max(0, unit.maxActionPoints - 1)
         var map = MoveMap(width: width, height: height, origin: start, points: budget, left: [Int](repeating: 0, count: count), reached: [Bool](repeating: false, count: count),
                           heights: heights, delay: delays, occupant: occupant)
         let originSlot = map.slot(start)
@@ -128,8 +129,9 @@ extension GameState {
                     guard cost != 255 else { continue }
                     let ladder = terrain[s] == 8 && terrain[map.slot(cell)] == 8
                     if !ladder, !map.levelStep(cell, near) { continue }
+                    // A ladder cell beside a ladder cell adds the unit's movement allowance less one (`0x430d22`, the allowance is `0x475160`, the project's `maxActionPoints`): a climb costs all of it. A byte, as in the executable.
+                    if ladder { cost = (cost + ladderExtra) & 0xff; guard cost != 255 else { continue } }
                     guard points > cost else { continue }
-                    cost += 0   // a ladder cell beside a ladder cell adds the unit's step effort less one, which is 0 for a soldier on his feet
                     let remaining = points - cost - 1
                     map.left[s] = remaining
                     map.reached[s] = true

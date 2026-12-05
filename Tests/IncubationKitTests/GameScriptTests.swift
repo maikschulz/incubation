@@ -7,6 +7,7 @@ private let rules = GameRules(script: """
     SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
     SetCtrlMapInfo (2, 2, 255, 255, "Wall");
     SetCtrlMapInfo (5, 5, 1, 0, "Debris");
+    SetCtrlMapInfo (8, 8, 0, 0, "Ladder");
     SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
     SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
@@ -18,7 +19,7 @@ private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
     var cells: [LevelMap.Cell] = []
     for line in rows.reversed() {
         for character in line {
-            let terrain: UInt8 = character == "#" ? 2 : character == "D" ? 1 : character == "," ? 5 : 0
+            let terrain: UInt8 = character == "#" ? 2 : character == "D" ? 1 : character == "," ? 5 : character == "^" ? 8 : 0
             let points: UInt8 = character == "D" ? 1 : character == "S" ? 31 : 0   // S: a switch (a wall with use points)
             cells.append(LevelMap.Cell(terrainClass: character == "S" ? 2 : terrain, unitIndex: nil, objectWord: 0, actionPoints: points))
         }
@@ -285,6 +286,17 @@ private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, a
         let game = try started(["....", "D,,,"], units: [ordered(x: 3, y: 1, order: 8)], squad: [0], script: nil)
         let map = try #require(game.moveMap(for: game.squad[0].id, budget: 10))
         #expect(map.left[0 * 4 + 1] == 8 && map.left[0 * 4 + 2] == 6 && map.left[0 * 4 + 3] == 4, "each debris cell costs its delay and the step: \(map.left)")
+    }
+
+    @Test func aStepFromLadderToLadderCostsTheWholeMovementAllowance() throws {
+        // `0x430d22`: delay + (allowance - 1) for a ladder cell beside a ladder cell; the allowance is `0x475160`, 3 for this soldier.
+        let game = try started(["....", "D^^."], units: [ordered(x: 3, y: 1, order: 8)], squad: [0], script: nil)
+        let id = game.squad[0].id
+        let map = try #require(game.moveMap(for: id, budget: 10))
+        #expect(map.left[0 * 4 + 1] == 9, "onto the first ladder cell: the step only")
+        #expect(map.left[0 * 4 + 2] == 10 - 1 - (0 + 3 - 1) - 1, "ladder to ladder: the delay and two more besides the step: \(map.left)")
+        let short = try #require(game.moveMap(for: id, budget: 3))
+        #expect(short.reached[0 * 4 + 1] && !short.reached[0 * 4 + 2], "with 3 points only 2 are left on the first ladder cell, and the climb needs more than 2")
     }
 
     @Test func aCellReachedWithNothingLeftStillCountsAsReached() throws {
