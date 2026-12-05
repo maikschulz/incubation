@@ -56,9 +56,11 @@ public final class FigureStage {
     /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
     public static let framesPerSecond: Double = 30
     /// A standing figure plays its stand animation (`S0`) over and over: the animation setter `0x4055e0` gives the stand mode 100,000 repeats (`0x405992`) at speed 2.0 (`0x405999`...`0x4059a3`), where the move and fight modes get 6.0 and 1.5, and a speed is
-    /// frames to a draw (the length in draws is `0x405b26`: frames x 1/6 for the 6.0). With the frame function's 20 draws a second that is 40 frames a second: the soldiers turn a little left and right and move their arms (`P0_S0_000` is 90 frames, 2.25 s).
-    /// *Assumed:* that the waiting battle keeps drawing at the frame function's rate and that all figures start together.
-    public static let idleFramesPerSecond: Double = 2 * drawsPerSecond
+    /// frames to a draw (the length in draws is `0x405b26`: frames x 1/6 for the 6.0). The waiting battle draws through the interface routine `0x41a980`, which renders the scene (`0x417e10` -> `0x4032c0`) behind the limiter `0x47f2e0 (10, 30)`: 30 draws a second at most, so 60
+    /// frames a second: the soldiers turn a little left and right and move their arms (`P0_S0_000` is 90 frames, 1.5 s a round).
+    /// *Inferred, not seen:* that the waiting battle really calls that routine without pause (its limiter and its 3D render say so; the loop that calls it was not found: the executable is driven by window messages), and that all figures start together.
+    public static let idleDrawsPerSecond: Double = 30
+    public static let idleFramesPerSecond: Double = 2 * idleDrawsPerSecond
 
     /// Whether some figure stands in an animation that moves (so the picture has to be redrawn while the battle waits).
     public var hasIdleFigures: Bool {
@@ -317,6 +319,8 @@ public final class FigureStage {
         public var target: SIMD3<Float>
     }
     public private(set) var pointOfView: PointOfView?
+    /// While a unit flies with the jet pack (`0x411460`) the camera keeps the eye it had and looks at the unit (`SetCamera(saved eye, unit position)` each draw; the saved camera comes back after the landing): the unit's place (its floor point plus the lift).
+    public private(set) var flightFocus: SIMD3<Float>?
 
     /// The progress of the computer's move (`0x47da00`): how many of the steps of units that are not the player's are done and how many there are. The panel shows it as a bar of 22 cells,
     /// 1 + 21 * done / total of them lit (`vp.LIB` 0 lit, 1 dark), with the sound `progress.wav` each time the count changes.
@@ -362,6 +366,7 @@ public final class FigureStage {
             let flight = Self.jumpFlight(from: from, to: to)
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
             if draw >= flight.frames {
+                flightFocus = nil
                 figure.x = Float(to.x) * Battlefield.cellSize; figure.z = Float(to.y) * Battlefield.cellSize; figure.lift = 0
                 figures[unit] = figure
                 return false
@@ -370,6 +375,7 @@ public final class FigureStage {
             figure.x = Float(from.x) * Battlefield.cellSize + Float(to.x - from.x) * Battlefield.cellSize * way
             figure.z = Float(from.y) * Battlefield.cellSize + Float(to.y - from.y) * Battlefield.cellSize * way
             figure.lift = flight.lift(at: draw)
+            flightFocus = SIMD3(figure.x, ground(figure.x, figure.z) + figure.lift, figure.z)
             if from != to { figure.yaw = Self.turn(figure.yaw, toward: atan2(Float(to.x - from.x), Float(to.y - from.y)), by: Self.turnRate * dt) }
             figures[unit] = figure
             return true
@@ -452,6 +458,7 @@ public final class FigureStage {
         if computerProgress == nil { computerTotal = 0; computerDone = 0 }
         switch active.step {
         case .jump(let unit, _, _):
+            flightFocus = nil
             if !computerUnits.contains(unit) { onSound?("drop") }
         case .alert, .skillUp, .heal:
             cinematic = nil

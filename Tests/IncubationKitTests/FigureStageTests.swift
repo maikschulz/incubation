@@ -128,11 +128,11 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(game.happenings.last == .weaponAlert(unit: shooter, hot: false))
     }
 
-    @Test func aStandingFigureLoopsItsStandAnimationAtFortyFramesASecond() {
-        // `P0_S0_000` is 90 frames: 2.25 s a round at 2 frames a draw and 20 draws a second.
+    @Test func aStandingFigureLoopsItsStandAnimationAtSixtyFramesASecond() {
+        // `P0_S0_000` is 90 frames: 1.5 s a round at 2 frames a draw and 30 draws a second.
         #expect(FigureStage.idleFrame(at: 0, duration: 90) == 0)
-        #expect(abs(FigureStage.idleFrame(at: 1, duration: 90) - 40) < 0.01)
-        #expect(abs(FigureStage.idleFrame(at: 2.25, duration: 90)) < 0.01 || abs(FigureStage.idleFrame(at: 2.25, duration: 90) - 90) < 0.01, "and round again")
+        #expect(abs(FigureStage.idleFrame(at: 1, duration: 90) - 60) < 0.01)
+        #expect(abs(FigureStage.idleFrame(at: 1.5, duration: 90)) < 0.01 || abs(FigureStage.idleFrame(at: 1.5, duration: 90) - 90) < 0.01, "and round again")
         #expect(FigureStage.idleFrame(at: 5, duration: 0) == 0)
     }
 

@@ -29,6 +29,7 @@ final class PlaySession {
     var cinematic: FigureStage.Cinematic? { stage?.cinematic }
     /// The eye and the aim of the camera while a seen alien walks (nil otherwise).
     var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
+    var flightFocus: SIMD3<Float>? { stage?.flightFocus }
     /// The option "Enemy Move" (`Txtmod_h` 54): whether the computer's moves are shown at all.
     var enemyMoves = true { didSet { stage?.enemyMoveShown = enemyMoves } }
     /// Who earned experience with the latest attack, and how many points (nil when it earned none).
@@ -245,7 +246,7 @@ final class PlaySession {
             if !stage.hiddenMarkers.isEmpty { redrawFigures(now: now) }   // the markers turn
             else if stage.hasIdleFigures {
                 // The standing figures play their stand animation: a new picture with each of the frame function's draws.
-                let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
+                let draw = Int((now * FigureStage.idleDrawsPerSecond).rounded(.down))
                 if draw != lastIdleDraw { lastIdleDraw = draw; redrawFigures(now: now); idleRedrawn = true }
             }
             return false

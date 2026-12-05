@@ -404,8 +404,18 @@ final class BattleScreen {
     /// While a weapon's alert plays (`0x4104a0`) the eye circles the soldier: it starts 3200 to the north of him, 3200 above his body height, looks at his body height, and turns 100 angle
     /// units a frame (*assumed 4096 to the turn, so 40 frames are one turn*). While a seen alien walks (`0x46e41b`) the eye is on the alien at its body height, looking at where it goes
     /// 160 lower. Both replace the orbit camera until they end.
+    private var flightEye: SIMD3<Float>?
+
     private func applyEventCamera() {
         let state = session.state
+        if let focus = session.flightFocus {
+            // The jet pack's flight (`0x411460`): the eye stays where it was, the camera looks at the flier.
+            if flightEye == nil { flightEye = camera.eye }
+            camera.fixed = (flightEye!, focus)
+            camera.clip = (100, 400000)
+            return
+        }
+        flightEye = nil
         if let event = session.cinematic, state.units.indices.contains(event.unit), let cell = state.units[event.unit].position {
             let size = Battlefield.cellSize
             let height = session.bodyHeight(of: event.unit)
