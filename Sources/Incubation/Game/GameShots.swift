@@ -241,7 +241,7 @@ enum GameShots {
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             var roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
             _ = map
-            let screen = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: scene, techLevel: 0)
+            let screen = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: scene, tech: 0...0)
             roster.points = 100
             // upgrade:<mission>:equipment shows the equipment list
             if name.hasSuffix("equipment") { _ = screen.click(x: 240, y: 416) }
@@ -269,7 +269,7 @@ enum GameShots {
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
-            ItemListScreen(assets: assets, rules: rules, roster: roster, techLevel: name.contains(":all") ? 98 : 0, weapons: name.hasSuffix("weapons"), backdrop: BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: scene)).draw(on: canvas, now: 0.3)
+            ItemListScreen(assets: assets, rules: rules, roster: roster, tech: name.contains(":all") ? 0...98 : 0...0, weapons: name.hasSuffix("weapons"), backdrop: BriefingBackdrop.make(mission: "upgrade_1", data: data, renderer: scene)).draw(on: canvas, now: 0.3)
         case "unitmenu":
             let placeParts = name.split(separator: ":").map(String.init)
             let place = placeParts.count > 1 ? placeParts[1] : "upgrade_1"

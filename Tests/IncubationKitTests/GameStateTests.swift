@@ -489,13 +489,13 @@ struct ItemInfoTextTests {
     @Test func everyBuyableItemHasItsDataBaseText() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules(), texts = try data.loadDataTexts()
-        let weapons = Roster.weaponIDs(rules, techLevel: 98)
+        let weapons = Roster.weaponIDs(rules)
         for (index, id) in weapons.enumerated() {
             let tag = String(UnicodeScalar(UInt8(65 + index))) + "2"
             #expect(texts[tag: tag] != nil, "weapon \(rules.weapons[id]?.name ?? "?") \(tag)")
         }
         #expect(texts[tag: "A2"]?.map(\.text) == ["-Simple weapon", "-Short range", "Low impact and firepower."], "the Light Combat Gun, as the real screen shows it")
-        for id in Roster.equipmentIDs(rules, techLevel: 98) {
+        for id in Roster.equipmentIDs(rules) {
             let key = try #require(rules.equipment[id]?.key)
             #expect(texts[tag: key.uppercased() + "1"] != nil, "equipment \(rules.equipment[id]?.name ?? "?")")
         }

@@ -392,6 +392,12 @@ final class GameFlow {
     private var savedBattle: GameState.Snapshot?
 
     /// The window the upgrade menu asked for (the recruit window, the item list).
+    /// The tech levels the upgrade windows offer: the last upgrade place's range in a campaign (`[0x510c5c]`, `[0x510c5d]`), 0 up to the level option in an instant-action game.
+    private func currentTech(_ roster: Roster?) -> ClosedRange<Int> {
+        if let instant { return 0...instant.techLevel }
+        return roster?.techRange ?? 0...0
+    }
+
     private func answerUpgradeRequest(of screen: UpgradeScreen, mission: String) {
         switch screen.takeRequest() {
         case .recruit: roster = screen.roster; openRecruit(mission)
@@ -403,7 +409,7 @@ final class GameFlow {
         case .itemList(let weapons):
             roster = screen.roster
             if let rules = try? data.loadRules() {
-                phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), techLevel: instant?.techLevel ?? roster?.techLevel ?? 0, weapons: weapons, slot: screen.slot, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
+                phase = .screen(ItemListScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), tech: currentTech(roster), weapons: weapons, slot: screen.slot, backdrop: itemBackdrop()), role: .itemList, back: .upgrade(screen, mission: mission))
             }
         case nil: break
         }
@@ -617,9 +623,9 @@ final class GameFlow {
             startSequence(folder, then: .mainMap)
         case .upgrade(let place):
             upgradePlace = place
-            roster?.visitUpgradePlace(location)
+            roster?.visitUpgradePlace(number: place)
             guard let roster, let rules = try? data.loadRules() else { return }
-            let menu = Phase.upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
+            let menu = Phase.upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster)), mission: "")
             backdrops["upgrade_\(place)"] = nil   // every visit plays the flight again (the picture stays only while the squad is at the place)
             if let scene = BackdropScene(mission: "upgrade_\(place)", data: data, renderer: renderer) {
                 flightPicture = nil
@@ -728,7 +734,7 @@ final class GameFlow {
         case (.recruit(let mission), .back):
             if let screen = screen as? RecruitScreen { roster = screen.roster }
             if mission.isEmpty, let roster, let rules = try? data.loadRules() {
-                phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
+                phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster)), mission: "")
             } else { openUpgrade(mission) }
         case (.unitMenu, .back):
             if let menu = screen as? UnitMenuScreen, case .upgrade(let upgrade, _) = back { upgrade.select(slot: menu.selected) }
@@ -753,7 +759,7 @@ final class GameFlow {
         ensureRoster(mission)
         guard let roster else { return }
         if roster.types.isEmpty { openRecruit(mission); return }
-        phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: mission)
+        phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster)), mission: mission)
     }
 
     private func startBriefing(_ mission: String) {

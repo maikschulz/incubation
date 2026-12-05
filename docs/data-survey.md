@@ -892,8 +892,7 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 * **Skill points are shown in levels.** The real window asks "Skill points: 1" for the Light Armor (one level lacking); the code counts 12 units a level, so a point is 12 units; "Skill points left: 0" is Bratt's.
   The Result of the report (120 for 10 kills) is in the code's units, i.e. 10 points. Campaign start: 100 equipment points (the executable stores 0x64 at 0x43ae96; the screenshot shows 100).
 * **Item list.** What is on offer at the current tech level, in two columns (icon, name in red or white, "Cost n", "Skills n"), over a dim picture of the upgrade place, with "Toggle List" and "Back".
-  A campaign starts at tech level 0, where only the Scan Module and the Light Armor have tech 0, exactly the two entries of the screenshot. *Assumed:* the level goes up by one at the first visit of each
-  upgrade place; the executable's rule was not found (the map header has equipment, skill and tech values at 0x20A-0x21E for the instant-action maps, 0 for campaign maps).
+  At the first upgrade place only the Scan Module and the Light Armor are on offer (tech 0, as in the screenshot). *The rule was an assumption (a level that rises by one per visit); it is replaced by the executable's: see "Tech levels of the upgrade places" at the end.*
 * **Hover and sounds.** **The pointer is the game's own hand everywhere** (`mouse.LIB` picture 0, the normal one, and 1 while a button is held, `0x45f030`; picture 10 is the battle's magnifier; the pointer is hidden where the game hides it): `PointerSprites` builds system cursors from them at the size the screen is shown at, with the sprite's anchor as the hot spot. A button under the mouse lights its LED (the pressed sprites 3-5 of `buttons.LIB`) and brightens its text, and the pointer is a hand over buttons and places. The executable's
   `PlayGUIClickSound` (0x43e5e0) has two cases: 0 plays `click_1.wav` (15 ms, a tick) and 1 plays `click_2.wav` (62 ms, the beep); the message loop (0x44b930) plays 0 when the pointer enters a
   gadget and 1 when one is activated, so a click is the tick of the hover followed by the beep. `textbeep.wav` is loaded with them (typing).
@@ -1365,3 +1364,14 @@ sound is `lbarrier.wav`) and, **for each unit on the list with hit points, the r
 above 30 and type 24 are not counted) and `0x4779c0` takes it off its cell, whatever side it is on. Nothing else reads the tower's state (the only other uses of 90 to 93 on a cell are the level loader, `0x40c54b`, which makes the tower
 object for AP 90 to 93, one jump table entry for each), so **the beam does not stop a unit that walks into it later**: it is a trap that is sprung when it goes on. Implemented: `GameState.fireBarrier`. Not read: the beam's picture
 and the death animations.
+
+## Tech levels of the upgrade places (read: `LocationHandling` `0x45c7d0`, the item iterators `0x47a120` and `0x47a000`)
+
+There is no tech level that rises. **Each upgrade place has its own range**: its case in `LocationHandling` stores a minimum and a maximum in `[0x510c5c]` and `[0x510c5d]` (after `PlayLocationAnimation_Upgrade`, `0x45c803`...`0x45cdd7`), and the iterators that walk the weapon table
+(`0x51b2c0`, 99-byte records written by `SetWeaponInfo`, `0x4412a0`: the tech byte is at +0x38) and the equipment table list the entries with a name whose tech level lies between the two **inclusive**, so the window offers exactly that band. By the place's own number (`upgrade_<n>`):
+
+| place | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 210 | 211 | 212 | 213 | 214 | 215 | 216 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| tech levels | 0 | 0-3 | 0-4 | 1 | 9 | 0-5 | 0-9 | 0-2 | 0 | 0-1 | 0-2 | 0-3 | 3 | 0-4 | 0-9 |
+
+The range stays set after the squad leaves (the mission-control window of a campaign offers the last place's band); an instant-action game offers 0 up to its level option. `CampaignTable.techRanges`, `Roster.techRange`. The same cases set `[0x510c5e]` (1 for places 2, 6 and 8, 0 for the rest), whose use was not found.

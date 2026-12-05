@@ -132,24 +132,24 @@ final class ItemListScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("ItemList", "b") }
     private let rules: GameRules
     private let roster: Roster
-    private let techLevel: Int
+    private let tech: ClosedRange<Int>
     private let backdrop: [UInt8]?
     private var weapons: Bool
     private let slot: Int
     private var offset = 0
 
     /// `weapons` is the list the window opens with (Select Weapon or Select Equipment); the button toggles.
-    init(assets: GameAssets, rules: GameRules, roster: Roster, techLevel: Int = 98, weapons: Bool = false, slot: Int = 0, backdrop: [UInt8]? = nil) {
+    init(assets: GameAssets, rules: GameRules, roster: Roster, tech: ClosedRange<Int> = 0...98, weapons: Bool = false, slot: Int = 0, backdrop: [UInt8]? = nil) {
         self.weapons = weapons
         self.slot = slot
         self.rules = rules
         self.roster = roster
-        self.techLevel = techLevel
+        self.tech = tech
         self.backdrop = backdrop
         super.init(assets: assets)
     }
 
-    private var items: [Int] { weapons ? Roster.weaponIDs(rules, techLevel: techLevel) : Roster.equipmentIDs(rules, techLevel: techLevel) }
+    private var items: [Int] { weapons ? Roster.weaponIDs(rules, tech: tech) : Roster.equipmentIDs(rules, tech: tech) }
     private static let rows = 6
     private static let columns = [(icon: 113, name: 139), (icon: 356, name: 389)]
     private static let top = 75, pitch = 46

@@ -34,10 +34,9 @@ public struct Roster: Sendable, Equatable, Codable {
     public var campaign = 0
     public var step = 1
     public var done: Set<Int> = []
-    /// The highest tech level of the weapons and equipment on offer. A campaign starts at 0 (a real item list shows only the Scan Module and the Light Armor then, the two tech-0
-    /// items); *assumed:* it goes up by one the first time each upgrade place is visited.
-    public var techLevel = 0
-    public var visitedUpgrades: Set<Int> = []
+    /// The tech levels of the weapons and equipment on offer: the range the upgrade place last visited sets (`[0x510c5c]` and `[0x510c5d]`, `CampaignTable.techRanges`). A campaign starts at 0...0 (a real item
+    /// list at the first place shows only the Scan Module and the Light Armor, the two tech-0 items).
+    public var techRange: ClosedRange<Int> = 0...0
 
     /// What the code counts in for one skill level: 12 (the multiplier in 0x4756ab and 0x475658, 3 · 4). The windows show skill points in levels (a real upgrade window asks "Skill
     /// points: 1" for the Light Armor, whose requirement is one level), so a point here is 12 of the code's units; the report's Result is in the code's units.
@@ -75,9 +74,9 @@ public struct Roster: Sendable, Equatable, Codable {
         record = CampaignRecord()
     }
 
-    /// The squad visits an upgrade place: the first visit of each raises the tech level.
-    public mutating func visitUpgradePlace(_ location: Int) {
-        if visitedUpgrades.insert(location).inserted { techLevel += 1 }
+    /// The squad visits an upgrade place (`LocationHandling` `0x45c7d0` sets the range of tech levels on offer there; the place's own number, `CampaignTable.Kind.upgrade`).
+    public mutating func visitUpgradePlace(number: Int) {
+        techRange = CampaignTable.techRanges[number] ?? 0...0
     }
 
     /// A battle place was won: it is done and the campaign moves one step on. Returns true when that was the last step of the campaign.
@@ -130,13 +129,13 @@ public struct Roster: Sendable, Equatable, Codable {
     public static let exclusiveEquipment: [Set<Int>] = [[0, 1], [3, 4], [10, 11, 12, 13], [15, 16]]
 
     /// Weapons a soldier can be given: the human ones (ids 0-16, the ones with a picture in `uweapons.LIB`), up to a technical level.
-    public static func weaponIDs(_ rules: GameRules, techLevel: Int = 98) -> [Int] {
-        rules.weapons.filter { $0.key <= 16 && $0.value.techLevel <= techLevel }.keys.sorted()
+    public static func weaponIDs(_ rules: GameRules, tech: ClosedRange<Int> = 0...98) -> [Int] {
+        rules.weapons.filter { $0.key <= 16 && tech.contains($0.value.techLevel) }.keys.sorted()
     }
 
     /// Equipment a soldier can carry (the entries with tech level 99 are the aliens' own), up to a technical level.
-    public static func equipmentIDs(_ rules: GameRules, techLevel: Int = 98) -> [Int] {
-        rules.equipment.filter { $0.value.techLevel < 99 && $0.value.techLevel <= techLevel }.keys.sorted()
+    public static func equipmentIDs(_ rules: GameRules, tech: ClosedRange<Int> = 0...98) -> [Int] {
+        rules.equipment.filter { $0.value.techLevel < 99 && tech.contains($0.value.techLevel) }.keys.sorted()
     }
 
     public func weapon(of slot: Int, rules: GameRules) -> Int { loadouts[slot].weapon ?? rules.unitTypes[types[slot]]?.defaultWeapon ?? 0 }

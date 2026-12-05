@@ -26,6 +26,13 @@ public struct CampaignTable: Sendable {
     /// The mission map of a battle place.
     public func mission(of location: Int) -> String? { if case .battle(let mission) = kind(of: location) { mission } else { nil } }
 
+    /// The tech levels on offer at each upgrade place, from `LocationHandling` (`0x45c7d0`): each place's case stores a minimum and a maximum in `[0x510c5c]` / `[0x510c5d]`, and the item iterators `0x47a120` (weapons, tech byte at
+    /// +0x38 of a 99-byte record at `0x51b2c0`) and `0x47a000` (equipment) list the entries whose tech level lies in it, both ends included. The key is the place's own number (`upgrade_<n>`), not its place on the map.
+    public static let techRanges: [Int: ClosedRange<Int>] = [
+        1: 0...0, 2: 0...3, 3: 0...4, 4: 1...1, 5: 9...9, 6: 0...5, 7: 0...9, 8: 0...2,
+        210: 0...0, 211: 0...1, 212: 0...2, 213: 0...3, 214: 3...3, 215: 0...4, 216: 0...9,
+    ]
+
     public static let firstStep = [1: 1, 2: 40]
     /// The step after which a campaign is over: 34 ends the first (the spaceport), 79 the second.
     public static let lastStep = [1: 34, 2: 79]

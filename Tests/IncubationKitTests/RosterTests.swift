@@ -164,19 +164,21 @@ import Testing
 }
 
 @Suite struct TechLevelTests {
-    @Test func theFirstVisitToEachUpgradePlaceRaisesTheTechLevel() {
+    @Test func eachUpgradePlaceOffersItsOwnRangeOfTechLevels() {
         var roster = Roster(squad: [])
-        #expect(roster.techLevel == 0 && Roster.startingPoints == 100)
-        roster.visitUpgradePlace(1)
-        roster.visitUpgradePlace(1)
-        roster.visitUpgradePlace(2)
-        #expect(roster.techLevel == 2, "a second visit to the same place does nothing")
+        #expect(roster.techRange == 0...0 && Roster.startingPoints == 100)
+        roster.visitUpgradePlace(number: 2)
+        #expect(roster.techRange == 0...3)
+        roster.visitUpgradePlace(number: 4)
+        #expect(roster.techRange == 1...1, "the range is the place's own, not a level that only rises")
+        roster.visitUpgradePlace(number: 216)
+        #expect(roster.techRange == 0...9)
     }
 
     @Test func atTechLevelZeroOnlyTheScanModuleAndTheLightArmourAreOnOffer() throws {
         guard FileManager.default.fileExists(atPath: GameData.defaultRoot.path) else { return }
         let rules = try GameData(root: GameData.defaultRoot).loadRules()
-        let names = Roster.equipmentIDs(rules, techLevel: 0).compactMap { rules.equipment[$0]?.name }
+        let names = Roster.equipmentIDs(rules, tech: 0...0).compactMap { rules.equipment[$0]?.name }
         #expect(names == ["Scan Module", "Light Armor"], "as in a real item list at the start of a campaign")
     }
 }

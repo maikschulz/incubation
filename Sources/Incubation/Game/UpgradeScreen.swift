@@ -15,8 +15,8 @@ final class UpgradeScreen {
     private(set) var mode = Mode.weapons
     private(set) var selected: Int?
     private(set) var notice = ""
-    /// The highest tech level of what is on offer.
-    private let techLevel: Int
+    /// The tech levels of what is on offer.
+    private let tech: ClosedRange<Int>
     private var figure: FigureView?
     private var figureKey = ""
     private let renderer: SceneRenderer?
@@ -50,16 +50,16 @@ final class UpgradeScreen {
         (336, 106, 37, 41, 160), (336, 147, 37, 42, 161), (336, 189, 37, 42, 162), (336, 231, 37, 42, 163), (336, 273, 37, 42, 164), (336, 315, 37, 28, 165),
     ]
 
-    init(roster: Roster, rules: GameRules, assets: GameAssets, renderer: SceneRenderer? = nil, techLevel: Int = 98) {
+    init(roster: Roster, rules: GameRules, assets: GameAssets, renderer: SceneRenderer? = nil, tech: ClosedRange<Int> = 0...98) {
         self.roster = roster
         self.rules = rules
         self.assets = assets
         self.renderer = renderer
-        self.techLevel = techLevel
-        selected = Roster.weaponIDs(rules, techLevel: techLevel).first
+        self.tech = tech
+        selected = Roster.weaponIDs(rules, tech: tech).first
     }
 
-    private var items: [Int] { mode == .weapons ? Roster.weaponIDs(rules, techLevel: techLevel) : Roster.equipmentIDs(rules, techLevel: techLevel) }
+    private var items: [Int] { mode == .weapons ? Roster.weaponIDs(rules, tech: tech) : Roster.equipmentIDs(rules, tech: tech) }
 
     /// False for a squad of nobody (the second campaign starts without a pool): the menu then shows only the points.
     private var hasUnit: Bool { roster.types.indices.contains(slot) }
@@ -174,7 +174,7 @@ final class UpgradeScreen {
             canvas.draw(text: name, font: large, x: 500, y: 110, align: .center, style: canBuy || owned ? .bright : .red)
             if showsText {
                 // The data base's text (`Info/Data.txt`: weapons `A2`... in the order of the list, equipment by the key letter and `1`): a line each, `@` ending the short ones.
-                let tag = mode == .weapons ? (Roster.weaponIDs(rules, techLevel: 98).firstIndex(of: item).map { String(UnicodeScalar(UInt8(65 + $0))) + "2" } ?? "*2")
+                let tag = mode == .weapons ? (Roster.weaponIDs(rules).firstIndex(of: item).map { String(UnicodeScalar(UInt8(65 + $0))) + "2" } ?? "*2")
                                            : ((rules.equipment[item]?.key.uppercased()).map { $0 + "1" } ?? "*1")
                 var y = 148
                 for line in assets.dataTexts[tag: tag] ?? assets.dataTexts[tag: String(tag.suffix(1)) == "2" ? "*2" : "*1"] ?? [] {
