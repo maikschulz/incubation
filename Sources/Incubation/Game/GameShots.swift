@@ -226,6 +226,18 @@ enum GameShots {
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
             UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: BriefingBackdrop.make(mission: place, data: data, renderer: scene)).draw(on: canvas, now: 0.3)
+        case "flight":
+            // flight:<place>:<draw> shows one picture of a supply place's cut-scene (draw 0 is the first).
+            let parts = name.split(separator: ":").map(String.init)
+            let place = parts.count > 1 ? parts[1] : "upgrade_1", draw = parts.count > 2 ? Int(parts[2]) ?? 0 : 0
+            let renderer = try PaletteRenderer()
+            let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+            if let image = assets.image("Graphics/GUI/plate_3.bmp") { canvas.draw(image) }
+            let started = CFAbsoluteTimeGetCurrent()
+            if let player = BackdropScene(mission: place, data: data, renderer: scene), let bytes = player.render(draw: draw) {
+                print("flight \(place): \(player.frameCount) draws, picture \(draw) in \(Int((CFAbsoluteTimeGetCurrent() - started) * 1000)) ms with the loading")
+                canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y)
+            }
         case "commendation":
             // commendation[:<seconds>] shows the screen that long after it opened (the medal turns).
             let screen = CommendationScreen(assets: assets)

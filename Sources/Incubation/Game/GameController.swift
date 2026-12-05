@@ -115,6 +115,8 @@ final class GameFlow {
         case briefing(mission: String, page: ScreenPainter.BriefingPage)
         case control(mission: String, notice: String)
         case upgrade(UpgradeScreen, mission: String)
+        /// The cut-scene of a supply place (`BackdropScene`) before its menus: it runs until its last picture or until a mouse button or a key breaks it off; `then` is where the squad goes on.
+        case supplyFlight(BackdropScene, place: Int, started: Double, then: Phase)
         /// A menu-system window (`MenuScreen`); `back` is where it returns to.
         case screen(MenuScreen, role: ScreenRole, back: Phase)
         case loading(mission: String, step: Int)
@@ -270,6 +272,9 @@ final class GameFlow {
                 if kind == .threeDfx { phase = .splash(.blueByte, started: now) } else { phase = .title; sounds.playMusic(program: Self.menuProgram) }
             }
         case .upgrade: dirty = true
+        case .supplyFlight(let scene, let place, let started, let then):
+            dirty = true
+            if flightFrame(scene, started: started, now: now).finished, now - started >= Double(scene.frameCount) / FigureStage.drawsPerSecond { endSupplyFlight(place: place, then: then) }
         case .screen(let screen, _, _):
             dirty = true
             if let credits = screen as? CreditsScreen, credits.isFinished(now: now) { sounds.playMusic(program: Self.menuProgram); phase = .menu }
@@ -334,6 +339,9 @@ final class GameFlow {
                                    squad: min(roster?.count ?? 0, map?.deploymentCells.count ?? 0), equipmentPoints: roster?.points ?? Roster.startingPoints)
             if let font = assets.font(0), !note.isEmpty { canvas.draw(text: note, font: font, x: 320, y: 340, align: .center, style: .amber) }
         case .upgrade(let screen, _): screen.draw(on: canvas, now: now, painter: painter)
+        case .supplyFlight(let scene, _, let started, _):
+            if let image = assets.image("Graphics/GUI/plate_3.bmp") { canvas.draw(image) } else { canvas.clear() }
+            if let bytes = flightFrame(scene, started: started, now: now).bytes { canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
         case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
         case .loading: painter.loading(on: canvas, progress: 0.4)
         case .prepare(let mission): painter.prepare(on: canvas, mission: mission)
@@ -511,7 +519,7 @@ final class GameFlow {
         case .upgrade(let screen, let mission):
             if screen.click(x: x, y: y) {
                 roster = screen.roster
-                if mission.isEmpty { openMainMap() } else { phase = .control(mission: mission, notice: "") }
+                if mission.isEmpty { backdrops["upgrade_\(upgradePlace)"] = nil; openMainMap() } else { phase = .control(mission: mission, notice: "") }
             }
             answerUpgradeRequest(of: screen, mission: mission)
         case .screen(let screen, let role, let back):
@@ -534,6 +542,7 @@ final class GameFlow {
                 } else if won, let next { startBriefing(next) } else if won { phase = .menu; sounds.playMusic(program: Self.menuProgram) } else { startBriefing(mission) }
             }
         case .loading: break
+        case .supplyFlight(_, let place, _, let then): endSupplyFlight(place: place, then: then)   // a mouse button breaks the cut-scene off: its picture stays
         case .sequence(_, _, let after): finishSequence(after)
         }
     }
@@ -582,9 +591,32 @@ final class GameFlow {
             roster?.visitUpgradePlace(location)
             guard let roster, let rules = try? data.loadRules() else { return }
             if roster.types.isEmpty { openRecruit(""); return }
-            phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
+            let menu = Phase.upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, techLevel: instant?.techLevel ?? roster.techLevel), mission: "")
+            backdrops["upgrade_\(place)"] = nil   // every visit plays the flight again (the picture stays only while the squad is at the place)
+            if let scene = BackdropScene(mission: "upgrade_\(place)", data: data, renderer: renderer) {
+                flightPicture = nil
+                phase = .supplyFlight(scene, place: place, started: CACurrentMediaTime(), then: menu)
+            } else { phase = menu }
         case .unused: break
         }
+    }
+
+    /// The picture of the supply flight that is on the screen (what stays behind the menus when it ends or is broken off).
+    private var flightPicture: [UInt8]?
+    private var flightDraw = -1
+
+    /// The flight's picture for the draw that `now` falls in (20 draws a second, `0x40b6f0`'s limiter), rendered when it changes.
+    private func flightFrame(_ scene: BackdropScene, started: Double, now: Double) -> (bytes: [UInt8]?, finished: Bool) {
+        let draw = min(max(Int((now - started) * FigureStage.drawsPerSecond), 0), scene.frameCount - 1)
+        if draw != flightDraw || flightPicture == nil { flightPicture = scene.render(draw: draw); flightDraw = draw }
+        return (flightPicture, draw >= scene.frameCount - 1)
+    }
+
+    /// Ends the cut-scene of a supply place: the picture on the screen now becomes the backdrop of its menus, dimmed (`0x463f00`), and the menus open.
+    private func endSupplyFlight(place: Int, then: Phase) {
+        if let picture = flightPicture { backdrops["upgrade_\(place)"] = BriefingBackdrop.dimmed(picture) }
+        flightPicture = nil; flightDraw = -1
+        phase = then
     }
 
     /// The upgrade place the squad is at: `PlayLocationAnimation_Upgrade` loads the map `upgrade_<n>` (`"upgrade_%d"` at `0x4c1710`) of the place's own number, and the item list and the Unit Menu show its still.
@@ -759,7 +791,7 @@ final class GameFlow {
         switch phase {
         case .battle(let screen, _): return screen.magnifier
         // Nothing to click: the logos, the cut-scenes and the loading screens (the executable hides the pointer around them, `0x45f270`).
-        case .splash, .sequence, .loading, .prepare: return true
+        case .splash, .sequence, .loading, .prepare, .supplyFlight: return true
         default: return false
         }
     }
@@ -781,7 +813,7 @@ final class GameFlow {
         dirty = true
         switch phase {
         case .title: phase = .menu
-        case .prepare, .sequence: click(x: 0, y: 0)
+        case .prepare, .sequence, .supplyFlight: click(x: 0, y: 0)
         case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
         case .battle(let screen, _):
             if code == 53 { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }

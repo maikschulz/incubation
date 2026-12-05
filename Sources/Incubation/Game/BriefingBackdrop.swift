@@ -23,17 +23,55 @@ enum BriefingBackdrop {
         return duration > 0 ? frame.truncatingRemainder(dividingBy: duration) : frame
     }
 
-    /// BGRA bytes ready to draw, or nil if the level cannot be built. Takes a moment (it loads the level's scene and textures).
+    /// BGRA bytes ready to draw, or nil if the level cannot be built: the last frame of the flight, at a quarter of the brightness. Takes a moment (it loads the level's scene and textures).
     static func make(mission: String, data: GameData, renderer: SceneRenderer) -> [UInt8]? {
+        guard let scene = BackdropScene(mission: mission, data: data, renderer: renderer), let bytes = scene.render(draw: scene.frameCount - 1) else { return nil }
+        return dimmed(bytes)
+    }
+
+    /// The picture at a quarter of the brightness (halved twice, `0x463f00`): what the menus show behind them.
+    static func dimmed(_ picture: [UInt8]) -> [UInt8] {
+        guard ProcessInfo.processInfo.environment["BACKDROP_RAW"] == nil else { return picture }
+        var bytes = picture
+        for index in 0..<(width * height) { for channel in 0..<3 { bytes[index * 4 + channel] /= 4 } }
+        return bytes
+    }
+}
+
+/// The cut-scene of a supply place (`PlayLocationAnimation_Upgrade`): the place's map with the squad marching in it while the camera flies along the script's path, one picture for each draw of the flight (20 a second). The player can break it off with a mouse button, and
+/// whichever picture is on the screen then (the last one when it ran out) stays behind the menus until the squad leaves the place.
+@MainActor
+final class BackdropScene {
+    private struct Piece {
+        let model: CharacterModel
+        let animation: CharacterAnimation?
+        let placement: simd_float4x4
+        let human: Bool
+        /// Where the march starts (`rand(0, 10)`, see `BriefingBackdrop.marchFrame`).
+        let start: Float
+    }
+
+    private let renderer: SceneRenderer
+    private let objects: ObjectLibrary?
+    private let field: GPUMesh
+    private let pieces: [Piece]
+    private var camera: OrbitCamera
+    let flight: [UpgradeFlight.Frame]
+    var frameCount: Int { max(flight.count, 1) }
+
+    init?(mission: String, data: GameData, renderer: SceneRenderer) {
         guard let built = try? SceneLoader.battlefield("Missions/\(mission).lev", from: data, staticOnly: true) else { return nil }
         let path = (try? data.cameraPath(forMap: "Missions/\(mission).lcl")) ?? []
-        let flight = UpgradeFlight.frames(path: path)
+        flight = UpgradeFlight.frames(path: path)
+        self.renderer = renderer
 
         // The map's units: those of player 0 in the march (the routine gives them `P0_M2_000`), the others (the aliens of place 4) standing in their own animation.
+        var pieces: [Piece] = []
         var pooled = built.mesh
-        var figures: [RenderMesh] = []
+        var libraryObjects: ObjectLibrary?
         if let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet), let march = try? data.loadCharacterAnimation("P0_M2_000"),
            let rules = try? data.loadRules(), let catalogue = try? data.loadCharacterCatalogue() {
+            libraryObjects = objects
             let state = GameState(map: built.map, rules: rules, squad: nil, loadouts: nil, names: nil, skills: nil, skillPoints: nil, script: nil)
             for (index, unit) in built.map.units.enumerated() {
                 guard state.units.indices.contains(index), state.units[index].position != nil, let name = catalogue.modelName(for: state.units[index], rules: rules), let model = try? data.loadCharacterModel(name) else { continue }
@@ -41,43 +79,54 @@ enum BriefingBackdrop {
                 let ground = built.groundHeights?.indices.contains(cell) == true ? (built.groundHeights?[cell] ?? 0) : 0
                 let facing = Facing(engineCode: unit.facingCode) ?? .north
                 let placement = CharacterModel.placement(x: Float(unit.x) * Battlefield.cellSize, z: Float(unit.y) * Battlefield.cellSize, yaw: Float(facing.rawValue) * .pi / 4, height: ground)
-                var animation: CharacterAnimation? = march
-                if case .human = unit.owner {} else { animation = data.loadCharacterAnimation(for: model, named: name, category: "S0", in: catalogue) }
                 var human = false
                 if case .human = unit.owner { human = true }
-                let frame = animation.map { marchFrame(flightFrames: flight.count, duration: $0.duration, speed: human ? 1 : 2, start: human ? Float.random(in: 0...10) : 0) } ?? 0
-                figures.append(model.mesh(objects: objects, animation: animation, frame: frame, placement: placement, showsBanner: false))
+                let animation = human ? march : data.loadCharacterAnimation(for: model, named: name, category: "S0", in: catalogue)
+                let piece = Piece(model: model, animation: animation, placement: placement, human: human, start: human ? Float.random(in: 0...10) : 0)
+                pieces.append(piece)
+                pooled.append(model.mesh(objects: objects, animation: animation, frame: 0, placement: placement, showsBanner: false))
             }
         }
-        for figure in figures { pooled.append(figure) }
+        self.objects = libraryObjects
+        self.pieces = pieces
         guard let field = try? renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled)) else { return nil }
-        let meshes = [field] + figures.compactMap { try? renderer.upload($0, sharing: field.textures) }
+        self.field = field
 
         var camera = OrbitCamera.framing(gridWidth: built.map.width, gridHeight: built.map.height)
-        if let frame = flight.last {
-            // The flight's units are the renderer's: x and y on the ground (the renderer's x and z), z up (its y).
-            func world(_ p: SIMD3<Int>) -> SIMD3<Float> { SIMD3(Float(p.x), Float(p.z), Float(p.y)) }
-            camera.fixed = (world(frame.eye), world(frame.target))
-            camera.target = world(frame.target)
-            // The lens: the menu's draw routine (`0x4559c0`...) passes the window's width to `0x403460`, which makes the focal length 10/13 of it, so half the width is 0.65 of the focal length.
-            camera.fieldOfView = 2 * atan(0.65 * 153 / 259)
-            camera.fitClipping(center: SIMD3(Float(built.map.width), 0, Float(built.map.height)) * 1600, radius: Float(max(built.map.width, built.map.height)) * 3200)
-        } else {
+        if flight.isEmpty {
             camera.yaw = 0.35
             camera.pitch = 0.7
             camera.distance *= 0.8
+        } else {
+            // The lens: the menu's draw routine (`0x4559c0`...) passes the window's width to `0x403460`, which makes the focal length 10/13 of it, so half the width is 0.65 of the focal length.
+            camera.fieldOfView = 2 * atan(0.65 * 153 / 259)
+            camera.fitClipping(center: SIMD3(Float(built.map.width), 0, Float(built.map.height)) * 1600, radius: Float(max(built.map.width, built.map.height)) * 3200)
+        }
+        self.camera = camera
+    }
+
+    /// The picture of draw `draw` (0 is the first), bright, BGRA and opaque, in the window's own size.
+    func render(draw: Int) -> [UInt8]? {
+        let index = min(max(draw, 0), frameCount - 1)
+        var camera = camera
+        if flight.indices.contains(index) {
+            // The flight's units are the renderer's: x and y on the ground (the renderer's x and z), z up (its y).
+            func world(_ p: SIMD3<Int>) -> SIMD3<Float> { SIMD3(Float(p.x), Float(p.z), Float(p.y)) }
+            camera.fixed = (world(flight[index].eye), world(flight[index].target))
+            camera.target = world(flight[index].target)
+        }
+        // Every present of the flight advances an animation by its speed in frames (`0x4055e0`: 1.0 for the march `P0_M2_000`, 2.0 for a stand animation), from the first draw.
+        let meshes = [field] + pieces.compactMap { piece -> GPUMesh? in
+            guard let objects else { return nil }
+            let frame = BriefingBackdrop.marchFrame(flightFrames: index + 1, duration: piece.animation?.duration ?? 0, speed: piece.human ? 1 : 2, start: piece.start)
+            let mesh = piece.model.mesh(objects: objects, animation: piece.animation, frame: frame, placement: piece.placement, showsBanner: false)
+            return try? renderer.upload(mesh, sharing: field.textures)
         }
         let savedExposure = renderer.exposure
-        renderer.exposure = ProcessInfo.processInfo.environment["BACKDROP_EXPOSURE"].flatMap(Float.init) ?? Self.exposure
+        renderer.exposure = ProcessInfo.processInfo.environment["BACKDROP_EXPOSURE"].flatMap(Float.init) ?? BriefingBackdrop.exposure
         defer { renderer.exposure = savedExposure }
-        guard let small = try? renderer.renderToBytes(meshes, camera: camera, width: surface.width, height: surface.height) else { return nil }
-
-        // At a quarter of the brightness (halved twice, `0x463f00`).
-        var bytes = small
-        if ProcessInfo.processInfo.environment["BACKDROP_RAW"] == nil {
-            for index in 0..<(width * height) { for channel in 0..<3 { bytes[index * 4 + channel] /= 4 } }
-        }
-        for index in 0..<(width * height) { bytes[index * 4 + 3] = 255 }
+        guard var bytes = try? renderer.renderToBytes(meshes, camera: camera, width: BriefingBackdrop.surface.width, height: BriefingBackdrop.surface.height) else { return nil }
+        for pixel in 0..<(BriefingBackdrop.width * BriefingBackdrop.height) { bytes[pixel * 4 + 3] = 255 }
         return bytes
     }
 }
