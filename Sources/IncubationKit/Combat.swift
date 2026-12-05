@@ -264,9 +264,24 @@ extension GameState {
     mutating func credit(kill victim: Int, to shooter: Int) -> Int {
         guard units[shooter].isHuman, !units[victim].isHuman, units[victim].owner == .computer else { return 0 }
         units[shooter].kills += 1
-        let points = rules.unitTypes[units[victim].typeID]?.experience ?? 0
-        units[shooter].experience += points
-        return points
+        let kind = rules.unitTypes[units[victim].typeID]?.experience ?? 0
+        let before = units[shooter].experienceTotal
+        let after = Self.experienceScore(after: kind, total: before, difficulty: difficulty)
+        units[shooter].experienceTotal = after
+        units[shooter].experience += after - before
+        return after - before
+    }
+
+    /// What a kill does to the score (`0x47afd0` and `0x47b100`, single-player game): the unit type's experience figure `kind` times a factor that falls with the score, from 4, 3 or 1 (difficulty 0, 1, 2) at nothing down to 0 at 72, the figure itself
+    /// from 72 to 108 and half of it above (nothing at all for a figure of 1); the sum is cut to a whole number and to 144.
+    static func experienceScore(after kind: Int, total: Int, difficulty: Int) -> Int {
+        let top = [4, 3, 1][min(max(difficulty, 0), 2)]
+        let gain: Float
+        if total < 72 { gain = Float(top - top * total / 72) * Float(kind) }
+        else if total > 108 { gain = kind == 1 ? 0 : Float(kind) * 0.5 }
+        else { gain = Float(kind) }
+        let sum = Float(total) + gain
+        return sum >= 144 ? 144 : Int(sum)
     }
 
     /// The blast of an exploding barrel: raw damage 30 (`0x4702c0` passes 0x1e to the damage function `0x46c960` for every unit on

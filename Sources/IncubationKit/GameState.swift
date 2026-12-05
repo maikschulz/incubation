@@ -116,6 +116,8 @@ public struct GameState: Sendable {
         /// Enemies this soldier has put out of action in the mission, and the experience they carried (`SetUnitInfo`'s experience column).
         public internal(set) var kills = 0
         public internal(set) var experience = 0
+        /// The soldier's experience score (record byte +0x17, "Exp" in the Unit Menu: 17 for Bratt, 12 for the others at the start of a campaign), which a kill raises by `GameState.experienceGain` up to 144 (`0x47b100`).
+        public internal(set) var experienceTotal = 12
         /// The skill points the soldier brought into the mission, in the code's units (the byte at +0x18 of his record counts them: experience adds to it, and every 6 of it is a skill level for the message).
         public internal(set) var skillBase = 0
         /// The unit's movement points before equipment and fighting strength change them; nil means
@@ -137,6 +139,11 @@ public struct GameState: Sendable {
     }
 
     /// Sets a unit's weapon state directly (for headless pictures and tests).
+    /// Gives the soldiers of the squad their experience scores from the roster (in the order of the squad).
+    public mutating func setExperience(_ totals: [Int]) {
+        for (slot, soldier) in squad.enumerated() where slot < totals.count { units[soldier.id].experienceTotal = totals[slot] }
+    }
+
     public mutating func setWeaponState(of id: Int, heat: Int? = nil, ammunition: Int? = nil) {
         guard units.indices.contains(id) else { return }
         if let heat { units[id].heat = heat }

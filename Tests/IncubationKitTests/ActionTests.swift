@@ -293,6 +293,16 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(plain.units[p].firePoints == 2)
     }
 
+    @Test func aKillsExperienceFallsWithTheSoldiersScore() {
+        // `0x47afd0`: figure x (top - top x score / 72) below 72, the figure up to 108, half of it above; 4, 3 or 1 on the three difficulties; the sum cut to a whole number and to 144.
+        #expect(GameState.experienceScore(after: 2, total: 12, difficulty: 0) == 12 + 2 * (4 - 4 * 12 / 72))
+        #expect(GameState.experienceScore(after: 2, total: 12, difficulty: 2) == 12 + 2 * (1 - 1 * 12 / 72))
+        #expect(GameState.experienceScore(after: 3, total: 72, difficulty: 0) == 75, "the figure itself from 72 to 108")
+        #expect(GameState.experienceScore(after: 3, total: 120, difficulty: 0) == 121, "half of 3 is 1.5 and the sum 121.5 is cut")
+        #expect(GameState.experienceScore(after: 1, total: 120, difficulty: 0) == 120, "a figure of 1 gives nothing at all up there")
+        #expect(GameState.experienceScore(after: 9, total: 140, difficulty: 0) == 144)
+    }
+
     @Test func aDefenderIgnoresAliensBehindIt() throws {
         var state = try game(units: [alien(x: 12, y: 1)])
         let bratt = state.squad[0].id

@@ -97,7 +97,8 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         }
         guard game.units[target].hitPoints == 0,
               case .shot(_, _, _, true, _, _, let experience, let levels)? = game.happenings.last(where: { if case .shot(_, _, _, true, _, _, _, _) = $0 { true } else { false } }) else { Issue.record("no kill in 60 shots"); return }
-        #expect(experience == game.rules.unitTypes[game.units[target].typeID]?.experience)
+        let figure = game.rules.unitTypes[game.units[target].typeID]?.experience ?? 0
+        #expect(experience == GameState.experienceScore(after: figure, total: 12, difficulty: game.difficulty) - 12, "the kill's figure scaled by the soldier's score (`0x47afd0`)")
         #expect(levels == (5 + experience) / 6 - 5 / 6 && game.units[shooter].experience == experience)
     }
 
