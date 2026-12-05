@@ -179,6 +179,30 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.cellPoints[5] == 91)
     }
 
+    @Test func groundAndRoofUnitsArriveAndTheHoleCloses() throws {
+        let rows = ["..........", "D........."]
+        let spawning = script(next: ">EnvVarCmpNum(_B,2);\nGroundUnit(5,0,5,1,50);\nRoofUnit(8,1,20,50);\nGetTurn(_C_x);\n<")
+        var game = try started(rows, units: [alien(x: 9, y: 0)], squad: [0], script: spawning)
+        let before = game.units.count
+        try game.endTurn()
+        #expect(game.units.count == before + 2)
+        #expect(game.units.contains { $0.position == GridPoint(5, 1) } && game.units.contains { $0.position == GridPoint(8, 1) })
+        #expect(game.terrain[5] == 4, "the cell the alien came out of is a deep hole")
+        #expect(game.scriptVariables[2] == game.turn)
+    }
+
+    @Test func anElevatorMovesTheCellsHeightAndABridgeFallsWithWhatStandsOnIt() throws {
+        var game = try started(["..........", "D........."], units: [alien(x: 4, y: 0), alien(x: 9, y: 1)], squad: [0], script: nil)
+        game.objectHeights = Array(repeating: 0, count: game.width * game.height)
+        game.moveElevator(at: GridPoint(2, 0), state: 0, steps: 2)
+        #expect(game.objectHeights[2] == 1600)
+        game.moveElevator(at: GridPoint(2, 0), state: 1, steps: 1)
+        #expect(game.objectHeights[2] == 800)
+        let walker = try #require(game.units.firstIndex { $0.position == GridPoint(4, 0) })
+        game.collapse(cells: [GridPoint(4, 0)])
+        #expect(game.terrain[4] == 4 && !game.units[walker].isAlive)
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)

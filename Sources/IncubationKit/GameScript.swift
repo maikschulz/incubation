@@ -228,6 +228,42 @@ extension GameState {
                        facing: withGroup ? .north : Facing(rawValue: number(command, 7) % 8) ?? .north,
                        group: withGroup ? number(command, 7) : 0)
 
+        case "GetTurn":
+            set(target, turn)   // `0x442830`: the variable becomes the turn counter `0x43b280` (the same one `CheckCurrentTurn` tests)
+        case "SetAmmoForUnit":
+            // `0x441710`: the unit on the cell has its ammunition (byte +0x3d) set to 0.
+            if let id = units.firstIndex(where: { $0.isAlive && $0.position == GridPoint(number(command, 0), number(command, 1)) }) { units[id].ammunition = 0 }
+        case "GroundUnit":
+            // `0x442150 (x1, y1, x2, y2, type)`: if both cells are free and not a wall (`0x479c60`), an alien of the type comes up at (x2, y2) (`0x479cf0`, the same creator as `InsertUnit`) and the cell (x1, y1) it came out of
+            // becomes a deep hole (terrain class 4, the byte at +0xd). The rise itself (`0x411fb0`) is an animation.
+            let hole = GridPoint(number(command, 0), number(command, 1)), spot = GridPoint(number(command, 2), number(command, 3))
+            if isFreeNonWall(hole), isFreeNonWall(spot) {
+                _ = insertUnit(player: 255, typeID: number(command, 4), name: "", at: spot, facing: .north, group: 0)
+                setTerrain(at: hole, to: 4)
+            }
+        case "RoofUnit":
+            // `0x442030 (x, y, height, type)`: the same, on one free cell; the unit falls from `height` x 1,600 (`0x411b00`, an animation).
+            let spot = GridPoint(number(command, 0), number(command, 1))
+            if isFreeNonWall(spot) { _ = insertUnit(player: 255, typeID: number(command, 3), name: "", at: spot, facing: .north, group: 0) }
+        case "Elevator":
+            soundCues.append("elevator")
+            moveElevator(at: GridPoint(number(command, 0), number(command, 1)), state: number(command, 2), steps: number(command, 3))
+        case "FootBridge":
+            // `0x442650 (x, y, frames, limit)`: when more than `limit` units stand on the 3 x 3 cells around (x, y) (`0x46fba0` counts them) the bridge collapses (`0x414a70`).
+            let centre = GridPoint(number(command, 0), number(command, 1))
+            let crowd = units.filter { u in u.isAlive && u.position.map { abs($0.x - centre.x) <= 1 && abs($0.y - centre.y) <= 1 } == true }.count
+            if crowd > number(command, 3) {
+                soundCues.append("bridge")
+                collapse(cells: (-1...1).flatMap { dy in (-1...1).map { dx in GridPoint(centre.x + dx, centre.y + dy) } }.filter(contains))
+            }
+        case "FootBridge2":
+            // `0x4426d0 (code, frames, turn)`: on that turn (the counter `0x43b280`) every cell whose action points are `code` collapses (`0x415110`) and its action points go to 0.
+            if turn == number(command, 2) {
+                let code = UInt8(truncatingIfNeeded: number(command, 0))
+                let cells = (0..<width * height).filter { cellPoints[$0] == code }.map { GridPoint($0 % width, $0 / width) }
+                if !cells.isEmpty { soundCues.append("bridge") }
+                collapse(cells: cells, clearPoints: true)
+            }
         case "Barrier":
             soundCues.append("lbarrier")
             fireBarrier(at: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), on: number(command, 3), off: number(command, 4), initial: number(command, 5))
@@ -235,10 +271,8 @@ extension GameState {
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "Spores", "FallingSpores",
-             "GrowingLand", "Statue2", "FixedStatue", "Elevator", "FootBridge",
-             "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "GetTurn", "SetAmmoForUnit":
-            if let cue = ["Elevator": "elevator", "FootBridge": "bridge", "FootBridge2": "bridge", "Bridge": "drawbridge", "Barrier": "lbarrier",
-                          "FireCircle": "firecircle"][command.name] { soundCues.append(cue) }
+             "GrowingLand", "Statue2", "FixedStatue", "Bridge":
+            if let cue = ["Bridge": "drawbridge", "FireCircle": "firecircle"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1
         default:
             runtime.unknownCommands.insert(command.name)
@@ -267,6 +301,33 @@ extension GameState {
             units[victim].hitPoints = 0
             eventLog.append("\(units[victim].name) is killed by a laser barrier")
             happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+        }
+    }
+
+    /// `0x479c60`: a cell in the map with no unit on it and not a wall (a delay of 255).
+    private func isFreeNonWall(_ point: GridPoint) -> Bool { contains(point) && unit(at: point) == nil && delay(at: point) < 255 }
+
+    /// `Elevator (x, y, state, steps)` (`0x4125d0`, read): the platform on the cell moves 800 units a step, up for state 0 and down for state 1 (anything else stays), for `steps` steps; the cell's object word (its height) changes
+    /// with it, so the 1,600-per-level rule of the move map sees the new height, and the unit standing on it rides along. *Not read:* the sound's timing and the camera move.
+    mutating func moveElevator(at cell: GridPoint, state: Int, steps: Int) {
+        guard contains(cell), objectHeights.indices.contains(cell.y * width + cell.x), steps > 0 else { return }
+        let direction = state == 0 ? 1 : (state == 1 ? -1 : 0)
+        objectHeights[cell.y * width + cell.x] += direction * 800 * steps
+    }
+
+    /// A footbridge falls (`0x414a70`, `0x415110`): each cell becomes a deep hole (terrain class 4), loses the ground object on it (a fire or a mine, state 0xff) and, for `FootBridge2`, its action points; every unit on it
+    /// dies (the routines count the loss, `0x43b8d0`, and take the unit off its cell, `0x4779c0`).
+    mutating func collapse(cells: [GridPoint], clearPoints: Bool = false) {
+        for cell in cells where contains(cell) {
+            terrain[cell.y * width + cell.x] = 4
+            if clearPoints { cellPoints[cell.y * width + cell.x] = 0 }
+            mines.removeAll { $0.cell == cell }
+            fires.removeAll { $0.cell == cell }
+            if let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) {
+                units[victim].hitPoints = 0
+                eventLog.append("\(units[victim].name) falls with the bridge")
+                happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+            }
         }
     }
 

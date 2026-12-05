@@ -576,7 +576,7 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
 * **Run now that were skipped:** `Platform(x, y, d, n)` (`0x412a00`: the 3 x 3 block of cells around (x, y) slides n cells, d = 0
   north (-y), 1 west, 2 south, 3 east; each cell hands its terrain class to the cell it lands on and becomes a deep hole; units on
   it are carried) and `SetHeight(x, y, h)` / `GetHeight` (`0x4428b0`: the cell's object word becomes h * 160).
-* **Not run (counts over all scripts):** `GroundUnit` 98, `Elevator(x, y, state, id)` 58,
+* **Not run when this was written (counts over all scripts; see "Script commands read later" at the end):** `GroundUnit` 98, `Elevator(x, y, state, id)` 58,
   `RoofUnit` 49, `FootBridge2` 31, `FootBridge` 7: they move scenery and change what can be crossed, so missions that need a
   barrier or footbridge to be moved probably cannot be finished here (not tried).
 * **Registers.** Variables are fifteen registers `A`...`O` and the environment another fifteen; only the letter
@@ -1381,3 +1381,14 @@ The range stays set after the squad leaves (the mission-control window of a camp
 The input fields (`GUI_SetTextButton`, library argument 6) and the rows of a list (`GUI_SetListbox`, 12 for the first, 18 for the middle ones, 24 for the last) were drawn as dark rectangles with a coloured edge. The argument is the first of six sprites of
 `buttons.LIB`: left cap, right cap, middle tile (the order of a button's 0, 1, 2; the border columns of sprites 6-8 show it: 6 has its edge on the left, 7 on the right, 8 none), then the same three in the lighter green (`+3`...`+5`); a 32-pixel tile each, `width` tiles.
 The fields are 32 high and the rows 22 (23 for 15). *Assumed:* the lit set is for a field being typed in and the row chosen, the rows' sets are built like the fields' (their pictures look it), and the text's place inside (8 pixels in); the executable's draw for these two gadget kinds was not read.
+
+## Script commands read later (the handlers `0x442150` and neighbours; all the arguments are four-byte slots from `0x50bef8`)
+
+* **`GetTurn (var)`** (`0x442830`): the variable becomes the turn counter `0x43b280`, the number `CheckCurrentTurn` (`0x4409a0`) tests, so it is `GameState.turn`.
+* **`SetAmmoForUnit (x, y)`** (`0x441710`): the unit on the cell gets ammunition (byte +0x3d) 0, whatever the name suggests.
+* **`GroundUnit (x1, y1, x2, y2, type)`** (`0x442150`, 98 uses in 7 missions): both cells must be free of units and not walls (`0x479c60`); then the unit creator `0x479cf0` (the one `InsertUnit` uses, player 255) puts the alien on (x2, y2), the cell (x1, y1) it came out of becomes terrain class 4 (a deep hole, impassable), and `0x411fb0` plays the rise.
+* **`RoofUnit (x, y, height, type)`** (`0x442030`, 49 uses): the same on one cell; the unit falls from `height` x 1,600 (`0x411b00`, an animation only).
+* **`Elevator (x, y, state, steps)`** (`0x442590` -> `0x4125d0`, 58 uses in 10 missions; the fourth argument is the step count, not an id): the platform's object moves 800 units a step, up for state 0 and down for state 1, `steps` times; the cell's height word (+1) changes by the same, so the climb rule (1,600 a level) sees it. `GameState.moveElevator`.
+* **`FootBridge (x, y, frames, limit)`** (`0x442650` -> `0x414a70`, 7 uses, in the move handler of `_C_106`): `0x46fba0` counts the units on the 3 x 3 cells around (x, y); above `limit` the bridge collapses: all nine cells become class 4, lose their ground object, and **every unit on them dies**
+  (loss counted, taken off its cell). **`FootBridge2 (code, frames, turn)`** (`0x4426d0` -> `0x415110`, 31 uses in `_C_163`): on that turn every cell whose action points equal `code` collapses the same way and its action points go to 0. `GameState.collapse`.
+* **`Bridge (x, y)`** (`0x441f00` -> `0x410da0`, 2 uses): only the drawbridge prop's rotation (80 steps of its object, `drawbridge.wav`): no cell changes. Left as sound only.
