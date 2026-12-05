@@ -376,7 +376,8 @@ public final class FigureStage {
             figure.z = Float(from.y) * Battlefield.cellSize + Float(to.y - from.y) * Battlefield.cellSize * way
             figure.lift = flight.lift(at: draw)
             flightFocus = SIMD3(figure.x, ground(figure.x, figure.z) + figure.lift, figure.z)
-            if from != to { figure.yaw = Self.turn(figure.yaw, toward: atan2(Float(to.x - from.x), Float(to.y - from.y)), by: Self.turnRate * dt) }
+            // The flight sets the figure's yaw once, at take-off and exactly (`0x403aa0`, `0x4051e0` at `0x41169f`): no turning over time.
+            if from != to { figure.yaw = atan2(Float(to.x - from.x), Float(to.y - from.y)) }
             figures[unit] = figure
             return true
         case .walk(let unit, _):

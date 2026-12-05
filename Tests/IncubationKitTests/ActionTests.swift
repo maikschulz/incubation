@@ -258,6 +258,22 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.units[1].ammunition == before - 1 && state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
     }
 
+    @Test func aBannerGivesItsSideNearbyOnePointAndAllRoundFire() throws {
+        // `0x475160` calls `0x46fad0` and adds a point; the same test lets a defender ignore the arc.
+        var state = try game(units: [alien(x: 8, y: 1)])
+        state.units[0].hitPoints = 99
+        let bearer = state.squad[1].id, near = state.squad[0].id
+        state.units[bearer].equipment.append(Loadout.Item.banner)
+        #expect(state.movementAllowance(of: near) == state.units[near].maxActionPoints + 1, "within 3 cells")
+        #expect(state.movementAllowance(of: state.squad[2].id) == state.units[state.squad[2].id].maxActionPoints + 1)
+        state.units[near].facing = .west   // turned away from the alien in the east
+        state.units[near].actionPoints = state.units[near].maxActionPoints
+        try state.defend(near)
+        var rng = Seeded(state: 3)
+        state.reactionFire(against: 0, using: &rng)
+        #expect(state.eventLog.contains { $0.contains("fires in defense") }, "the banner's side fires in every direction")
+    }
+
     @Test func aDefenderIgnoresAliensBehindIt() throws {
         var state = try game(units: [alien(x: 12, y: 1)])
         let bratt = state.squad[0].id

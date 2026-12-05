@@ -104,7 +104,7 @@ extension GameState {
         for other in units where other.isAlive { if let p = other.position, contains(p) { occupant[p.y * width + p.x] = other.id } }
         let heights = objectHeights.count == count ? objectHeights : []
         let budget = (limit ?? unit.actionPoints) & 0xff
-        let ladderExtra = max(0, unit.maxActionPoints - 1)
+        let ladderExtra = max(0, movementAllowance(of: id) - 1)
         var map = MoveMap(width: width, height: height, origin: start, points: budget, left: [Int](repeating: 0, count: count), reached: [Bool](repeating: false, count: count),
                           heights: heights, delay: delays, occupant: occupant)
         let originSlot = map.slot(start)

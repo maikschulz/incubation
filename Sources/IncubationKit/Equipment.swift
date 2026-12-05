@@ -165,7 +165,24 @@ extension GameState {
 
     /// The reaction fire (`0x46cca0`), run after every move (`0x472ee1`, `0x40ac80`), jump (`0x47304e`) and shot (`0x473224`, `0x40a5ac`) of `actor`: the defenders of the other side go through in the order they went into defence (`+0x59`), and each that has
     /// ammunition, a weapon below its heat limit, the actor in its arc (its facing within one step of the direction to him, `0x4790f0`) and a shot at him with a chance above 0 fires **once**, for no action points (the shot `0x46b450` itself asks for none);
-    /// a defender that then has no ammunition left or a hot weapon leaves defence (`0x4104a0`, order 0). *Not modelled:* `0x46fad0`, which lets a defender with a friend of a certain item (flag +0x29) within four cells ignore the arc.
+    /// a defender that then has no ammunition left or a hot weapon leaves defence (`0x4104a0`, order 0). A defender with a **banner** (equipment 8, flag +0x29) of its own side within four cells, itself included, fires in every direction (`0x46fad0`, `hasBannerNear`).
+    /// The movement allowance of `0x475160` as it stands now: the stored limit (type, Servo System, Heavy Armour, fighting strength) and one more for a unit with a banner carrier of its side within three cells, itself included (`0x4751f1`: the call of `0x46fad0` and `inc bl`). A unit whose fighting strength has sunk to 0 or 1 gets 1 or 2 whatever else holds.
+    func movementAllowance(of id: Int) -> Int {
+        let limit = units[id].maxActionPoints
+        guard units[id].firePoints >= 2, hasBannerNear(id) else { return limit }
+        return limit + 1
+    }
+
+    /// `0x46fad0` (single-player branch): a living unit of the defender's owner with the banner (flag +0x29) at a truncated Euclidean distance under 4, the defender itself counted (distance 0).
+    func hasBannerNear(_ defender: Int) -> Bool {
+        guard let here = units[defender].position else { return false }
+        return units.contains { unit in
+            guard unit.isAlive, unit.owner == units[defender].owner, unit.equipment.contains(Loadout.Item.banner), let there = unit.position else { return false }
+            let d = there &- here
+            return Int(Double(d.x * d.x + d.y * d.y).squareRoot()) < 4
+        }
+    }
+
     mutating func reactionFire<G: RandomNumberGenerator>(against actor: Int, using generator: inout G) {
         let defenders = units.indices.filter { units[$0].defending && units[$0].defenceOrder > 0 && units[$0].isAlive && units[$0].owner != units[actor].owner }.sorted { units[$0].defenceOrder < units[$1].defenceOrder }
         for defender in defenders {
@@ -173,7 +190,7 @@ extension GameState {
             guard units[defender].isAlive, units[defender].defending, units[defender].ammunition > 0,
                   heatLimit(of: defender).map({ units[defender].heat < $0 }) ?? true,
                   let from = units[defender].position, let to = units[actor].position,
-                  Facing.nearest(to: to &- from).isWithinOneStep(of: units[defender].facing),
+                  Facing.nearest(to: to &- from).isWithinOneStep(of: units[defender].facing) || hasBannerNear(defender),
                   let preview = attackPreview(attacker: defender, target: actor), preview.hitChance > 0,
                   let result = try? shoot(defender, at: actor, reaction: true, using: &generator) else { continue }
             eventLog.append(result.hit

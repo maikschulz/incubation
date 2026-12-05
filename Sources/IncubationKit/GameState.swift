@@ -374,6 +374,7 @@ public struct GameState: Sendable {
         guard phase == .deployment else { throw Failure.wrongPhase }
         guard isSquadDeployed else { throw Failure.notAllDeployed }
         phase = .playing
+        for index in units.indices where units[index].isHuman && units[index].isAlive { units[index].actionPoints = movementAllowance(of: index) }   // the banner's point needs the places
         wakeSeenAliens()
         fire(.nextTurn)
     }
@@ -451,7 +452,7 @@ public struct GameState: Sendable {
 
         turn += 1
         for index in units.indices where units[index].isAlive {
-            units[index].actionPoints = units[index].maxActionPoints + (units[index].rested ? 1 : 0)
+            units[index].actionPoints = movementAllowance(of: index) + (units[index].rested ? 1 : 0)
             units[index].rested = false
             if units[index].isHuman { units[index].defending = false; units[index].defenceOrder = 0 }   // the aliens' defence lasts through this turn (it ends when their next turn starts)
             // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.
