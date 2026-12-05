@@ -30,6 +30,8 @@ final class PointerSprites {
                 let value = sprite.pixels[y * sprite.width + x]
                 guard value != 0 else { continue }
                 let color = palette.colors[Int(value)]
+                // The dark rim and shadow of the sprite (every channel under 70: the darkest greys of its palette) are left out: on the game's dark screens they vanish, on a light desktop they would show as a black outline.
+                if max(color.r, color.g, color.b) < 70 { continue }
                 for dy in 0..<factor {
                     for dx in 0..<factor {
                         let at = ((y * factor + dy) * width + x * factor + dx) * 4
