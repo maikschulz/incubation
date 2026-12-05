@@ -19,9 +19,15 @@ final class GameSounds {
         }
     }
 
+    /// The voice the jump sound plays on: the flight releases its buffer when it lands (`0x417750` -> `0x4370d0`, `IUnknown::Release`), which cuts the sound off before `drop.wav` plays.
+    private var jumpVoice: Int?
+
     func play(_ name: String) {
-        guard !isMuted, let audio, let path = waves[name.lowercased()], let url = try? data.url(for: path) else { return }
-        try? audio.playSound(at: url)
+        guard !isMuted, let audio else { return }
+        if name == "drop", let voice = jumpVoice { audio.stopVoice(voice); jumpVoice = nil }
+        guard let path = waves[name.lowercased()], let url = try? data.url(for: path) else { return }
+        let voice = try? audio.playSound(at: url)
+        if name == "jump" { jumpVoice = voice ?? nil }
     }
 
     /// Plays a briefing's voice (`Briefing/MB100AIF.WAV`), if there is one.
