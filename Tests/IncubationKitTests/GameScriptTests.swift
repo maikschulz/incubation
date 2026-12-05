@@ -159,6 +159,26 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.movementAllowance(of: id) == base)
     }
 
+    @Test func aLaserBarrierTogglesAndKillsWhatStandsInItsBeam() throws {
+        // A tower at (2, 0) shooting east (direction 3); a wall ends the beam at (6, 0), so the alien at (8, 0) is safe.
+        let rows = [".........", "D........"]
+        var game = try started(rows, units: [alien(x: 4, y: 0), alien(x: 8, y: 0)], squad: [0], script: nil)
+        game.terrain[6] = 2
+        let inBeam = try #require(game.units.firstIndex { $0.position == GridPoint(4, 0) })
+        let behind = try #require(game.units.firstIndex { $0.position == GridPoint(8, 0) })
+        // A cell with no state takes the sixth argument first: 91 is not "on", so the call turns the tower on and fires.
+        game.fireBarrier(at: GridPoint(2, 0), direction: 3, on: 90, off: 91, initial: 91)
+        #expect(game.cellPoints[2] == 90 && !game.units[inBeam].isAlive && game.units[behind].isAlive)
+        // A tower that is on goes off, and kills nobody.
+        let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(3, 0), facing: .north, group: 0)
+        let again = try #require(inserted)
+        game.fireBarrier(at: GridPoint(2, 0), direction: 3, on: 90, off: 91, initial: 91)
+        #expect(game.cellPoints[2] == 91 && game.units[again].isAlive)
+        // Initial 90 means it is on, so the first call turns it off.
+        game.fireBarrier(at: GridPoint(5, 0), direction: 3, on: 90, off: 91, initial: 90)
+        #expect(game.cellPoints[5] == 91)
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)

@@ -228,10 +228,14 @@ extension GameState {
                        facing: withGroup ? .north : Facing(rawValue: number(command, 7) % 8) ?? .north,
                        group: withGroup ? number(command, 7) : 0)
 
+        case "Barrier":
+            soundCues.append("lbarrier")
+            fireBarrier(at: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), on: number(command, 3), off: number(command, 4), initial: number(command, 5))
+
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "FireCircle", "SetGroundFire", "NewCommands",
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "Spores", "FallingSpores",
-             "GrowingLand", "Statue2", "FixedStatue", "Barrier", "Elevator", "FootBridge",
+             "GrowingLand", "Statue2", "FixedStatue", "Elevator", "FootBridge",
              "FootBridge2", "Bridge", "GroundUnit", "RoofUnit", "GetTurn", "SetAmmoForUnit":
             if let cue = ["Elevator": "elevator", "FootBridge": "bridge", "FootBridge2": "bridge", "Bridge": "drawbridge", "Barrier": "lbarrier",
                           "FireCircle": "firecircle"][command.name] { soundCues.append(cue) }
@@ -240,6 +244,30 @@ extension GameState {
             runtime.unknownCommands.insert(command.name)
         }
         return false
+    }
+
+    /// `Barrier (x, y, direction, 90, 91, initial)` (the command `0x4423d0`, the routine `0x413560`, read in the original): a laser tower toggles. The tower's cell holds its state in its action points: a cell
+    /// with none gets `initial` first; a tower that is **on** (the fourth argument, 90) goes **off** (the fifth, 91) and nothing else happens; any other state goes **on** and the beam runs from the cell
+    /// beside the tower in `direction` (0 south, +y; 1 west, -x; 2 north, -y; 3 east, +x) until it leaves the map or meets a cell of terrain class 2, and **every living unit in its path dies** (the routine
+    /// counts each as a loss, `0x43b8d0`, and removes it from its cell, `0x4779c0`). The beam does not block anything afterwards: no other code tests the tower's state (the executable's only other use of 90 to 93
+    /// on a cell is the level loader, `0x40c54b`, which makes the tower object). *Not read:* the beam's picture (`0x428990`, a blob of kind 0x33 along the line) and the death animations.
+    mutating func fireBarrier(at tower: GridPoint, direction: Int, on: Int, off: Int, initial: Int) {
+        guard contains(tower) else { return }
+        let slot = tower.y * width + tower.x
+        if cellPoints[slot] == 0 { cellPoints[slot] = UInt8(truncatingIfNeeded: initial) }
+        if Int(cellPoints[slot]) == on { cellPoints[slot] = UInt8(truncatingIfNeeded: off); return }
+        cellPoints[slot] = UInt8(truncatingIfNeeded: on)
+        let steps = [GridPoint(0, 1), GridPoint(-1, 0), GridPoint(0, -1), GridPoint(1, 0)]
+        guard steps.indices.contains(direction) else { return }
+        var cell = tower
+        while true {
+            cell = cell &+ steps[direction]
+            guard contains(cell), terrain[cell.y * width + cell.x] != 2 else { break }
+            guard let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) else { continue }
+            units[victim].hitPoints = 0
+            eventLog.append("\(units[victim].name) is killed by a laser barrier")
+            happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+        }
     }
 
     private mutating func setTerrain(at point: GridPoint, to type: UInt8) {

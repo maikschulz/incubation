@@ -576,8 +576,7 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
 * **Run now that were skipped:** `Platform(x, y, d, n)` (`0x412a00`: the 3 x 3 block of cells around (x, y) slides n cells, d = 0
   north (-y), 1 west, 2 south, 3 east; each cell hands its terrain class to the cell it lands on and becomes a deep hole; units on
   it are carried) and `SetHeight(x, y, h)` / `GetHeight` (`0x4428b0`: the cell's object word becomes h * 160).
-* **Not run (counts over all scripts):** `Barrier(x, y, d, 90, 91, 90|91)` 157 (laser barriers: toggles the tower cell's action points
-  between 90 and 91 and traces the beam along d until a wall; `0x413560`), `GroundUnit` 98, `Elevator(x, y, state, id)` 58,
+* **Not run (counts over all scripts):** `GroundUnit` 98, `Elevator(x, y, state, id)` 58,
   `RoofUnit` 49, `FootBridge2` 31, `FootBridge` 7: they move scenery and change what can be crossed, so missions that need a
   barrier or footbridge to be moved probably cannot be finished here (not tried).
 * **Registers.** Variables are fifteen registers `A`...`O` and the environment another fifteen; only the letter
@@ -603,7 +602,7 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
   `OpenPlantTube` and `CrushWall` make a blocked cell enterable (class 1), `SetCtrlMapType` sets a class, and
   `InsertUnit` puts a unit on or beside a cell (the last argument is the facing; `InsertUnitWithGroup`'s is the
   group). Skipped as animation or presentation: cameras, music, fire, statues, platforms, elevators, bridges,
-  heights (`Barrier` too; whether it opens or closes a barrier is unknown).
+  heights.
 * **Use** (`U`): the unit uses the blocked cell in front of it if its action points are 2...99 (a switch or
   hatch), for one action point; the script's use handler does the rest. *A guess for the hand icon's rule.*
 * **The computer's turn is a stand-in, not the original AI** (that is in the engine and the units' orders, not
@@ -624,7 +623,7 @@ Every shipped mission script (160 of them) runs through three turns in a test wi
 * **Bayonets:** weapons with special 1 (assault rifle, Advanced Combat Gun) become the weapon named by their
   parameter at distance 1: accuracy 100, damage 3, no ammunition used.
 * **Difficulty:** the damage roll's top is `raw + difficulty` (0, 1, 2; `0x460450`); the executable starts at 0, the toggle in the options goes 0, 2, 1, 0.
-* **Fighting strength** drops by one with each damaging hit (`0x46c027` calls `0x47b150(unit, 1)`; by two for a cell marked 0x5c, not modelled) and with it the action points as above. It **comes back** at the start of the unit's turn (`0x478230`): +1 after a rest, then +1 a turn if it is above 0, or +2 with a Banner of its side within three cells (a unit at 0 recovers only that way), up to the maximum `0x475120`: 255 for a type whose own value is 255, otherwise **`max(3, experience total / 12)`** (read: `imul 0x2aaaaaab` is /6, then `sar 1`; a total of 48 gives 4, the cap of 144 gives 12; `GameState.maxFirePoints`, a soldier at full strength starts a mission at the new maximum). `GameState.recoverFightingStrength`. *Experience has a second byte, `+0x18`, that `0x47b090` fills with the same gain a kill gives, only while `+0x17 + gain` stays under 144 (and sets it to 0x90 when its own sum passes 144); the unit panel (`0x4757d6`) reads both; what it is for was not found. The 0x5c in `0x46c017` is `byte [ebx]` of the attack's record (`[esp + 0x28]` of the damage routine), not a cell: the shipped weapon table has ids up to 47, so it was not reached; not modelled.*
+* **Fighting strength** drops by one with each damaging hit (`0x46c027` calls `0x47b150(unit, 1)`; the push of 2 when the area entry's kind byte is 0x5c is never reached: no weapon's area list holds a kind above 0x55, see the area results below) and with it the action points as above. It **comes back** at the start of the unit's turn (`0x478230`): +1 after a rest, then +1 a turn if it is above 0, or +2 with a Banner of its side within three cells (a unit at 0 recovers only that way), up to the maximum `0x475120`: 255 for a type whose own value is 255, otherwise **`max(3, experience total / 12)`** (read: `imul 0x2aaaaaab` is /6, then `sar 1`; a total of 48 gives 4, the cap of 144 gives 12; `GameState.maxFirePoints`, a soldier at full strength starts a mission at the new maximum). `GameState.recoverFightingStrength`. *Experience has a second byte, `+0x18`, that `0x47b090` fills with the same gain a kill gives, only while `+0x17 + gain` stays under 144 (and sets it to 0x90 when its own sum passes 144); the unit panel (`0x4757d6`) reads both; what it is for was not found. The 0x5c in `0x46c017` is `byte [ebx]` of the attack's record (`[esp + 0x28]` of the damage routine), not a cell: the shipped weapon table has ids up to 47, so it was not reached; not modelled.*
 * **Actions (manual 7.4), parameters from the manual and handbook, not the data:**
   * *Defense mode* (`D`): two action points, only for projectile weapons (type 1: the handbook lists defense mode
     exactly for these); during the computer's turn the unit fires at any alien that is in range and within 45
@@ -1355,3 +1354,14 @@ The 3D picture behind the lists is drawn in the window (65, 57, 518 x 306) and t
   Upgrade menu opens with only its points, "Select Unit" opens the recruit window from there, and the item list is off. *Not known:* how the second campaign's squad gets into the pool (its missions place their own named soldiers, Sgt. Bratt, Rock, Austin, Knox in `_C_140`).
 * **The arrows are `GUI_SetIcon`s of the script, sprites of `buttons.LIB`**, not drawn: ids 20 and 21 (previous / next soldier, sprites 50 up and 48 down at (68, 227) and (68, 240)) and 6 and 7 (previous / next item, at (570, 227) and (570, 240)); each has a lit twin (the next sprite, 49 and 51), shown here under the pointer
   (*assumed*). Before there were three self-drawn triangles at slightly wrong places and only one for the soldier.
+
+## Laser barriers (`Barrier`, read from `0x4423d0` and `0x413560`)
+
+`Barrier (x, y, d, 90, 91, s)` (157 uses, in the second campaign's maps) **toggles** a laser tower. The wrapper `0x4423d0` takes x, y, d and the two states from the script's argument slots (`0x50bef8`...`0x50bf0c`, four bytes
+each), gives a tower cell that has no state (action points 0) the sixth argument first, and calls `0x413560(x, y, d, 90, 91)`: **a tower in state 90 goes to 91 and nothing else happens** (it only sets the tower object's
+word +0x2a to 0x800); **any other state becomes 90 and the beam fires**: from the cell beside the tower in direction d (the jump table `0x413a24`: **0 is +y, 1 is -x, 2 is -y, 3 is +x**, which differs from `Platform`'s numbering) the
+routine steps until a cell is off the map or has terrain class 2 (a wall); every cell on the way that holds a unit (`[cell+7]` is not 0xffff) adds it to a list, then `0x428990` makes the beam picture (a blob of kind 0x33 along the line; the
+sound is `lbarrier.wav`) and, **for each unit on the list with hit points, the routine kills it**: `0x42ab40`/`0x42a9d0` play the death, `0x43b8d0` counts the loss for its owner (the first four owners' counters at `0x509f50`...; types
+above 30 and type 24 are not counted) and `0x4779c0` takes it off its cell, whatever side it is on. Nothing else reads the tower's state (the only other uses of 90 to 93 on a cell are the level loader, `0x40c54b`, which makes the tower
+object for AP 90 to 93, one jump table entry for each), so **the beam does not stop a unit that walks into it later**: it is a trap that is sprung when it goes on. Implemented: `GameState.fireBarrier`. Not read: the beam's picture
+and the death animations.
