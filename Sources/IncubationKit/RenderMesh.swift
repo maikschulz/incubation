@@ -52,18 +52,29 @@ public struct RenderMesh: Sendable, Equatable {
     /// Appends `prototype` with every vertex (object space, x right, y forward, z up) mapped to renderer
     /// space (x right, y up, z forward) by `map`; characters use this to place a part with its bone's transform.
     public mutating func append(_ prototype: Prototype, skippingAbove ceiling: Float? = nil, mapping map: (SIMD3<Int32>) -> SIMD3<Float>) {
+        // The polygons that stay, with their points and the normal of their plane (Newell's method: robust for any planar polygon, however it is wound).
+        var kept: [(polygon: Polygon, points: [SIMD3<Float>], normal: SIMD3<Float>)] = []
         for polygon in prototype.polygons {
             let points = polygon.vertexIndices.map { map(prototype.vertices[$0]) }
             if let ceiling, points.reduce(0, { $0 + $1.y }) / Float(points.count) > ceiling { continue }
-            // Newell's method: robust for any planar polygon, however it is wound.
             var normal = SIMD3<Float>(repeating: 0)
             for i in 0..<points.count {
                 let a = points[i], b = points[(i + 1) % points.count]
                 normal += SIMD3((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y))
             }
             let length = simd_length(normal)
-            normal = length > 0 ? normal / length : SIMD3(0, 1, 0)
-
+            kept.append((polygon, points, length > 0 ? normal / length : SIMD3(0, 1, 0)))
+        }
+        // The engine lights the corners, not the faces: its shading routines are Gouraud ones (`Eng3d.dll`: `transform_gouraud_vectors` takes a vector for every corner, rotates it and shades it by the
+        // dot product with one global light vector, plus a little ambient light; the object files here carry only the planes' normals, so a corner's vector is taken as the mean of the planes that meet there).
+        // Planes more than about 75 degrees apart are an edge (a crate, a wall) and stay sharp; the gentler turns of a body, a planet or a pipe are smoothed.
+        struct Corner: Hashable { let x: Int32, y: Int32, z: Int32 }
+        var around: [Corner: [Int]] = [:]
+        for (index, entry) in kept.enumerated() {
+            for vertex in entry.polygon.vertexIndices { let v = prototype.vertices[vertex]; around[Corner(x: v.x, y: v.y, z: v.z), default: []].append(index) }
+        }
+        for entry in kept {
+            let polygon = entry.polygon, points = entry.points
             let color = polygon.color == 0 ? Self.texturedPlaceholder : Self.color(fromRGB565: polygon.color)
             let first = UInt32(vertices.count)
             // Textured polygons (colour word 0) name their picture in `material` and store texture
@@ -71,11 +82,18 @@ public struct RenderMesh: Sendable, Equatable {
             let texture = polygon.material
             for (corner, point) in points.enumerated() {
                 let uv = SIMD2(Float(polygon.textureCoordinates[corner].u), Float(polygon.textureCoordinates[corner].v)) / Self.textureUnit
-                vertices.append(MeshVertex(position: point, normal: normal, color: color, uv: uv, texture: texture))
+                let v = prototype.vertices[polygon.vertexIndices[corner]]
+                var smooth = SIMD3<Float>(repeating: 0)
+                for other in around[Corner(x: v.x, y: v.y, z: v.z)] ?? [] where simd_dot(kept[other].normal, entry.normal) > Self.creaseCosine { smooth += kept[other].normal }
+                let length = simd_length(smooth)
+                vertices.append(MeshVertex(position: point, normal: length > 0 ? smooth / length : entry.normal, color: color, uv: uv, texture: texture))
             }
             for i in 1..<(points.count - 1) { indices += [first, first + UInt32(i), first + UInt32(i + 1)] }
         }
     }
+
+    /// Two planes whose normals are closer than this (cosine of 75 degrees) share their corners' light.
+    public static let creaseCosine: Float = 0.25
 
     /// Texture coordinates are stored in 1/32768ths of the picture.
     public static let textureUnit: Float = 32768
