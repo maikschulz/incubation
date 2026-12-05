@@ -565,7 +565,7 @@ final class GameFlow {
     private func openMainMap() {
         guard let roster, roster.campaign > 0 else { phase = .menu; return }
         do {
-            let screen = try MainMapScreen(assets: assets, renderer: renderer, campaign: roster.campaign, step: roster.step, done: roster.done)
+            let screen = try MainMapScreen(assets: assets, renderer: renderer, campaign: roster.campaign, step: roster.step, done: roster.done, current: lastLocation)
             phase = .screen(screen, role: .mainMap, back: .menu)
             sounds.playMusic(program: [5, 3, 4, 2])   // the map's script: CDTrackProgram ("5.3.4.2")
         } catch {
@@ -576,7 +576,11 @@ final class GameFlow {
     }
 
     /// Goes to a place of the main map: a battle starts its briefing, a dialogue plays its cut-scene, an upgrade place opens the squad's equipment.
+    /// The place the squad entered last (its marker on the main map keeps the full ring).
+    private var lastLocation: Int?
+
     private func enter(location: Int, from map: Phase) {
+        lastLocation = location
         switch CampaignTable.standard.kind(of: location) {
         case .battle(let mission):
             currentLocation = location

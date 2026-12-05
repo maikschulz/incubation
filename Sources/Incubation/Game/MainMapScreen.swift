@@ -28,7 +28,11 @@ final class MainMapScreen: MenuScreen {
     private var orbit = MainMapOrbit(height: 0)
     private var pendingDrag = (x: Float(0), y: Float(0))
     private var lastFrame: Double?
-    init(assets: GameAssets, renderer: SceneRenderer, campaign: Int, step: Int, done: Set<Int>) throws {
+    /// The place the squad is at (the last one entered): it keeps the full red ring.
+    private let current: Int?
+
+    init(assets: GameAssets, renderer: SceneRenderer, campaign: Int, step: Int, done: Set<Int>, current: Int? = nil) throws {
+        self.current = current
         table = CampaignTable.standard
         names = (try? TextModule(text: LCLScript.decode(assets.data.data(for: "DATA/TXT/English/GUI/Campaign.lcl")))) ?? TextModule(text: "")
         let path = campaign == 2 ? "Missions/_C_YYY.lev" : "Missions/_C_XXX.lev"
@@ -132,15 +136,16 @@ final class MainMapScreen: MenuScreen {
         painter.draw(screen: "MainMap", script: "b", texts: "b", on: canvas, hiding: selected == nil ? [1] : [])
         guard let (library, palette) = assets.library("map") else { return }
         drawFires(on: canvas, now: now)
-        let active = hovered ?? selected
         for location in openLocations {
             guard let at = screenPoint(of: location) else { continue }
             let kind = table.kind(of: location)
-            if location == active {
-                // The framed picture with its ring: red for a battle, blue for an upgrade place, green for a dialogue (sprites 8/9, 14/15, 11/12 of `map.LIB`; real screenshots).
+            let isHovered = location == hovered, isChosen = location == selected || location == current
+            if isHovered || isChosen {
+                // The framed picture with its ring: red for a battle, blue for an upgrade place, green for a dialogue (sprites 8/9, 14/15, 11/12 of `map.LIB`: the first has the full red ring, the second the light one).
+                // The pointer on a place shows the light ring, a click (and the place the squad is at) the full one; nothing blinks.
                 let base = kind.isBattle ? 8 : (kind.isUpgrade ? 14 : 11)
-                canvas.draw(library.sprites[base + Int(now * 2) % 2], palette: palette, x: at.x, y: at.y, anchored: true)
-                if let font = assets.font(0) {
+                canvas.draw(library.sprites[base + (isChosen ? 0 : 1)], palette: palette, x: at.x, y: at.y, anchored: true)
+                if (isHovered || location == selected), let font = assets.font(0) {
                     let label = names[location] ?? ""
                     let width = Canvas.width(of: label, font: font)
                     let right = at.x + 22 + width < Self.viewport.x + Self.viewport.width - 4
