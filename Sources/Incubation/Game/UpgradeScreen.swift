@@ -130,7 +130,9 @@ final class UpgradeScreen {
             let weaponID = roster.weapon(of: slot, rules: rules)
             if let weapon = rules.weapons[weaponID] {
                 canvas.draw(text: weapon.name, font: small, x: 123, y: 274, align: .center, style: .bright)
-                canvas.draw(icons.sprites[7], palette: palette, x: 90, y: 289)   // the red window, the brackets under the figures (a screenshot of the real one)
+                // `uicons.LIB` 7 (the battle panel's frame; `uicons2.LIB` 7 lacks the bars) includes the two ammunition bars at its bottom right.
+                if let (frames, framePalette) = assets.library("uicons"), frames.sprites.indices.contains(7) { canvas.draw(frames.sprites[7], palette: framePalette, x: 90, y: 289) }
+                else { canvas.draw(icons.sprites[7], palette: palette, x: 90, y: 289) }
                 if let (guns, gunPalette) = assets.library("uweapons"), weaponID < guns.sprites.count {
                     let gun = guns.sprites[weaponID]
                     canvas.draw(gun, palette: gunPalette, x: 92 + max(0, (36 - gun.width) / 2), y: 292)
@@ -145,9 +147,6 @@ final class UpgradeScreen {
                 let ammunition = weapon.ammunition == 255 ? "-" : "\(roster.loadouts[slot].equipment.contains(Loadout.Item.ammoPack) ? weapon.ammunition * 2 : weapon.ammunition)"
                 let ammunitionText = "\(ammunition)/\(ammunition)"
                 canvas.draw(text: ammunitionText, font: small, x: 162 - Canvas.width(of: ammunitionText, font: small), y: 316, style: .bright)
-                // The two little bars after it (their sprite was not found: drawn as they look in a screenshot).
-                canvas.fill(x: 164, y: 314, width: 2, height: 10, RGBA8(r: 205, g: 110, b: 40))
-                canvas.fill(x: 167, y: 314, width: 2, height: 10, RGBA8(r: 150, g: 70, b: 30))
             }
             // The armour of what he wears, and the gauge.
             let worn = GameState.armour(for: roster.loadouts[slot].equipment)
