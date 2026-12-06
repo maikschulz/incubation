@@ -230,6 +230,31 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect((0..<game.width * game.height).filter { game.cellPoints[$0] == 77 }.count >= 3, "the new wall seeds too")
     }
 
+    @Test func aSwingingStatueStrikesTheFirstUnitOnEachSideAndTurnsTheLine() throws {
+        var game = try started([String(repeating: ".", count: 12), "D" + String(repeating: ".", count: 11)], units: [alien(x: 4, y: 0), alien(x: 3, y: 0), alien(x: 9, y: 0), alien(x: 7, y: 1)], squad: [0], script: nil)
+        game.cellPoints[6] = 20   // the statue at (6, 0): clear low bit, so the first call sets it and swings along x
+        let near = try #require(game.units.firstIndex { $0.position == GridPoint(4, 0) })
+        let behind = try #require(game.units.firstIndex { $0.position == GridPoint(3, 0) })
+        let far = try #require(game.units.firstIndex { $0.position == GridPoint(9, 0) })
+        game.swingStatues(low: 20, high: 21)
+        #expect(game.cellPoints[6] == 21 && !game.units[near].isAlive && game.units[behind].isAlive, "the first on the -x side only")
+        #expect(!game.units[far].isAlive, "the +x side's unit is three cells away")
+        game.swingStatues(low: 20, high: 21)
+        #expect(game.cellPoints[6] == 20, "flipped back: the next swing is along y")
+    }
+
+    @Test func sporePodsBurstIntoAliensAndFallingSporesWallOffCells() throws {
+        var game = try started(["..........", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: nil)
+        for slot in 3...6 { game.cellPoints[slot] = 101 }
+        var generator = Seeded(state: 3)
+        let before = game.units.count
+        for _ in 0..<40 { game.releaseSpores(low: 100, high: 102, type: 50, using: &generator) }
+        #expect(game.units.count == before + 4, "forty tries free all four pods, one alien each")
+        #expect((3...6).allSatisfy { game.cellPoints[$0] == 0 })
+        game.dropSpores(from: GridPoint(0, 0), to: GridPoint(10, 1), count: 5, points: 120, model: "L016EH00.3DI", using: &generator)
+        #expect(game.growths.count >= 1 && game.growths.allSatisfy { game.terrain[$0.cell.y * game.width + $0.cell.x] == 2 && game.cellPoints[$0.cell.y * game.width + $0.cell.x] == 120 })
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)

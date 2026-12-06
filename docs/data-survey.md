@@ -1432,3 +1432,11 @@ into it, so in the second campaign (no pool at the start) the Upgrade menu has o
 `0x42f6b0(cell)` is the terrain delay of the cell's class (`[0x4feb81 + 23 * class]`), so the neighbour test "`!= 0xff`" is **a delay that is not 255**: walls, holes, deep holes and enormous obstacles do not take growth (the project first excluded only walls). `[cell + 0x14]` is 0xff on every cell of every map but two of `_C_176`
 (a per-cell attachment index; not modelled; the test treats it as 0xff). The model is `L022EH00.3DI` of the map's world set H00 (`_C_174`...`_C_178`): a thin slab, 3,200 square and 322 high, centred on its own origin: it is drawn on the floor of the cell's centre (`Battlefield.growthMesh`, `GameState.growths`; the slabs are not part of a saved game, the
 walls are). `L016EH00.3DI` (`FallingSpores`) is a 2,800 x 3,080 x 3,700 model.
+
+## Statue2, Spores, FallingSpores (read in full, implemented)
+
+* **`Statue2 (low, high)`** (`0x413a40`, 1 use): a swinging statue. For each cell with action points in the range the routine flips the lowest bit of the action points; **a set bit swings the statue along x, a clear one along y**; it then walks the line six cells each way from the statue (it stops at a wall
+  or the map's edge) and **kills the first unit it meets on each side** (`0x43b8d0` loss, `0x4779c0` off its cell). The prop's swing is an animation (`[prop + 0x2a]` turns 13 x 0x50, then back 0x400). `GameState.swingStatues`.
+* **`Spores (low, high, type)`** (`0x4147d0`, 3 uses in `_C_174`): the cells in the range are spore pods; per call each bursts with a chance of 3 in 15 (`0x463870(0, 15)` at most 2; the engine's draw is in [low, high)): its action points and height go to 0 and **an alien of the type (player 255) is made on it** (`0x479cf0`). `GameState.releaseSpores`.
+* **`FallingSpores (x1, y1, x2, y2, count, points, model, rise)`** (`0x441f60` -> `0x414550`, 1 use): `count` tries at a random cell of the rectangle (the draw is half-open); a free cell that is not a wall (`0x479c60`) gets the falling model (`L016EH00.3DI`), becomes **class 2** with `points` as its action points, and a landing-dust cloud rises (`0x4227c0`);
+  the routine refuses when the game holds more than 140 props (`0x407410`). `GameState.dropSpores`; the model is drawn like the grown land.

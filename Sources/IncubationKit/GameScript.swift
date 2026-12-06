@@ -271,6 +271,16 @@ extension GameState {
                     }
                 }
             }
+        case "Statue2":
+            soundCues.append("crush")
+            swingStatues(low: number(command, 0), high: number(command, 1))
+        case "Spores":
+            var generator = SystemRandomNumberGenerator()
+            releaseSpores(low: number(command, 0), high: number(command, 1), type: number(command, 2), using: &generator)
+        case "FallingSpores":
+            var generator = SystemRandomNumberGenerator()
+            dropSpores(from: GridPoint(number(command, 0), number(command, 1)), to: GridPoint(number(command, 2), number(command, 3)), count: number(command, 4), points: number(command, 5),
+                       model: command.text(at: 6) ?? "", using: &generator)
         case "GrowingLand":
             // `GrowingLand (code, model)` (`0x442010` -> `0x46ff20`, read): every cell whose action points are `code` (a seed) tries up to eight times to grow into a random neighbour on one of its four sides: a cell
             // whose terrain delay is not 255 (`0x42f6b0`) with no unit, no action points and no ground object takes the seed's code and the height 1,600, gets the model (`L022EH00.3DI`, a 3,200 square slab, drawn by the
@@ -319,8 +329,8 @@ extension GameState {
 
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "SetGroundFire",
-             "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "Spores", "FallingSpores",
-             "Statue2", "Bridge":
+             "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld",
+             "Bridge":
             if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1
         default:
@@ -350,6 +360,56 @@ extension GameState {
             units[victim].hitPoints = 0
             eventLog.append("\(units[victim].name) is killed by a laser barrier")
             happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+        }
+    }
+
+    /// `Statue2 (low, high)` (`0x4424b0` -> `0x413500` -> `0x413a40`, read): for each cell whose action points lie in the range, in the order of the map: the action points' lowest bit is flipped, and a set bit gives the line along +x and -x, a clear one
+    /// the line along +y and -y; the statue swings across it and **the first unit within six cells on each side dies** (the walk stops at a wall or the map's edge; the loss is counted and the unit taken off its cell).
+    mutating func swingStatues(low: Int, high: Int) {
+        for slot in 0..<width * height where Int(cellPoints[slot]) >= low && Int(cellPoints[slot]) <= high {
+            cellPoints[slot] ^= 1
+            let along = cellPoints[slot] & 1 == 1 ? GridPoint(1, 0) : GridPoint(0, 1)
+            let centre = GridPoint(slot % width, slot / width)
+            for sign in [1, -1] {
+                var cell = centre
+                for _ in 0..<6 {
+                    cell = GridPoint(cell.x + sign * along.x, cell.y + sign * along.y)
+                    guard contains(cell), terrain[cell.y * width + cell.x] != 2 else { break }
+                    if let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) {
+                        units[victim].hitPoints = 0
+                        eventLog.append("\(units[victim].name) is struck by a statue")
+                        happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    /// `Spores (low, high, type)` (`0x441ff0` -> `0x46fc30` -> `0x4147d0`, read): every cell whose action points lie in the range is a spore pod; each call it bursts with a chance of 3 in 15 (a draw of 0...14 that is at most 2): the
+    /// pod's cell loses its action points and its height, and an alien of `type` (player 255, the creator `InsertUnit` uses) comes out of it.
+    mutating func releaseSpores<G: RandomNumberGenerator>(low: Int, high: Int, type: Int, using generator: inout G) {
+        for slot in 0..<width * height where Int(cellPoints[slot]) >= low && Int(cellPoints[slot]) <= high {
+            guard Int.random(in: 0..<15, using: &generator) <= 2 else { continue }
+            cellPoints[slot] = 0
+            if objectHeights.indices.contains(slot) { objectHeights[slot] = 0 }
+            _ = insertUnit(player: 255, typeID: type, name: "", at: GridPoint(slot % width, slot / width), facing: .north, group: 0)
+        }
+    }
+
+    /// `FallingSpores (x1, y1, x2, y2, count, points, model, rise)` (`0x441f60`, then `0x414550` for each try, read): `count` times a random cell of the rectangle; one that is free of units and not a wall (`0x479c60`) is hit by the falling
+    /// model (a prop of 3,700 high, `L016EH00.3DI`): it becomes a wall (terrain class 2) with `points` as its action points, and a cloud of landing dust goes up (`0x4227c0`, not played). The routine gives up when the game already
+    /// holds 140 props (`0x407410`).
+    mutating func dropSpores<G: RandomNumberGenerator>(from: GridPoint, to: GridPoint, count: Int, points: Int, model: String, using generator: inout G) {
+        guard count > 0 else { return }
+        let (lowX, highX, lowY, highY) = (min(from.x, to.x), max(from.x, to.x), min(from.y, to.y), max(from.y, to.y))
+        for _ in 0..<count {
+            let cell = GridPoint(Int.random(in: lowX...max(lowX, highX - 1), using: &generator), Int.random(in: lowY...max(lowY, highY - 1), using: &generator))
+            guard isFreeNonWall(cell), props.count + growths.count < 140 else { continue }
+            let slot = cell.y * width + cell.x
+            terrain[slot] = 2
+            cellPoints[slot] = UInt8(truncatingIfNeeded: points)
+            growths.append(Growth(cell: cell, model: model))
         }
     }
 
