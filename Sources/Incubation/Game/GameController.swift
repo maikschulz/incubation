@@ -447,7 +447,7 @@ final class GameFlow {
             screen.showsEnemyMoves = options.enemyMove
             screen.session.setDifficulty(options.difficulty)
             if let kept { screen.session.setExperience((0..<min(places, kept.count)).map { kept.experience(of: $0) }); screen.session.setCommendations((0..<min(places, kept.count)).map { kept.commendations(of: $0) }) }
-            let resumed = savedBattle.map { screen.session.restore($0) } ?? false
+            _ = savedBattle.map { screen.session.restore($0) }   // a saved battle that is loaded again replaces the fresh state
             savedBattle = nil
             screen.onSave = { [weak self, weak screen] in
                 guard let self, let screen else { return }

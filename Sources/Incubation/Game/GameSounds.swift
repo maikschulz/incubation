@@ -74,7 +74,7 @@ final class GameSounds {
     func playBriefing(mission: String) {
         guard let number = mission.split(separator: "_").last, let audio else { return }
         let candidates = ["Briefing/MB\(number)AIF.WAV", "Briefing/MB\(number)aif.wav", "Briefing/Mb\(number)aif.wav"]
-        for path in candidates { if let url = try? data.url(for: path) { try? audio.playSound(at: url); return } }
+        for path in candidates { if let url = try? data.url(for: path) { _ = try? audio.playSound(at: url); return } }
     }
 
     func playMusic(program: [Int]) {
