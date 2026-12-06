@@ -575,6 +575,7 @@ public final class FigureStage {
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
         else if weapon == 8 { blobs.mineBurst(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
+        else if weapon == 42 || weapon == 46 { blobs.landingDust(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
     }
 
     /// Fires a burst of tracers from one cell to another at `now`, without a shot (for headless pictures).

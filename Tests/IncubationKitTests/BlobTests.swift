@@ -31,6 +31,17 @@ import Testing
         #expect(system.blobs.first { $0.type == 5 }?.velocity.y ?? 0 < 610, "gravity of 90 a tick on the debris")
     }
 
+    @Test func landingDustIsARingOfTwentyPuffsThatRiseAndFall() {
+        var system = BlobSystem(seed: 5)
+        system.landingDust(x: 0, z: 0, floor: 0)
+        #expect(system.blobs.count == 20 && system.blobs.allSatisfy { $0.type == 9 && $0.row == 4 && $0.life == 10 })
+        let speeds = system.blobs.map { ($0.velocity.x * $0.velocity.x + $0.velocity.z * $0.velocity.z).squareRoot() }
+        #expect(speeds.allSatisfy { abs($0 - 3200.0 / 3) < 1 }, "a third of 3,200 each, all round")
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        #expect(system.blobs[0].velocity.y == 480, "800 less 320")
+    }
+
     @Test func aBloodSpriteShowsFramesSevenDownToOneAndSlowsByAThirdATick() {
         var system = BlobSystem(seed: 3)
         system.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 1)

@@ -238,6 +238,18 @@ public struct BlobSystem {
         }
     }
 
+    /// `LandingDust` (`0x4227c0`, read; the impact of weapons 42 and 46): twenty sprite blobs of `anim` row 4 (grey smoke), type 9, life 10, size 10, rising at 800 and flung out in a ring: the vector (3,200, 0) is turned 204 units of 4096
+    /// (about 18 degrees) a puff, cumulatively, and a third of it is the sideways speed. The type-9 tick (`0x41e9b6`) moves it, takes 320 off the rising speed and shows frame 7 - life / 2.
+    public mutating func landingDust(x: Float, z: Float, floor: Float) {
+        let turn = 204 * 2 * Float.pi / 4096
+        var angle: Float = 0
+        for _ in 0..<20 {
+            angle += turn
+            blobs.append(Blob(kind: .sprite, type: 9, position: SIMD3(x, floor, z),
+                              velocity: SIMD3(3200 * cos(angle) / 3, 800, 3200 * sin(angle) / 3), row: 4, size: 10 * 160, life: 10))
+        }
+    }
+
     /// The impact of the Mine Thrower's shell and of a mine (`0x40e5d4`: weapons 8 and 37): a fire explosion, the sparking plug and `Explosion2`, all at once.
     public mutating func mineBurst(x: Float, z: Float, floor: Float) {
         fireExplosion(x: x, z: z, floor: floor)
@@ -313,6 +325,10 @@ public struct BlobSystem {
             case 24:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
+            case 9:
+                blob.position += blob.velocity
+                blob.velocity.y -= 320
+                blob.frame = 7 - blob.life / 2
             case 20:
                 blob.position += blob.velocity
                 blob.velocity.y -= 40
