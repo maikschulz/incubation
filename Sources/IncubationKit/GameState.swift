@@ -212,6 +212,9 @@ public struct GameState: Sendable {
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
     public internal(set) var eventLog: [String] = []
     /// The mines laid and the energy fields up (`Placements.swift`).
+    /// A piece of land that `GrowingLand` has grown: the cell and the model (`L022EH00.3DI`) the play view stands on it.
+    public struct Growth: Sendable, Equatable { public var cell: GridPoint; public var model: String }
+    public internal(set) var growths: [Growth] = []
     public internal(set) var mines: [Mine] = []
     /// The cells on fire (`Placements.swift`).
     public internal(set) var fires: [Fire] = []

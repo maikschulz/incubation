@@ -220,11 +220,12 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         var game = try started(["..........", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: nil)
         game.cellPoints[5] = 77   // a seed at (5, 0)
         var generator = Seeded(state: 11)
-        game.growLand(code: 77, using: &generator)
+        game.growLand(code: 77, model: "L022EH00.3DI", using: &generator)
         let grown = (0..<game.width * game.height).filter { game.cellPoints[$0] == 77 && $0 != 5 }
         #expect(grown.count == 1 && game.terrain[grown[0]] == 2 && game.objectHeights.indices.contains(grown[0]) == false || game.objectHeights[grown[0]] == 0x640)
         let next = grown[0]
         #expect(abs(next % game.width - 5) + abs(next / game.width - 0) == 1, "on one of the four sides")
+        #expect(game.growths == [GameState.Growth(cell: GridPoint(next % game.width, next / game.width), model: "L022EH00.3DI")])
         game.growLand(code: 77, using: &generator)
         #expect((0..<game.width * game.height).filter { game.cellPoints[$0] == 77 }.count >= 3, "the new wall seeds too")
     }

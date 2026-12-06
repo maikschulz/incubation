@@ -437,6 +437,18 @@ public enum Battlefield {
         }
     }
 
+    /// The pieces of land `GrowingLand` has grown (`GameState.growths`): each model (a slab 3,200 across, centred on its own origin) on the floor of its cell's centre.
+    public static func growthMesh(_ growths: [GameState.Growth], objects: ObjectLibrary?, ground: (GridPoint) -> Float = { _ in 0 }) -> RenderMesh {
+        var mesh = RenderMesh()
+        guard let objects else { return mesh }
+        for growth in growths {
+            guard let model = try? objects.prototype(named: growth.model), !model.polygons.isEmpty else { continue }
+            let prop = LevelMap.Prop(letter: 69, number: 0, x: growth.cell.x * 3200 + 1600, y: growth.cell.y * 3200 + 1600, z: 0, yaw: 0)
+            mesh.append(model, mapping: propMapping(prop, ground: ground(growth.cell)))
+        }
+        return mesh
+    }
+
     /// The door props, each shut (its leaves across the opening) while `isShut` says so and open (the leaves retracted below the floor, as stored) otherwise.
     public static func propDoorMesh(_ doors: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, ground: (GridPoint) -> Float = { _ in 0 }, isShut: (LevelMap.Prop) -> Bool) -> RenderMesh {
         var mesh = RenderMesh()

@@ -1426,3 +1426,9 @@ into it, so in the second campaign (no pool at the start) the Upgrade menu has o
 * **`LandingDust` is drawn now** (`BlobSystem.landingDust`, weapons 42 and 46's impact): the ring turns cumulatively (`0x4039a0` is called with the vector it returned the time before, 204 units of 4,096 each), the type-9 tick (`0x41e9b6`) moves a puff, takes 320 off its rising speed and shows
   frame 7 - life / 2. `PlasmaExplosion2` (`0x42af10`, the Plasma Gun's impact, weapon 9) makes, at the body height of the unit on the cell (`0x47ad30`), one model blob of type 8 (life 10) of `A_PLSMA1.3DI` (`0x4c24e8`), then two of `A_BLIZ01.3DI` (`0x4c25cc`) (type 20 pieces with random
   angles), and later a rain of sprite pieces (type 25); *read only as far as the argument lists*, not drawn.
+
+## GrowingLand finished (read and drawn)
+
+`0x42f6b0(cell)` is the terrain delay of the cell's class (`[0x4feb81 + 23 * class]`), so the neighbour test "`!= 0xff`" is **a delay that is not 255**: walls, holes, deep holes and enormous obstacles do not take growth (the project first excluded only walls). `[cell + 0x14]` is 0xff on every cell of every map but two of `_C_176`
+(a per-cell attachment index; not modelled; the test treats it as 0xff). The model is `L022EH00.3DI` of the map's world set H00 (`_C_174`...`_C_178`): a thin slab, 3,200 square and 322 high, centred on its own origin: it is drawn on the floor of the cell's centre (`Battlefield.growthMesh`, `GameState.growths`; the slabs are not part of a saved game, the
+walls are). `L016EH00.3DI` (`FallingSpores`) is a 2,800 x 3,080 x 3,700 model.

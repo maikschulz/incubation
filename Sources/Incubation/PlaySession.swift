@@ -260,6 +260,7 @@ final class PlaySession {
             let cell = prop.cell
             return !(0..<state.width).contains(cell.x) || !(0..<state.height).contains(cell.y) || state.terrain[cell.y * state.width + cell.x] == 2
         }))
+        mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawFigures(now: CACurrentMediaTime())
     }

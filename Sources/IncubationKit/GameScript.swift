@@ -272,11 +272,11 @@ extension GameState {
                 }
             }
         case "GrowingLand":
-            // `GrowingLand (code, model)` (`0x442010` -> `0x46ff20`, read): every cell whose action points are `code` (a seed) tries up to eight times to grow into a random neighbour on one of its four sides: a free cell
-            // with no unit, no action points and no ground object takes the seed's code, the height 1,600 and, with the model, becomes a wall (terrain class 2) at the end of the call (the executable marks the new cells with 0xff
-            // while it runs so that they do not seed in the same call).
+            // `GrowingLand (code, model)` (`0x442010` -> `0x46ff20`, read): every cell whose action points are `code` (a seed) tries up to eight times to grow into a random neighbour on one of its four sides: a cell
+            // whose terrain delay is not 255 (`0x42f6b0`) with no unit, no action points and no ground object takes the seed's code and the height 1,600, gets the model (`L022EH00.3DI`, a 3,200 square slab, drawn by the
+            // play view) and becomes a wall (terrain class 2) at the end of the call (the executable marks the new cells with 0xff while it runs so that they do not seed in the same call).
             var generator = SystemRandomNumberGenerator()
-            growLand(code: number(command, 0), using: &generator)
+            growLand(code: number(command, 0), model: command.text(at: 1) ?? "", using: &generator)
         case "GetTurn":
             set(target, turn)   // `0x442830`: the variable becomes the turn counter `0x43b280` (the same one `CheckCurrentTurn` tests)
         case "SetAmmoForUnit":
@@ -353,7 +353,7 @@ extension GameState {
         }
     }
 
-    mutating func growLand<G: RandomNumberGenerator>(code: Int, using generator: inout G) {
+    mutating func growLand<G: RandomNumberGenerator>(code: Int, model: String = "", using generator: inout G) {
         let seeds = (0..<width * height).filter { cellPoints[$0] == UInt8(truncatingIfNeeded: code) && terrain[$0] != 0xff }
         let steps = [GridPoint(0, 1), GridPoint(0, -1), GridPoint(-1, 0), GridPoint(1, 0)]
         var grown: [Int] = []
@@ -363,10 +363,11 @@ extension GameState {
                 let near = origin &+ steps[Int.random(in: 0..<4, using: &generator)]
                 guard contains(near) else { continue }
                 let slot = near.y * width + near.x
-                guard unit(at: near) == nil, cellPoints[slot] == 0, terrain[slot] != 2, !mines.contains(where: { $0.cell == near }), !fires.contains(where: { $0.cell == near }), !grown.contains(slot) else { continue }
+                guard unit(at: near) == nil, cellPoints[slot] == 0, delay(at: near) < 255, !mines.contains(where: { $0.cell == near }), !fires.contains(where: { $0.cell == near }), !grown.contains(slot) else { continue }
                 cellPoints[slot] = UInt8(truncatingIfNeeded: code)
                 if objectHeights.indices.contains(slot) { objectHeights[slot] = 0x640 }
                 grown.append(slot)
+                growths.append(Growth(cell: near, model: model))
                 break
             }
         }

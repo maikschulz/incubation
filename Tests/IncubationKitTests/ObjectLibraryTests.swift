@@ -335,3 +335,14 @@ struct OriginalObjectTests {
         }
     }
 }
+
+@Suite struct GrowthMeshTests {
+    @Test func aGrownPieceOfLandIsASlabOnItsCell() throws {
+        guard FileManager.default.fileExists(atPath: GameData.defaultRoot.path) else { return }
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "H00")
+        let mesh = Battlefield.growthMesh([GameState.Growth(cell: GridPoint(2, 3), model: "L022EH00.3DI")], objects: objects)
+        #expect(!mesh.vertices.isEmpty)
+        let xs = mesh.vertices.map(\.position.x)
+        #expect((xs.min() ?? 0) >= 2 * 3200 - 1 && (xs.max() ?? 0) <= 3 * 3200 + 1, "the slab fills exactly the cell")
+    }
+}
