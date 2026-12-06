@@ -914,7 +914,7 @@ final class BattleScreen {
         // plate, soldier, fire points, hit points, gauge
         centred("uicons", 11, 88, 441)
         centred("uicons", 12, 93, 423)
-        canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 408, style: .amber)
+        canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 408, style: unit.firePoints <= 1 ? .alarm : .amber)   // `0x474dd0`: red (0xf800 on 0x5800) at 0 or 1, yellow otherwise
         canvas.draw(text: "\(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 61, y: 447, style: .bright)
         canvas.drawGauge(assets: assets, x: 134, y: 405, experience: unit.experienceTotal, skillLevels: unit.skillBase / Roster.pointsPerSkillLevel, commendations: unit.commendations)
         // weapon

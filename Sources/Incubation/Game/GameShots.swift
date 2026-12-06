@@ -82,6 +82,15 @@ enum GameShots {
             // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
             let parts = name.split(separator: ":").map(String.init)
             if parts.count >= 4, let first = Int(parts[2]), let last = Int(parts[3]) { let texts = assets.textModule(parts[1]); for i in first...last { print(i, texts[i] ?? "-") } }
+        case "terrain":
+            // terrain:<mission> prints the terrain classes of the rules and a grid of the map's class numbers (hex), with the count of each.
+            let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
+            let rules = try data.loadRules()
+            let map = try data.loadLevelMap("Missions/\(id).lev")
+            for (k, c) in rules.terrainClasses.sorted(by: { $0.key < $1.key }) { print("class", k, "type", c.type, "delay", c.delay, "cover", c.cover, c.name) }
+            var count: [UInt8: Int] = [:]
+            for y in 0..<map.height { var row = ""; for x in 0..<map.width { let t = map.cell(x: x, y: y).terrainClass; count[t, default: 0] += 1; row += String(t, radix: 16) }; print(String(format: "%2d", y), row) }
+            print("counts", count.sorted { $0.key < $1.key })
         case "unittypes":
             // unittypes:<from>:<to> lists unit types with their model files.
             let parts = name.split(separator: ":").map(String.init)
