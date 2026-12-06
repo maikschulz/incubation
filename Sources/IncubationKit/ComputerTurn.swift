@@ -286,6 +286,7 @@ extension GameState {
             happenings.append(.jumped(unit: index, from: start, to: best.cell))
             triggerMines(of: index, along: [best.cell], using: &generator)
             reactionFire(against: index, using: &generator)
+            fire(.moveUnit(x: best.cell.x, y: best.cell.y, actionPoints: 0, unit: index))   // the jump ends in the script's MoveUnit call too (`0x46f1d6`)
             return
         }
         guard best.cell != start, let traced = map.trace(to: best.cell), traced.blocked == 0 else { return }
@@ -301,6 +302,8 @@ extension GameState {
         units[index].actionPoints = walked.price > units[index].actionPoints ? 0 : units[index].actionPoints - walked.price
         triggerMines(of: index, along: walked.cells, using: &generator)
         reactionFire(against: index, using: &generator)
+        // The walk `0x46e220` ends in the script's MoveUnit event for the computer's units as for the player's (`0x46eefd`, called from the AI's step `0x40ac43` as from the order `0x472e61`).
+        if let end = walked.cells.last, units[index].isAlive { fire(.moveUnit(x: end.x, y: end.y, actionPoints: units[index].actionPoints, unit: index)) }
     }
 }
 
