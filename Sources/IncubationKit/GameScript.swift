@@ -271,6 +271,12 @@ extension GameState {
                     }
                 }
             }
+        case "GrowingLand":
+            // `GrowingLand (code, model)` (`0x442010` -> `0x46ff20`, read): every cell whose action points are `code` (a seed) tries up to eight times to grow into a random neighbour on one of its four sides: a free cell
+            // with no unit, no action points and no ground object takes the seed's code, the height 1,600 and, with the model, becomes a wall (terrain class 2) at the end of the call (the executable marks the new cells with 0xff
+            // while it runs so that they do not seed in the same call).
+            var generator = SystemRandomNumberGenerator()
+            growLand(code: number(command, 0), using: &generator)
         case "GetTurn":
             set(target, turn)   // `0x442830`: the variable becomes the turn counter `0x43b280` (the same one `CheckCurrentTurn` tests)
         case "SetAmmoForUnit":
@@ -314,7 +320,7 @@ extension GameState {
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "SetGroundFire",
              "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld", "Spores", "FallingSpores",
-             "GrowingLand", "Statue2", "Bridge":
+             "Statue2", "Bridge":
             if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1
         default:
@@ -345,6 +351,26 @@ extension GameState {
             eventLog.append("\(units[victim].name) is killed by a laser barrier")
             happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
         }
+    }
+
+    mutating func growLand<G: RandomNumberGenerator>(code: Int, using generator: inout G) {
+        let seeds = (0..<width * height).filter { cellPoints[$0] == UInt8(truncatingIfNeeded: code) && terrain[$0] != 0xff }
+        let steps = [GridPoint(0, 1), GridPoint(0, -1), GridPoint(-1, 0), GridPoint(1, 0)]
+        var grown: [Int] = []
+        for seed in seeds where !grown.contains(seed) {
+            let origin = GridPoint(seed % width, seed / width)
+            for _ in 0..<8 {
+                let near = origin &+ steps[Int.random(in: 0..<4, using: &generator)]
+                guard contains(near) else { continue }
+                let slot = near.y * width + near.x
+                guard unit(at: near) == nil, cellPoints[slot] == 0, terrain[slot] != 2, !mines.contains(where: { $0.cell == near }), !fires.contains(where: { $0.cell == near }), !grown.contains(slot) else { continue }
+                cellPoints[slot] = UInt8(truncatingIfNeeded: code)
+                if objectHeights.indices.contains(slot) { objectHeights[slot] = 0x640 }
+                grown.append(slot)
+                break
+            }
+        }
+        for slot in grown { terrain[slot] = 2 }
     }
 
     /// `0x479c60`: a cell in the map with no unit on it and not a wall (a delay of 255).

@@ -1413,3 +1413,13 @@ The place cases that set the tech band also set `[0x510c5e]`: 1 for places 2, 6 
 opens `RecruitScreen`. *Not read:* what the undo button (28) does and when it comes back.
 **The second campaign's pool:** the only writers of the unit pool (`0x51f2a0`, 4 x 15 records of 91 bytes) are the campaign start (`0x478710`), the compaction (`0x478630`) and the save/load of the whole block (`0x479220`, `0x479260`); no mission-end code copies soldiers
 into it, so in the second campaign (no pool at the start) the Upgrade menu has only the soldiers recruited at a place.
+
+## GrowingLand, Spores, Statue2, and the creator's argument map (read)
+
+* **`GrowingLand (code, model)`** (`0x442010` -> `0x46ff20`, 5 uses in 3 missions): every cell whose action points equal `code` (and whose class is not 0xff) is a seed; it tries up to eight times to grow into a random orthogonal neighbour that is in the map, has no unit, action points 0, no ground object and nothing in its
+  object slot (`0x42f6b0`, `[+0x14]`: not read exactly); the neighbour takes the code, the height 1,600 (`0x640`), the model's prop, and is marked class 0xff while the call runs (so it does not seed in the same call); at the end every 0xff cell becomes **class 2 (a wall)**. `GameState.growLand`.
+* **`Spores (low, high, argument)`** (`0x441ff0` -> `0x46fc30`): for each cell with action points in the range it calls `0x4147d0` (a falling spore pod prop with `0x63` as its sound); only objects and animation, no cell data. Not implemented. `FallingSpores` is the same kind.
+* **`Statue2 (low, high)`** (`0x4424b0` -> `0x413500` -> `0x413a40`, 1 use): a statue that crushes units, like `FixedStatue` (`0x43b8d0` and `0x4779c0` on the victims), with more paths (it writes an action-point byte at `0x413c40`). Not implemented.
+* **The generic blob creator `0x420950` (argument map, read):** `(model name, kind (2 or 3 = sprite), x +0x14, z +0x18, height +0x1c, row word +0x24, column word +0x26, word +0x28, type byte +0x44, life byte +0x45, speed +0x48 (x), speed +0x4c (z), speed +0x50 (up), size byte +0x54 (x 160), byte +0x55)`;
+  it returns -1 when there is no free slot of the 450 (`0x1c2`, 88 bytes each) or the life is 0. Every creator read before fits it; the ring creators (`LandingDust` `0x4227c0`: row 4, type 9, life 10, size 10, rising speed 800, sideways speeds a third of a vector of 3,200 turned by `0x4039a0`; `ShockWave`
+  `0x422b80`) can now be drawn once the tick handler of type 9 (`0x420814` table) is read. *Not done.*
