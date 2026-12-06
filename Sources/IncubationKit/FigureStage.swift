@@ -948,8 +948,8 @@ public final class FigureStage {
     }
 
     /// Starts the effects of a hit (and a kill) on a cell at `now`, without a shot (for headless pictures).
-    public func spawnEffects(atCell cell: GridPoint, killed: Bool, now: Double) {
-        spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: nil, killed: killed, now: now)
+    public func spawnEffects(atCell cell: GridPoint, killed: Bool, now: Double, weapon: Int? = nil) {
+        spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: nil, killed: killed, now: now, weapon: weapon)
     }
 
     private func model(_ name: String) -> Prototype? {
@@ -1005,7 +1005,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
+            if blob.type == 3 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
             _ = start

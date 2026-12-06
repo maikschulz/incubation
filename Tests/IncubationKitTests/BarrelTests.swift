@@ -54,6 +54,23 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
         #expect(game.happenings.contains { if case .hurt(let unit, let killed, _) = $0 { unit == ray && killed } else { false } })
     }
 
+    @Test func theBarrelGoesUpAfterTheShotThatKilledItIsSeen() throws {
+        var game = GameState(map: field(units: [scenery(30, x: 6, y: 1), alien(x: 7, y: 1)]), rules: rules, squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        let barrel = game.units.firstIndex { $0.typeID == 30 }!, soldier = game.squad[0].id
+        game.units[soldier].position = GridPoint(3, 1)
+        game.units[soldier].actionPoints = 20
+        game.units[barrel].hitPoints = 1
+        var generator = SystemRandomNumberGenerator()
+        var shots = 0
+        while game.units[barrel].isAlive, shots < 20 { _ = try? game.attack(soldier, target: barrel, using: &generator); shots += 1 }
+        try #require(!game.units[barrel].isAlive)
+        let shot = try #require(game.happenings.lastIndex { if case .shot(_, let target, _, true, _, _, _, _) = $0 { target == barrel } else { false } })
+        let blast = try #require(game.happenings.firstIndex { if case .exploded = $0 { true } else { false } })
+        #expect(shot < blast, "the gun is seen to fire before the barrel's flight and fire")
+    }
+
     @Test func barrelsSetOffTheirNeighboursAndACaseJustBreaks() throws {
         var game = GameState(map: field(units: [scenery(30, x: 6, y: 1), scenery(30, x: 7, y: 1), scenery(32, x: 8, y: 1), scenery(30, x: 10, y: 1)]), rules: rules, squad: [0])
         try game.place(game.squad[0].id, at: GridPoint(0, 0))

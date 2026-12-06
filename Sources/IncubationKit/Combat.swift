@@ -17,6 +17,19 @@ public struct AttackPreview: Sendable, Equatable {
     /// Chance to hit in percent (0...100).
     public let hitChance: Int
     public let actionPointCost: Int
+
+    /// The picture of the target reticle (`mp.LIB` 43...47) the hit chance earns, or nil when there is none: the executable's marking of the targets (`0x42ff30`, the default case `0x4302c0`...`0x430328`) gives a unit the cell type
+    /// 30 for a chance of 1...20, 31 for 21...50, 32 for 51...70, 33 for 71...90 and 34 above (the overlay draws 43 plus that); a chance of 0 is not marked at all.
+    public var reticle: Int? {
+        switch hitChance {
+        case ..<1: return nil
+        case ...20: return 43
+        case ...50: return 44
+        case ...70: return 45
+        case ...90: return 46
+        default: return 47
+        }
+    }
 }
 
 extension GameState {
@@ -179,6 +192,7 @@ extension GameState {
         var result = AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
         var others: [(unit: Int, killed: Bool)] = []
         var numbers: [(cell: GridPoint, kind: DamageNumber)] = []
+        var blasts: [Happening] = []
         // Every unit on a cell the weapon reaches gets its own roll (`0x46b458`): the one aimed at with the previewed chance, the others with the chance of the shot at them.
         for strike in strikes(weapon: weapon.id, attacker: id, target: targetCell, using: &generator) {
             guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id || [17, 22].contains(weapon.id) else { continue }
@@ -194,7 +208,13 @@ extension GameState {
             if !killed { numbers.append((strike.cell, dealt > 0 ? .points(dealt) : strike.kind == Strike.paralysis ? .paralyzed : .nothing)) }
             if killed { experience += credit(kill: victim, to: id) }
             if aimed { result = AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt, defenderKilled: killed) } else { others.append((victim, killed)) }
-            if killed { detonate(victim, credit: id, using: &generator) }
+            if killed {
+                // The barrel goes up after the shot is seen (`0x40db08`: the kill dispatcher runs once the shot has landed): its happenings follow the shot's, not precede them.
+                let before = happenings.count
+                detonate(victim, credit: id, using: &generator)
+                blasts.append(contentsOf: happenings[before...])
+                happenings.removeSubrange(before...)
+            }
         }
         if weapon.id == 7 || weapon.id == 40 { ignite(around: targetCell) }   // the Flame Thrower's mark leaves fires on the cells (`0x42f840`)
         let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
@@ -202,6 +222,7 @@ extension GameState {
         happenings.append(.shot(attacker: id, target: targetID, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
         for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
+        happenings.append(contentsOf: blasts)
         alert()
         if let cell = units[targetID].position ?? Optional(targetCell) { fire(.attack(x: cell.x, y: cell.y)) }
         return result

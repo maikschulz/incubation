@@ -1231,9 +1231,10 @@ final class BattleScreen {
             return
         }
         guard let cell = hoveredCell else { return }
-        if let target = state.unit(at: cell), target.owner == .computer, !state.unseenUnits.contains(target.id),
-           let preview = state.attackPreview(attacker: selected, target: target.id), let p = markerPoint(cell, lift: 900) {
-            draw("mp", 43 + min(4, preview.hitChance / 20), at: p)
+        // Every living unit of another owner the soldier sees is marked (`0x42ff30`: the aliens, and the barrels and cases of owner 252 as well); the reticle is the chance's picture.
+        if let target = state.unit(at: cell), target.owner != state.units[selected].owner, !state.unseenUnits.contains(target.id),
+           let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell, lift: 900) {
+            draw("mp", reticle, at: p)
         } else if state.mineTargets(for: selected).contains(cell), let p = markerPoint(cell, lift: 300) {
             draw("mp", 47, at: p)   // a mine is a target like a unit (`0x418bfc`), always hit
         } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell) || state.placementTargets(for: selected).contains(cell)), let p = markerPoint(cell) {

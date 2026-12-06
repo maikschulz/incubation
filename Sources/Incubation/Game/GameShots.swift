@@ -568,12 +568,12 @@ enum GameShots {
                 screen.session.debugWeapon(heat: heatArg, ammunition: ammoArg, alert: alertArg.map { $0.first == "hot" }, later: alertArg.flatMap { $0.count > 1 ? Double($0[1]) : nil } ?? 0.5)
                 screen.advance(now: 100.5)
             }
-            // battle:<mission>:fx=hit|death@<seconds> shows the effect of a hit or a kill next to the selected soldier.
+            // battle:<mission>:fx=hit|death@<seconds>[@<weapon id>] shows the effect of a hit or a kill next to the selected soldier.
             for part in parts where part.hasPrefix("fx=") {
                 let spec = part.dropFirst(3).split(separator: "@")
                 if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
                     screen.session.viewYaw = screen.camera.yaw
-                    screen.session.showEffects(atCell: GridPoint(at.x + 1, at.y), killed: spec.first == "death", later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2)
+                    screen.session.showEffects(atCell: GridPoint(at.x + 1, at.y), killed: spec.first == "death", later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2, weapon: spec.count > 2 ? Int(spec[2]) : nil)
                 }
             }
             // battle:<mission>:skill@<seconds> shows the camera circling the selected soldier with "increased skill level 1".

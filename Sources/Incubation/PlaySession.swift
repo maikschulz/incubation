@@ -218,9 +218,9 @@ final class PlaySession {
     }
 
     /// Starts the effects of a hit or a kill on a cell, then shows them `later` seconds on (for headless pictures).
-    func showEffects(atCell cell: GridPoint, killed: Bool, later: Double) {
+    func showEffects(atCell cell: GridPoint, killed: Bool, later: Double, weapon: Int? = nil) {
         let base = CACurrentMediaTime()
-        stage?.spawnEffects(atCell: cell, killed: killed, now: base)
+        stage?.spawnEffects(atCell: cell, killed: killed, now: base, weapon: weapon)
         _ = advance(now: base + later)
     }
 
@@ -258,7 +258,14 @@ final class PlaySession {
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
-        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_BLUT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        // A barrel that is destroyed flies apart as its own model (`0x429700`), so its pictures belong in the shared array too.
+        if let objects {
+            for model in Set(state.units.compactMap { unit -> String? in
+                guard let type = state.rules.unitTypes[unit.typeID], type.special == 12 else { return nil }
+                return type.modelFile
+            }) { if let prototype = try? objects.prototype(named: model) { pooled.append(prototype) } }
+        }
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
