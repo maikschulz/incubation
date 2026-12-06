@@ -18,6 +18,19 @@ import Testing
         }
     }
 
+    /// `0x4216d0` and `0x421c50`: the death chunks (12 x 5 + 5) and the Ray'Ther splat (2 chunks, 2 flashes, 4 x 5 pieces).
+    @Test func theDeathChunksAndTheSplatHaveTheExecutablesCounts() {
+        var chunks = BlobSystem(seed: 3)
+        chunks.unitDebris(x: 0, z: 0, floor: 0, height: 1600)
+        #expect(chunks.blobs.count == 12 * 5 + 5 && chunks.blobs.allSatisfy { $0.type == 18 })
+        #expect(chunks.blobs.filter { $0.life == 50 }.count == 12 && chunks.blobs.filter { $0.life == 30 }.count == 12 * 4 + 5)
+        var splat = BlobSystem(seed: 3)
+        splat.rayTherSplat(x: 0, z: 0, floor: 0, height: 1600, type: 51)
+        #expect(splat.blobs.filter { $0.type == 51 && $0.row == 7 }.map(\.size) == [4000, 4800])
+        #expect(splat.blobs.filter { $0.type == 18 }.count == 2 + 4 * 5)
+        #expect(splat.blobs.contains { $0.kind == .model("A_51A.3DI") } && splat.blobs.contains { $0.kind == .model("A_51C.3DI") })
+    }
+
     @Test func theMineBurstMakesTheThreeEffectsOfTheImpactSwitch() {
         var system = BlobSystem(seed: 5)
         system.mineBurst(x: 0, z: 0, floor: 0)

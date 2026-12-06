@@ -405,6 +405,7 @@ final class PlaySession {
             let type = state.rules.unitTypes[unit.typeID]
             return (unit.id, (large: type?.size == 1, species: type?.species ?? 1, height: Float((type?.height ?? 10) * 160)))
         })
+        stage.typeIDs = Dictionary(uniqueKeysWithValues: state.units.map { ($0.id, $0.typeID) })
         stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
         stage.seenAt = { [state] id, cell in state.isSeen(id, at: cell) }
         stage.cameraSees = cameraSees

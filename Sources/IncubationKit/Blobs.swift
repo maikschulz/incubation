@@ -140,6 +140,35 @@ public struct BlobSystem {
         }
     }
 
+    /// The big splat of `0x421c50` for the unit types 50, 51 and 56 (read at `0x421e77`...`0x42241a`), made six times in ten instead of `bloodFlood` mode 1 and `unitDebris`, at half the unit's height:
+    /// two `A_SPLAT5` chunks of type 18 (life 30) with sideways speeds `rand(500, 1000)` and `rand(500, 1000) + 500` upward; two red flashes of row 7 (type 51, life 16, 25 and 30 x 160 across, the second 500 higher);
+    /// then four times (the model of the type's `A`, `B`, `C`, `C`: `A_50A`...`A_56C`) a body piece of type 18 (life 50) at a random height up to 1,600 above that, with sideways speeds `rand(-600, 1200) / 2` and
+    /// rising `rand(500, 700)`, and with it four pieces (`A_BLUT1`, `A_BLUT1`, `A_BLUT2`, `A_BLUT3`, life 30) at the same speeds.
+    public mutating func rayTherSplat(x: Float, z: Float, floor: Float, height: Float, type: Int) {
+        let half = floor + height / 2
+        for _ in 0..<2 {
+            let (vx, vz, vup) = (random(500, 1000), random(500, 1000), random(500, 1000) + 500)
+            blobs.append(Blob(kind: .model("A_SPLAT5.3DI"), type: 18, position: SIMD3(x, half, z), velocity: SIMD3(vx, vup, vz), life: 30))
+        }
+        blobs.append(Blob(kind: .sprite, type: 51, position: SIMD3(x, half, z), velocity: .zero, row: 7, size: 25 * 160, life: 16))
+        blobs.append(Blob(kind: .sprite, type: 51, position: SIMD3(x, half + 500, z), velocity: .zero, row: 7, size: 30 * 160, life: 16))
+        let names: [String]
+        switch type { case 50: names = ["A_50A.3DI", "A_50B.3DI", "A_50C.3DI", "A_50C.3DI"]
+                      case 51: names = ["A_51A.3DI", "A_51B.3DI", "A_51C.3DI", "A_51C.3DI"]
+                      default: names = ["A_56A.3DI", "A_56B.3DI", "A_56C.3DI", "A_56C.3DI"] }
+        for name in names {
+            let (vx, vz, vup) = (random(-600, 1200) / 2, random(-600, 1200) / 2, random(500, 700))
+            let y = half + random(0, 1600)
+            blobs.append(Blob(kind: .model(name), type: 18, position: SIMD3(x, y, z), velocity: SIMD3(vx, vup, vz), life: 50))
+            for piece in ["A_BLUT1.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI"] {
+                blobs.append(Blob(kind: .model(piece), type: 18, position: SIMD3(x, y, z), velocity: SIMD3(vx, vup, vz), life: 30))
+            }
+        }
+    }
+
+    /// The die of the splat: `rand(0, 10) <= 6` (`0x421dfb`, six in ten).
+    public mutating func splatRoll() -> Bool { random(0, 10) <= 6 }
+
     /// `Blob_CreateTracerBullet` (`0x4247c0`; every number below was read except where marked): `count` bullets, the i-th `i * spacing` ticks late (the rifles' call has spacing 1), each a model `A_LINE5.3DI`
     /// (a rod 1600 long, type 15) that leaves at **2240 world units a tick**: the direction comes from `0x46d400`, which divides the horizontal parts by the larger of them (so the longer axis is 1 and the
     /// other the ratio) and gives the height part as the height difference over the horizontal distance; each velocity part is `2240 * direction + rand`, the sideways ones from -160 to 320 and the vertical one from

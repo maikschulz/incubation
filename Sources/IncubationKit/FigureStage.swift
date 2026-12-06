@@ -785,6 +785,8 @@ public final class FigureStage {
     }
     /// How the units are built, for choosing the effect: whether a unit is large and its species (`SetUnitInfo`: 0 human, 1 alien, 2 unorganic, 3 mech). Set by the caller.
     public var traits: [Int: (large: Bool, species: Int, height: Float)] = [:]
+    /// The unit type of each unit (the byte +0x4c of its record).
+    public var typeIDs: [Int: Int] = [:]
     /// The yaw of the camera (unused now that the sprites are drawn by the screen).
     public var viewYaw: Float = 0
     private var effectModels: [String: Prototype] = [:]
@@ -809,6 +811,11 @@ public final class FigureStage {
             case (2, false): break
             case (2, true), (3, true): blobs.fireExplosion(x: x, z: z, floor: floor)
             default:
+                // `0x421c50` (a small unit's kill): the types 50, 51 and 56 make the big splat six times in ten instead of the spray and the chunks.
+                if killed, !trait.large, let unit, let type = typeIDs[unit], [50, 51, 56].contains(type), blobs.splatRoll() {
+                    blobs.rayTherSplat(x: x, z: z, floor: floor, height: trait.height, type: type)
+                    break
+                }
                 blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: !killed ? 0 : trait.large ? 2 : 1)
                 if killed { blobs.unitDebris(x: x, z: z, floor: floor, height: trait.height) }
             }
