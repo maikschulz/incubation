@@ -371,6 +371,24 @@ enum GameShots {
             window.backdrop = canvas.pixels
             if let h = parts.first(where: { $0.hasPrefix("hover=") }).flatMap({ Int($0.dropFirst(6)) }) { _ = window.hover(x: 320, y: 127 + h * 15 + 4) }
             window.draw(on: canvas, now: 0)
+        case "texture":
+            // texture:<world set>:<first>[:<count>]: the world's pictures from number first, side by side (to find what a polygon shows).
+            let parts = name.split(separator: ":").map(String.init)
+            if parts.count >= 3, let first = Int(parts[2]), let library = try? data.loadTextureLibrary(worldSet: parts[1]) {
+                canvas.clear(RGBA8(r: 40, g: 40, b: 50))
+                let count = parts.count > 3 ? Int(parts[3]) ?? 1 : 1
+                for k in 0..<count {
+                    guard library.entries.indices.contains(first + k), let picture = try? library.texture(at: first + k) else { continue }
+                    var bytes = [UInt8](repeating: 255, count: picture.width * picture.height * 4)
+                    for i in 0..<(picture.width * picture.height) {
+                        let v = picture.pixels[i]
+                        bytes[i * 4] = UInt8((v & 31) * 255 / 31); bytes[i * 4 + 1] = UInt8(((v >> 5) & 63) * 255 / 63); bytes[i * 4 + 2] = UInt8((v >> 11) * 255 / 31)
+                    }
+                    let x = (k % 2) * 300, y = (k / 2) * 240
+                    canvas.draw(bgra: bytes, width: min(picture.width, 256), height: min(picture.height, 240), x: x, y: y)
+                    if let font = assets.font(0) { canvas.draw(text: String(first + k), font: font, x: x + 260, y: y + 4, style: .amber) }
+                }
+            }
         case "libsheet":
             // libsheet:<name>: every sprite of Libs/<name>.LIB with its number, for finding the one a screen draws.
             let lib = name.split(separator: ":").dropFirst().first.map(String.init) ?? "map"

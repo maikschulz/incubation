@@ -60,7 +60,7 @@ final class BackdropScene {
     var frameCount: Int { max(flight.count, 1) }
 
     init?(mission: String, data: GameData, renderer: SceneRenderer) {
-        guard let built = try? SceneLoader.battlefield("Missions/\(mission).lev", from: data, staticOnly: true) else { return nil }
+        guard let built = try? SceneLoader.battlefield("Missions/\(mission).lev", from: data, staticOnly: true, forceScene: true) else { return nil }
         let path = (try? data.cameraPath(forMap: "Missions/\(mission).lcl")) ?? []
         flight = UpgradeFlight.frames(path: path)
         self.renderer = renderer

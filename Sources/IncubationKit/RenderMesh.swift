@@ -87,6 +87,8 @@ public struct RenderMesh: Sendable, Equatable {
                 for other in around[Corner(x: v.x, y: v.y, z: v.z)] ?? [] where simd_dot(kept[other].normal, entry.normal) > Self.creaseCosine { smooth += kept[other].normal }
                 let length = simd_length(smooth)
                 vertices.append(MeshVertex(position: point, normal: length > 0 ? smooth / length : entry.normal, color: color, uv: uv, texture: texture))
+                // The polygon record's type word 28 marks the glowing ones (the `licht` sheet's light strips, beams and flames on black, every polygon of `L049`, the beam cones): drawn unlit with black see-through (mode 2).
+                if polygon.kind == 28 { vertices[vertices.count - 1].clampsEdges = 2 }
             }
             for i in 1..<(points.count - 1) { indices += [first, first + UInt32(i), first + UInt32(i + 1)] }
         }

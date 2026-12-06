@@ -535,7 +535,7 @@ extension SceneLoader {
     static let battlefieldCeiling: Float = 9600
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
-    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {
+    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false, forceScene: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
@@ -549,8 +549,9 @@ extension SceneLoader {
             let low = SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high = SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)
             print("sceneinfo \(map.id) \(map.worldSet) reach \((high - low) / span) low \(low / span) high \(high / span)")
         }
-        if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_FORCE_SCENE"] == nil, loaded.mesh.vertices.isEmpty
-            || !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
+        // The supply places' cut-scenes (`forceScene`) show what the level's scene holds, however little of the map it covers (`upgrade_210`'s ground is a corner of its map): the engine just loads the scene.
+        if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_FORCE_SCENE"] == nil,
+           loaded.mesh.vertices.isEmpty || !forceScene && !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
             scene = nil   // a set of props, not this map's ground: draw the cells instead
         }
         // The map's own prop table is the scenery (and, in worlds E and F, the whole ground); the cells' numbers only guess at it (see `Battlefield.propScenery`).

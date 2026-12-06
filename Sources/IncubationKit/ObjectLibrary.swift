@@ -28,7 +28,7 @@ public struct Polygon: Sendable, Equatable {
     public let planeID: Int
     /// Distance of the plane from the origin, in object units.
     public let planeDistance: Int
-    /// The record's type word: 16 for most polygons, also 8, 20, 28, 32. *Meaning unknown.*
+    /// The record's type word: 16 for most polygons, also 8, 20, 28, 32. **28 marks the glowing polygons** (all of them show the `licht` sheet's light strips, beams and flames on black); the others are *unknown*.
     public let kind: Int
     /// A 16-bit RGB565 colour: 0 or a tint. Mid grey (0x7BEF, about 0.5) is the usual value for level
     /// geometry, so it works as a tint that is neutral at 0.5 (the renderer multiplies the picture by
