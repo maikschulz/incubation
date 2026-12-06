@@ -70,7 +70,8 @@ struct OrbitCamera {
     }
 
     func viewProjection(aspect: Float, sceneRadius: Float) -> float4x4 {
-        let forward = simd_normalize(target - eye)
+        // A placed camera looks at its own point (the orbit's `target` is only where the orbit would aim): the box-opening view, the flight and the cinematic cameras all place the eye and the point looked at.
+        let forward = simd_normalize((fixed?.target ?? target) - eye)
         let reference = fixed != nil ? (fixedUp ?? SIMD3(0, 1, 0)) : SIMD3<Float>(0, 1, 0)
         let right = simd_normalize(simd_cross(abs(simd_dot(reference, forward)) > 0.999 ? SIMD3(0, 0, 1) : reference, forward))
         let up = simd_cross(forward, right)
@@ -142,6 +143,9 @@ final class SceneRenderer {
     var exposure: Float = SceneRenderer.defaultExposure
 
     static let depthFormat = MTLPixelFormat.depth32Float
+    /// Samples a pixel's edges are smoothed with: the polygons' edges were jagged in every 3D view (the battle's figures most, being small and moving).
+    static let samples = 4
+    private var multisampled: (color: MTLTexture, depth: MTLTexture)?
 
     private let device: MTLDevice
     private let queue: MTLCommandQueue
@@ -160,6 +164,7 @@ final class SceneRenderer {
         descriptor.fragmentFunction = library.makeFunction(name: "scene_fragment")
         descriptor.colorAttachments[0].pixelFormat = colorFormat
         descriptor.depthAttachmentPixelFormat = Self.depthFormat
+        descriptor.rasterSampleCount = Self.samples
         // Blending is on for the pictures whose black is see-through (the hidden alien's marker, `clampsEdges` 2): their fragments carry an alpha; every other one is opaque.
         descriptor.colorAttachments[0].isBlendingEnabled = true
         descriptor.colorAttachments[0].rgbBlendOperation = .add
@@ -257,6 +262,25 @@ final class SceneRenderer {
         return device.makeTexture(descriptor: descriptor)
     }
 
+    /// The multisampled colour and depth pictures the scene is drawn in before it is resolved into the target (kept while the size stays).
+    private func multisampledTargets(like target: MTLTexture) -> (color: MTLTexture, depth: MTLTexture)? {
+        if let held = multisampled, held.color.width == target.width, held.color.height == target.height, held.color.pixelFormat == target.pixelFormat { return held }
+        func make(_ format: MTLPixelFormat) -> MTLTexture? {
+            let descriptor = MTLTextureDescriptor()
+            descriptor.textureType = .type2DMultisample
+            descriptor.pixelFormat = format
+            descriptor.width = target.width
+            descriptor.height = target.height
+            descriptor.sampleCount = Self.samples
+            descriptor.usage = .renderTarget
+            descriptor.storageMode = .private
+            return device.makeTexture(descriptor: descriptor)
+        }
+        guard let color = make(target.pixelFormat), let depth = make(Self.depthFormat) else { return nil }
+        multisampled = (color, depth)
+        return multisampled
+    }
+
     @discardableResult
     func draw(_ mesh: GPUMesh, camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil) -> MTLCommandBuffer? {
         draw([mesh], camera: camera, into: color, depth: depth, presenting: drawable)
@@ -266,12 +290,14 @@ final class SceneRenderer {
     @discardableResult
     func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil, firstDrawn: Int = 0, clear: MTLClearColor = MTLClearColor(red: 0.1, green: 0.12, blue: 0.16, alpha: 1)) -> MTLCommandBuffer? {
         guard let mesh = meshes.first, let commandBuffer = queue.makeCommandBuffer() else { return nil }
+        guard let smooth = multisampledTargets(like: color) else { return nil }
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = color
+        pass.colorAttachments[0].texture = smooth.color
+        pass.colorAttachments[0].resolveTexture = color
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.depthAttachment.texture = depth
+        pass.colorAttachments[0].storeAction = .multisampleResolve
+        pass.depthAttachment.texture = smooth.depth
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.clearDepth = 1
         pass.depthAttachment.storeAction = .dontCare

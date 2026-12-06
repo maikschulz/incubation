@@ -574,6 +574,9 @@ extension GameState {
         return front
     }
 
+    /// Stands a unit on a cell facing a way (headless pictures and tests).
+    public mutating func place(_ id: Int, at cell: GridPoint, facing: Facing) { units[id].position = cell; units[id].facing = facing }
+
     /// Sets a cell's action points (headless pictures and tests; the game changes them through scripts and use).
     public mutating func setCellPoints(_ cell: GridPoint, to points: Int) { cellPoints[cell.y * width + cell.x] = UInt8(points) }
 

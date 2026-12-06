@@ -463,6 +463,10 @@ enum GameShots {
                 if nums.count == 2 { screen.session.debugOpenBox(GridPoint(nums[0], nums[1])) }
             }
             // battle:<mission>:found=<n>@<seconds> shows the window of box message E<n> for the selected soldier.
+            if let later = parts.first(where: { $0.hasPrefix("box@") }).flatMap({ Double($0.dropFirst(4)) }) {
+                screen.session.debugFoundAtBox(later: later)
+                screen.advance(now: 100 + later)
+            }
             for part in parts where part.hasPrefix("found=") {
                 let spec = part.dropFirst(6).split(separator: "@")
                 screen.session.debugFound(message: spec.first.flatMap { Int($0) } ?? 2, later: spec.count > 1 ? Double(spec[1]) ?? 0.5 : 0.5)

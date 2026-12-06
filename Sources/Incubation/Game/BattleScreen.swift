@@ -820,7 +820,7 @@ final class BattleScreen {
     /// (224, 196) to (410, 196 + height + 1). The text (`0x43e0a0`) starts at x = 230; every line is 12 high in both fonts (`0x439440` registers `font_0` and `font_1` with line height 12) and its baseline is 12 below the one before, the first 12
     /// below y = 200; the height of the window is 12 x (the number of lines + 1) (`0x43dd1c`: the count it keeps starts after the section's own header). `{§1}` is the second font in white (0xffff on 0x632c), the rest the first in the same colours.
     private func drawEventWindow(on canvas: Canvas) {
-        guard !overview, let message = session.eventMessage, let lines = assets.eventMessages[message], let small = assets.font(0), let heading = assets.font(1) else { return }
+        guard ProcessInfo.processInfo.environment["NO_EVENT_WINDOW"] == nil, !overview, let message = session.eventMessage, let lines = assets.eventMessages[message], let small = assets.font(0), let heading = assets.font(1) else { return }
         let height = 12 * (lines.count + 1)
         canvas.keep(channel: .red, x: 224, y: 197, width: 186, height: 20)
         canvas.keep(channel: .blue, x: 224, y: 216, width: 186, height: height - 20)

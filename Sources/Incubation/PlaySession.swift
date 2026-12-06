@@ -165,6 +165,24 @@ final class PlaySession {
         refresh()
     }
 
+    /// Puts the selected soldier next to the nearest supply box, facing it, and shows the box being opened `later` seconds in (for headless pictures of its camera).
+    func debugFoundAtBox(later: Double) {
+        guard let selected, let from = state.units[selected].position else { return }
+        let boxes = (0..<state.cellPoints.count).filter { (10...18).contains(Int(state.cellPoints[$0])) }.map { GridPoint($0 % state.width, $0 / state.width) }
+        guard let box = boxes.min(by: { abs($0.x - from.x) + abs($0.y - from.y) < abs($1.x - from.x) + abs($1.y - from.y) }) else { return }
+        for facing in (0..<4).compactMap({ Facing(rawValue: $0) }) {
+            let stand = box &- facing.delta
+            guard state.contains(stand), state.unit(at: stand) == nil, state.terrain[stand.y * state.width + stand.x] <= 1 else { continue }
+            state.place(selected, at: stand, facing: facing)
+            refresh()
+            stage?.skipToFound(unit: selected, message: 2, cell: box)
+            _ = advance(now: 100)
+            _ = advance(now: 100 + later)
+            refresh()
+            return
+        }
+    }
+
     /// The skill-up camera and message for the selected soldier, `later` seconds into it (for headless pictures).
     func debugSkillUp(levels: Int, later: Double) {
         guard let selected else { return }
