@@ -209,13 +209,14 @@ public struct BlobSystem {
     }
 
     /// `Blob_CreateFireExplosion` (`0x429a80`; the Mine Thrower's impact, a machine's death): for nine steps (counter 0, 2 ... 16) three puffs of row 0 (orange) in the first five steps and row 2 (dark red) after,
-    /// type 50, 8 ticks, within -1600...3200 of the cell centre both ways, 960 higher with every step plus 0...1600, each (5...15 + counter) ticks late. *Assumed:* the size (12 x 160).
+    /// type 50, 8 ticks, within -1600...3200 of the cell centre both ways, 960 higher with every step plus 0...1600, **size (5...15 + counter) x 160** (the last argument of the creator `0x420950` is the size byte +0x54, settled when `SporeExplosion` was read:
+    /// it passes the same expression; an earlier version took it for a delay).
     public mutating func fireExplosion(x: Float, z: Float, floor: Float) {
         for step in 0..<9 {
             let counter = step * 2
             for _ in 0..<3 {
                 let position = SIMD3(x + random(-1600, 3200), floor + Float(960 * step) + random(0, 1600), z + random(-1600, 3200))
-                blobs.append(Blob(kind: .sprite, type: 50, position: position, velocity: .zero, row: step < 5 ? 0 : 2, size: 12 * 160, life: 8, delay: Int(random(5, 15)) + counter))
+                blobs.append(Blob(kind: .sprite, type: 50, position: position, velocity: .zero, row: step < 5 ? 0 : 2, size: (random(5, 15) + Float(counter)) * 160, life: 8))
             }
         }
     }
@@ -301,6 +302,19 @@ public struct BlobSystem {
             var spark = Blob(kind: .model("A_SPARK.3DI"), type: 34, position: SIMD3(x, height, z), velocity: direction * 1600, life: Int(random(4, 15)))
             spark.spin = atan2(dx, dz)
             blobs.append(spark)
+        }
+    }
+
+    /// `SporeExplosion` (`0x429f40`, read; weapons 23, 25 and 26 call it with mode 0): the fire explosion in green: nine rounds (mode 0; three for mode 1) of three puffs of `anim` row 3, type 50, life 8, within -1,600...3,200 of the cell, 960 higher a round plus 0...1,600, size
+    /// (5...15 + twice the round) x 160 (the creator's column argument, 0 or 4, is overwritten by the type-50 tick).
+    public mutating func sporeExplosion(x: Float, z: Float, floor: Float, mode: Int = 0) {
+        let rounds = mode == 0 ? 9 : 3
+        for round in 0..<rounds {
+            let counter = round * 2
+            for _ in 0..<3 {
+                let position = SIMD3(x + random(-1600, 3200), floor + Float(960 * round) + random(0, 1600), z + random(-1600, 3200))
+                blobs.append(Blob(kind: .sprite, type: 50, position: position, velocity: .zero, row: 3, size: (random(5, 15) + Float(counter)) * 160, life: 8))
+            }
         }
     }
 

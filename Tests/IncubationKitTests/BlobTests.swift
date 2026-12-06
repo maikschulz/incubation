@@ -76,6 +76,15 @@ import Testing
         #expect(system.blobs.filter { $0.type == 34 }.allSatisfy { (4...15).contains($0.life) && max(abs($0.velocity.x), abs($0.velocity.z)) <= 1601 })
     }
 
+    @Test func aSporeExplosionIsTheGreenFireExplosionAndPuffsGrowWithTheRound() {
+        var system = BlobSystem(seed: 8)
+        system.sporeExplosion(x: 0, z: 0, floor: 0)
+        #expect(system.blobs.count == 27 && system.blobs.allSatisfy { $0.row == 3 && $0.type == 50 && $0.life == 8 })
+        var fire = BlobSystem(seed: 8)
+        fire.fireExplosion(x: 0, z: 0, floor: 0)
+        #expect(fire.blobs.allSatisfy { $0.delay == 0 && $0.size >= 5 * 160 && $0.size <= 31 * 160 }, "the size is (5...15 + counter) x 160, not a delay")
+    }
+
     @Test func aBloodSpriteShowsFramesSevenDownToOneAndSlowsByAThirdATick() {
         var system = BlobSystem(seed: 3)
         system.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 1)
