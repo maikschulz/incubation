@@ -225,15 +225,6 @@ final class PlaySession {
         self.field = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
         selected = state.squad.first?.id
         refresh()
-        applyPoison()
-    }
-
-    /// `ExecutePoision` at the end of the battle's start-up (`0x41a6d1`, state 3 of the game): soldiers that stand on poison lose fire points, with the skulls and the message. The start-up runs when a battle
-    /// begins and, as far as read, when one is loaded (`restore`): the executable has no other call.
-    private func applyPoison() {
-        let mark = state.happenings.count
-        state.executePoison()
-        if state.happenings.count > mark { play(from: mark); refresh() }
     }
 
     /// The figures' mesh alone (soldiers, aliens, effects), for drawing something under them.
@@ -247,7 +238,6 @@ final class PlaySession {
         stage?.skip()
         selected = state.squad.first(where: \.isAlive)?.id
         refresh()
-        applyPoison()
         return true
     }
 
@@ -591,6 +581,8 @@ final class PlaySession {
             case .playing: try state.endTurn()
             case .finished: break
             }
+            // The acid: at the start of each of the player's turns (the first included) the soldiers standing on poison lose fire points and the skulls turn round them (the user's report of the real game; `ExecutePoision`).
+            if state.phase == .playing { state.executePoison() }
             if state.phase == .playing {
                 if missionStart == nil { missionStart = state }
                 turnStart = state
