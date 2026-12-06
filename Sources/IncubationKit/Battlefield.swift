@@ -451,11 +451,16 @@ public enum Battlefield {
 
     /// The door props, each shut (its leaves across the opening) while `isShut` says so and open (the leaves retracted below the floor, as stored) otherwise.
     public static func propDoorMesh(_ doors: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, ground: (GridPoint) -> Float = { _ in 0 }, isShut: (LevelMap.Prop) -> Bool) -> RenderMesh {
+        propDoorMesh(doors, map: map, ground: ground, pose: { isShut($0) ? 0 : 1 })
+    }
+
+    /// The same with each door's pose between shut (0) and open (1).
+    public static func propDoorMesh(_ doors: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, ground: (GridPoint) -> Float = { _ in 0 }, pose: (LevelMap.Prop) -> Float) -> RenderMesh {
         var mesh = RenderMesh()
         for (prop, prototype) in doors {
             let cell = prop.cell
             let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
-            mesh.append(isShut(prop) ? prototype.closed() : prototype, mapping: propMapping(prop, ground: floor))
+            mesh.append(prototype.blended(pose(prop)), mapping: propMapping(prop, ground: floor))
         }
         return mesh
     }
@@ -477,11 +482,16 @@ public enum Battlefield {
     /// The doors of a map, each closed while its cell is still blocked terrain in `state` and open (its leaves retracted below the
     /// floor, as stored) once a script has cleared it. Placed exactly as `mesh` places them.
     public static func doors(_ doors: [(index: Int, prototype: Prototype)], map: LevelMap, state: GameState, groundHeights: [Float?]? = nil) -> RenderMesh {
+        self.doors(doors, map: map, pose: { cell in state.terrain[cell.y * map.width + cell.x] != 2 || state.openedProps.contains(cell) ? 1 : 0 }, groundHeights: groundHeights)
+    }
+
+    /// The same with each door's pose between shut (0) and open (1), as a slide or a swing in progress shows it.
+    public static func doors(_ doors: [(index: Int, prototype: Prototype)], map: LevelMap, pose: (GridPoint) -> Float, groundHeights: [Float?]? = nil) -> RenderMesh {
         var mesh = RenderMesh()
         for (index, prototype) in doors {
-            let open = state.terrain[index] != 2 || state.openedProps.contains(GridPoint(index % map.width, index / map.width))
+            let cell = GridPoint(index % map.width, index / map.width)
             let ground = groundHeights?[index] ?? topHeight(ofTerrainClass: Int(map.cells[index].terrainClass))
-            placeScenery(open ? prototype : prototype.closed(), cellX: index % map.width, cellY: index / map.width, in: map, ground: ground, mesh: &mesh)
+            placeScenery(prototype.blended(pose(cell)), cellX: cell.x, cellY: cell.y, in: map, ground: ground, mesh: &mesh)
         }
         return mesh
     }

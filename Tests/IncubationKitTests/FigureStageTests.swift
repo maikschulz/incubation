@@ -299,6 +299,23 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(abs((request.target?.x ?? 0) - t.x) < 1 && abs((request.target?.z ?? 0) - t.z) < 1)
     }
 
+    /// A door slide takes 10 draws (`0x410d01`): its pose goes from shut to open through the steps, and the stage forgets it when the queue is played.
+    @Test func aDoorSlidesOpenOverTenDrawsAndThePoseIsForgottenAtTheEnd() throws {
+        let game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let cell = GridPoint(5, 5)
+        stage.enqueue([.doorMoved(cell: cell, opening: true)])
+        #expect(stage.doorPoses[cell] == 0, "it waits shut until its step")
+        var now = 0.0, middle: Float?
+        while stage.advance(now: now) && now < 5 {
+            if middle == nil, now >= 0.25 { middle = stage.doorPoses[cell] }
+            now += 1.0 / 60
+        }
+        #expect(abs((middle ?? -1) - 0.5) < 0.2, "half way at a quarter of a second: \(String(describing: middle))")
+        #expect(stage.doorPoses.isEmpty && now >= 0.5 - 0.05)
+    }
+
     @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
         var game = try started()
         let stage = try stage()

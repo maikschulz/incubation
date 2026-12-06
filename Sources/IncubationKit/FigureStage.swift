@@ -129,7 +129,7 @@ public final class FigureStage {
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
         case opening(cell: GridPoint, tube: Bool)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
-        case doorSlide(cell: GridPoint)
+        case doorSlide(cell: GridPoint, opening: Bool)
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// A shield went up on a cell: the sparks fly until they are gone.
@@ -238,8 +238,12 @@ public final class FigureStage {
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .defenceFire(let unit): reactionShooters.insert(unit)
-            case .opened(let cell, let tube): queue.append(.opening(cell: cell, tube: tube))
-            case .doorMoved(let cell, _): queue.append(.doorSlide(cell: cell))
+            case .opened(let cell, let tube):
+                if doorPoses[cell] == nil { doorPoses[cell] = 0 }
+                queue.append(.opening(cell: cell, tube: tube))
+            case .doorMoved(let cell, let opening):
+                if doorPoses[cell] == nil { doorPoses[cell] = opening ? 0 : 1 }
+                queue.append(.doorSlide(cell: cell, opening: opening))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .poisoned(let unit): queue.append(.poison(unit: unit))
             case .moveWorld(let eye, let target, let frames, let step): queue.append(.moveWorld(eye: eye, target: target, frames: frames, step: step))
@@ -266,6 +270,7 @@ public final class FigureStage {
                 guard !queue.isEmpty else {
                     // The computer's move is over: the bar goes before the player can give orders again.
                     computerProgress = nil; computerBarStored = 0; computerBarShown = -1
+                    doorPoses = [:]
                     blobs.advance(to: now)
                     return !blobs.isEmpty
                 }
@@ -465,6 +470,8 @@ public final class FigureStage {
     /// Whether the camera sees a point of the scene (`0x453050` and `0x403960` in the attack function: on the screen and the camera's line to it clear) and whether the free camera is on (`0x4536d0 == 4`): what decides whether an alien's shot moves the camera.
     public var cameraSees: ((_ cellPoint: SIMD3<Float>, _ attacker: Bool) -> Bool)?
     public var cameraIsFree: (() -> Bool)?
+    /// The doors, tubes and gates being moved by the steps of the queue, from shut (0) to open (1): they stay at the pose of their step until the whole queue is played (the state is ahead of the picture).
+    public private(set) var doorPoses: [GridPoint: Float] = [:]
     public var enemyMoveShown = true
     private var computerBarStored = 0, computerBarShown = -1
     /// The smallest `done` that makes the bar show `lit` (of 21) steps for `total` units: the bar's cells are `1 + 21 * done / total`.
@@ -494,8 +501,10 @@ public final class FigureStage {
                 return now - started < Self.fallTime
             }
             return now - active.started < 0.3
-        case .doorSlide:
-            return (now - active.started) * Self.drawsPerSecond < 10
+        case .doorSlide(let cell, let opening):
+            let t = Float(min((now - active.started) * Self.drawsPerSecond / 10, 1))
+            doorPoses[cell] = opening ? t : 1 - t
+            return t < 1
         case .opening(let cell, let tube):
             // 19 draws of the swing (`0x410f10`: the loop from 0 to 18); a tube starts `air_current.wav` and lets its smoke out (`0x423770`) at the tenth.
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
@@ -507,6 +516,7 @@ public final class FigureStage {
                 blobs.tubeSmoke(x: x, z: z, floor: ground(x, z))
             }
             blobs.advance(to: now)
+            doorPoses[cell] = Float(min(Double(draw) / 19, 1))
             return draw < 19
         case .effect:
             blobs.advance(to: now)

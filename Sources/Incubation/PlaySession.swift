@@ -266,7 +266,7 @@ final class PlaySession {
 
     /// The figures' mesh alone (soldiers, aliens, effects), for drawing something under them.
     var figureMesh: GPUMesh? { figures }
-    var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (figures.map { [$0] } ?? []) }
+    var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (doorsDraw.map { [$0] } ?? []) + (figures.map { [$0] } ?? []) }
 
     /// Puts a saved battle back (`GameState.Snapshot`) and redraws: the figures stand where the state has them.
     @discardableResult
@@ -316,15 +316,24 @@ final class PlaySession {
         }
         // While figures are still walking, the plates would describe a place they have not reached.
         var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights, cellPlates: plateCells)
-        mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
-        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, isShut: { [state] prop in
-            let cell = prop.cell
-            return !(0..<state.width).contains(cell.x) || !(0..<state.height).contains(cell.y) || (state.terrain[cell.y * state.width + cell.x] == 2 && !state.openedProps.contains(cell))
-        }))
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
+        redrawDoors()
         redrawFigures(now: CACurrentMediaTime())
     }
+
+    /// The doors, drawn at the pose the stage's steps give them (a slide or a swing in progress) or, with none, the state's: open when the cell is no wall or a script swung it open.
+    private func redrawDoors() {
+        let poses = stage?.doorPoses ?? [:]
+        func stateOpen(_ cell: GridPoint) -> Float {
+            guard (0..<state.width).contains(cell.x), (0..<state.height).contains(cell.y) else { return 1 }
+            return state.terrain[cell.y * state.width + cell.x] != 2 || state.openedProps.contains(cell) ? 1 : 0
+        }
+        var mesh = Battlefield.doors(doorCells, map: map, pose: { poses[$0] ?? stateOpen($0) }, groundHeights: groundHeights)
+        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, pose: { poses[$0.cell] ?? stateOpen($0.cell) }))
+        doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
+    }
+    private var doorsDraw: GPUMesh?
 
     private func redrawFigures(now: Double) {
         guard let stage else { return }
@@ -346,6 +355,7 @@ final class PlaySession {
             return false
         }
         if stage.advance(now: now) {
+            if !stage.doorPoses.isEmpty { redrawDoors() }
             redrawFigures(now: now)
             return true
         }

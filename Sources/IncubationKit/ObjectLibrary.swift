@@ -67,6 +67,17 @@ public struct Prototype: Sendable, Equatable {
     }
     public var part: Part? = nil
 
+    /// The door between shut (0) and open (1): every vertex of the leaves moves that part of the way from its closed place to its open one (the slide of `0x410a20` is a linear one, 100 a draw for 10 draws; a swing is approximated the same way).
+    public func blended(_ open: Float) -> Prototype {
+        guard let closedVertices else { return self }
+        if open >= 1 { return self }
+        if open <= 0 { return closed() }
+        let mixed = zip(closedVertices, vertices).map { shut, wide in
+            SIMD3<Int32>(Int32((Float(shut.x) + Float(wide.x - shut.x) * open).rounded()), Int32((Float(shut.y) + Float(wide.y - shut.y) * open).rounded()), Int32((Float(shut.z) + Float(wide.z - shut.z) * open).rounded()))
+        }
+        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: mixed, polygons: polygons)
+    }
+
     /// The same object with its door closed (itself when it has no door).
     public func closed() -> Prototype {
         guard let closedVertices else { return self }
