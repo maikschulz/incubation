@@ -239,6 +239,8 @@ public struct GameState: Sendable {
         case healed(unit: Int, amount: Int)
         /// A soldier stood on a poison cell when the battle began (`ExecutePoision` `0x4706a0`, the effect `0x40f8f0`): the camera circles him in a ring of skulls and the message says his fighting power is reduced.
         case poisoned(unit: Int)
+        /// The script's `MoveWorld` (`0x40f230`): the scenery slides by `step` (x, height, depth) a draw for `frames` draws while the units stand, the camera looking from `eye` at `target` (in the scenery's own places).
+        case moveWorld(eye: SIMD3<Float>, target: SIMD3<Float>, frames: Int, step: SIMD3<Float>)
         /// A unit opened a box (`ExecuteUse` 0x46dc60): the window of `Events.txt` section `E<message>` ("Examine... Found ...") shows while the lid opens.
         case found(unit: Int, message: Int, cell: GridPoint)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).

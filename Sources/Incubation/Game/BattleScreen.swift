@@ -498,7 +498,10 @@ final class BattleScreen {
             return
         }
         flightEye = nil
-        if let event = session.cinematic, state.units.indices.contains(event.unit), let cell = state.units[event.unit].position {
+        if let slide = session.worldSlide {
+            camera.fixed = (slide.eye, slide.target)
+            camera.clip = (100, 400000)
+        } else if let event = session.cinematic, state.units.indices.contains(event.unit), let cell = state.units[event.unit].position {
             let size = Battlefield.cellSize
             let height = session.bodyHeight(of: event.unit)
             let centre = SIMD3(Float(cell.x) * size, session.floorHeight(at: cell) + height, Float(cell.y) * size)
@@ -830,7 +833,7 @@ final class BattleScreen {
     private var litCells = 0
 
     /// True while the computer moves, or a seen alien walks with "Enemy Move" on, or an alert plays: the interface is in mode 3.
-    private var inMode3: Bool { (session.cinematic != nil && session.cinematic?.skillLevels == nil && session.cinematic?.healAmount == nil && session.cinematic?.poisoned != true) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
+    private var inMode3: Bool { session.worldSlide != nil || (session.cinematic != nil && session.cinematic?.skillLevels == nil && session.cinematic?.healAmount == nil && session.cinematic?.poisoned != true) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
 
     private func drawButtons(on canvas: Canvas) {
         // The side slots with no function (the eighth of each column always) show the blank button, `mi.LIB` 31 (`0x451dbe`: a slot that answers -1 draws sprite 0x1f); the executable draws a slot's picture at its top-left corner.

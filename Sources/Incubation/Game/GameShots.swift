@@ -438,6 +438,12 @@ enum GameShots {
                 screen.session.debugPoison(later: later)
                 screen.advance(now: 100 + later)
             }
+            // battle:<mission>:moveworld@<seconds> shows the script's `MoveWorld` of `_C_132`.
+            for part in parts where part.hasPrefix("moveworld") {
+                let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5
+                screen.session.debugMoveWorld(later: later)
+                screen.advance(now: 100 + later)
+            }
             // battle:<mission>:fire=<weapon id>@<seconds> shows a weapon's shot effect from the selected soldier four cells along the map's x.
             for part in parts where part.hasPrefix("fire=") {
                 let spec = part.dropFirst(5).split(separator: "@")

@@ -51,6 +51,21 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
     return now - start
 }
 
+@Suite struct MoveWorldTests {
+    @Test func theUnitsFallBehindTheSlidingSceneryOneStepADrawAndThenItStandsStill() throws {
+        let stage = try stage()
+        stage.enqueue([.moveWorld(eye: SIMD3(100, 50, 0), target: SIMD3(0, 0, 400), frames: 84, step: SIMD3(0, 0, 1600))])
+        #expect(stage.advance(now: 0) && stage.worldSlide?.shift == .zero)
+        _ = stage.advance(now: 1.0)
+        #expect(stage.worldSlide?.shift.z == Float(32000), "20 draws in the first second")
+        #expect(stage.worldSlide?.eye.x == 100 && stage.worldSlide?.target.z == Float(32400), "the eye stays in the scenery's places, the target goes the other way")
+        _ = stage.advance(now: 4.3)
+        #expect(stage.worldSlide?.shift.z == Float(134400), "84 draws at most, then 30 more with the scenery still")
+        _ = stage.advance(now: 6.0)
+        #expect(stage.worldSlide == nil && !stage.isBusy)
+    }
+}
+
 @Suite struct FigureStageTests {
     private func started(units: [LevelMap.Unit] = [alien(x: 8, y: 0)]) throws -> GameState {
         var game = GameState(map: field(units: units), rules: rules)

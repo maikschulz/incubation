@@ -118,6 +118,8 @@ public final class FigureStage {
         case heal(unit: Int, amount: Int)
         /// A soldier stood on poison when the battle began (`0x40f8f0`): the message, the ring of skulls and the camera round him, like the heal's.
         case poison(unit: Int)
+        /// `MoveWorld` (`0x40f230`): the scenery slides under a still camera.
+        case moveWorld(eye: SIMD3<Float>, target: SIMD3<Float>, frames: Int, step: SIMD3<Float>)
         /// A box was opened (`0x410780`): its message window shows while the lid lifts, 5 + 20 + 15 frames, then closes.
         case found(unit: Int, message: Int, cell: GridPoint)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
@@ -228,6 +230,7 @@ public final class FigureStage {
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .poisoned(let unit): queue.append(.poison(unit: unit))
+            case .moveWorld(let eye, let target, let frames, let step): queue.append(.moveWorld(eye: eye, target: target, frames: frames, step: step))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
@@ -311,6 +314,12 @@ public final class FigureStage {
             blobs.skullCircle(x: figure.x, z: figure.z, floor: ground(figure.x, figure.z), height: trait.height, large: trait.large)
             onSound?("jammed")
             return Active(step: step, started: now, last: now)
+        case .moveWorld(let eye, let target, _, _):
+            // The sounds `platform.wav` and `platform2.wav` start it (`0x40f259`, `0x40f29f`); the scenery's offset is 0 at the first draw.
+            worldSlide = WorldSlide(eye: eye, target: target, shift: .zero)
+            onSound?("platform")
+            onSound?("platform2")
+            return Active(step: step, started: now, last: now)
         case .skillUp(let unit, let levels):
             guard figures[unit] != nil else { return nil }
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
@@ -383,6 +392,14 @@ public final class FigureStage {
     }
     public private(set) var cinematic: Cinematic?
 
+    /// While the script's `MoveWorld` plays: the camera (in the scenery's own places) and how far the units and effects are from where they stand, which is the way the scenery has gone, reversed (x, height, depth).
+    public struct WorldSlide: Equatable {
+        public var eye: SIMD3<Float>
+        public var target: SIMD3<Float>
+        public var shift: SIMD3<Float>
+    }
+    public private(set) var worldSlide: WorldSlide?
+
     /// While a unit that is seen walks on the computer's turn, the camera is in its eyes (`0x46e41b`: camera mode 4, the eye on the walker at its body height, looking at where it goes at
     /// that height less 160; only when the option "Enemy Move" is on and the move is seen).
     public struct PointOfView: Equatable {
@@ -440,6 +457,12 @@ public final class FigureStage {
             // `0x416cf0` draws frames while the blob system still holds a blob (`0x42b4a0`).
             blobs.advance(to: now)
             return !blobs.isEmpty
+        case .moveWorld(let eye, let target, let frames, let slide):
+            // Every draw (20 a second) moves the scenery one step and the eye with it, so in the scenery's own places the eye stays and the target and the units go the other way; then 30 draws more with the scenery still (`0x40f3d8`).
+            let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
+            let moved = Float(min(draw, frames))
+            worldSlide = WorldSlide(eye: eye, target: target + slide * moved, shift: slide * moved)
+            return draw < frames + 30
         case .alert, .skillUp, .heal, .poison:
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
@@ -548,6 +571,8 @@ public final class FigureStage {
         case .jump(let unit, _, _):
             flightFocus = nil
             if !computerUnits.contains(unit) { onSound?("drop") }
+        case .moveWorld:
+            worldSlide = nil
         case .alert, .skillUp, .heal, .poison:
             cinematic = nil
         case .found:
@@ -790,6 +815,7 @@ public final class FigureStage {
         }
         blobs.advance(to: now)
         appendBlobModels(to: &mesh)
+        if let shift = worldSlide?.shift, shift != .zero { for i in mesh.vertices.indices { mesh.vertices[i].position += shift } }
         appendHiddenMarkers(to: &mesh, now: now)
         return mesh
     }

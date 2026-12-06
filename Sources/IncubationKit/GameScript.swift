@@ -283,6 +283,11 @@ extension GameState {
             // `0x441d00 (x, y, height)`: the eye goes over the cell at `height` x 3,200 and the camera keeps looking at what it looked at.
             let size = Battlefield.cellSize
             happenings.append(.camera(eye: SIMD3(Float(number(command, 0)) * size, Float(number(command, 2)) * 3200, Float(number(command, 1)) * size), target: nil))
+        case "MoveWorld":
+            // `0x441e50 (x1, y1, z1, x2, y2, z2, frames, dx, dy, dz)` -> `0x40f230`: all ten numbers x 16. The camera looks from the first point at the second while, each of `frames` draws, every scene object (not the units) moves
+            // by (dx, dy, dz) and the eye by the same step; the numbers are the engine's x, depth, height.
+            func point(_ i: Int) -> SIMD3<Float> { SIMD3(Float(number(command, i)) * 16, Float(number(command, i + 2)) * 16, Float(number(command, i + 1)) * 16) }
+            happenings.append(.moveWorld(eye: point(0), target: point(3), frames: number(command, 6), step: point(7)))
         case "RotatingCamera":
             // `0x440fc0 (x, y, n)` -> `0x40ff30`: the camera glides to the eye 3,200 beside the cell and n x 160 above it, circles it for 40 draws (100 units of 4,096 each) and glides back to where it was.
             let size = Battlefield.cellSize
@@ -346,7 +351,7 @@ extension GameState {
 
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
         case "CreateCameraPath", "CDTrackProgram", "SetGroundFire",
-             "CreateBGB", "BuildVisibleMap", "MoveWorld",
+             "CreateBGB", "BuildVisibleMap",
              "Bridge":
             if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1

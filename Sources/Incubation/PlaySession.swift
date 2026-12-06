@@ -48,6 +48,7 @@ final class PlaySession {
     private var stage: FigureStage?
     /// The soldier the camera circles while his weapon's alert plays, and whether it ran hot, with how far the turn is (see `FigureStage.Cinematic`).
     var cinematic: FigureStage.Cinematic? { stage?.cinematic }
+    var worldSlide: FigureStage.WorldSlide? { stage?.worldSlide }
     /// The eye and the aim of the camera while a seen alien walks (nil otherwise).
     var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
     var flightFocus: SIMD3<Float>? { stage?.flightFocus }
@@ -99,6 +100,14 @@ final class PlaySession {
         guard let unit = state.units.first(where: { $0.isHuman && $0.isAlive && $0.position != nil })?.id ?? selected else { return }
         stage?.skip()
         stage?.enqueue([.poisoned(unit: unit)])
+        _ = advance(now: 100)
+        _ = advance(now: 100 + later)
+    }
+
+    /// The `MoveWorld` of `_C_132`, `later` seconds into it (for headless pictures).
+    func debugMoveWorld(later: Double) {
+        stage?.skip()
+        stage?.enqueue([.moveWorld(eye: SIMD3(5105, 3250, 16280) * 16, target: SIMD3(4755, 0, 4257) * 16, frames: 84, step: SIMD3(0, 0, 1600))])
         _ = advance(now: 100)
         _ = advance(now: 100 + later)
     }
@@ -370,7 +379,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .healed, .poisoned, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused: break
+        case .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn

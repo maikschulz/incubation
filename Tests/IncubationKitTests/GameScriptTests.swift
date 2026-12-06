@@ -267,6 +267,16 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(cameras[2].0 == nil && cameras[2].1 == SIMD3(9 * size, 0, 1 * size))
     }
 
+    @Test func moveWorldAsksForTheSlideInTheEnginesNumbersTimesSixteen() throws {
+        let handler = script(next: ">EnvVarCmpNum(_B,2);\nMoveWorld(5105,16280,3250,4755,4257,0,84,0,100,0);\n<")
+        var game = try started(["..........", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: handler)
+        try game.endTurn()
+        let slides = game.happenings.compactMap { happening -> (SIMD3<Float>, SIMD3<Float>, Int, SIMD3<Float>)? in if case .moveWorld(let e, let t, let f, let s) = happening { (e, t, f, s) } else { nil } }
+        #expect(slides.count == 1)
+        #expect(slides[0].0 == SIMD3(5105 * 16, 3250 * 16, 16280 * 16) && slides[0].1 == SIMD3(4755 * 16, 0, 4257 * 16), "x, height, depth from the engine's x, depth, height")
+        #expect(slides[0].2 == 84 && slides[0].3 == SIMD3(0, 0, 1600))
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)
