@@ -479,7 +479,7 @@ public enum Battlefield {
     public static func doors(_ doors: [(index: Int, prototype: Prototype)], map: LevelMap, state: GameState, groundHeights: [Float?]? = nil) -> RenderMesh {
         var mesh = RenderMesh()
         for (index, prototype) in doors {
-            let open = state.terrain[index] != 2
+            let open = state.terrain[index] != 2 || state.openedProps.contains(GridPoint(index % map.width, index / map.width))
             let ground = groundHeights?[index] ?? topHeight(ofTerrainClass: Int(map.cells[index].terrainClass))
             placeScenery(open ? prototype : prototype.closed(), cellX: index % map.width, cellY: index / map.width, in: map, ground: ground, mesh: &mesh)
         }

@@ -126,6 +126,8 @@ public final class FigureStage {
         case planted(unit: Int, cell: GridPoint)
         /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
         case effect(cell: GridPoint, kind: Int)
+        /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
+        case opening(cell: GridPoint, tube: Bool)
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// A shield went up on a cell: the sparks fly until they are gone.
@@ -232,6 +234,7 @@ public final class FigureStage {
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .defenceFire(let unit): reactionShooters.insert(unit)
+            case .opened(let cell, let tube): queue.append(.opening(cell: cell, tube: tube))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .poisoned(let unit): queue.append(.poison(unit: unit))
             case .moveWorld(let eye, let target, let frames, let step): queue.append(.moveWorld(eye: eye, target: target, frames: frames, step: step))
@@ -309,6 +312,9 @@ public final class FigureStage {
             return Active(step: step, started: now, last: now)
         case .shoot(let attacker, _, _, _, _, _, _):
             guard figures[attacker] != nil else { return nil }
+            return Active(step: step, started: now, last: now)
+        case .opening:
+            onSound?("tube")
             return Active(step: step, started: now, last: now)
         case .alert(let unit, let hot):
             guard figures[unit] != nil else { return nil }
@@ -448,6 +454,9 @@ public final class FigureStage {
     public var computerUnits: Set<Int> = []
     /// Whether the squad would see a computer unit on a cell, and the option "Enemy Move" (`Txtmod_h` 54): see `begin`.
     public var seenAt: ((Int, GridPoint) -> Bool)?
+    /// Whether the camera sees a point of the scene (`0x453050` and `0x403960` in the attack function: on the screen and the camera's line to it clear) and whether the free camera is on (`0x4536d0 == 4`): what decides whether an alien's shot moves the camera.
+    public var cameraSees: ((SIMD3<Float>) -> Bool)?
+    public var cameraIsFree: (() -> Bool)?
     public var enemyMoveShown = true
     private var computerBarStored = 0, computerBarShown = -1
     /// The smallest `done` that makes the bar show `lit` (of 21) steps for `total` units: the bar's cells are `1 + 21 * done / total`.
@@ -477,6 +486,11 @@ public final class FigureStage {
                 return now - started < Self.fallTime
             }
             return now - active.started < 0.3
+        case .opening(_, let tube):
+            // 19 draws of the swing (`0x410f10`: the loop from 0 to 18); a tube starts `air_current.wav` at the tenth.
+            let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
+            if tube, draw >= 10, !active.fired { active.fired = true; onSound?("air_current") }
+            return draw < 19
         case .effect:
             blobs.advance(to: now)
             return !blobs.isEmpty
@@ -605,14 +619,56 @@ public final class FigureStage {
         }
     }
 
+    /// An alien's ordinary shot (`0x40c27d`...`0x40c4f8`, read), when the attacker is a computer unit: with both units in the camera's sight and the free camera off nothing moves; when attacker and target stand on one cell, the unit-view camera (`0x4529d0`) goes behind the attacker
+    /// (5 half-cells back, 2 up); within 3 cells and 4,800 of height it goes behind the attacker if the target's cell is empty (9 back, 5 up) and behind the target otherwise (5 back, 3 up); farther away or higher the eye goes behind the attacker along the line to the target,
+    /// 3,200 (5,600 for a large unit) back and 1,600 above his height, looking at the target (`0x46d400`, then the same glide `0x40eee0`). *Approximated:* "in the camera's sight" is the point on the screen (`cameraSees`); the executable also asks a screen scale between 20 and 100 (`0x403960`).
+    private func startAlienShotCamera(attacker: Int, target: Int) {
+        guard let a = figures[attacker], let t = figures[target] else { return }
+        let size = Battlefield.cellSize
+        func cell(_ f: Figure) -> GridPoint { GridPoint(Int((f.x / size).rounded()), Int((f.z / size).rounded())) }
+        if let seenAt, !seenAt(attacker, cell(a)) { return }   // an alien the squad cannot see is not shown
+        let (aBase, tBase) = (ground(a.x, a.z), ground(t.x, t.z))
+        let unitHeight = traits[attacker]?.height ?? 1600
+        let sees = cameraSees ?? { _ in true }
+        let (seesA, seesT) = (sees(SIMD3(a.x, aBase + 3200, a.z)), sees(SIMD3(t.x, tBase + 3200, t.z)))
+        let (ca, ct) = (cell(a), cell(t))
+        /// `0x4529d0` with kind 1: the eye behind the unit along its facing, the focus 1,600 above the floor under it.
+        func behind(_ f: Figure, unit: Int, back: Float, up: Float) {
+            let facing = Facing(rawValue: ((Int((f.yaw / (.pi / 4)).rounded()) % 8) + 8) % 8) ?? .north
+            let (dx, dz) = (Float(facing.delta.x), Float(facing.delta.y))
+            let base = ground(f.x, f.z)
+            let axis: Float = dx == 0 || dz == 0 ? 3200 : 0
+            let height = traits[unit]?.height ?? 1600
+            cameraRequest = CameraRequest(eye: SIMD3(f.x - dx * (back * 1600 + axis), base + height + up * 1600, f.z - dz * (back * 1600 + axis)), target: SIMD3(f.x, base + 1600, f.z))
+        }
+        if ca == ct {
+            if seesA { behind(a, unit: attacker, back: 5, up: 2) }
+            return
+        }
+        if seesA && seesT && !(cameraIsFree?() ?? false) { return }
+        let distance = Int((Float((ca.x - ct.x) * (ca.x - ct.x) + (ca.y - ct.y) * (ca.y - ct.y))).squareRoot())
+        if distance <= 3, abs(aBase - tBase) <= 4800 {
+            behind(t, unit: target, back: 5, up: 3)   // the target's cell holds a unit: the camera goes behind him
+            return
+        }
+        let (dx, dz, dy) = (t.x - a.x, t.z - a.z, tBase - aBase)
+        let length = (dx * dx + dz * dz + dy * dy).squareRoot()
+        guard length > 1 else { return }
+        let back: Float = (traits[attacker]?.large ?? false) ? 5600 : 3200
+        cameraRequest = CameraRequest(eye: SIMD3(a.x - back * dx / length, aBase + unitHeight + 1600, a.z - back * dz / length), target: SIMD3(t.x, tBase + unitHeight, t.z))
+    }
+
     /// The attack's cinematic camera for reaction fire (`0x40bf77`...`0x40c4e9`, read). A coin (`rand(0, 10) >= 5.0`) picks the view **behind the attacker** or **behind the target**; the line between their bases (`0x46d400`, a unit vector in
     /// three dimensions) gives the eye its place: the eye stands `2,400` (a small unit, `5,600` a large one: the size byte `+0x4c` -> `0x51c09b` of **the attacker** in the first view, of **the target** in the second) behind
     /// the one it is behind along that line, at his base height plus the attacker's height times `(1 - the line's vertical part)`, and looks at the other one's base height plus the attacker's height (both views use the
     /// attacker's height, `0x47ad70` of the unit kept at `[esp+0x24]`). Then `0x40eee0` makes the camera glide there (the script camera of `MoveCamera`) and the executable **leaves it there**: nothing puts the old camera back.
     private func startShotCamera(attacker: Int, target: Int, now: Double) {
-        // Only reaction fire gets it: the attack function's fifth argument is 1 for the two reaction-fire calls (`0x46cdfe`, `0x46d080`) and 0 for a soldier's own shot (`0x473197`) and an alien's (`0x40a56f`); with 0 the camera block is skipped (`0x40bfaf`) and
-        // a soldier's shot moves no camera at all (`0x40c285`: only a computer unit's goes on, to the unit-view camera `0x4529d0`, not drawn here).
-        guard reactionShooters.remove(attacker) != nil else { return }
+        // Reaction fire gets the cinematic camera: the attack function's fifth argument is 1 for the two reaction-fire calls (`0x46cdfe`, `0x46d080`) and 0 for a soldier's own shot (`0x473197`) and an alien's (`0x40a56f`); with 0 the cinematic block is skipped
+        // (`0x40bfaf`). Then a soldier's shot moves no camera at all (`0x40c285`), and an alien's goes on to the unit-view camera (`startAlienShotCamera`).
+        guard reactionShooters.remove(attacker) != nil else {
+            if computerUnits.contains(attacker) { startAlienShotCamera(attacker: attacker, target: target) }
+            return
+        }
         guard let a = figures[attacker], let t = figures[target] else { return }
         let size = Battlefield.cellSize
         func cell(_ f: Figure) -> GridPoint { GridPoint(Int((f.x / size).rounded()), Int((f.z / size).rounded())) }
@@ -641,7 +697,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle, .effect, .progress:
+        case .planted, .sparks, .camera, .cameraCircle, .effect, .progress, .opening:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

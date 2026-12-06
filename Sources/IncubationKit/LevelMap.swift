@@ -134,6 +134,12 @@ public struct LevelMap: Sendable, Equatable {
         /// The full 91-byte record. Orders and scripts, and a few more bytes, are not decoded yet.
         public let record: [UInt8]
 
+        /// Whether the soldier joins the player's squad when the mission is won: record byte +0x4d is not 0. `0x478e50` (called at the end of a campaign mission, `0x45d46a`) takes every unit of player 0 left on the field whose +0x4d is not 0 into the campaign's pool (`0x478f20`, `0x478c10`
+        /// at the first free slot). The squad's own soldiers carry 1 (the hero 2); the named soldiers of `_C_102` (Casso) and `_C_103` (Bakee, Lee) carry 1 in the map file, the aliens, the barrels and the placeholders 0.
+        public var joinsSquad: Bool { record.count > 0x4d && record[0x4d] != 0 }
+        /// The soldier's experience score (+0x17, "Exp" in the Unit Menu) and skill points in the code's units (+0x18).
+        public var experienceScore: Int { record.count > 0x17 ? Int(record[0x17]) : 0 }
+        public var skillPointBytes: Int { record.count > 0x18 ? Int(record[0x18]) : 0 }
         /// The AI group (+78): scripts count and test units by it (`GetUnitsInGroup`, `GroupOnField`). Confirmed
         /// by the first mission with a group condition, `_C_104`, whose Gore'Ther has group 5, the group its win
         /// condition waits on; 57 of the 61 group numbers the scripts mention occur in their maps' records.

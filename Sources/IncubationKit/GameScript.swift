@@ -191,10 +191,17 @@ extension GameState {
         case "SetCtrlMapType":
             setTerrain(at: GridPoint(number(command, 0), number(command, 1)), to: UInt8(truncatingIfNeeded: number(command, 2)))
 
-        case "OpenTube", "OpenPlantTube", "OpenDoor", "OpenFrontDoor", "CrushWall":
-            // The animation is skipped; what matters to play is that the cell can be entered afterwards.
+        case "OpenTube", "OpenPlantTube", "OpenFrontDoor":
+            // These three only swing the cell's model open (`0x410f10`, `0x411150`, `0x4112e0`): 19 draws turning its parts by 51 units a draw, `tube.wav` at the start (and `air_current.wav` at the tenth draw of a tube); they change **nothing** in the
+            // cell (its type, height and action points stay), so a tube cell stays a wall, and the front door in the border wall too: the aliens the script inserts come out of them (`_C_102`: `InsertUnit` on the tube cell and in front of the door).
             let point = GridPoint(number(command, 0), number(command, 1))
-            soundCues.append(["OpenTube": "tube", "OpenPlantTube": "planttube", "CrushWall": "crushwall"][command.name] ?? "door")
+            guard contains(point) else { break }
+            openedProps.insert(point)
+            happenings.append(.opened(cell: point, tube: command.name != "OpenFrontDoor"))
+        case "OpenDoor", "CrushWall":
+            // The animation is skipped; what matters to play is that the cell can be entered afterwards (*assumed*; `OpenDoor` is the door sequence `0x410a20`, which toggles by the cell code's lowest bit, see "Doors and levers").
+            let point = GridPoint(number(command, 0), number(command, 1))
+            soundCues.append(["CrushWall": "crushwall"][command.name] ?? "door")
             if contains(point), !isPassableTerrain(point) {
                 setTerrain(at: point, to: 1)
                 // An opened door or wall no longer blocks the line of sight (*assumed*: the original's open sequences do not show where they do it).

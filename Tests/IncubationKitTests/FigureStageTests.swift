@@ -241,6 +241,29 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.cameraRequest == nil)
     }
 
+    /// An alien's ordinary shot (`0x40c27d`): nothing moves while both stand in the camera's sight; out of sight and far, the eye goes 3,200 behind the alien along the line to the target, looking at the target.
+    @Test func anAliensShotSendsTheCameraBehindItWhenTheTargetIsOutOfSight() throws {
+        let game = try started(units: [alien(x: 9, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let alienID = game.units.firstIndex { !$0.isHuman }!, target = game.squad[2].id
+        stage.computerUnits = [alienID]
+        stage.enqueue([.shot(attacker: alienID, target: target, hit: false, killed: false, melee: false)])
+        var now = 0.0
+        while stage.advance(now: now) && now < 10 { now += 1.0 / 60 }
+        #expect(stage.cameraRequest == nil, "both in sight, the free camera off: the camera stays")
+        stage.cameraSees = { _ in false }
+        stage.enqueue([.shot(attacker: alienID, target: target, hit: false, killed: false, melee: false)])
+        now = 0
+        while stage.advance(now: now) && now < 10 { now += 1.0 / 60 }
+        let request = try #require(stage.cameraRequest, "out of sight: the camera goes to the alien")
+        let (a, t) = (try #require(stage.figures[alienID]), try #require(stage.figures[target]))
+        let dx = t.x - a.x, dz = t.z - a.z
+        let length = (dx * dx + dz * dz).squareRoot()
+        #expect(abs((request.eye?.x ?? 0) - (a.x - 3200 * dx / length)) < 60, "3,200 behind the alien (the line's slope aside)")
+        #expect(abs((request.target?.x ?? 0) - t.x) < 1 && abs((request.target?.z ?? 0) - t.z) < 1)
+    }
+
     @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
         var game = try started()
         let stage = try stage()

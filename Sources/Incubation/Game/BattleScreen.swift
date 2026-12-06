@@ -66,6 +66,13 @@ final class BattleScreen {
         compassYaw = view.yaw
         buttons = Self.makeButtons()
         session.plateCells = false
+        // What an alien's shot asks of the camera (`0x453050`, `0x4536d0`): is the point on the screen, and is the free camera on.
+        session.cameraSees = { [unowned self] world in
+            let v = Self.viewport
+            guard let p = self.camera.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: self.session.field.radius) else { return false }
+            return p.x >= 0 && p.y >= 0 && Int(p.x) < v.width && Int(p.y) < v.height
+        }
+        session.cameraIsFree = { [unowned self] in self.viewMode == .free }
         // The placement of the squad starts from above (`0x452420`: the camera goes over the placement area, then the free view is set).
         let spots = session.state.deploymentCells
         let size = Battlefield.cellSize

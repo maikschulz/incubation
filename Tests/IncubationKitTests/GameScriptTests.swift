@@ -291,7 +291,8 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         var game = try started(["..#####...", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: opening)
         #expect(!game.isPassableTerrain(GridPoint(2, 1)) && !game.isPassableTerrain(GridPoint(3, 1)))
         try game.endTurn()
-        #expect(game.isPassableTerrain(GridPoint(2, 1)) && game.isPassableTerrain(GridPoint(3, 1)))
+        #expect(!game.isPassableTerrain(GridPoint(2, 1)) && game.openedProps.contains(GridPoint(2, 1)), "the tube swings open but its cell stays a wall (`0x410f10` changes no cell)")
+        #expect(game.isPassableTerrain(GridPoint(3, 1)))
         #expect(game.cellPoints[5] == 77 && game.scriptVariables[2] == 77)
     }
 
@@ -300,7 +301,7 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         var game = try started(["..#####...", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: opening)
         #expect(game.soundCues.isEmpty)
         try game.endTurn()
-        #expect(Array(game.soundCues.prefix(3)) == ["tube", "door", "platform"] && game.soundCues.contains("elevator"))
+        #expect(Array(game.soundCues.prefix(2)) == ["door", "platform"] && game.soundCues.contains("elevator"), "the tube's sound belongs to its swing (the stage plays it)")
     }
 
     @Test func usingAnObjectCostsAPointAndRunsTheUseHandler() throws {
@@ -735,5 +736,51 @@ struct CampaignSquadTests {
         var plain = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts.map { Loadout(weapon: $0.weapon, equipment: []) })
         try plain.place(plain.squad[0].id, at: plain.deploymentCells[0])
         #expect(plain.markedUnits.isEmpty, "without the module nobody is marked")
+    }
+}
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct MissionOneZeroTwoTests {
+    /// `_C_102` places a named soldier, Casso (record byte +0x4d = 1), who stands on the map from the start and joins the squad when the mission is won (`0x478e50`).
+    @Test func cassoStandsOnTheMapAndJoinsTheSquadForGood() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules()
+        var roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_102.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts, names: roster.names)
+        let casso = try #require(game.units.first { $0.name == "Casso" })
+        #expect(casso.isHuman && casso.position == GridPoint(7, 11) && casso.isAlive && casso.joinsSquad && casso.fromMap)
+        #expect(game.rosterSquad.count == 3 && game.squad.count == 4, "the squad of three and Casso")
+        for (index, soldier) in game.rosterSquad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        roster.finish(game.report)
+        #expect(roster.count == 4 && roster.names[3] == "Casso" && roster.types[3] == 0, "Casso is the fourth soldier of the squad now")
+        #expect(roster.names[0] == "Bratt" && roster.loadouts[3].weapon == 1)
+        // A dead Casso does not join.
+        var lost = roster
+        lost.types.removeLast(); lost.names.removeLast(); lost.skills.removeLast(); lost.skillPoints.removeLast(); lost.loadouts.removeLast(); lost.experienceList?.removeLast()
+        var game2 = GameState(map: try data.loadLevelMap("Missions/_C_102.lev"), rules: rules, squad: lost.types, loadouts: lost.loadouts, names: lost.names)
+        for (index, soldier) in game2.rosterSquad.enumerated() { try game2.place(soldier.id, at: game2.deploymentCells[index]) }
+        try game2.startMission()
+        game2.units[game2.units.firstIndex { $0.name == "Casso" }!].hitPoints = 0
+        lost.finish(game2.report)
+        #expect(lost.count == 3)
+    }
+
+    /// After the first turn the script swings the front door at (19, 10) and the tube at (9, 15) open and inserts an alien at the tube and one in front of the door. The swing changes nothing in the cells (`0x4112e0`, `0x410f10`): they stay walls.
+    @Test func theFirstTurnOpensTheFrontDoorAndTheTubeWithoutChangingTheCells() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules()
+        let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_102.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts, names: roster.names, script: try data.loadMissionScript(forMap: "Missions/_C_102.lev"))
+        for (index, soldier) in game.rosterSquad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        let before = game.units.count
+        #expect(game.openedProps.isEmpty)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        #expect(game.openedProps == [GridPoint(19, 10), GridPoint(9, 15)], "opened: \(game.openedProps)")
+        #expect(game.terrain[10 * game.width + 19] == 2 && game.terrain[15 * game.width + 9] == 2, "the cells stay walls")
+        #expect(game.happenings.contains(.opened(cell: GridPoint(19, 10), tube: false)) && game.happenings.contains(.opened(cell: GridPoint(9, 15), tube: true)))
+        #expect(game.units.count >= before + 2, "an alien at the tube and one at the door: \(before) -> \(game.units.count)")
     }
 }

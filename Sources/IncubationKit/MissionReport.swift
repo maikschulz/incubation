@@ -11,8 +11,19 @@ public struct MissionReport: Sendable, Equatable {
         public let kills: Int
         public let experience: Int
         public let survived: Bool
-        public init(name: String, kills: Int, experience: Int, survived: Bool) {
-            self.name = name; self.kills = kills; self.experience = experience; self.survived = survived
+        /// A soldier the map placed (not one of the campaign's squad), and what he brings along if he joins the squad (`Casso`, `LevelMap.Unit.joinsSquad`): nil when he does not join or did not survive.
+        public let fromMap: Bool
+        public let joiner: Joiner?
+        public init(name: String, kills: Int, experience: Int, survived: Bool, fromMap: Bool = false, joiner: Joiner? = nil) {
+            self.name = name; self.kills = kills; self.experience = experience; self.survived = survived; self.fromMap = fromMap; self.joiner = joiner
+        }
+    }
+    public struct Joiner: Sendable, Equatable {
+        public let typeID: Int, name: String, weapon: Int, equipment: [Int], skills: Skills
+        /// Skill levels to spend (the code's units / 12) and the experience score at the end of the mission.
+        public let skillPoints: Int, experience: Int
+        public init(typeID: Int, name: String, weapon: Int, equipment: [Int], skills: Skills, skillPoints: Int, experience: Int) {
+            self.typeID = typeID; self.name = name; self.weapon = weapon; self.equipment = equipment; self.skills = skills; self.skillPoints = skillPoints; self.experience = experience
         }
     }
 
@@ -33,7 +44,13 @@ public struct MissionReport: Sendable, Equatable {
 
 extension GameState {
     public var report: MissionReport {
-        MissionReport(soldiers: squad.map { MissionReport.Soldier(name: $0.name, kills: $0.kills, experience: $0.experience, survived: $0.isAlive) },
+        MissionReport(soldiers: squad.map { soldier in
+            let joiner = soldier.joinsSquad && soldier.isAlive && soldier.position != nil
+                ? MissionReport.Joiner(typeID: soldier.typeID, name: soldier.name, weapon: soldier.weaponID, equipment: soldier.equipment, skills: soldier.skills,
+                                       skillPoints: (soldier.skillBase + soldier.experience) / Roster.pointsPerSkillLevel, experience: soldier.experienceTotal + soldier.experience)
+                : nil
+            return MissionReport.Soldier(name: soldier.name, kills: soldier.kills, experience: soldier.experience, survived: soldier.isAlive, fromMap: soldier.fromMap, joiner: joiner)
+        },
                       equipmentGained: equipmentPoints, commendations: scriptGameControl[11] ?? 0)
     }
 }
@@ -53,13 +70,24 @@ extension Roster {
     public mutating func finish(_ report: MissionReport) {
         points += report.equipmentGained
         materializeExperience()
-        for (slot, soldier) in report.soldiers.enumerated() where slot < count { skillPoints[slot] += soldier.experience; experienceList?[slot] += soldier.experience }
+        // The report lists the map's own soldiers too (Casso stands first); the roster's slots are the campaign's squad in the order it was deployed.
+        let squad = report.soldiers.filter { !$0.fromMap }
+        for (slot, soldier) in squad.enumerated() where slot < count { skillPoints[slot] += soldier.experience; experienceList?[slot] += soldier.experience }
         record.kills += report.kills
         record.losses += report.losses
         record.commendations += report.commendations
         record.result += report.result
-        for (slot, soldier) in report.soldiers.enumerated().reversed() where !soldier.survived && slot < count {
+        for (slot, soldier) in squad.enumerated().reversed() where !soldier.survived && slot < count {
             types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot); experienceList?.remove(at: slot); if commendationList?.indices.contains(slot) == true { commendationList?.remove(at: slot) }
+        }
+        // `0x478e50` takes every soldier of the player still on the field who carries the flag into the pool, at the first free slot: the map's named soldiers join the squad for good.
+        for soldier in report.soldiers where soldier.fromMap {
+            guard let joiner = soldier.joiner else { continue }
+            materializeExperience()
+            types.append(joiner.typeID); names.append(joiner.name); skills.append(joiner.skills); skillPoints.append(joiner.skillPoints)
+            loadouts.append(Loadout(weapon: joiner.weapon, equipment: joiner.equipment))
+            experienceList?.append(joiner.experience)
+            commendationList?.append(0)
         }
     }
 }

@@ -36,6 +36,9 @@ final class PlaySession {
         speak(id, .select(strong: unit.hitPoints >= 3 && unit.firePoints >= 3))
     }
     private(set) var message = ""
+    /// What the camera sees and whether it is the free one (set by the screen that owns the camera; the alien shot's camera asks them).
+    var cameraSees: ((SIMD3<Float>) -> Bool)?
+    var cameraIsFree: (() -> Bool)?
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
     var onSound: ((String) -> Void)? { didSet {
         stage?.onSound = { [weak self] name in self?.onSound?(name) }
@@ -307,7 +310,7 @@ final class PlaySession {
         mesh.append(Battlefield.doors(doorCells, map: map, state: state, groundHeights: groundHeights))
         mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, isShut: { [state] prop in
             let cell = prop.cell
-            return !(0..<state.width).contains(cell.x) || !(0..<state.height).contains(cell.y) || state.terrain[cell.y * state.width + cell.x] == 2
+            return !(0..<state.width).contains(cell.x) || !(0..<state.height).contains(cell.y) || (state.terrain[cell.y * state.width + cell.x] == 2 && !state.openedProps.contains(cell))
         }))
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
@@ -359,6 +362,8 @@ final class PlaySession {
         })
         stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
         stage.seenAt = { [state] id, cell in state.isSeen(id, at: cell) }
+        stage.cameraSees = cameraSees
+        stage.cameraIsFree = cameraIsFree
         stage.enemyMoveShown = enemyMoves
         stage.enqueue(Array(state.happenings[mark...]))
     }
@@ -396,7 +401,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .defenceFire, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
+        case .defenceFire, .opened, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn

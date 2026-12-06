@@ -124,6 +124,10 @@ public struct GameState: Sendable {
         public internal(set) var commendations = 0
         /// The skill points the soldier brought into the mission, in the code's units (the byte at +0x18 of his record counts them: experience adds to it, and every 6 of it is a skill level for the message).
         public internal(set) var skillBase = 0
+        /// A soldier the map placed (`_C_102`'s Casso) who joins the squad for good when the mission is won (`LevelMap.Unit.joinsSquad`).
+        public internal(set) var joinsSquad = false
+        /// Whether the soldier came from the map rather than the campaign's squad.
+        public internal(set) var fromMap = false
         /// The unit's movement points before equipment and fighting strength change them; nil means
         /// `maxActionPoints` as created.
         public var movementBase: Int?
@@ -145,12 +149,12 @@ public struct GameState: Sendable {
     /// Sets a unit's weapon state directly (for headless pictures and tests).
     /// Gives the soldiers of the squad their commendations from the roster (in the order of the squad).
     public mutating func setCommendations(_ counts: [Int]) {
-        for (slot, soldier) in squad.enumerated() where slot < counts.count { units[soldier.id].commendations = counts[slot] }
+        for (slot, soldier) in rosterSquad.enumerated() where slot < counts.count { units[soldier.id].commendations = counts[slot] }
     }
 
     /// Gives the soldiers of the squad their experience scores from the roster (in the order of the squad).
     public mutating func setExperience(_ totals: [Int]) {
-        for (slot, soldier) in squad.enumerated() where slot < totals.count {
+        for (slot, soldier) in rosterSquad.enumerated() where slot < totals.count {
             let was = maxFirePoints(of: soldier.id)
             units[soldier.id].experienceTotal = totals[slot]
             // A soldier at full fighting strength starts a mission at his (higher) maximum.
@@ -229,6 +233,8 @@ public struct GameState: Sendable {
     /// Names of sound files (`Waves/<name>.wav`) the rules want heard, in order; the UI drains them. The names are the ones the
     /// executable loads for the matching sequences (`door.wav`, `tube.wav`, `platform.wav`, `lever.wav`...).
     public internal(set) var soundCues: [String] = []
+    /// The cells whose model a script swung open (`OpenTube`, `OpenPlantTube`, `OpenFrontDoor`): drawn open although the cell stays a wall.
+    public internal(set) var openedProps: Set<GridPoint> = []
     /// What happened to the units, in order, for an interface to play back: it sees the state after the fact
     /// and from here learns the way there.
     public internal(set) var happenings: [Happening] = []
@@ -244,6 +250,8 @@ public struct GameState: Sendable {
         case weaponAlert(unit: Int, hot: Bool)
         /// The `shot` that follows is reaction fire (`0x46cca0`, called with the attack's flag 1): only those shots get the cinematic camera (`0x40bd70`'s fifth argument).
         case defenceFire(unit: Int)
+        /// `OpenTube`, `OpenPlantTube` or `OpenFrontDoor` swung the model of a cell open (19 draws; a tube also plays `air_current.wav` at the tenth) without changing the cell.
+        case opened(cell: GridPoint, tube: Bool)
         /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.
         case healed(unit: Int, amount: Int)
         /// A soldier stood on a poison cell when the battle began (`ExecutePoision` `0x4706a0`, the effect `0x40f8f0`): the camera circles him in a ring of skulls and the message says his fighting power is reduced.
@@ -322,6 +330,12 @@ public struct GameState: Sendable {
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))
             units[units.count - 1].skills = unit.skills
+            if case .human = unit.owner {
+                units[units.count - 1].fromMap = true
+                units[units.count - 1].joinsSquad = unit.joinsSquad
+                units[units.count - 1].experienceTotal = unit.experienceScore
+                units[units.count - 1].skillBase = unit.skillPointBytes
+            }
             units[units.count - 1].voice = unit.voice
             if unit.owner == .computer {
                 units[units.count - 1].ai = AIOrders(order: unit.order, arg: unit.orderArgument, alertOrder: unit.alertOrder, alertArg: unit.alertArgument)
@@ -414,6 +428,8 @@ public struct GameState: Sendable {
     }
 
     public var squad: [Combatant] { units.filter(\.isHuman) }
+    /// The soldiers of the campaign's squad (not the map's own, like Casso), in the order the roster lists them.
+    public var rosterSquad: [Combatant] { units.filter { $0.isHuman && !$0.fromMap } }
 
     public func contains(_ point: GridPoint) -> Bool {
         (0..<width).contains(point.x) && (0..<height).contains(point.y)
