@@ -20,7 +20,7 @@ private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
     for line in rows.reversed() {
         for character in line {
             let terrain: UInt8 = character == "#" ? 2 : character == "D" ? 1 : character == "," ? 5 : character == "^" ? 8 : 0
-            let points: UInt8 = character == "D" ? 1 : character == "S" ? 31 : 0   // S: a switch (a wall with use points)
+            let points: UInt8 = character == "D" ? 1 : character == "S" ? 34 : 0   // S: a switch (a wall with use points; 34 is a code `ExecuteUse` leaves as it is: the doors 30...33 and the levers 36 and 37 are toggled first)
             cells.append(LevelMap.Cell(terrainClass: character == "S" ? 2 : terrain, unitIndex: nil, objectWord: 0, actionPoints: points))
         }
     }
@@ -304,8 +304,8 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
     }
 
     @Test func usingAnObjectCostsAPointAndRunsTheUseHandler() throws {
-        // The soldier at (0, 0) faces east to a switch at (1, 0) with 31 use points.
-        let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,31);\nSetVarNum(_G,9);\n<")
+        // The soldier at (0, 0) faces east to a switch at (1, 0) with 34 use points.
+        let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,34);\nSetVarNum(_G,9);\n<")
         var game = try started(["DS........"], squad: [0], script: handler)
         let id = game.squad[0].id
         #expect(throws: GameState.Failure.nothingToUse) { try game.use(id) }   // facing north
@@ -313,6 +313,19 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         try game.use(id)
         #expect(game.units[id].actionPoints == 2)
         #expect(game.scriptVariables[6] == 9, "the handler saw the cell and its points")
+    }
+
+    @Test func aLeverIsToggledBeforeTheHandlerSeesIt() throws {
+        // `ExecuteUse` cases 9 and 10 (`0x46e046`, `0x46e084`) turn a lever of 36 into 37 and back, then the script is asked with the new code.
+        let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,37);\nSetVarNum(_G,9);\n<")
+        var game = try started(["DS........"], squad: [0], script: handler)
+        let id = game.squad[0].id
+        game.setCellPoints(GridPoint(1, 0), to: 36)
+        try game.turn(id, to: .east)
+        try game.use(id)
+        #expect(game.cellPoints[1] == 37 && game.scriptVariables[6] == 9, "the handler saw 37")
+        try game.use(id)
+        #expect(game.cellPoints[1] == 36)
     }
 
     @Test func groupsAreCountedAndTestedByPosition() throws {
@@ -654,5 +667,26 @@ struct MissionOneZeroOneDoorTests {
         try game.use(soldier)
         #expect(game.cellPoints[0] == 101, "the script stored its progress in cell (0, 0): \(game.cellPoints[0])")
         #expect(game.units.count > before, "the first alien was inserted: \(before) -> \(game.units.count); unknown: \(game.unknownScriptCommands)")
+    }
+
+    /// The plain doors of `_C_101` ((6, 10), (7, 11); no script line for them): Use opens a closed door and shuts an open one (`0x410a20`), as the executable's `ExecuteUse` does for the codes 30...33.
+    @Test func aPlainDoorOpensAndShutsWithUse() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let path = "Missions/_C_101.lev"
+        var game = GameState(map: try data.loadLevelMap(path), rules: try data.loadRules(), script: try data.loadMissionScript(forMap: path))
+        var next = 0
+        for soldier in game.squad where soldier.position == nil { try game.place(soldier.id, at: game.deploymentCells[next]); next += 1 }
+        try game.startMission()
+        let soldier = game.squad.first { $0.position != nil }!.id
+        game.units[soldier].position = GridPoint(5, 10)
+        game.units[soldier].facing = .east
+        game.units[soldier].actionPoints = 5
+        let door = GridPoint(6, 10), slot = 10 * game.width + 6
+        #expect(game.cellPoints[slot] == 31 && game.terrain[slot] == 2, "closed at the start")
+        try game.use(soldier)
+        #expect(game.cellPoints[slot] == 30 && game.terrain[slot] == 1 && game.obstacleHeight(at: door) == 0, "opened")
+        try game.use(soldier)
+        #expect(game.cellPoints[slot] == 31 && game.terrain[slot] == 2, "shut again")
+        #expect(game.units[soldier].actionPoints == 3, "one point each")
     }
 }

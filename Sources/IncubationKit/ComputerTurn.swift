@@ -146,7 +146,7 @@ extension GameState {
         }
     }
 
-    /// The open-door step (`0x40a600`): with 2 points a unit turns to a closed door (code 31) beside it and uses it (the script's handler opens it) for one point.
+    /// The open-door step (`0x40a600`): with 2 points a unit turns to a closed door (code 31) beside it and opens it (the door sequence `0x410a20`, not the script) for one point.
     private mutating func aiOpenDoor(_ index: Int) {
         guard units[index].isAlive, units[index].actionPoints >= 2, let here = units[index].position else { return }
         for direction in Self.neighbourOrder {
@@ -155,7 +155,7 @@ extension GameState {
             units[index].facing = direction
             units[index].actionPoints -= 1
             units[index].orders.acted = true
-            fire(.use(x: near.x, y: near.y, cellPoints: 31))
+            toggleDoor(at: near)   // the step calls the door sequence `0x410a20` itself, not the script's `Use` handler (`0x40a6b5`)
             return
         }
     }

@@ -584,10 +584,42 @@ extension GameState {
             eventLog.append("\(units[id].name) blows up the entry point")
             soundCues.append("explosion2")
         }
+        toggleDoor(at: cell)
+        toggleLever(at: cell)
         openSupplyBox(at: cell, by: id, using: &generator)
         if (36...37).contains(Int(cellPoints[cell.y * width + cell.x])) || (34...35).contains(Int(cellPoints[cell.y * width + cell.x])) { soundCues.append("lever") }
         fire(.use(x: cell.x, y: cell.y, cellPoints: Int(cellPoints[cell.y * width + cell.x])))
         resolveOutcome()
+    }
+
+    /// Using a door (cells 30...33; `ExecuteUse` sends all four to one case, which calls the door sequence `0x410a20` before the script's `Use` handler runs): an odd code (31 closed, 33 jammed closed) goes one down, the cell
+    /// becomes terrain class 1 and its height 0 (the door is open); an even one goes one up, the cell becomes class 2 and its height rises by 3,200 (`0xc80`): the door is shut. The door's own slide (the prop moves 100 a draw
+    /// with the door sound `0x43`) is not drawn; `Battlefield.doors` shows the state. The user's report: Use on a door of `_C_101` did nothing.
+    mutating func toggleDoor(at cell: GridPoint) {
+        let index = cell.y * width + cell.x
+        let code = Int(cellPoints[index])
+        guard (30...33).contains(code) else { return }
+        if code % 2 == 1 {
+            cellPoints[index] = UInt8(code - 1)
+            setTerrain(at: cell, to: 1)
+            if objectHeights.indices.contains(index) { objectHeights[index] = 0 }
+        } else {
+            cellPoints[index] = UInt8(code + 1)
+            setTerrain(at: cell, to: 2)
+            if objectHeights.indices.contains(index) { objectHeights[index] += 3200 }
+        }
+        soundCues.append("door")
+    }
+
+    /// Using a lever (36 up, 37 down; `ExecuteUse` cases 9 and 10, `0x46e046` and `0x46e084`) turns it the other way before the script's `Use` handler is asked, which then sees the new code (`_C_107`, `_C_115`, `_C_154`
+    /// test both).
+    mutating func toggleLever(at cell: GridPoint) {
+        let index = cell.y * width + cell.x
+        switch cellPoints[index] {
+        case 36: cellPoints[index] = 37
+        case 37: cellPoints[index] = 36
+        default: break
+        }
     }
 
     /// A supply box is a cell whose action points are 10...18 (`ExecuteUse` 0x46dc60, with the editor's list of codes): 10 is a random
