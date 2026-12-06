@@ -95,6 +95,14 @@ public struct MissionScript: Sendable, Equatable {
     public var allActions: [Command] { sections.flatMap(\.allActions) }
     public var allConditions: [Command] { sections.flatMap(\.rules).flatMap(\.conditions).map(\.command) }
 
+    /// The cells the script opens by name (`OpenDoor`, `OpenFrontDoor`, `OpenTube`, `OpenPlantTube`, `CrushWall` with literal x, y).
+    public var openTargets: Set<GridPoint> {
+        Set(allActions.compactMap { command in
+            guard ["OpenDoor", "OpenFrontDoor", "OpenTube", "OpenPlantTube", "CrushWall"].contains(command.name), let x = command.number(at: 0), let y = command.number(at: 1) else { return nil }
+            return GridPoint(x, y)
+        })
+    }
+
     /// The mission that follows, from `EnterNameOfNextMap ("_C_118");` in `:InitMap;`.
     public var nextMission: String? {
         allActions.first { $0.name == "EnterNameOfNextMap" }?.text(at: 0)

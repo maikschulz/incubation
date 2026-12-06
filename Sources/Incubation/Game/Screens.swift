@@ -119,9 +119,9 @@ struct ScreenPainter {
         }
         let lines = switch page { case .full: briefing.full; case .short: briefing.short; case .tips: briefing.tips }
         let pictures = briefing.pictures.filter { $0.isTip == (page == .tips) }
-        // The text column ends 70 pixels before the first picture's left edge (mission page: picture at 430, longest line ends at 359), on the tips page 94 before the
-        // big picture at the top (310; the lines there end at 294) - measured on screenshots of the real game, the executable lays it out itself.
-        let textWidth = page == .tips ? (pictures.filter { $0.y < 200 }.map(\.x).min() ?? 310) - 94 : (pictures.map(\.x).min() ?? 600) - 154
+        // The text box is the executable's message window (`0x456d96` mission page, `0x456de0` tips page, both `0x43eab0(buffer, 84, 77, height, 276, ...)`): 276 pixels wide whatever the pictures do. (The width was estimated from the first mission's
+        // picture before; a mission whose picture stands further left, `_C_102`, wrapped its pre-broken lines a second time.)
+        let textWidth = 276
         // Vertical spacing, measured the same way: a line is 12.3 pixels, a heading 13.5; any run of blank lines is one blank line, 10 pixels when it comes between
         // text and a heading and a full line otherwise (headings are two lines above their text, 22 pixels between a text and the next heading).
         var y = 77.0

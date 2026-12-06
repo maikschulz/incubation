@@ -171,6 +171,41 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(began != nil && abs(lasted - 0.5) < 0.05, "the fight animation was on for \(lasted) s")
     }
 
+    /// The weapon's sound starts after the preparing loop of `length / 3` draws (`0x40bec9`), a third of the way into the clip's draws, not when the animation begins.
+    @Test func theShotIsHeardAThirdOfTheWayIntoTheFightAnimation() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        var heard: Double?, began: Double?, now = 0.0
+        stage.onShot = { _, _, _ in heard = now }
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: false, killed: false, melee: false)])
+        while stage.advance(now: now) && now < 20 {
+            if began == nil, stage.figures[shooter]?.clip != nil { began = now }
+            now += 1.0 / 60
+        }
+        let delay = try #require(heard) - (began ?? 0)
+        #expect(abs(delay - 3.0 / 20) < 0.05, "ten frames: three draws in, 0.15 s (was \(delay) s)")
+    }
+
+    /// An alien's model goes the moment its splatter starts (the user's report of the original).
+    @Test func aKilledAliensModelIsGoneAtOnceWhenTheSplatterStarts() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        stage.computerUnits = [target]
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: true, melee: false)])
+        var goneAt: Double?, now = 0.0
+        var impactAt: Double?
+        stage.onImpact = { _, _, _, _ in impactAt = now }
+        while stage.advance(now: now) && now < 20 {
+            if goneAt == nil, stage.figures[target] == nil { goneAt = now }
+            now += 1.0 / 60
+        }
+        #expect(goneAt != nil && impactAt != nil && goneAt! - impactAt! < 0.1, "gone at \(String(describing: goneAt)), the splatter at \(String(describing: impactAt))")
+    }
+
     @Test func theExperienceMessageComesWithTheFightAnimationNotWhileTheShooterTurns() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()

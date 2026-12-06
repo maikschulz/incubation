@@ -159,6 +159,8 @@ public final class FigureStage {
         /// without an animation lasts 0.4 s and lands halfway).
         var fightStarted: Double?
         var fightLength = 0.4
+        /// When the weapon's sound starts, seconds into the fight animation (nil once it has).
+        var shotSoundAt: Double?
         var hitAt = 0.2
     }
 
@@ -354,7 +356,7 @@ public final class FigureStage {
             spawnEffects(at: victim, unit: unit, killed: killed, now: now, weapon: weapon)
             onHurt?(unit, killed)
             var active = Active(step: step, started: now, last: now)
-            if killed { active.fallStarted = now }
+            if killed { if computerUnits.contains(unit) { figures[unit] = nil } else { active.fallStarted = now } }   // an alien vanishes as its splatter starts
             return active
         case .planted(_, let cell):
             let size = Battlefield.cellSize
@@ -581,7 +583,7 @@ public final class FigureStage {
                 shooter.yaw = Self.turn(shooter.yaw, toward: aim, by: Self.turnRate * dt)
                 if abs(Self.difference(shooter.yaw, aim)) < 0.01 {
                     active.fightStarted = now
-                    onShot?(attacker, weapon, melee)
+                    active.shotSoundAt = 0   // a blow without a clip sounds at once; with one, see below
                     startShotCamera(attacker: attacker, target: target, now: now)
                     experienceNotice = experience > 0 ? (attacker, experience) : nil
                     if let animation = (melee ? actor.striking : nil) ?? actor.fighting {
@@ -589,6 +591,9 @@ public final class FigureStage {
                         // The fight loop (`0x40e2f2`) draws `(int)` the clip's length times, 20 draws a second, while the clip itself runs 1.5 frames a draw and so ends after length / 1.5 draws and holds its last pose
                         // (`0x4a0c50` clamps the time to the length): the sequence lasts longer than the clip, and the hit comes at the BREAK frame of the clip's own time.
                         active.fightLength = Double(Int(animation.duration)) / Self.drawsPerSecond
+                        // The weapon's sounds start (`0x40e1e8`, `0x40e217`) only after the preparing loop `0x40be98`...`0x40bef2`, which draws `length / 3` times (at least once) with the fight animation already running, and before the fight loop `0x40e2f2`: so the shot is heard
+                        // a third of the clip's length (in draws) into the animation, not when it begins (the user: the sound came too early).
+                        active.shotSoundAt = Double(max(Int(animation.duration) / 3, 1)) / Self.drawsPerSecond
                         active.hitAt = min(active.fightLength, Double(animation.frame(ofEvent: "BREAK") ?? animation.duration * 0.5) / Self.framesPerSecond)
                     }
                 }
@@ -596,6 +601,7 @@ public final class FigureStage {
                 return true
             }
             let elapsed = now - active.fightStarted!
+            if let at = active.shotSoundAt, elapsed >= at { active.shotSoundAt = nil; onShot?(attacker, weapon, melee) }
             if !active.shotMade, elapsed >= active.hitAt {
                 active.shotMade = true
                 let travel = Double(fireEffects(from: shooter, at: figures[target], target: target, weapon: weapon, melee: melee, now: now)) * BlobSystem.tick
@@ -605,7 +611,8 @@ public final class FigureStage {
                 active.fired = true
                 onImpact?(attacker, target, hit, killed)
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon) }
-                if killed, figures[target] != nil { active.fallStarted = now }
+                // An alien's model is gone the moment its splatter begins (the user's report of the original); a soldier still falls.
+                if killed, figures[target] != nil { if computerUnits.contains(target) { figures[target] = nil } else { active.fallStarted = now } }
             }
             if elapsed >= active.fightLength, shooter.clip != nil {
                 shooter.clip = nil

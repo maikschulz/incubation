@@ -208,7 +208,13 @@ final class PlaySession {
         self.state = state
         self.map = built.map
         self.groundHeights = built.groundHeights
-        self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue)
+        // A door model stands where something can work it: a cell whose action points are a door's (30...33, the Use button) or one the script opens by name. The other door-numbered cells of the cell table (`_C_101`: (10, 5), (19, 5), (10, 15),
+        // (19, 15) and the border cells (0, 11)...(0, 13), all with 0 action points and named by no command) are not doors anyone can use, and showed as strays.
+        let workable = (try? data.loadMissionScript(forMap: mapPath))?.openTargets ?? []
+        self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue).filter { cell in
+            let point = GridPoint(cell.index % built.map.width, cell.index / built.map.width)
+            return (30...33).contains(Int(built.map.cells[cell.index].actionPoints)) || workable.contains(point)
+        }
         self.doorProps = Battlefield.propDoors(map: built.map, objects: objects)
         let catalogue = try data.loadCharacterCatalogue()
         self.catalogue = catalogue

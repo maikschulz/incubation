@@ -728,7 +728,7 @@ struct CampaignSquadTests {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules()
         let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
-        #expect(roster.loadouts[0].equipment == [Loadout.Item.longRangeScan])
+        #expect(roster.loadouts[0].equipment == [Loadout.Item.scanModule])
         #expect(try GameState(map: data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts).markedUnits.isEmpty, "nobody is placed: nothing is marked")
         var game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts)
         try game.place(game.squad[0].id, at: game.deploymentCells[0])
