@@ -40,6 +40,9 @@ final class PlaySession {
     var cameraSees: ((SIMD3<Float>, Bool) -> Bool)?
     /// The scene's triangles, for the camera's line to a point.
     private(set) var scene = RayScene()
+    /// The scenery without the doors, the ray scene's base: the executable's ray meets the collision objects, which include a closed door's leaves (`rayDoorsShut` is the set it was last built for).
+    private var baseMesh = RenderMesh()
+    private var rayDoorsShut: Set<GridPoint>?
     var cameraIsFree: (() -> Bool)?
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
     var onSound: ((String) -> Void)? { didSet {
@@ -239,6 +242,7 @@ final class PlaySession {
         // (19, 15) and the border cells (0, 11)...(0, 13), all with 0 action points and named by no command) are not doors anyone can use, and showed as strays.
         let workable = (try? data.loadMissionScript(forMap: mapPath))?.openTargets ?? []
         self.scene = RayScene(built.mesh)
+        self.baseMesh = built.mesh
         self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue).filter { cell in
             let point = GridPoint(cell.index % built.map.width, cell.index / built.map.width)
             return (30...33).contains(Int(built.map.cells[cell.index].actionPoints)) || workable.contains(point)
@@ -366,8 +370,22 @@ final class PlaySession {
             return poses[cell] ?? stateOpen(cell)
         }))
         doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
+        updateRayDoors(stateOpen: stateOpen, lidCells: lidCells)
     }
     private var doorsDraw: GPUMesh?
+
+    /// The doors that are shut in the state go into the ray scene (the camera's sight ray, `0x403e90`, meets a closed door), the open ones do not; rebuilt only when the set changes.
+    private func updateRayDoors(stateOpen: (GridPoint) -> Float, lidCells: Set<GridPoint>) {
+        var shut: Set<GridPoint> = []
+        for cell in doorCells { let point = GridPoint(cell.index % map.width, cell.index / map.width); if stateOpen(point) == 0 { shut.insert(point) } }
+        for door in doorProps where !lidCells.contains(door.prop.cell) && !state.openedProps.contains(door.prop.cell) && stateOpen(door.prop.cell) == 0 { shut.insert(door.prop.cell) }
+        guard shut != rayDoorsShut else { return }
+        rayDoorsShut = shut
+        var mesh = baseMesh
+        mesh.append(Battlefield.doors(doorCells, map: map, pose: { shut.contains($0) ? 0 : 1 }, groundHeights: groundHeights))
+        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, pose: { prop in lidCells.contains(prop.cell) ? (state.openedProps.contains(prop.cell) ? 1 : 0) : (shut.contains(prop.cell) ? 0 : 1) }))
+        scene = RayScene(mesh)
+    }
 
     private func redrawFigures(now: Double) {
         guard let stage else { return }
