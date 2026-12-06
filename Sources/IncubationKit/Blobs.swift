@@ -370,6 +370,54 @@ public struct BlobSystem {
         }
     }
 
+    /// The direction `0x46d400` gives (the longer horizontal axis is 1, the height over it) from a point to another, and the number of the longer axis's units.
+    private static func direction(from start: SIMD3<Float>, to end: SIMD3<Float>) -> (SIMD3<Float>, Float) {
+        let line = end - start
+        let dominant = max(abs(line.x), abs(line.z))
+        return dominant > 0 ? (SIMD3(line.x / dominant, line.y / dominant, line.z / dominant), dominant) : (.zero, 0)
+    }
+
+    /// The Sting Thrower (`0x425400`, weapon 23; read with the creator emulator): five bursts of two `anim` sprites (row 3, green; type 32, life = distance / 1,600 - 1) at 1,600 a tick along the line, the bursts five ticks apart and
+    /// the pair a tick apart; the type-32 tick (`0x41f52b`) moves a sprite and gives it a random column (1...10) and a random size (5...40) each tick: a flickering green stream.
+    @discardableResult
+    public mutating func stingStream(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let (direction, dominant) = Self.direction(from: start, to: end)
+        let life = Int(dominant / 1600) - 1
+        guard life > 0 else { return 0 }
+        for burst in 0..<5 {
+            for pair in 0..<2 {
+                blobs.append(Blob(kind: .sprite, type: 32, position: start + direction * 1600, velocity: direction * 1600, row: 3, size: 40 * 160, life: life, delay: burst * 5 + pair))
+            }
+        }
+        return life + 21
+    }
+
+    /// The Shock Weapon (`0x423d80`, weapon 29): five `anim` sprites (row 6, column 3; type 69, life = distance / 1,600 - 1) a burst five ticks apart at about 1,640 a tick; the type-69 tick (`0x42059a`) moves a sprite and gives it
+    /// a random size (1...10); where it ends a flash (`0x423720`, row 5...15 random sizes). *Assumed:* the 40 and 20 the emulated numbers show on top of the speed are the creator's own offsets, kept.
+    @discardableResult
+    public mutating func shockBolts(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let (direction, dominant) = Self.direction(from: start, to: end)
+        let life = Int(dominant / 1600) - 1
+        guard life > 0 else { return 0 }
+        let velocity = direction * 1600 + SIMD3(40, 20, 40)
+        for index in 0..<5 {
+            blobs.append(Blob(kind: .sprite, type: 69, position: start + velocity, velocity: velocity, row: 6, frame: 3, size: 5 * 160, life: life, delay: index * 5))
+        }
+        return life + 20
+    }
+
+    /// The Spore Cannon (`0x4268b0`, weapon 25): one `anim` sprite (row 3, size 15; type 22, life = distance / 800 - 2) lobbed like the grenade at 800 a tick with a rising speed of the direction's plus **80 x half the life**; the
+    /// type-22 tick (`0x41f6ec`) moves it, takes 80 off the rising speed and steps its column 0...8; it leaves a trail by `0x428e30` (not read).
+    @discardableResult
+    public mutating func sporeShot(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let (direction, dominant) = Self.direction(from: start, to: end)
+        let life = Int(dominant / 800) - 2
+        guard life > 0 else { return 0 }
+        let velocity = SIMD3(direction.x * 800, direction.y * 800 + 80 * Float(life / 2), direction.z * 800)
+        blobs.append(Blob(kind: .sprite, type: 22, position: start + direction * 800, velocity: velocity, row: 3, size: 15 * 160, life: life))
+        return life
+    }
+
     /// The Multi-target Destroyer's salvo (`0x426070`, weapons 11 and 44; read with `tools/reverse/creator_emulator.py`): six `A_LASER.3DI` rockets (a rod 3,200 long) leave the shooter's body one tick after
     /// each other, at 1,920 a tick towards a point in the air near the target (`variant` 0...5 picks one of six, from 12,800 away and 3,200...12,800 up; a target within 6 cells gets the point on the target's floor;
     /// `random` (weapon 44, type 27) takes -4,800...9,600 away in both directions and 0...16,000 up) and then turn home (the type-26 and type-27 tick): see `step`. Returns the ticks until the last rocket lands.
@@ -606,6 +654,18 @@ public struct BlobSystem {
             case 16:
                 // `0x420291`: rises 100 a tick.
                 blob.position.y += 100
+            case 32:
+                blob.position += blob.velocity
+                blob.frame = Int(random(1, 10)) % 8
+                blob.size = random(5, 40) * 160
+            case 69:
+                blob.position += blob.velocity
+                blob.size = random(1, 10) * 160
+                if blob.life == 0 { spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 5, size: random(5, 15) * 160, life: 8)) }
+            case 22:
+                blob.position += blob.velocity
+                blob.velocity.y -= 80
+                blob.frame = blob.frame < 8 ? blob.frame + 1 : 0
             case 14:
                 // `0x41ed5a`: the vector from the arrow to the centre loses a tenth of itself a tick while more than 3 ticks are left, is turned by 20 angle units for every tick left and is laid from the centre
                 // again: the arrow lands on the far side of the centre each time, a little nearer and a little turned. The last tick (life 1) clears the record's model.

@@ -659,6 +659,9 @@ public final class FigureStage {
             var ticks = 0
             for call in 0..<(weapon == 44 ? 5 : 1) { ticks = max(ticks, blobs.rockets(from: body, to: floor, aim: aimPoint, variant: call, random: weapon == 44, near: near && weapon == 11)) }
             return ticks
+        case 23: return blobs.stingStream(from: muzzle, to: aim)
+        case 29: return blobs.shockBolts(from: muzzle, to: aim)
+        case 25: return blobs.sporeShot(from: muzzle, to: aim)
         case 13, 46:
             return blobs.grenade(from: muzzle, to: SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight, victim.z), spidy: true)
         case 8, 42:
@@ -689,6 +692,9 @@ public final class FigureStage {
         else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
+        else if weapon == 23 { blobs.stingStream(from: start, to: end) }
+        else if weapon == 29 { blobs.shockBolts(from: start, to: end) }
+        else if weapon == 25 { blobs.sporeShot(from: start, to: end) }
         else if weapon == 9 { blobs.plasmaBolts(from: SIMD3(start.x, start.y + 1600, start.z), to: end, aim: end) }
         else if weapon == 11 || weapon == 44 { blobs.rockets(from: SIMD3(start.x, start.y + 1600, start.z), to: end, aim: end, variant: 0, random: weapon == 44, near: false); if weapon == 44 { blobs.fireWheel(x: end.x, z: end.z, floor: ground(end.x, end.z)) } }
         else if weapon == 13 { blobs.grenade(from: start, to: SIMD3(end.x, end.y + 640, end.z), spidy: true) }

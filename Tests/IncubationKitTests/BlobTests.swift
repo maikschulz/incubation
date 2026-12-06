@@ -287,3 +287,22 @@ import Testing
         #expect(system.blobs.isEmpty, "it lands without a burst of its own")
     }
 }
+
+@Suite struct AlienShotTests {
+    @Test func theStingIsFiveBurstsOfTwoGreenSpritesFiveTicksApart() {
+        var system = BlobSystem(seed: 3)
+        let ticks = system.stingStream(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 2880, 9600))
+        #expect(system.blobs.count == 10 && system.blobs.map(\.delay) == [0, 1, 5, 6, 10, 11, 15, 16, 20, 21] && system.blobs.allSatisfy { $0.type == 32 && $0.row == 3 && $0.life == 13 }, "the emulated creator")
+        #expect(system.blobs[0].velocity.x == 1600 && system.blobs[0].position.x == 11200)
+        #expect(ticks > 13)
+    }
+
+    @Test func theShockAndTheSporeCannonFlyAtTheirOwnSpeeds() {
+        var system = BlobSystem(seed: 3)
+        _ = system.shockBolts(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 2880, 9600))
+        #expect(system.blobs.count == 5 && system.blobs.allSatisfy { $0.type == 69 && $0.row == 6 && $0.frame == 3 && $0.velocity.x == 1640 })
+        var cannon = BlobSystem(seed: 3)
+        let life = cannon.sporeShot(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 2880, 9600))
+        #expect(life == 26 && cannon.blobs[0].velocity == SIMD3(800, 1040, 0), "emulated: (800, 0, 1040) in the engine's order")
+    }
+}
