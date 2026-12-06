@@ -273,7 +273,12 @@ public struct GameState: Sendable {
     /// game takes the squad from the campaign roster, which is not in the data.
     public static func defaultSquad(for map: LevelMap, rules: GameRules) -> [Int] {
         // Missions that place their own humans need no squad; otherwise Bratt leads, followed by soldiers.
-        guard !map.units.contains(where: { if case .human = $0.owner { true } else { false } }) else { return [] }
+        // A map whose own soldiers stand on its deployment cells (the squad of that mission, e.g. `_C_118`) needs none; a map whose own human stands elsewhere (`_C_101`: one soldier by himself, three cells to deploy on) still takes the squad (the user's report of the real game).
+        let ownSquad = map.units.contains { unit in
+            guard case .human = unit.owner else { return false }
+            return map.deploymentCells.contains { $0.x == unit.x && $0.y == unit.y }
+        }
+        guard !ownSquad else { return [] }
         let soldiers = rules.unitTypes.values.filter { $0.player <= 3 && $0.name.hasPrefix("Human Soldier") }.map(\.id).sorted()
         let leader = rules.unitTypes[heroTypeID] != nil ? [heroTypeID] : []
         return Array((leader + soldiers).prefix(min(map.deploymentCells.count, 4)))

@@ -519,8 +519,11 @@ struct OriginalScriptRunTests {
         for path in try data.missionPaths() {
             guard let script = try? data.loadMissionScript(forMap: path) else { continue }
             var game = GameState(map: try data.loadLevelMap(path), rules: rules, script: script)
-            for (index, soldier) in game.squad.enumerated() where soldier.position == nil && !game.deploymentCells.isEmpty {
-                try game.place(soldier.id, at: game.deploymentCells[min(index, game.deploymentCells.count - 1)])
+            // The squad may hold soldiers the map placed itself (a mission with one soldier by himself and three cells): only the ones without a place take the cells, in turn.
+            var next = 0
+            for soldier in game.squad where soldier.position == nil && !game.deploymentCells.isEmpty {
+                try game.place(soldier.id, at: game.deploymentCells[min(next, game.deploymentCells.count - 1)])
+                next += 1
             }
             _ = try? game.startMission()
             var rng = Seeded(state: 3)
@@ -629,5 +632,27 @@ struct OriginalScriptRunTests {
         let now = game.units.filter { $0.owner == .computer && $0.isAlive }.compactMap(\.position)
         #expect(start != now, "the aliens moved")
         #expect(game.phase == .finished(.lost), "nobody defends the squad")
+    }
+}
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct MissionOneZeroOneDoorTests {
+    /// `_C_101`: the lever at (12, 12) (cell points 31) opens the two tubes through the script's `Use` handler (the user: "use object does nothing").
+    @Test func theLeverOpensTheTubes() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let path = "Missions/_C_101.lev"
+        var game = GameState(map: try data.loadLevelMap(path), rules: try data.loadRules(), script: try data.loadMissionScript(forMap: path))
+        var next = 0
+        for soldier in game.squad where soldier.position == nil { try game.place(soldier.id, at: game.deploymentCells[next]); next += 1 }
+        try game.startMission()
+        let soldier = game.squad.first { $0.position != nil && $0.id != game.squad.last?.id }!.id
+        game.units[soldier].position = GridPoint(11, 12)
+        game.units[soldier].facing = .east
+        game.units[soldier].actionPoints = 5
+        #expect(game.usableCell(for: soldier) == GridPoint(12, 12))
+        let before = game.units.count
+        try game.use(soldier)
+        #expect(game.cellPoints[0] == 101, "the script stored its progress in cell (0, 0): \(game.cellPoints[0])")
+        #expect(game.units.count > before, "the first alien was inserted: \(before) -> \(game.units.count); unknown: \(game.unknownScriptCommands)")
     }
 }

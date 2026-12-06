@@ -537,7 +537,14 @@ final class GameFlow {
             switch id {
             case 0:
                 if instant == nil, roster?.campaign ?? 0 > 0 { openMainMap() } else { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu }
-            case 1: phase = .control(mission: mission, notice: "")
+            case 1:
+                // A campaign battle goes from its briefing straight to the loading screen: the squad is kept on the main map (the Upgrade places), there is no "Prepare for battle" screen between (the user's correction).
+                // The mission-control screen stays for instant-action and arena games, which have no main map to build the squad on.
+                if instant == nil, roster?.campaign ?? 0 > 0 {
+                    ensureRoster(mission)
+                    if (roster?.count ?? 0) == 0, !ownSoldiers(mission) { openMainMap(); return }
+                    sounds.stopAll(); phase = .loading(mission: mission, step: 0)
+                } else { phase = .control(mission: mission, notice: "") }
             case 2: phase = .briefing(mission: mission, page: .tips)
             default: phase = .briefing(mission: mission, page: .full)
             }

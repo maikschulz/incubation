@@ -82,6 +82,25 @@ enum GameShots {
             // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
             let parts = name.split(separator: ":").map(String.init)
             if parts.count >= 4, let first = Int(parts[2]), let last = Int(parts[3]) { let texts = assets.textModule(parts[1]); for i in first...last { print(i, texts[i] ?? "-") } }
+        case "cellpoints":
+            // cellpoints:<mission>[:x,y] prints the action-point byte of the cells round (x, y) (default the map's corner).
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_100").lev")
+            let c = (parts.count > 2 ? parts[2] : "0,0").split(separator: ",").compactMap { Int($0) }
+            print("cell (0,0):", map.cell(x: 0, y: 0).actionPoints)
+            for y in max(0, c[1] - 4)...min(map.height - 1, c[1] + 4) {
+                print(String(format: "%2d", y), (max(0, c[0] - 4)...min(map.width - 1, c[0] + 4)).map { String(format: "%3d", map.cell(x: $0, y: y).actionPoints) }.joined(separator: " "))
+            }
+        case "squads":
+            // squads: for every mission, its deployment cells and the human units the map places itself.
+            for file in try FileManager.default.contentsOfDirectory(atPath: data.root.appendingPathComponent("Missions").path).sorted() where file.hasSuffix(".lev") {
+                guard let map = try? data.loadLevelMap("Missions/\(file)") else { continue }
+                let humans = map.units.filter { if case .human = $0.owner { true } else { false } }
+                let state0 = GameState(map: map, rules: try data.loadRules(), squad: [])
+                let placed = state0.units.filter { $0.isHuman }.compactMap(\.position)
+                let onCells = placed.filter { p in map.deploymentCells.contains { $0.x == p.x && $0.y == p.y } }.count
+                print(file, "cells", map.deploymentCells.count, "own humans", humans.count, "on cells", onCells, placed.prefix(6).map { "@\($0.x),\($0.y)" })
+            }
         case "terrain":
             // terrain:<mission> prints the terrain classes of the rules and a grid of the map's class numbers (hex), with the count of each.
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
