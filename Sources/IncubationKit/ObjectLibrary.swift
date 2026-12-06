@@ -84,10 +84,10 @@ public struct Prototype: Sendable, Equatable {
         if open >= 1 { return self }
         if open <= 0 { return closed() }
         if !leaves.isEmpty {
-            // Each leaf turns about its hinge: the first part by -A, the second by +A. The word the sequence adds (+100 a draw opening) turns a part by its negative, as the engine's matrix builder (`Eng3d.dll` `0x411bf6`, `neg` of the three angles) does for every object (a prop's own yaw, `Battlefield.propMapping`, and the crate's lid).
+            // Each leaf turns about its hinge: opening (the odd code's branch, `ebx` = -100) subtracts 100 a draw from the first part's word and adds it to the second's, and a word turns a part by its negative, as the engine's matrix builder (`Eng3d.dll` `0x411bf6`, `neg` of the three angles) does for every object (a prop's own yaw, `Battlefield.propMapping`, and the crate's lid).
             var turned = closedVertices
             for leaf in leaves {
-                let turn = -leaf.sign * open * Self.swingAngle
+                let turn = leaf.sign * open * Self.swingAngle
                 let (sine, cosine) = (sin(turn), cos(turn))
                 for i in leaf.range {
                     let (x, y) = (Float(closedVertices[i].x - leaf.hinge.x), Float(closedVertices[i].y - leaf.hinge.y))
@@ -291,7 +291,7 @@ public struct ObjectLibrary: Sendable {
                 var shut = vertices, open = vertices
                 for leaf in leaves { for i in leaf.range { shut[i] &+= leaf.hinge } }
                 for leaf in leaves {
-                    let turn = -leaf.sign * Prototype.swingAngle
+                    let turn = leaf.sign * Prototype.swingAngle
                     let (sine, cosine) = (sin(turn), cos(turn))
                     for i in leaf.range {
                         let (x, y) = (Float(vertices[i].x), Float(vertices[i].y))
