@@ -229,6 +229,11 @@ public struct GameState: Sendable {
     public internal(set) var mines: [Mine] = []
     /// The cells on fire (`Placements.swift`).
     public internal(set) var fires: [Fire] = []
+    /// The warning lights the script made (`CreateBGB` type 2, `Blob_CreateWarningLight` `0x42a4c0`).
+    public internal(set) var beacons: [Beacon] = []
+    /// A rotating warning light: the model `A_FLIGHT.3DI` (a lamp with a flat beam 2,400 long) as an endless blob (type 0x29, `0x41e55a`) that turns its vertical angle by `512 / divisor` of 4096 each tick, the divisor being 5 or -5 by a coin
+    /// (`0x42a4c0`): 102 or -102 a tick, a round in two seconds at 20 ticks a second. `position` is the script's numbers times 16 (x, height, y).
+    public struct Beacon: Sendable, Equatable { public var position: SIMD3<Float>; public var step: Int }
     public internal(set) var fields: [EnergyField] = []
     /// Names of sound files (`Waves/<name>.wav`) the rules want heard, in order; the UI drains them. The names are the ones the
     /// executable loads for the matching sequences (`door.wav`, `tube.wav`, `platform.wav`, `lever.wav`...).

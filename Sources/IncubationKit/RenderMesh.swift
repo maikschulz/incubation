@@ -75,7 +75,7 @@ public struct RenderMesh: Sendable, Equatable {
         }
         for entry in kept {
             let polygon = entry.polygon, points = entry.points
-            let color = polygon.color == 0 ? Self.texturedPlaceholder : Self.color(fromRGB565: polygon.color)
+            let color = polygon.color == 0 ? Self.texturedPlaceholder : Self.color(fromRGB565: polygon.kind == 28 ? 0x7BEF : polygon.color)   // a glowing polygon shows its picture as it is
             let first = UInt32(vertices.count)
             // Textured polygons (colour word 0) name their picture in `material` and store texture
             // coordinates as 15-bit fixed point: 32768 is the full width or height of the 256 x 256 picture.

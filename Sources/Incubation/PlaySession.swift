@@ -316,7 +316,7 @@ final class PlaySession {
     /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.
     var isAnimating: Bool { stage?.isBusy ?? false }
     /// True while hidden aliens' markers are on the field: they turn, so the picture is redrawn every frame.
-    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) }
+    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) || !(stage?.beacons.isEmpty ?? true) }
     /// True after an `advance` that drew a new frame of the standing figures' idle animation (about 20 times a second): the screen has to be drawn again.
     private(set) var idleRedrawn = false
     private var lastIdleDraw = -1
@@ -329,6 +329,7 @@ final class PlaySession {
         let unseen = state.unseenUnits, marked = state.markedUnits
         if let stage {
             stage.hiddenMarkers = marked.compactMap { state.units[$0].position }
+            stage.beacons = state.beacons
             stage.reconcile(state, catalogue: catalogue, hiding: unseen)
             drawn = Set(stage.figures.keys)
         }
@@ -364,7 +365,7 @@ final class PlaySession {
         idleRedrawn = false
         guard let stage else { return false }
         guard stage.isBusy else {
-            if !stage.hiddenMarkers.isEmpty { redrawFigures(now: now) }   // the markers turn
+            if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
             else if stage.hasIdleFigures {
                 // The standing figures play their stand animation: a new picture with each of the frame function's draws.
                 let draw = Int((now * FigureStage.idleDrawsPerSecond).rounded(.down))

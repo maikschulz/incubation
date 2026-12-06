@@ -983,7 +983,23 @@ public final class FigureStage {
     /// adds 50 angle units (of 4096 to a turn) to its rotation every frame (20 a second).
     public var hiddenMarkers: [GridPoint] = []
 
+    /// The script's warning lights (`CreateBGB` type 2): `A_FLIGHT.3DI` turning about the vertical by `step` of 4096 each draw (`0x41e55a`), its flat beam (a glowing polygon, black see-through) sweeping round.
+    public var beacons: [GameState.Beacon] = []
+
+    private func appendBeacons(to mesh: inout RenderMesh, now: Double) {
+        guard !beacons.isEmpty, let lamp = model("A_FLIGHT.3DI"), !lamp.polygons.isEmpty else { return }
+        let draws = Int((now * Self.drawsPerSecond).rounded(.down))
+        for beacon in beacons {
+            let turn = (draws * beacon.step) % 4096
+            let angle = Float(turn) * 2 * .pi / 4096
+            let (c, s) = (cos(angle), sin(angle))
+            let origin = beacon.position
+            mesh.append(lamp) { v in SIMD3(origin.x + Float(v.x) * c - Float(v.y) * s, origin.y + Float(v.z), origin.z + Float(v.x) * s + Float(v.y) * c) }
+        }
+    }
+
     private func appendHiddenMarkers(to mesh: inout RenderMesh, now: Double) {
+        appendBeacons(to: &mesh, now: now)
         guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
         let angle = Float((now * Self.drawsPerSecond).rounded(.down)) * 50 * 2 * .pi / 4096
         let (c, s) = (cos(angle), sin(angle))

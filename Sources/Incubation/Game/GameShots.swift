@@ -78,6 +78,51 @@ enum GameShots {
                 print(n, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax, "materials", p.polygons.map { $0.material }, "colors", p.polygons.map { $0.color })
                 print("  uvs", p.polygons.map { $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }.joined() })
             }
+        case "mapprops":
+            // mapprops:<mission> prints every prop of a map with its model's polygon kinds (debug).
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_102").lev")
+            let library = try data.loadObjectLibrary(worldSet: "E00")
+            for prop in map.props {
+                let model = String(format: "L%03dE%@00.3DI", prop.number, String(UnicodeScalar(prop.letter)))
+                guard let p = try? library.prototype(named: model) else { print(model, "cell", prop.cell.x, prop.cell.y, "missing"); continue }
+                var kinds: [Int: Int] = [:]; for poly in p.polygons { kinds[poly.kind, default: 0] += 1 }
+                print(model, "cell", prop.cell.x, prop.cell.y, "z", prop.z, "yaw", prop.yaw, "polys", p.polygons.count, "part", p.part.map { "first \($0.firstVertex) at \($0.offset)" } ?? "-", "closed", p.closedVertices != nil, "kinds", kinds.sorted { $0.key < $1.key }, "materials", Set(p.polygons.map(\.material)).sorted())
+            }
+        case "scenelight":
+            // scenelight:<world>:<scene> lists the scene's objects whose polygons are glowing (kind 28) or use picture 21 of the world.
+            let parts = name.split(separator: ":").map(String.init)
+            let scene = try data.loadScene("WorldSet/World_\(parts[1])/Worlds/\(parts[2]).3DW")
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            for instance in scene.instances {
+                guard let p = try? library.prototype(named: instance.prototype) else { print(instance.prototype, "missing"); continue }
+                let lights = p.polygons.filter { $0.kind == 28 || $0.material == 21 }
+                var kinds: [Int: Int] = [:]; for poly in p.polygons { kinds[poly.kind, default: 0] += 1 }
+                print(instance.name, instance.prototype, "pos", instance.position, "polys", p.polygons.count, "light", lights.count, "kinds", kinds.sorted { $0.key < $1.key })
+            }
+        case "findtex":
+            // findtex:<world>:<material>:<u0>:<v0>:<u1>:<v1> lists the library's objects with a polygon of that picture whose coordinates (of 256) fall in the rectangle; also marks the ones with a moving part.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            let v = parts.dropFirst(2).compactMap { Int($0) }
+            for n in library.names {
+                guard let p = try? library.prototype(named: n) else { continue }
+                let hits = p.polygons.filter { $0.material == Int32(v[0]) && $0.textureCoordinates.contains { c in Int(c.u) * 256 / 32768 >= v[1] && Int(c.u) * 256 / 32768 <= v[3] && Int(c.v) * 256 / 32768 >= v[2] && Int(c.v) * 256 / 32768 <= v[4] } }
+                if !hits.isEmpty { print(n, hits.count, "of", p.polygons.count, "part", p.part != nil) }
+            }
+        case "partmodels":
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            for n in library.names { if let p = try? library.prototype(named: n), let part = p.part { print(n, "polys", p.polygons.count, "first", part.firstVertex, "offset", part.offset, "materials", Set(p.polygons.map(\.material)).sorted()) } }
+        case "polys":
+            // polys:<world>:<model>:<material> prints the vertices of a model's polygons with that picture.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            let p = try library.prototype(named: parts[2])
+            print(parts[2], "bounds", p.boundsMin, p.boundsMax)
+            for (i, poly) in p.polygons.enumerated() where parts.count < 4 || poly.material == Int32(parts[3])! {
+                print(i, "kind", poly.kind, "material", poly.material, "colour", poly.color, poly.vertexIndices.map { p.vertices[$0] })
+            }
         case "txtmod":
             // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
             let parts = name.split(separator: ":").map(String.init)

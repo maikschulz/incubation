@@ -377,8 +377,16 @@ extension GameState {
             fireBarrier(at: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), on: number(command, 3), off: number(command, 4), initial: number(command, 5))
 
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
+        case "CreateBGB":
+            // `CreateBGB (id, type, x, y, z, live, random, gamma)` (`0x41df10`, the positions shifted left by 4): type 2 is the warning light (`0x42a4c0`: `A_FLIGHT.3DI`, turning one way or the other); the other
+            // types (3 a computer light, 4 fire, 5 the spotlight `A_SPOTL`, 6 `L049`, 7 the main map's fire) are not drawn here.
+            if number(command, 1) == 2 {
+                beacons.append(Beacon(position: SIMD3(Float(number(command, 2)) * 16, Float(number(command, 4)) * 16, Float(number(command, 3)) * 16), step: Bool.random() ? 102 : -102))
+            } else {
+                runtime.skipped[command.name, default: 0] += 1
+            }
         case "CreateCameraPath", "CDTrackProgram", "SetGroundFire",
-             "CreateBGB", "BuildVisibleMap",
+             "BuildVisibleMap",
              "Bridge":
             if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1
