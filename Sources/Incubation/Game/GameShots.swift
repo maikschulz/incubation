@@ -141,6 +141,25 @@ enum GameShots {
             let parts = name.split(separator: ":").map(String.init)
             let library = try data.loadObjectLibrary(worldSet: parts[1])
             for n in library.names { if let p = try? library.prototype(named: n), p.closedVertices != nil { print(n, "leaves", p.leaves.map { "\($0.range) hinge \($0.hinge)" }) } }
+        case "modelshot":
+            // modelshot:<world>:<model>:<pose>[:<yaw degrees>] draws one object (a door at pose 0...1) from above and in front, for checking its geometry.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            var prototype = try library.prototype(named: parts[2])
+            if parts.count > 3, let pose = Float(parts[3]) { prototype = prototype.blended(pose) }
+            var mesh = RenderMesh()
+            mesh.append(prototype)
+            let textures = SceneLoader.textures(worldSet: parts[1], from: data, using: mesh)
+            let renderer = try PaletteRenderer()
+            let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+            let gpu = try scene.upload(mesh, textures: textures)
+            var camera = OrbitCamera()
+            camera.target = SIMD3(0, 1800, 0)
+            camera.distance = 9000
+            camera.pitch = 0.9
+            camera.yaw = parts.count > 4 ? (Float(parts[4]) ?? 0) * .pi / 180 : 0.5
+            let bytes = try scene.renderToBytes([gpu], camera: camera, width: 640, height: 480)
+            canvas.draw(bgra: bytes, width: 640, height: 480, x: 0, y: 0)
         case "txtmod":
             // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
             let parts = name.split(separator: ":").map(String.init)
