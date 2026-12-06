@@ -1,0 +1,66 @@
+import Foundation
+import simd
+
+/// Where the user view (camera mode 2, `0x4529d0` called with 8 and 7 by `0x4510a0`) puts its eye for a soldier, as the executable computes it, wall avoidance included.
+///
+/// 1. The eye stands `(8 + 6) x 1600` along x and `8 x 1600` along the depth from the point looked at, on the corner the view direction names, and `(7 + 3) x 1600` above it (`0x452c33`...).
+/// 2. It is clamped to the map: x and depth to 800...(size - 1) x 3200, the height to 800...19,200 (`0x453420`).
+/// 3. If the clamp left it nearer than 9,600 to the soldier along x, or along the depth, the height changes by `|dx| - 12,800` (`0x452db9`...`0x452de7`): squeezed against the border, the camera comes down.
+/// 4. **The wall test** (`0x453510`): two rays are cast from the eye, one to the point 1,600 above the soldier's cell floor and one to 2,400 above that (`0x403e90`, the scene walk `0x453490`). While either meets the scene the eye
+///    is turned about the soldier by 51 angle words (4.5 degrees), alternately to one side and the other with a growing swing (the cumulative offsets are +1, -1, +2, -2, ... steps), clamped again each time, for at most 70 turns.
+///    The turn that ends it is the one after which both rays are free; after 70 the eye stays where the last turn left it.
+public enum UserView {
+    /// The two numbers the executable passes (`0x451141`): the eye's distance in cells along x less 6, along the depth, and the height less 3.
+    public static let level: Float = 8
+    public static let heightLevel: Float = 7
+    /// The limits of `0x453320`: the lowest the eye may be on any axis, and the highest (`[0x4fd0f4]`, 19,200 unless the settings changed it).
+    public static let lowest: Float = 800
+    public static let highest: Float = 19200
+    /// The ray's targets (`0x452e0e`, `0x4535d8`): 1,600 above the floor of the soldier's cell, and 2,400 higher for the second.
+    public static let rayHeight: Float = 1600
+    public static let secondRayRise: Float = 2400
+    public static let turnWords: Float = 51
+    public static let attempts = 70
+
+    /// The eye's offset from the point looked at for a view direction (0 (+, +), 1 (+, -), 2 (-, -), 3 (-, +)), in this project's axes (x, height, depth).
+    public static func offset(direction: Int) -> SIMD3<Float> {
+        SIMD3((level + 6) * 1600 * (direction <= 1 ? 1 : -1), (heightLevel + 3) * 1600, level * 1600 * (direction == 0 || direction == 3 ? 1 : -1))
+    }
+
+    /// The executable's clamp of the eye (`0x453420`).
+    public static func clamp(_ eye: SIMD3<Float>, width: Int, height: Int) -> SIMD3<Float> {
+        let size = Battlefield.cellSize
+        return SIMD3(min(max(eye.x, lowest), max(lowest, Float(width - 1) * size)), min(max(eye.y, lowest), highest), min(max(eye.z, lowest), max(lowest, Float(height - 1) * size)))
+    }
+
+    /// The eye for a soldier whose point looked at is `aim` (his base plus his body height), standing on a floor `floor` high, in a map of `width` x `height` cells.
+    public static func eye(aim: SIMD3<Float>, floor: Float, direction: Int, width: Int, height: Int, scene: RayScene) -> SIMD3<Float> {
+        var eye = clamp(aim + offset(direction: direction), width: width, height: height)
+        let dx = abs(eye.x - aim.x), dz = abs(eye.z - aim.z)
+        if dx < 9600 || dz < 9600 { eye.y += dx - 12800 }
+
+        let target = SIMD3(aim.x, floor + rayHeight, aim.z)
+        let higher = target + SIMD3(0, secondRayRise, 0)
+        var sign: Float = 1
+        var turns = 0
+        while !(scene.isClear(from: eye, to: target) && scene.isClear(from: eye, to: higher)) {
+            turns += 1
+            // A positive angle word turns clockwise seen from above, which is a smaller yaw of the orbit (`camera.yaw -= angle` of the two-button drag, `0x452500`).
+            let angle = sign * Float(turns) * turnWords / 4096 * 2 * .pi
+            let from = eye - target
+            let radius = (from.x * from.x + from.z * from.z).squareRoot()
+            let yaw = atan2(from.x, -from.z) - angle
+            eye = clamp(target + SIMD3(radius * sin(yaw), from.y, -radius * cos(yaw)), width: width, height: height)
+            sign = -sign
+            if turns >= attempts { break }
+        }
+        return eye
+    }
+
+    /// The orbit (yaw, pitch, distance) that puts the camera at `eye` looking at `aim`.
+    public static func orbit(eye: SIMD3<Float>, aim: SIMD3<Float>) -> (yaw: Float, pitch: Float, distance: Float) {
+        let offset = eye - aim
+        let ground = (offset.x * offset.x + offset.z * offset.z).squareRoot()
+        return (atan2(offset.x, -offset.z), atan2(offset.y, ground), simd_length(offset))
+    }
+}

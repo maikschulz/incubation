@@ -508,6 +508,31 @@ enum GameShots {
                 for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
                 screen.session.confirm()
             }
+            // battle:<mission>:camcheck prints how often the user view's corner is walled off and how often the wall test (`UserView`) frees it, for every soldier and direction.
+            if parts.contains("camcheck") {
+                let state = screen.session.state
+                var corners = 0, blocked = 0, freed = 0, turned = 0
+                let started = Date()
+                for unit in state.units where unit.isHuman && unit.isAlive {
+                    guard let cell = unit.position else { continue }
+                    let floor = screen.session.floorHeight(at: cell)
+                    let aim = SIMD3(Float(cell.x) * Battlefield.cellSize, floor + screen.session.bodyHeight(of: unit.id), Float(cell.y) * Battlefield.cellSize)
+                    let target = SIMD3(aim.x, floor + 1600, aim.z)
+                    for direction in 0..<4 {
+                        corners += 1
+                        let plain = UserView.clamp(aim + UserView.offset(direction: direction), width: state.width, height: state.height)
+                        let wasBlocked = !(screen.session.scene.isClear(from: plain, to: target) && screen.session.scene.isClear(from: plain, to: target + SIMD3(0, 2400, 0)))
+                        let eye = UserView.eye(aim: aim, floor: floor, direction: direction, width: state.width, height: state.height, scene: screen.session.scene)
+                        let clear = screen.session.scene.isClear(from: eye, to: target) && screen.session.scene.isClear(from: eye, to: target + SIMD3(0, 2400, 0))
+                        if wasBlocked { blocked += 1; if clear { freed += 1 }; print("  unit \(unit.id) cell \(cell) dir \(direction): aim \(aim) corner \(plain) eye \(eye) clear \(clear)")
+                            let d = target - plain, length = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+                            if let t = screen.session.scene.nearestHit(from: plain, direction: d / length, within: length) { print("    first hit at \(plain + d / length * t) of \(length)") }
+                        }
+                        if eye != UserView.clamp(aim + UserView.offset(direction: direction), width: state.width, height: state.height) { turned += 1 }
+                    }
+                }
+                print("camcheck \(mission): \(corners) corners, \(blocked) walled off, \(freed) freed by the wall test, \(turned) moved, \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+            }
             // battle:<mission>:yaw=<rad>:pitch=<rad>:dist=<cells>:sel=<n> sets the camera by hand (to compare with screenshots).
             for part in parts {
                 let pair = part.split(separator: "=").map(String.init)

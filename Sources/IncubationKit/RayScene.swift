@@ -18,6 +18,9 @@ public struct RayScene: Sendable {
 
     public init() { triangles = [] }
 
+    /// A scene made of the given triangles (tests).
+    public init(triangles: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]) { self.triangles = triangles }
+
     /// The distance along `direction` (a unit vector) to the nearest triangle (Moller-Trumbore, both sides), if it is within `limit`.
     public func nearestHit(from origin: SIMD3<Float>, direction: SIMD3<Float>, within limit: Float = .infinity) -> Float? {
         var best: Float?

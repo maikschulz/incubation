@@ -98,16 +98,35 @@ final class BattleScreen {
         camera.distance = (24000 * 24000 + 3200 * 3200).squareRoot()
         camera.target = SIMD3(ground!.x, 0, ground!.y + 3200)
         compassYaw = 0
+        playCameraSound()
     }
 
     /// The user view (`0x4529d0` with 8 and 7): the camera goes back to one of the four corners round the selected soldier and follows him.
     func enterFollowView() {
         viewMode = .follow
         camera.fixed = nil
-        let view = Self.view(direction: viewDirection)
+        let view = followOrbit()
         camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance
         compassYaw = view.yaw
         focusOnSelection()
+        playCameraSound()
+    }
+
+    /// The orbit the user view takes for the soldier now selected and the view direction: the executable's eye (`UserView.eye`: the corner, the clamp to the map and the wall test of `0x453510`). Without a soldier the plain corner.
+    func followOrbit() -> (yaw: Float, pitch: Float, distance: Float) {
+        guard let goal = followGoal() else { return Self.view(direction: viewDirection) }
+        let state = session.state
+        let eye = UserView.eye(aim: goal.aim, floor: goal.floor, direction: viewDirection, width: state.width, height: state.height, scene: session.scene)
+        return UserView.orbit(eye: eye, aim: goal.aim)
+    }
+
+    /// The point the user view looks at (the soldier's base plus his body height, `0x452b3e`) and the floor under it.
+    private func followGoal() -> (aim: SIMD3<Float>, floor: Float)? {
+        let cell = session.selected.flatMap { session.state.units[$0].position } ?? session.state.deploymentCells.first
+        guard let cell else { return nil }
+        let body = session.selected.map { session.bodyHeight(of: $0) } ?? 1600
+        let floor = session.floorHeight(at: cell)
+        return (SIMD3(Float(cell.x) * Battlefield.cellSize, floor + body, Float(cell.y) * Battlefield.cellSize), floor)
     }
 
     /// The camera set again for the view mode (`0x4533d0`, after the next soldier is selected and after an order): the user view goes back to its corner of the soldier and glides to him (`0x4510a0` -> `0x4529d0`), the free view
@@ -130,11 +149,8 @@ final class BattleScreen {
     /// Centres the view on the selected unit (or the first deployment cell).
     func focusOnSelection() {
         guard viewMode == .follow else { return }
-        let cell = session.selected.flatMap { session.state.units[$0].position } ?? session.state.deploymentCells.first
-        guard let cell else { return }
         // The camera looks at the soldier at his body height (`0x452b3e`: the unit type's height byte times 160 above his base).
-        let body = session.selected.map { session.bodyHeight(of: $0) } ?? 1600
-        let goal = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell) + body, Float(cell.y) * Battlefield.cellSize)
+        guard let goal = followGoal()?.aim else { return }
         // The camera glides to the soldier (`CameraGlide`), unless the way is too long to be shown.
         if let glide = CameraGlide(from: camera.target, to: goal) { self.glide = glide } else { camera.target = goal; glide = nil }
     }
@@ -633,13 +649,9 @@ final class BattleScreen {
     /// The four views of the battlefield (`0x452960` steps the direction 0...3; the camera positions are in `0x452c33`...: the eye stands (level + 6) * 1600 along x and
     /// level * 1600 along z from the point looked at, on either side, (level + 3) * 1600 above the floor, looking at a point 1600 above it). Level 10 is what a screenshot gives
     /// (pitch about 35 degrees, yaw 58 degrees off the x axis).
-    static let viewLevel: Float = 8
     static func view(direction: Int) -> (yaw: Float, pitch: Float, distance: Float) {
         // The call that sets the user view (`0x4510a0`) passes 8 and 7: the eye stands (8 + 6) * 1600 along x and 8 * 1600 along y from the soldier, on either side, and (7 + 3) * 1600 above the point it looks at.
-        let h = viewLevel
-        let ox = (h + 6) * 1600 * (direction <= 1 ? 1 : -1), oz = h * 1600 * (direction == 0 || direction == 3 ? 1 : -1), oy: Float = (7 + 3) * 1600
-        let length = (ox * ox + oy * oy + oz * oz).squareRoot()
-        return (atan2(ox, -oz), asin(oy / length), length)
+        UserView.orbit(eye: UserView.offset(direction: direction), aim: .zero)
     }
 
     private(set) var viewDirection = 0
@@ -647,25 +659,39 @@ final class BattleScreen {
     /// Sets the view direction at once (for headless pictures).
     func setViewDirection(_ direction: Int) {
         viewDirection = direction
-        let view = Self.view(direction: direction)
-        camera.yaw = view.yaw; compassYaw = view.yaw
+        let view = followOrbit()
+        camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance
+        compassYaw = view.yaw
         focusOnSelection()
     }
     private var cameraTurn: (from: Float, to: Float, start: Double)?
     private var compassTurn: (from: Float, to: Float, start: Double)?
     private(set) var compassYaw: Float = 0
 
-    /// Steps the view direction (increment: 0 to 1 to 2 to 3 to 0): a whoosh, the picture turns, and the compass follows afterwards.
+    /// Steps the view direction (`0x452960`, then the camera set again for its mode, `0x4533d0`): the user view turns to the next corner of the soldier (its eye found by the wall test again, `UserView`) with the `select.wav` of the camera
+    /// setter, and the compass follows afterwards. The free view is only centred on the soldier again (with the same sound); the unit view and the overview map change the direction and nothing else.
     func turnView(increment: Bool, now: Double) {
-        let from = camera.yaw
         viewDirection = (viewDirection + (increment ? 1 : 3)) % 4
-        var difference = Self.view(direction: viewDirection).yaw - from.truncatingRemainder(dividingBy: 2 * .pi)
-        while difference > .pi { difference -= 2 * .pi }
-        while difference < -.pi { difference += 2 * .pi }
-        cameraTurn = (from, from + difference, now)
-        compassTurn = (compassYaw, from + difference, now + 0.7)
-        session.onSound?("air_current")
+        guard !overview else { return }
+        switch viewMode {
+        case .follow:
+            let from = camera.yaw
+            let orbit = followOrbit()
+            var difference = orbit.yaw - from.truncatingRemainder(dividingBy: 2 * .pi)
+            while difference > .pi { difference -= 2 * .pi }
+            while difference < -.pi { difference += 2 * .pi }
+            camera.pitch = orbit.pitch; camera.distance = orbit.distance
+            cameraTurn = (from, from + difference, now)
+            compassTurn = (compassYaw, from + difference, now + 0.7)
+            playCameraSound()
+        case .free: enterFreeView()
+        case .firstPerson: break
+        }
     }
+
+    /// `select.wav`, which the camera setters of the user view (`0x4510a0`) and of the free view (`0x450f60`) play each time they run (the volume the sound option gives, centred): the turn of the view, the next soldier, an order's end,
+    /// the mode buttons. The unit view (`0x451150`) and the overview map (`0x453410`) are silent, and so are the glides of the computer's moves (`0x4529d0` called directly).
+    func playCameraSound() { session.onSound?("select") }
 
     // MARK: Effect sprites
 
