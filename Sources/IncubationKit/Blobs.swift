@@ -144,7 +144,7 @@ public struct BlobSystem {
     }
 
     /// `Blob_CreateFlashCircle` (`0x423030`): crosses (`A_CROSS3`, `A_CROSS2`, `A_CROSS1`, `A_CROSS`, one pair each) ring a healed unit: eight in all, a pair on opposite sides at every 30 degrees from the first, 1600 from him
-    /// (6400 for a large unit) at half his body height, type 37, life 40: each tick it turns 102 angle units about him (4096 to the turn, so once round in the 40 ticks). *Assumed:* the direction it turns.
+    /// (6400 for a large unit) at half his body height, type 37, life 40: each tick it turns 102 angle units about him (4096 to the turn, so once round in the 40 ticks), clockwise seen from above (the user's observation).
     public mutating func healCircle(x: Float, z: Float, floor: Float, height: Float, large: Bool) {
         let radius: Float = large ? 6400 : 1600
         let centre = SIMD3(x, floor + height / 2, z)
@@ -162,7 +162,7 @@ public struct BlobSystem {
 
     /// The poison skulls (`0x4232e0`, made by `0x40f8f0` when a soldier stands on a poison cell): four `A_SKULL.3DI` cards (a green skull on black, 1,920 wide and 2,400 high, from the picture
     /// `fx_4`) round the soldier, 1,600 from him (6,400 for a large unit), a quarter turn apart, with their foot at half his body height, facing away from him; type 37 (`0x41ef0e`), life 40: each tick they turn about him
-    /// by 102 angle units (once round in the 40 ticks). *Assumed:* the direction of the turn.
+    /// by 102 angle units (once round in the 40 ticks), clockwise seen from above (the user's observation).
     public mutating func skullCircle(x: Float, z: Float, floor: Float, height: Float, large: Bool) {
         let radius: Float = large ? 6400 : 1600
         let centre = SIMD3(x, floor + height / 2, z)
@@ -659,7 +659,8 @@ public struct BlobSystem {
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
             case 37:
-                let turn = 102 * 2 * Float.pi / 4096
+                // Clockwise seen from above (the user's observation of the skulls; north is up the screen, so a positive angle here would be counter-clockwise).
+                let turn = -102 * 2 * Float.pi / 4096
                 let (c, s) = (cos(turn), sin(turn))
                 let offset = blob.position - blob.pivot
                 blob.position = blob.pivot + SIMD3(offset.x * c - offset.z * s, offset.y, offset.x * s + offset.z * c)
@@ -757,7 +758,7 @@ public struct BlobSystem {
                 // again: the arrow lands on the far side of the centre each time, a little nearer and a little turned. The last tick (life 1) clears the record's model.
                 var toCentre = SIMD2(blob.pivot.x - blob.position.x, blob.pivot.z - blob.position.z)
                 if blob.life > 3 { toCentre -= SIMD2((toCentre.x / 10).rounded(.towardZero), (toCentre.y / 10).rounded(.towardZero)) }
-                let turn = Float(blob.life * 20) * 2 * .pi / 4096
+                let turn = -Float(blob.life * 20) * 2 * .pi / 4096   // clockwise like the skulls (assumed: the same turning function and sign)
                 let (c, s) = (cos(turn), sin(turn))
                 let rotated = SIMD2(toCentre.x * c - toCentre.y * s, toCentre.x * s + toCentre.y * c)
                 blob.position = SIMD3(blob.pivot.x + rotated.x, blob.position.y, blob.pivot.z + rotated.y)
