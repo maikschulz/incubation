@@ -171,6 +171,22 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(began != nil && abs(lasted - 0.5) < 0.05, "the fight animation was on for \(lasted) s")
     }
 
+    @Test func theExperienceMessageComesWithTheFightAnimationNotWhileTheShooterTurns() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: true, melee: false, weapon: 0, experience: 3)])
+        var firstNotice: Double?, clipThen: Bool?, now = 0.0
+        while stage.advance(now: now) && now < 20 {
+            if stage.experienceNotice != nil, firstNotice == nil { firstNotice = now; clipThen = stage.figures[shooter]?.clip != nil }
+            now += 1.0 / 60
+        }
+        #expect(firstNotice != nil, "the message shows")
+        #expect(clipThen == true, "and only once the fight animation runs (the user saw it before the shot, while the soldier still turned)")
+        #expect(stage.experienceNotice == nil, "it goes with the attack")
+    }
+
     @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
         var game = try started()
         let stage = try stage()

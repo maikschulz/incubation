@@ -522,8 +522,8 @@ public final class FigureStage {
 
         case .shoot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience):
             guard var shooter = figures[attacker], let actor = actors[shooter.modelName] else { return false }
-            // The message is made when the attack starts (`0x40bf15`) and drawn by the frame renderer the attack animation runs (`0x40bb79`), so it shows while the shot plays and goes with it.
-            experienceNotice = experience > 0 ? (attacker, experience) : nil
+            // The message is made once the attacker is ready (`0x40bf15`: after the preparing animation `0x4055e0` has been played, before the fight loop) and drawn by the frame renderer (`0x40bb79`), so it shows from the
+            // start of the fight animation and goes with it; not while the soldier is still turning to the target (the user's report: it came before the shot).
             // First turn to the target; then the fight animation, whose BREAK frame is the hit; then wait for a
             // killed target to finish falling.
             if active.fightStarted == nil {
@@ -531,6 +531,7 @@ public final class FigureStage {
                 shooter.yaw = Self.turn(shooter.yaw, toward: aim, by: Self.turnRate * dt)
                 if abs(Self.difference(shooter.yaw, aim)) < 0.01 {
                     active.fightStarted = now
+                    experienceNotice = experience > 0 ? (attacker, experience) : nil
                     if let animation = (melee ? actor.striking : nil) ?? actor.fighting {
                         shooter.clip = Clip(animation: animation, started: now, loops: false)
                         // The fight loop (`0x40e2f2`) draws `(int)` the clip's length times, 20 draws a second, while the clip itself runs 1.5 frames a draw and so ends after length / 1.5 draws and holds its last pose

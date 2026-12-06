@@ -246,6 +246,7 @@ enum GameShots {
             print("  non-computer, non-human units:", others.count, Dictionary(grouping: others, by: { "\($0.name)/type \($0.typeID)/\($0.owner)" }).mapValues(\.count))
             print("  those at:", others.prefix(12).map { "\($0.position!.x),\($0.position!.y)" })
             print("  soldiers' equipment:", state.units.filter { $0.isHuman }.map { "\($0.name): \($0.equipment.sorted())" }.joined(separator: "; "))
+            print("  marked by a scanner:", state.markedUnits.sorted().map { "\(state.units[$0].position!.x),\(state.units[$0].position!.y)" })
             let lineSeen = Set(aliens.filter { a in state.units.contains { $0.isHuman && $0.position != nil && state.canSee($0.id, a.id) } }.map(\.id))
             print("  visible by scan only:", aliens.filter { !state.unseenUnits.contains($0.id) && !lineSeen.contains($0.id) }.map { "\($0.name)@\($0.position!.x),\($0.position!.y)" })
             for alien in aliens where !state.unseenUnits.contains(alien.id) {
@@ -482,6 +483,8 @@ enum GameShots {
                 screen.advance(now: 100 + later)
             }
             // battle:<mission>:fire=<weapon id>@<seconds> shows a weapon's shot effect from the selected soldier four cells along the map's x.
+            // battle:<mission>:defend=<n>: soldier n goes into defence mode (and stays selected), to see its marker.
+            for part in parts where part.hasPrefix("defend=") { if let n = Int(part.dropFirst(7)) { screen.session.select(unit: n); screen.session.defend() } }
             for part in parts where part.hasPrefix("fp=") { if let n = Int(part.dropFirst(3)) { screen.session.debugFirePoints(n) } }
             for part in parts where part.hasPrefix("fire=") {
                 let spec = part.dropFirst(5).split(separator: "@")

@@ -1027,16 +1027,20 @@ final class BattleScreen {
     /// green), and a held button the eight directions to face (`dir.LIB`: grey letters N S W E, a dot between, an X in the middle; green when chosen).
     private func drawCellMarkers(on canvas: Canvas) {
         let state = session.state
-        guard state.phase == .playing, state.side == .human, !overview, !session.isAnimating,
-              let selected = session.selected, state.units.indices.contains(selected), state.units[selected].isHuman else { return }
-        let unit = state.units[selected]
+        guard state.phase == .playing, state.side == .human, !overview, !session.isAnimating else { return }
         let v = Self.viewport
         func draw(_ library: String, _ index: Int, at p: (x: Int, y: Int)) {
             guard let (lib, palette) = assets.library(library), lib.sprites.indices.contains(index), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { return }
             let sprite = lib.sprites[index]
             canvas.draw(sprite, palette: palette, x: p.x - sprite.width / 2, y: p.y - sprite.height / 2)
         }
-        if let position = unit.position, let p = markerPoint(position) { draw("mp", 51, at: p) }
+        // A soldier in defence mode carries the yellow shield (`mp.LIB` 49): the cell overlay (`0x418710`: a unit of the player to move whose state byte +0x41 is 1 gets sprite 0x31) draws it on the unit's cell for
+        // every such soldier, selected or not, in place of the green corners; like the other markers it is gone while anything moves and back when it has stopped (the user's report).
+        let defenders = Set(state.units.filter { $0.isHuman && $0.isAlive && $0.defending }.map(\.id))
+        for id in defenders { if let position = state.units[id].position, let p = markerPoint(position) { draw("mp", 49, at: p) } }
+        guard let selected = session.selected, state.units.indices.contains(selected), state.units[selected].isHuman else { return }
+        let unit = state.units[selected]
+        if !defenders.contains(selected), let position = unit.position, let p = markerPoint(position) { draw("mp", 51, at: p) }
         for (cell, cost) in state.reachableCells(for: selected) where cell != unit.position {
             let left = unit.actionPoints - cost
             if left >= 0, let p = markerPoint(cell) { draw("mp1", min(left, 14), at: p) }
