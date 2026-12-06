@@ -1574,3 +1574,12 @@ turned back into the orbit's distance, yaw and pitch). The ring of arrows `0x422
 * The screenshot also shows a sixth button "Commend Unit" (Commendations 1) and "Buy Item" (a place with items), which the project shows only in those conditions; the name sits in a wide boxed field; both differ from the project's picture and were not changed here.
 
 * **The fireball between the damage and the ammunition is also part of `uicons.LIB` 7** (user's correction): no extra sprite is drawn for it (the project drew `uicons2.LIB` 23 there). The armour value in the silver badge sits 1 px lower (y 293).
+
+### The gauge `0x474850`: experience segments, skill lamps, rank bars and commendation ribbons (read; drawn in the battle panel and the Upgrade menu)
+
+From the user's screenshots of the Upgrade menu (ribbons above the star) and the function itself, `0x474850(x, y, experience, skill points, commendations, rank)`, called by the battle's unit panel (`0x4757e0`) and the Upgrade menu (`0x4591c6`, x = 275, y = 278), draws with the same library (`uicons.LIB`), H = the height of sprite 8 (50):
+* sprite **8**, the gauge frame with the star, at (x, y);
+* **experience / 12** (at most 12) amber segments, sprite **9** (5x2), at (x + 7, y + H - 4 - 4 i) from the bottom up;
+* **skill points / 12** rows (the byte at +0x18 holds 12 a level; at most 12) of two red lamps, sprite **10** (4x4), at (x + 2, y + H - 5 - 4 i) and (x + 14, same);
+* above the star, from (x + 23, y + H - 24) going up by 7: sprite **18** (11x5, a dark ribbon) for each **commendation** of the soldier (the byte at +0x38 of his record, which "Commend Unit" `0x45ae00...` raises by 1 together with his skill points +12 and one of the player's decorations -1), and over the first ones the **rank bars**: sprite 16, 15, 14 (grey, grey, yellow) for rank 1, 2, 3, the rank being `0x475550`: 0 below 40 experience, 1 from 40, 2 from 60, 3 from 100. The Upgrade menu's "Commend Unit" is disabled once the soldier's commendations reach his rank (`0x4583e9`) or his skill points 120.
+* `Canvas.drawGauge` (`Gauge.swift`); headless: `upgrade:<mission>:exp=<n>:skill=<n>`. The project keeps no commendation count per soldier yet (0 ribbons), so only the rank bars show.

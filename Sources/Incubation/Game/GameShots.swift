@@ -251,6 +251,9 @@ enum GameShots {
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             var roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
             _ = map
+            // upgrade:<mission>:exp=<n>[:skill=<n>] sets every soldier's experience (and skill points to spend)
+            if let e = name.split(separator: ":").first(where: { $0.hasPrefix("exp=") }), let n = Int(e.dropFirst(4)) { roster.experienceList = roster.types.map { _ in n } }
+            if let e = name.split(separator: ":").first(where: { $0.hasPrefix("skill=") }), let n = Int(e.dropFirst(6)) { roster.skillPoints = roster.types.map { _ in n } }
             let screen = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: scene, tech: 0...0)
             roster.points = 100
             // upgrade:<mission>:equipment shows the equipment list

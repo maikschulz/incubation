@@ -151,7 +151,7 @@ final class UpgradeScreen {
             let worn = GameState.armour(for: roster.loadouts[slot].equipment)
             canvas.draw(icons.sprites[17], palette: palette, x: 236, y: 289)
             canvas.draw(text: String(worn.front), font: small, x: 247, y: 293, align: .center, style: .bright)   // in the middle of the badge (measured on a zoomed picture)
-            canvas.draw(icons.sprites[8], palette: palette, x: 276, y: 280)
+            canvas.drawGauge(assets: assets, x: 276, y: 280, experience: roster.experience(of: slot), skillLevels: roster.skillPoints[slot], commendations: 0)
 
             // The six skills with their levels (`Txtmod_b` 160-165 name them).
             let levels = [roster.skills[slot].condition, roster.skills[slot].lightWeapon, roster.skills[slot].heavyWeapon, roster.skills[slot].technical,
