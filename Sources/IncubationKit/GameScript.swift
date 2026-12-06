@@ -232,12 +232,28 @@ extension GameState {
             // `LinkChrWithGroup (group, voice)` (`0x440cc0`): byte +0x55 of every living unit of the group (the voice of `Speech`).
             for index in units.indices where units[index].isAlive && units[index].group == number(command, 0) { units[index].voice = number(command, 1) }
 
-        case "InsertUnit", "InsertUnitWithGroup":
-            let withGroup = command.name == "InsertUnitWithGroup"
+        case "InsertUnitWithGroup":
             insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "",
-                       at: GridPoint(number(command, 5), number(command, 6)),
-                       facing: withGroup ? .north : Facing(rawValue: number(command, 7) % 8) ?? .north,
-                       group: withGroup ? number(command, 7) : 0)
+                       at: GridPoint(number(command, 5), number(command, 6)), facing: .north, group: number(command, 7))
+
+        case "InsertUnit":
+            // `0x4418c0`: the last number is **not a facing** but the most units that come: 0 is exactly one; otherwise the difficulty (`0x460450`) picks `rand() % (n - 1)` (difficulty 0 with n over 2), `rand() % n` (difficulty 0
+            // with n of 1 or 2, and 1), or `rand() % n + 1` (difficulty 2); each is made by the unit creator `0x479cf0` (the same cell each time: the nearest free one). A cell whose action points are 71 (an entry point an
+            // explosion pack destroyed) gets none (`0x4418f5`: `cmp byte [cell + 0xb], 0x47`). The unit's facing is the creator's own (the call passes 0).
+            let cell = GridPoint(number(command, 5), number(command, 6))
+            if contains(cell), Int(cellPoints[cell.y * width + cell.x]) == Self.destroyedEntryPoint { break }
+            let most = number(command, 7)
+            var count = 1
+            if most != 0 {
+                switch difficulty {
+                case 0: count = most > 2 ? Int.random(in: 0..<(most - 1)) : Int.random(in: 0..<most)
+                case 1: count = Int.random(in: 0..<most)
+                default: count = Int.random(in: 0..<most) + 1
+                }
+            }
+            for _ in 0..<max(count, 0) {
+                insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "", at: cell, facing: .north, group: 0)
+            }
 
         case "NewCommands":
             // `0x4410e0` -> `0x47a850 (group, order, _, alert order, argument)`: every living unit of the group gets the order (+0x47), the argument (+0x48 and the alert's +0x4a, both the fifth number) and the alert order

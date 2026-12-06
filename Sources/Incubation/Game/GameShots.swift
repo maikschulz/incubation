@@ -423,6 +423,11 @@ enum GameShots {
                 }
             }
             if parts.contains(where: { $0.hasPrefix("sel=") }) { screen.focusOnSelection() }
+            // battle:<mission>:at=<x>,<y> aims the orbit camera at a cell.
+            for part in parts where part.hasPrefix("at=") {
+                let n = part.dropFirst(3).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { screen.camera.target = SIMD3(Float(n[0]) * Battlefield.cellSize, screen.session.floorHeight(at: GridPoint(n[0], n[1])), Float(n[1]) * Battlefield.cellSize) }
+            }
             for part in parts where part.hasPrefix("hover=") || part.hasPrefix("press=") {
                 var nums = part.dropFirst(6).split(separator: ",").compactMap { Int($0) }
                 if part.hasSuffix("=first"), let selected = screen.session.selected,

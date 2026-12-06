@@ -788,6 +788,7 @@ final class BattleScreen {
         }
         drawBlobs(on: canvas)
         drawSpots(on: canvas, now: now)
+        drawActionMarkers(on: canvas)
         drawCellMarkers(on: canvas)
         drawDeployText(on: canvas)
         drawExperienceNotice(on: canvas)
@@ -1088,6 +1089,21 @@ final class BattleScreen {
             if distance < 22, distance < (best?.1 ?? Int.max) { best = (handle.facing, distance) }
         }
         facingChoice = best?.0
+    }
+
+    /// The cells' own pictures (`0x417e70`, the cell overlay run in every frame): a table over the cell's action points (`0x418ea8`, `0x418e68`) picks a sprite of `mp.LIB`, and the cells with **70, 71, 72 and 73** (the alien entry points:
+    /// the tubes and hatches, 71 once destroyed) get sprite 0x12, the red A, drawn at the cell's centre on the floor. (Other codes pick other sprites: the levers 35, 36 and 37 the letter sprites 20, 21 and 19, the doors 30 to 34 a
+    /// reticle and the box 10 and codes 27 and 60 their own; not drawn.)
+    private func drawActionMarkers(on canvas: Canvas) {
+        let state = session.state
+        guard !overview, state.phase != .finished(.won), state.phase != .finished(.lost), let (lib, palette) = assets.library("mp"), lib.sprites.indices.contains(18) else { return }
+        let v = Self.viewport
+        let sprite = lib.sprites[18]
+        for index in state.cellPoints.indices where (70...73).contains(Int(state.cellPoints[index])) {
+            let cell = GridPoint(index % state.width, index / state.width)
+            guard let p = markerPoint(cell), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { continue }
+            canvas.draw(sprite, palette: palette, x: p.x - sprite.width / 2, y: p.y - sprite.height / 2)
+        }
     }
 
     /// While a soldier is selected on his turn: his cell has the four green corners (`mp.LIB` 51), every cell he can walk to the number of action points he has left there

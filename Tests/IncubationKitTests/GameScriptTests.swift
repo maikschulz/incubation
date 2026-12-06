@@ -126,7 +126,7 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
     }
 
     @Test func nextTurnHandlersInsertUnitsOnTheirTurn() throws {
-        let inserting = script(next: ">EnvVarCmpNum(_B,3);\nInsertUnit(255,50,\"\",0,0,20,1,2);\n<")
+        let inserting = script(next: ">EnvVarCmpNum(_B,3);\nInsertUnit(255,50,\"\",0,0,20,1,0);\n<")
         var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: inserting)
         let before = game.units.count
         try game.endTurn()   // turn 2 begins
@@ -134,7 +134,27 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         try game.endTurn()   // turn 3 begins: the handler runs with _B = 3
         #expect(game.units.count == before + 1)
         let added = try #require(game.units.last)
-        #expect(added.name == "Ray'Ther" && added.position == GridPoint(20, 1) && added.facing == .east)
+        #expect(added.name == "Ray'Ther" && added.position == GridPoint(20, 1))
+    }
+
+    /// `0x4418c0`: the last number of `InsertUnit` is the most units that come, not a facing: none for a 1 at difficulty 0 or 1 (`rand() % 1`), one to three for a 3 at difficulty 2 (`rand() % 3 + 1`), and none onto a destroyed entry point (71).
+    @Test func insertUnitsLastNumberIsTheMostUnitsThatComeByDifficulty() throws {
+        func inserted(_ last: Int, difficulty: Int, cell: Int = 0) throws -> Int {
+            let inserting = script(next: ">EnvVarCmpNum(_B,3);\nInsertUnit(255,50,\"\",1,0,20,1,\(last));\n<")
+            var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: inserting)
+            game.difficulty = difficulty
+            if cell != 0 { game.setCellPoints(GridPoint(20, 1), to: cell) }
+            let before = game.units.count
+            try game.endTurn(); try game.endTurn()
+            return game.units.count - before
+        }
+        for _ in 0..<10 {
+            #expect(try inserted(1, difficulty: 0) == 0 && inserted(1, difficulty: 1) == 0, "rand() % 1 is 0")
+            #expect((1...3).contains(try inserted(3, difficulty: 2)))
+            #expect((0...1).contains(try inserted(3, difficulty: 0)), "difficulty 0 and a 3: rand() % 2")
+        }
+        #expect(try inserted(0, difficulty: 0) == 1, "0 is exactly one")
+        #expect(try inserted(0, difficulty: 2, cell: GameState.destroyedEntryPoint) == 0, "a destroyed entry point (71) lets none through")
     }
 
     @Test func linkChrWithGroupSetsTheVoiceOfTheGroup() throws {
@@ -778,6 +798,7 @@ struct MissionOneZeroTwoTests {
         let before = game.units.count
         #expect(game.openedProps.isEmpty)
         var rng = Seeded(state: 1)
+        game.difficulty = 2   // each `InsertUnit` then brings at least one
         try game.endTurn(using: &rng)
         #expect(game.openedProps == [GridPoint(19, 10), GridPoint(9, 15)], "opened: \(game.openedProps)")
         #expect(game.terrain[10 * game.width + 19] == 2 && game.terrain[15 * game.width + 9] == 2, "the cells stay walls")
