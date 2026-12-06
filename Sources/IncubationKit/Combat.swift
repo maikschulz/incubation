@@ -157,7 +157,7 @@ extension GameState {
             let direction = Facing.nearest(to: to &- from)
             units[id].facing = direction
         }
-        if !reaction { units[id].actionPoints -= preview.actionPointCost }
+        if !reaction { units[id].actionPoints -= preview.actionPointCost; units[id].acted = true }
         if usesAmmunition, units[id].ammunition != 255 { units[id].ammunition -= 1 }
         // Every shot heats the weapon by one up to its limit (0x46c2b7).
         if let heatLimit, units[id].heat < heatLimit { units[id].heat += 1 }

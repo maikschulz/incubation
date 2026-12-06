@@ -443,6 +443,15 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         let mover = state.squad[0].id
         try state.move(mover, to: GridPoint(0, 1))
         #expect(throws: GameState.ActionFailure.alreadyMoved) { try state.rest(mover) }
+
+        // The rule is the state byte +0x39 (`0x472641`), not the points: a stimulant, which gives points, makes a unit that has acted too, and a unit rests once a turn.
+        let drinker = state.squad[2].id
+        try state.takeStimulant(drinker)
+        #expect(throws: GameState.ActionFailure.alreadyMoved) { try state.rest(drinker) }
+        let turned = state.squad[1].id
+        try state.turn(turned, to: .west)   // turning is no action
+        try state.rest(turned)
+        #expect(throws: GameState.ActionFailure.alreadyMoved) { try state.rest(turned) }
     }
 
     @Test func stimulantsAddActionPointsAndAreUsedUp() throws {

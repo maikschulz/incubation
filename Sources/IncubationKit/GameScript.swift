@@ -617,6 +617,7 @@ extension GameState {
         guard let cell = usableCell(for: id) else { throw Failure.nothingToUse }
         guard units[id].actionPoints >= 1 else { throw AttackFailure.notEnoughActionPoints }
         units[id].actionPoints -= 1
+        units[id].acted = true
         var generator = SystemRandomNumberGenerator()
         if Int(cellPoints[cell.y * width + cell.x]) == Self.entryPoint {
             // `ExecuteUse` case 16 (`0x46e0bf`): the cell becomes 71, a fire object (`A_FIRE1`, drawn by `Battlefield.overlay`) stands on it, `explosion2.wav` and a fire explosion; the pack is not used up.

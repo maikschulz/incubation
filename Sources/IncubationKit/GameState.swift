@@ -137,6 +137,9 @@ public struct GameState: Sendable {
         public internal(set) var defenceOrder = 0
         /// Rested last turn: one more action point this turn.
         public var rested = false
+        /// The unit's state byte +0x39 is not 0: it has moved, shot, defended, taken a stimulant, healed, rested, used something or jumped this turn (`0x472ec9`, `0x473220`, `0x473345`, `0x473357`, `0x4733f3`, `0x473483`,
+        /// `0x47355f`, `0x47304a`; cleared when its turn starts, `0x4759bc`). Rest, the one action that asks, needs it to be 0.
+        public internal(set) var acted = false
         /// The weapon's heat (unit record byte +0x3e): one more with every shot up to the weapon's heat limit (`SetWeaponInfo`, 255 for none), one or two fewer each turn.
         public internal(set) var heat = 0
         /// What a damage absorber has left (record byte +0x3a): each hit that would do damage is taken instead (`0x46bd8a`) and uses one up; found in a box with 4.
@@ -526,6 +529,7 @@ public struct GameState: Sendable {
         guard let end = walked.cells.last else { throw Failure.unreachable(target) }
         let last = walked.cells.count > 1 ? walked.cells[walked.cells.count - 2] : start
         units[id].position = end
+        units[id].acted = true
         units[id].actionPoints = max(0, units[id].actionPoints - walked.price)
         units[id].facing = facing ?? Facing(delta: end &- last) ?? units[id].facing
         happenings.append(.moved(unit: id, path: walked.cells))
@@ -571,6 +575,7 @@ public struct GameState: Sendable {
             recoverFightingStrength(of: index)
             units[index].actionPoints = movementAllowance(of: index) + (units[index].rested && units[index].firePoints >= 2 ? 1 : 0)   // `0x475160`: the rest bonus only past fighting strength 1
             units[index].rested = false
+            units[index].acted = false
             if units[index].isHuman { units[index].defending = false; units[index].defenceOrder = 0 }   // the aliens' defence lasts through this turn (it ends when their next turn starts)
             // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.
             if units[index].heat > 0 { units[index].heat = max(0, units[index].heat - ([4, 6, 41].contains(units[index].weaponID) ? 2 : 1)) }

@@ -41,6 +41,7 @@ extension GameState {
         guard !inField(id) else { throw Failure.inEnergyField }
         guard let start = units[id].position, jumpTargets(for: id).contains(target) else { throw Failure.unreachable(target) }
         units[id].position = target
+        units[id].acted = true
         units[id].actionPoints = 0
         // The facing byte (+0x46) is not written by `0x46ef50`, `0x411460` or the helpers they call (read): the flight only turns the *figure* to the jump's direction (`0x403aa0`, `0x4051e0`), so the unit keeps its facing for the rules.
         happenings.append(.jumped(unit: id, from: start, to: target))

@@ -109,16 +109,18 @@ extension GameState {
     mutating func enterDefence(_ id: Int) {
         let order = units.filter { $0.owner == units[id].owner && $0.defending }.map(\.defenceOrder).max() ?? 0
         units[id].defending = true
+        units[id].acted = true
         units[id].defenceOrder = order + 1
         units[id].actionPoints = 0
     }
 
-    /// Rest (manual): only a unit that has not acted this turn; it spends all its points and starts the next
-    /// turn with one more. *The size of the bonus is a guess.*
+    /// Rest (`0x4725d9`..`0x472641` decides, `0x478570` does it): allowed for a unit whose state byte +0x39 is still 0, i.e. one that has done nothing this turn (`acted`), and that is not a machine (species 3); no action points are
+    /// asked for. It sets the state to 7 and the points to 0, and the next turn gives one more point (`0x475160`, from fighting strength 2). Before: "has all its points", from the manual.
     public mutating func rest(_ id: Int) throws {
         try humanUnit(id)
-        guard units[id].actionPoints == units[id].maxActionPoints, units[id].actionPoints > 0 else { throw ActionFailure.alreadyMoved }
+        guard !units[id].acted, rules.unitTypes[units[id].typeID]?.species != 3 else { throw ActionFailure.alreadyMoved }
         units[id].actionPoints = 0
+        units[id].acted = true
         units[id].rested = true
     }
 
@@ -131,9 +133,11 @@ extension GameState {
             units[id].firePoints = max(units[id].firePoints, 3)
             refreshLimits(of: id, keepingBonus: true)
             units[id].actionPoints += 2
+            units[id].acted = true
         } else if let index = units[id].equipment.firstIndex(of: Loadout.Item.lightStimulant) {
             units[id].equipment.remove(at: index)
             units[id].actionPoints += 1
+            units[id].acted = true
         } else {
             throw ActionFailure.noStimulant
         }
@@ -155,6 +159,7 @@ extension GameState {
         guard units.indices.contains(patient), units[patient].isAlive, units[patient].isHuman,
               units[patient].hitPoints < units[patient].maxHitPoints else { throw ActionFailure.nothingToHeal }
         units[id].actionPoints -= 1
+        units[id].acted = true
         let before = units[patient].hitPoints
         units[patient].hitPoints = min(units[patient].maxHitPoints, units[patient].hitPoints + (large ? 3 : 1))
         happenings.append(.healed(unit: patient, amount: units[patient].hitPoints - before))
