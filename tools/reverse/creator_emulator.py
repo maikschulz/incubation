@@ -101,9 +101,16 @@ def hook(uc, address, size, user):
         # fld dword [HEAP+0x10]
         uc.mem_write(HEAP + 0x20, bytes.fromhex("D905") + struct.pack("<I", HEAP + 0x10) + b"\xC3")
         uc.reg_write(UC_X86_REG_EIP, HEAP + 0x20)
+    elif address == 0x403aa0:
+        # the angles that turn a model from one point to another: not computed here (zeros)
+        for k in (7, 8): uc.mem_write(arg(k), struct.pack("<i", 0))
+        ret(1)
+    elif address == 0x4039a0:
+        # rotation of a vector by three angle words: the real one is in Eng3d.dll; here the vector is copied unrotated
+        uc.mem_write(arg(2), bytes(uc.mem_read(arg(0), 12))); ret(1)
     elif address == 0x4ae7b6: pass
 
-for a in (0x420950, 0x42f730, 0x404c40, 0x477ae0, 0x404bd0, 0x47ad30, 0x47ad70, 0x477990, 0x44ae10, 0x43b2c0, 0x42c660, 0x453e00, 0x4638e0):
+for a in (0x420950, 0x42f730, 0x404c40, 0x477ae0, 0x404bd0, 0x47ad30, 0x47ad70, 0x477990, 0x44ae10, 0x43b2c0, 0x42c660, 0x453e00, 0x4638e0, 0x403aa0, 0x4039a0):
     uc.hook_add(UC_HOOK_CODE, hook, begin=a, end=a)
 uc.reg_write(UC_X86_REG_FPCW, 0x27f)
 uc.mem_write(0x4ae7b6, bytes.fromhex("83EC04DB0C2458C3"))   # _ftol (fisttp)

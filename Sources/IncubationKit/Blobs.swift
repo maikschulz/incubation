@@ -130,8 +130,7 @@ public struct BlobSystem {
     public mutating func tracerBullets(from start: SIMD3<Float>, to end: SIMD3<Float>, count: Int, spacing: Int = 1) -> Int {
         let line = end - start
         let dominant = max(abs(line.x), abs(line.z))
-        let reach = (line.x * line.x + line.z * line.z).squareRoot()
-        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, dominant > 0 ? line.y / dominant : 0, dominant > 0 ? line.z / dominant : 0)
         let steps = max(Int(dominant / 2240) - 1, 1)
         let side = SIMD3(direction.z, 0, -direction.x)
         for i in 0..<count {
@@ -200,8 +199,7 @@ public struct BlobSystem {
         let line = end - start
         let dominant = max(abs(line.x), abs(line.z))
         guard dominant > 0 else { return 0 }
-        let reach = (line.x * line.x + line.z * line.z).squareRoot()
-        let direction = SIMD3(line.x / dominant, reach > 0 ? line.y / reach : 0, line.z / dominant)
+        let direction = SIMD3(line.x / dominant, dominant > 0 ? line.y / dominant : 0, line.z / dominant)
         let steps = Int(dominant / 800) - 2
         guard steps > 0 else { return 0 }
         let velocity = SIMD3(direction.x * 800, direction.y * 800 + 40 * Float(steps / 2), direction.z * 800)
@@ -216,8 +214,7 @@ public struct BlobSystem {
     public mutating func doubleFire(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
         let line = end - start
         let dominant = max(abs(line.x), abs(line.z))
-        let reach = (line.x * line.x + line.z * line.z).squareRoot()
-        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, dominant > 0 ? line.y / dominant : 0, dominant > 0 ? line.z / dominant : 0)
         let steps = max(Int(dominant / 2397), 1)
         let side = SIMD3(direction.z, 0, -direction.x)
         for sign: Float in [1, -1] {
@@ -236,8 +233,7 @@ public struct BlobSystem {
     public mutating func laserBeam(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
         let line = end - start
         let dominant = max(abs(line.x), abs(line.z))
-        let reach = (line.x * line.x + line.z * line.z).squareRoot()
-        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, dominant > 0 ? line.y / dominant : 0, dominant > 0 ? line.z / dominant : 0)
         let pieces = max(Int((dominant - 3200) / 2397), 0)
         for i in 0...pieces {
             var piece = Blob(kind: .model("A_LASERG.3DI"), type: 1, position: start + direction * (2400 * Float(i)), velocity: .zero, life: 4)
@@ -255,8 +251,7 @@ public struct BlobSystem {
         let line = end - start
         let dominant = max(abs(line.x), abs(line.z))
         let steps = max(Int(dominant / 1600), 4)
-        let reach = (line.x * line.x + line.z * line.z).squareRoot()
-        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, reach > 0 ? line.y / reach : 0, dominant > 0 ? line.z / dominant : 0)
+        let direction = SIMD3(dominant > 0 ? line.x / dominant : 0, dominant > 0 ? line.y / dominant : 0, dominant > 0 ? line.z / dominant : 0)
         for i in 0..<count * 3 {
             let velocity = direction * 960 + SIMD3(random(-160, 160), random(0, 120), random(-160, 160))
             blobs.append(Blob(kind: .sprite, type: 49, position: start, velocity: velocity, row: 0, size: 4 * 160, life: steps, delay: i / 2))
@@ -358,6 +353,40 @@ public struct BlobSystem {
             var spark = Blob(kind: .model("A_SPARK.3DI"), type: 34, position: SIMD3(x, height, z), velocity: direction * 1600, life: Int(random(4, 15)))
             spark.spin = atan2(dx, dz)
             blobs.append(spark)
+        }
+    }
+
+    /// The Multi-target Destroyer's salvo (`0x426070`, weapons 11 and 44; read with `tools/reverse/creator_emulator.py`): six `A_LASER.3DI` rockets (a rod 3,200 long) leave the shooter's body one tick after
+    /// each other, at 1,920 a tick towards a point in the air near the target (`variant` 0...5 picks one of six, from 12,800 away and 3,200...12,800 up; a target within 6 cells gets the point on the target's floor;
+    /// `random` (weapon 44, type 27) takes -4,800...9,600 away in both directions and 0...16,000 up) and then turn home (the type-26 and type-27 tick): see `step`. Returns the ticks until the last rocket lands.
+    @discardableResult
+    public mutating func rockets(from shooter: SIMD3<Float>, to target: SIMD3<Float>, aim: SIMD3<Float>, variant: Int, random isRandom: Bool, near: Bool) -> Int {
+        var offset = SIMD3<Float>.zero   // x, height, depth
+        if isRandom { offset = SIMD3(random(-4800, 9600), random(0, 16000), random(-4800, 9600)) }
+        else if !near {
+            let table: [SIMD3<Float>] = [SIMD3(-12800, 6400, -9600), SIMD3(6400, 12800, 3200), SIMD3(-8000, 4800, -11200), SIMD3(6400, 8000, 4800), SIMD3(3200, 9600, 3200), SIMD3(-12800, 12800, -11200)]
+            offset = table[variant % 6]
+        }
+        let line = target + offset - shooter
+        let dominant = max(abs(line.x), abs(line.z), 1)
+        let velocity = SIMD3(line.x / dominant, line.y / dominant, line.z / dominant) * 1920
+        for index in 0..<6 {
+            blobs.append(Blob(kind: .model("A_LASER.3DI"), type: isRandom ? 27 : 26, position: shooter + velocity, velocity: velocity, life: 100, delay: index, pivot: aim))
+        }
+        var probe = BlobSystem(seed: 1)
+        probe.blobs = blobs.suffix(6).map { $0 }
+        var ticks = 0
+        while probe.blobs.contains(where: { $0.type == 26 || $0.type == 27 }) && ticks < 200 { probe.step(floor: 0); ticks += 1 }
+        return ticks
+    }
+
+    /// The rockets' burst (`0x42a7a0`, called where one lands): a hundred `A_LINE2.3DI` rods (type 19, life 9) thrown from the spot towards random points (`rand(-12800, 25600)` both ways, `rand(-3200, 25600)` up;
+    /// the direction as in `laserHit2`) at 1,600 a tick.
+    private mutating func rocketBurst(at position: SIMD3<Float>, into spawned: inout [Blob]) {
+        for _ in 0..<100 {
+            let dx = random(-12800, 25600), dz = random(-12800, 25600), dy = random(-3200, 25600)
+            let longest = max(abs(dx), abs(dz), 1)
+            spawned.append(Blob(kind: .model("A_LINE2.3DI"), type: 19, position: position, velocity: SIMD3(dx / longest, dy / longest, dz / longest) * 1600, life: 9))
         }
     }
 
@@ -495,6 +524,25 @@ public struct BlobSystem {
                 let offset = blob.position - blob.pivot
                 blob.position = blob.pivot + SIMD3(offset.x * c - offset.z * s, offset.y, offset.x * s + offset.z * c)
                 blob.spin += turn
+            case 26, 27:
+                // `0x41f92f`: each tick the rocket's velocity loses a sixth of itself and gains 240 towards the target (the direction as `0x46d400`: the longer horizontal part 1); within 1,600 of it on every axis, or when
+                // its life runs out, it lands: a flash (row 0, size 30, 16 ticks, `0x423720`) and the burst `0x42a7a0`.
+                let toTarget = blob.pivot - blob.position
+                let dominant = max(abs(toTarget.x), abs(toTarget.z), 1)
+                let direction = SIMD3(toTarget.x / dominant, toTarget.y / dominant, toTarget.z / dominant)
+                func sixth(_ v: Float) -> Float { (v / 6).rounded(.towardZero) }
+                blob.velocity = SIMD3(blob.velocity.x - sixth(blob.velocity.x), blob.velocity.y - sixth(blob.velocity.y), blob.velocity.z - sixth(blob.velocity.z)) + (direction * 240).rounded(.towardZero)
+                blob.position += blob.velocity
+                let left = blob.pivot - blob.position
+                if abs(left.x) < 1600 && abs(left.y) < 1600 && abs(left.z) < 1600 { blob.life = 0 }
+                if blob.life == 0 {
+                    spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 0, size: 30 * 160, life: 16))
+                    rocketBurst(at: blob.position, into: &spawned)
+                    continue
+                }
+            case 19:
+                blob.position += blob.velocity
+                blob.velocity -= SIMD3((blob.velocity.x / 10).rounded(.towardZero), (blob.velocity.y / 10).rounded(.towardZero), (blob.velocity.z / 10).rounded(.towardZero))
             case 6:
                 // `0x41f8b6`: a puff of smoke where it is, then it moves, turns and falls.
                 spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 4, size: 10 * 160, life: 8))

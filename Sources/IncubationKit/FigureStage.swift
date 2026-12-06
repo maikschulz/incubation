@@ -642,6 +642,15 @@ public final class FigureStage {
         case 4: return blobs.doubleFire(from: muzzle, to: aim)
         case 10, 45, 47: return blobs.laserBeam(from: muzzle, to: aim)
         case 7, 40: return blobs.flameStream(from: muzzle, to: aim, count: weapon == 7 ? 4 : 10)
+        case 11, 44:
+            // The salvo (`0x426070`): six rockets from the shooter's body, a call for the target (variant 0) in the first mode and five calls with random points in the second.
+            let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)   // a soldier's body height (the shooter's `0x47ad30`)
+            let floor = SIMD3(victim.x, ground(victim.x, victim.z), victim.z)
+            let aimPoint = SIMD3(victim.x, floor.y + targetHeight * 0.5, victim.z)
+            let near = max(abs(shooter.x - victim.x), abs(shooter.z - victim.z)) < 6 * Battlefield.cellSize
+            var ticks = 0
+            for call in 0..<(weapon == 44 ? 5 : 1) { ticks = max(ticks, blobs.rockets(from: body, to: floor, aim: aimPoint, variant: call, random: weapon == 44, near: near && weapon == 11)) }
+            return ticks
         case 8, 42:
             // The grenade is aimed at the target's whole body height (`0x425ca0`: the occupant's `0x47ad30` above the cell's floor).
             return blobs.grenade(from: muzzle, to: SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight, victim.z))
@@ -670,6 +679,7 @@ public final class FigureStage {
         else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
+        else if weapon == 11 || weapon == 44 { blobs.rockets(from: SIMD3(start.x, start.y + 1600, start.z), to: end, aim: end, variant: 0, random: weapon == 44, near: false) }
         else if weapon == 8 || weapon == 42 { blobs.grenade(from: start, to: SIMD3(end.x, end.y + 640, end.z)) }
         else if weapon == 46 { blobs.landingDust(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
     }
@@ -728,7 +738,7 @@ public final class FigureStage {
                     let r = SIMD3(b.x * cz - b.y * sz, b.x * sz + b.y * cz, b.z)
                     return centre + SIMD3(r.x, r.z, r.y)
                 }
-            } else if blob.type == 15 || blob.type == 1 {
+            } else if blob.type == 15 || blob.type == 1 || blob.type == 26 || blob.type == 27 || blob.type == 19 {
                 // a tracer rod lies along its flight, a beam piece along its axis (the model's long axis is y)
                 let along = blob.type == 1 ? simd_normalize(blob.axis) : simd_normalize(blob.velocity)
                 let across = simd_normalize(simd_cross(SIMD3(0, 1, 0), along)), above = simd_cross(along, across)
@@ -745,7 +755,7 @@ public final class FigureStage {
                 continue
             }
             for i in start..<mesh.vertices.count {
-                mesh.vertices[i].color = blob.type == 15 ? SIMD3(1, 0.85, 0.45) : blob.type == 1 ? SIMD3(0.5, 1, 0.6) : blob.type == 37 ? SIMD3(0.4, 1, 0.5) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
+                mesh.vertices[i].color = blob.type == 15 || blob.type == 19 ? SIMD3(1, 0.85, 0.45) : blob.type == 26 || blob.type == 27 ? SIMD3(1, 0.9, 0.8) : blob.type == 1 ? SIMD3(0.5, 1, 0.6) : blob.type == 37 ? SIMD3(0.4, 1, 0.5) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
             }
         }
     }

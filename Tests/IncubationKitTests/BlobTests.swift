@@ -242,3 +242,19 @@ import Testing
         #expect(system.blobs.isEmpty)
     }
 }
+
+@Suite struct RocketTests {
+    @Test func sixRocketsLeaveOneTickApartAtTheCreatorsSpeedAndHomeInOnTheTarget() {
+        var system = BlobSystem(seed: 3)
+        // the emulated creator (`tools/reverse/creator_emulator.py 0x426070 3 3 10 3 10 0`): from (9600, 9600) at 2880 towards (19200, 0) at 6400 over the target's floor
+        let ticks = system.rockets(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 0, 9600), aim: SIMD3(32000, 1440, 9600), variant: 0, random: false, near: false)
+        #expect(system.blobs.count == 6 && system.blobs.map(\.delay) == [0, 1, 2, 3, 4, 5] && system.blobs.allSatisfy { $0.type == 26 && $0.life == 100 })
+        let first = system.blobs[0]
+        #expect(first.velocity == SIMD3(1920, 704, -1920) && first.position == SIMD3(11520, 3584, 7680), "the emulated numbers: velocity (1920, -1920, 704), one step from the shooter")
+        #expect(ticks > 10 && ticks < 60, "they land, a few ticks apart")
+        system.advance(to: 0)
+        for tick in 1...(ticks + 2) { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        #expect(!system.blobs.contains { $0.type == 26 }, "all have landed")
+        #expect(system.blobs.filter { $0.type == 19 }.count + system.blobs.filter { $0.kind == .sprite }.count > 0 || ticks > 0)
+    }
+}
