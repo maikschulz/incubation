@@ -617,6 +617,9 @@ public final class FigureStage {
         case 4: return blobs.doubleFire(from: muzzle, to: aim)
         case 10, 45, 47: return blobs.laserBeam(from: muzzle, to: aim)
         case 7, 40: return blobs.flameStream(from: muzzle, to: aim, count: weapon == 7 ? 4 : 10)
+        case 8, 42:
+            // The grenade is aimed at the target's whole body height (`0x425ca0`: the occupant's `0x47ad30` above the cell's floor).
+            return blobs.grenade(from: muzzle, to: SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight, victim.z))
         default: return 0
         }
     }
@@ -642,8 +645,8 @@ public final class FigureStage {
         else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
-        else if weapon == 8 { blobs.mineBurst(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
-        else if weapon == 42 || weapon == 46 { blobs.landingDust(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
+        else if weapon == 8 || weapon == 42 { blobs.grenade(from: start, to: SIMD3(end.x, end.y + 640, end.z)) }
+        else if weapon == 46 { blobs.landingDust(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
     }
 
     /// Fires a burst of tracers from one cell to another at `now`, without a shot (for headless pictures).
@@ -690,6 +693,16 @@ public final class FigureStage {
                 // blood cards are flat polygons: they face the camera
                 let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
                 mesh.append(prototype) { v in centre + right * Float(v.x) * 0.6 + up * Float(v.z) * 0.6 }
+            } else if blob.type == 6 {
+                // a grenade tumbles about its three axes
+                let (sx, cx, sy, cy, sz, cz) = (sin(blob.tumble.x), cos(blob.tumble.x), sin(blob.tumble.y), cos(blob.tumble.y), sin(blob.tumble.z), cos(blob.tumble.z))
+                mesh.append(prototype) { v in
+                    let p = SIMD3(Float(v.x), Float(v.y), Float(v.z))
+                    let a = SIMD3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx)
+                    let b = SIMD3(a.x * cy + a.z * sy, a.y, -a.x * sy + a.z * cy)
+                    let r = SIMD3(b.x * cz - b.y * sz, b.x * sz + b.y * cz, b.z)
+                    return centre + SIMD3(r.x, r.z, r.y)
+                }
             } else if blob.type == 15 || blob.type == 1 {
                 // a tracer rod lies along its flight, a beam piece along its axis (the model's long axis is y)
                 let along = blob.type == 1 ? simd_normalize(blob.axis) : simd_normalize(blob.velocity)
@@ -701,7 +714,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" {
+            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
                 continue

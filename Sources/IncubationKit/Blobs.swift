@@ -26,6 +26,7 @@ public struct BlobSystem {
         public var spin: Float = 0             // model blobs: angle in radians
         public var pivot = SIMD3<Float>.zero   // type 37: the point it circles
         public var axis = SIMD3<Float>(0, 1, 0)   // type 1 (a beam piece): the way its long side lies
+        public var tumble = SIMD3<Float>.zero     // type 6 (a grenade): the three turn words, radians
     }
 
     /// A tick of the blob engine in seconds: one per frame of the battle's frame function, 20 a second (`0x47f2e0 (10, 20)` in `0x40b6f0`; the earlier guess was 25).
@@ -187,6 +188,26 @@ public struct BlobSystem {
             arrow.spin = Self.outward(offset)
             blobs.append(arrow)
         }
+    }
+
+    /// `Blob_CreateGrenade` (`0x425ca0`; the Mine Thrower, weapons 8 and 42): one `A_MINE1.3DI` (a small bar with a picture of the effect sheet) lobbed from the muzzle at the target's whole body height. The direction is
+    /// `0x46d400`'s (the longer horizontal axis is 1, the height part is the height difference over the horizontal distance), the speed **800 a tick** (the double `0x4b12c8`), the life `distance / 800 - 2` ticks
+    /// (the creator makes nothing when that is 0 or less), the rising speed the direction's height part times 800 **plus 40 times half the life**, so that gravity (40 a tick, in the type-6 tick `0x41f8b6`) brings it
+    /// down on the aim; it starts one step on. Each tick it leaves a puff of grey smoke (row 4, size 10, 8 ticks), moves, turns by 100, 200 and 300 angle units about its three axes and falls 40 faster.
+    /// Returns the life: the ticks the flight takes. *Assumed:* the muzzle (`0x42c660` places it at the model's attachment named "M").
+    @discardableResult
+    public mutating func grenade(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let line = end - start
+        let dominant = max(abs(line.x), abs(line.z))
+        guard dominant > 0 else { return 0 }
+        let reach = (line.x * line.x + line.z * line.z).squareRoot()
+        let direction = SIMD3(line.x / dominant, reach > 0 ? line.y / reach : 0, line.z / dominant)
+        let steps = Int(dominant / 800) - 2
+        guard steps > 0 else { return 0 }
+        let velocity = SIMD3(direction.x * 800, direction.y * 800 + 40 * Float(steps / 2), direction.z * 800)
+        let first = start + direction * 800
+        blobs.append(Blob(kind: .model("A_MINE1.3DI"), type: 6, position: first, velocity: velocity, life: steps))
+        return steps
     }
 
     /// `Blob_CreateDoubleFire` (`0x424d20`; the Double Fire, weapon 4): two rods and two cases like the tracer's but a single pair, at 2400 a tick (the double `0x4b1278`; the life is the larger horizontal difference / 2397),
@@ -474,6 +495,12 @@ public struct BlobSystem {
                 let offset = blob.position - blob.pivot
                 blob.position = blob.pivot + SIMD3(offset.x * c - offset.z * s, offset.y, offset.x * s + offset.z * c)
                 blob.spin += turn
+            case 6:
+                // `0x41f8b6`: a puff of smoke where it is, then it moves, turns and falls.
+                spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 4, size: 10 * 160, life: 8))
+                blob.position += blob.velocity
+                blob.tumble += SIMD3(100, 200, 300) * 2 * .pi / 4096
+                blob.velocity.y -= 40
             case 14:
                 // `0x41ed5a`: the vector from the arrow to the centre loses a tenth of itself a tick while more than 3 ticks are left, is turned by 20 angle units for every tick left and is laid from the centre
                 // again: the arrow lands on the far side of the centre each time, a little nearer and a little turned. The last tick (life 1) clears the record's model.
