@@ -408,6 +408,24 @@ public struct BlobSystem {
         return life + 21
     }
 
+    /// The Spike Gun (`0x425810`, weapon 26; read with the creator emulator): from the shooter's body towards the target's body, a line of points 960 apart (the steps `(the larger horizontal difference - 3,200) / 960` and two more),
+    /// six `anim` sprites of row 6 (size 5, type 46, life 8) at each, every coordinate and every speed shifted by `rand(-320, 640)`; the delay is the point's number / 4, so the stream runs out four points a tick. The type-46
+    /// tick (`0x41f66b`) moves a sprite by a quarter of its speed and shows frame `7 - life`.
+    @discardableResult
+    public mutating func spikeStream(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let (direction, dominant) = Self.direction(from: start, to: end)
+        let steps = Int((dominant - 3200) / 960) + 1
+        guard steps >= 0 else { return 0 }
+        for point in 0...steps {
+            for _ in 0..<6 {
+                let offset = SIMD3(random(-320, 640), random(-320, 640), random(-320, 640))
+                let velocity = SIMD3(random(-320, 640), random(-320, 640), random(-320, 640))
+                blobs.append(Blob(kind: .sprite, type: 46, position: start + direction * (960 * Float(point)) + offset, velocity: velocity, row: 6, size: 5 * 160, life: 8, delay: point / 4))
+            }
+        }
+        return steps / 4 + 9
+    }
+
     /// The Shock Weapon (`0x423d80`, weapon 29): five `anim` sprites (row 6, column 3; type 69, life = distance / 1,600 - 1) a burst five ticks apart at about 1,640 a tick; the type-69 tick (`0x42059a`) moves a sprite and gives it
     /// a random size (1...10); where it ends a flash (`0x423720`, row 5...15 random sizes). *Assumed:* the 40 and 20 the emulated numbers show on top of the speed are the creator's own offsets, kept.
     @discardableResult
@@ -672,6 +690,10 @@ public struct BlobSystem {
                 blob.position.y += 100
             case 73, 74:
                 blob.position += blob.velocity
+            case 46:
+                // `0x41f66b`: moves by a quarter of its speed (a signed divide) and shows frame 7 - life.
+                blob.position += SIMD3((blob.velocity.x / 4).rounded(.towardZero), (blob.velocity.y / 4).rounded(.towardZero), (blob.velocity.z / 4).rounded(.towardZero))
+                blob.frame = max(0, min(7, 7 - blob.life))
             case 32:
                 blob.position += blob.velocity
                 blob.frame = Int(random(1, 10)) % 8

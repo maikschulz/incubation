@@ -317,3 +317,13 @@ import Testing
         #expect(abs((group[1].position.x - group[0].position.x) - group[0].velocity.x / 8) < 0.01, "a step is an eighth of the velocity (305 for 2,440)")
     }
 }
+
+@Suite struct SpikeStreamTests {
+    @Test func sixSpritesAtEachOfTwelvePointsForFourCells() {
+        var system = BlobSystem(seed: 5)
+        _ = system.spikeStream(from: SIMD3(3200, 2880, 3200), to: SIMD3(16000, 2880, 3200))
+        #expect(system.blobs.count == 72, "the emulated creator makes 12 points of six")
+        #expect(system.blobs.allSatisfy { $0.type == 46 && $0.row == 6 && $0.size == 5 * 160 && $0.life == 8 })
+        #expect(Set(system.blobs.map(\.delay)) == [0, 1, 2] && system.blobs.filter { $0.delay == 0 }.count == 24)
+    }
+}

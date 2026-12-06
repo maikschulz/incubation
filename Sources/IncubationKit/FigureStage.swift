@@ -667,6 +667,10 @@ public final class FigureStage {
             for call in 0..<(weapon == 44 ? 5 : 1) { ticks = max(ticks, blobs.rockets(from: body, to: floor, aim: aimPoint, variant: call, random: weapon == 44, near: near && weapon == 11)) }
             return ticks
         case 16: return blobs.needles(from: muzzle, to: aim)
+        case 26:
+            // The Spike Gun (`0x425810`): from the shooter's body to the target's body (each `0x47ad30` above its cell's floor).
+            let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)
+            return blobs.spikeStream(from: body, to: SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight, victim.z))
         case 23: return blobs.stingStream(from: muzzle, to: aim)
         case 29: return blobs.shockBolts(from: muzzle, to: aim)
         case 25: return blobs.sporeShot(from: muzzle, to: aim)
@@ -701,6 +705,7 @@ public final class FigureStage {
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
         else if weapon == 16 { blobs.needles(from: start, to: end) }
+        else if weapon == 26 { blobs.spikeStream(from: SIMD3(start.x, start.y + 1600, start.z), to: SIMD3(end.x, end.y + 640, end.z)) }
         else if weapon == 23 { blobs.stingStream(from: start, to: end) }
         else if weapon == 29 { blobs.shockBolts(from: start, to: end) }
         else if weapon == 25 { blobs.sporeShot(from: start, to: end) }
