@@ -93,7 +93,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         // A seeded generator is not needed: whatever happens is recorded, and the log agrees with the result.
         var generator = SystemRandomNumberGenerator()
         let result = try game.attack(shooter, target: 0 + game.units.firstIndex { !$0.isHuman }!, using: &generator)
-        guard case .shot(let attacker, _, let hit, let killed, let melee, _, _, _)? = game.happenings.last else { Issue.record("no shot recorded"); return }
+        guard case .shot(let attacker, _, let hit, let killed, let melee, _, _, _)? = game.happenings.last(where: { if case .shot = $0 { true } else { false } }) else { Issue.record("no shot recorded"); return }
         #expect(attacker == shooter && hit == result.hit && killed == result.defenderKilled)
         #expect(melee == false || game.units[shooter].weaponID != 0)
     }

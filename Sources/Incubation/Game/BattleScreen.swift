@@ -808,6 +808,7 @@ final class BattleScreen {
         drawCellMarkers(on: canvas)
         drawDeployText(on: canvas)
         drawExperienceNotice(on: canvas)
+        drawFloatingNumbers(on: canvas, now: now)
         drawSkillNotice(on: canvas)
         drawEventWindow(on: canvas)
         drawInfoWindow(on: canvas)
@@ -821,6 +822,29 @@ final class BattleScreen {
         drawPanel(on: canvas)
         drawCompass(on: canvas)
         drawTitleBar(on: canvas)
+    }
+
+    /// The words that float up from the cells a shot touched (`0x40bbc9`...: drawn while the fight loop runs, `[0x4fc0a0]` counting 15 down): "Missed", the damage, "0" for a hit that did nothing, "Paralyzed"; none for a kill. Each starts at the cell's
+    /// point, rises 2 pixels a draw (20 a second) and, in its last 6 draws, fades from white to black (RGB565 grey of `count * 255 / 7`); the edge colour is 0x5acb. It is centred (`0x439610`'s last flag).
+    private func drawFloatingNumbers(on canvas: Canvas, now: Double) {
+        guard !overview, let font = assets.font(0) else { return }
+        let texts = assets.textModule("h")
+        for number in session.floatingNumbers {
+            let draw = Int(max(0, now - number.started) * FigureStage.drawsPerSecond) + 1
+            let left = FigureStage.floatingDraws - draw
+            guard left > 0, let p = markerPoint(number.cell, lift: 700) else { continue }
+            let text: String
+            switch number.kind {
+            case .missed: text = texts[10] ?? "Missed"
+            case .nothing: text = "0"
+            case .paralyzed: text = texts[19] ?? "Paralyzed"
+            case .points(let n): text = "\(n)"
+            }
+            let level = left < 7 ? left * 255 / 7 : 255
+            // RGB565 as the engine builds it: five bits of red, six of green, five of blue.
+            let grey = UInt8(((level >> 3) & 0x1f) << 3 | ((level >> 3) & 0x1f) >> 2)
+            canvas.draw(text: text, font: font, x: p.x, y: p.y - 2 * draw, align: .center, style: TextStyle(main: RGBA8(r: grey, g: UInt8(level & 0xfc | (level >> 6) & 3), b: grey), edge: RGBA8(r: 90, g: 90, b: 90)))
+        }
     }
 
     /// "<name> received <n> experience points" (`Txtmod_h` 17 and 18 around the number, the format `%s %s %d %s` at `0x40bf32`), written in the small font at (80, 54) in white on a dark shadow (RGB565 0xffff on 0x632c,

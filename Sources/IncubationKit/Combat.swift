@@ -178,14 +178,20 @@ extension GameState {
         var experience = 0
         var result = AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
         var others: [(unit: Int, killed: Bool)] = []
+        var numbers: [(cell: GridPoint, kind: DamageNumber)] = []
         // Every unit on a cell the weapon reaches gets its own roll (`0x46b458`): the one aimed at with the previewed chance, the others with the chance of the shot at them.
         for strike in strikes(weapon: weapon.id, attacker: id, target: targetCell, using: &generator) {
             guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id || [17, 22].contains(weapon.id) else { continue }
             let aimed = victim == targetID
             let chance = aimed ? preview.hitChance : areaHitChance(attacker: id, victim: victim, weapon: weapon)
             let sure = strike.kind >= Strike.field   // kinds 0x54 and 0x55 always hit
-            guard sure || Int.random(in: 1...100, using: &generator) <= chance else { continue }
+            // The roll (`0x46ba5b`, `0x46bd12`): `random(0, 100)` is 0...99, and the shot misses when the chance **plus 10** is below it: a chance of 40 hits on 0...50, 51 of 100 rolls; 90 and above never miss.
+            guard sure || Int.random(in: 0...99, using: &generator) <= chance + 10 else {
+                numbers.append((strike.cell, .missed))
+                continue
+            }
             let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: strike.damage(of: weapon.damage), paralysing: strike.kind == Strike.paralysis, using: &generator)
+            if !killed { numbers.append((strike.cell, dealt > 0 ? .points(dealt) : strike.kind == Strike.paralysis ? .paralyzed : .nothing)) }
             if killed { experience += credit(kill: victim, to: id) }
             if aimed { result = AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt, defenderKilled: killed) } else { others.append((victim, killed)) }
             if killed { detonate(victim, credit: id, using: &generator) }
@@ -194,6 +200,7 @@ extension GameState {
         let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
         if reaction { happenings.append(.defenceFire(unit: id)) }
         happenings.append(.shot(attacker: id, target: targetID, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
+        for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         alert()
         if let cell = units[targetID].position ?? Optional(targetCell) { fire(.attack(x: cell.x, y: cell.y)) }
@@ -340,19 +347,21 @@ extension GameState {
 
         let raw = weapon.damage
         if raw == 254 { return (2, false) }
-        var damage = Int.random(in: ((raw + 1) / 2)...max((raw + 1) / 2, raw + difficulty), using: &generator)
+        // The engine's `random(a, b)` (`0x463870`, run in an emulator) is `a + [0, b - 1]`: **b is a count, not a top**. The damage is `(d + 1) / 2 + [0, d - 1]` (`d + 1` and `d + 2` counts at difficulty 1 and 2: `0x46c9e4`...).
+        let low = ((raw + 1) & 0xff) >> 1
+        var damage = low + (raw + difficulty > 0 ? Int.random(in: 0..<(raw + difficulty), using: &generator) : 0)
         switch defender.firePoints {
         case 0:
-            damage += Int.random(in: 0...(raw + 1), using: &generator)
-            damage += Int.random(in: 0...(raw + 1), using: &generator)
+            damage += Int.random(in: 0...raw, using: &generator)   // `random(0, d + 1)`
+            damage += Int.random(in: 0...raw, using: &generator)
         case 1:
-            damage += Int.random(in: 0...(raw + 1), using: &generator)
+            damage += Int.random(in: 0...raw, using: &generator)
         default: break
         }
 
         let fromBehind = attacker.facing.isWithinOneStep(of: defender.facing)
         let armour = fromBehind ? defender.rearArmour : defender.frontArmour
-        let absorbed = armour > 0 ? Int.random(in: (armour / 2)...armour, using: &generator) : 0
+        let absorbed = armour > 0 ? armour / 2 + Int.random(in: 0..<armour, using: &generator) : 0   // `random(a / 2, a)`: a / 2 ... a / 2 + a - 1
         damage = absorbed > damage ? 0 : damage - absorbed
         return (damage, false)
     }

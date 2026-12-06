@@ -168,6 +168,7 @@ public final class FigureStage {
         var fightLength = 0.4
         /// The fight loop's draws (`0x40e2f2`), counted from the impact: the sequence ends this long after the results were processed.
         var afterImpact = 0.0
+        var numbers: [(GridPoint, GameState.DamageNumber)] = []
         /// When the weapon's sound starts, seconds into the fight animation (nil once it has).
         var shotSoundAt: Double?
         var hitAt = 0.2
@@ -178,6 +179,14 @@ public final class FigureStage {
     public private(set) var figures: [Int: Figure] = [:]
     /// "<name> received <n> experience points" (texts 17 and 18 of `Txtmod_h`): who got the points of the attack being played, while it plays. The game writes it at the top of the view.
     public private(set) var experienceNotice: (unit: Int, points: Int)?
+    /// A word floating up from a cell after a shot (`0x40bbc9`...): its cell, what it says, and when it began.
+    public struct FloatingNumber: Equatable { public var cell: GridPoint; public var kind: GameState.DamageNumber; public var started: Double }
+    /// The words of the shot being played (the screen draws them: each rises 2 pixels a draw for 14 draws and fades to black over the last 6, `0x40bc03`...).
+    public private(set) var floatingNumbers: [FloatingNumber] = []
+    /// The words each queued shot will show, in the order of the shots.
+    private var pendingNumbers: [[(GridPoint, GameState.DamageNumber)]] = []
+    /// How long they last: the countdown starts at 15 and ends the fight loop when it is used up (`0x40c503`, `0x40e305`).
+    public static let floatingDraws = 15
     /// The `Events.txt` section (0 = `E0`) of the box being opened, while its window shows.
     public private(set) var eventMessage: Int?
     /// A camera move a script asked for, waiting for the screen to take it.
@@ -226,6 +235,8 @@ public final class FigureStage {
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
         blobs.clear()
         experienceNotice = nil
+        floatingNumbers = []
+        pendingNumbers = []
         eventMessage = nil
         eventView = nil
         cinematic = nil
@@ -242,6 +253,7 @@ public final class FigureStage {
             case .jumped(let unit, let from, let to): queue.append(.jump(unit: unit, from: from, to: to))
             case .shot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience, let levels):
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
+                pendingNumbers.append([])
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .defenceFire(let unit): reactionShooters.insert(unit)
@@ -262,6 +274,7 @@ public final class FigureStage {
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
             case .hurt(let unit, let killed, let weapon): queue.append(.hurt(unit: unit, killed: killed, weapon: weapon))
+            case .damageNumber(let cell, let kind): if !pendingNumbers.isEmpty { pendingNumbers[pendingNumbers.count - 1].append((cell, kind)) }
             case .progress(let done, let total): queue.append(.progress(done: done, total: total))
             }
         }
@@ -328,8 +341,11 @@ public final class FigureStage {
             if !computerUnits.contains(unit) { onSound?("jump") }
             return Active(step: step, started: now, last: now)
         case .shoot(let attacker, _, _, _, _, _, _):
+            let numbers = pendingNumbers.isEmpty ? [] : pendingNumbers.removeFirst()
             guard figures[attacker] != nil else { return nil }
-            return Active(step: step, started: now, last: now)
+            var active = Active(step: step, started: now, last: now)
+            active.numbers = numbers
+            return active
         case .opening:
             onSound?("tube")
             return Active(step: step, started: now, last: now)
@@ -647,6 +663,7 @@ public final class FigureStage {
                 // The message is made at the shot (`0x40bf15`) but the frame renderer draws it only in draw mode 0 (`0x40baf5`); the wait for the flying effects runs in mode 4 (`0x40d4aa`) and mode 0 is
                 // set again once the results (the hit's blood, the kill, state 5 of the target, `0x40da75`...) are processed (`0x40e23a`): the message shows from the impact on, after the alien is gone.
                 experienceNotice = experience > 0 ? (attacker, experience) : nil
+                floatingNumbers = active.numbers.map { FloatingNumber(cell: $0.0, kind: $0.1, started: now) }
                 onImpact?(attacker, target, hit, killed)
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon) }
                 // An alien's model is gone the moment its splatter begins (the user's report of the original); a soldier still falls.
@@ -658,9 +675,9 @@ public final class FigureStage {
             }
             if let started = active.fallStarted {
                 figures[target]?.fall = Float(min(1, (now - started) / Self.fallTime))
-                return now - started < Self.fallTime || elapsed < max(active.fightLength, active.impactAt + active.afterImpact)
+                return now - started < Self.fallTime || elapsed < max(active.fightLength, active.impactAt + max(active.afterImpact, Double(Self.floatingDraws) / Self.drawsPerSecond))
             }
-            return elapsed < max(active.fightLength, active.impactAt + active.afterImpact) || !active.fired
+            return elapsed < max(active.fightLength, active.impactAt + max(active.afterImpact, Double(Self.floatingDraws) / Self.drawsPerSecond)) || !active.fired
         }
     }
 
@@ -751,6 +768,7 @@ public final class FigureStage {
             pointOfView = nil
         case .shoot(let attacker, let target, _, let killed, _, _, _):
             experienceNotice = nil
+            floatingNumbers = []
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }
         }

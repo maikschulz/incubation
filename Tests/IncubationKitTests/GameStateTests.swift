@@ -356,7 +356,36 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
             if try game.attack(soldier, target: alien, using: &rng).hit { hits += 1 }
         }
         let rate = Double(hits) / Double(trials)
-        #expect(abs(rate - 0.55) < 0.04, "the chance at distance 5 is 55%, observed \(rate)")
+        // The engine's roll (`0x46ba5b`, `0x46bd12`): `random(0, 100)` is 0...99 and the shot misses when the chance + 10 is below it: a chance of 55 hits 66 times in 100.
+        #expect(abs(rate - 0.66) < 0.04, "the chance at distance 5 is 55%, so 66% of the rolls hit; observed \(rate)")
+    }
+
+    /// The word that floats up after a shot (`0x40c549`: the cell's result 0x5a "Missed", 0x5b "0", 0x5c the damage, 0x5d a kill with none).
+    @Test func everyShotLeavesItsWordOnTheCell() throws {
+        let (base, soldier, alien) = try duel(weapon: 0, enemyAt: GridPoint(3, 0), rows: ["D.........."])
+        var rng = Seeded(state: 7)
+        var seen: Set<String> = []
+        for _ in 0..<300 {
+            var game = base
+            game.units[alien].hitPoints = 1000
+            let result = try game.attack(soldier, target: alien, using: &rng)
+            let words = game.happenings.compactMap { happening -> GameState.DamageNumber? in
+                if case .damageNumber(let cell, let kind) = happening, cell == GridPoint(3, 0) { kind } else { nil }
+            }
+            #expect(words.count == 1)
+            switch words.first {
+            case .missed?: #expect(!result.hit); seen.insert("missed")
+            case .points(let n)?: #expect(result.hit && n == result.damage && n > 0); seen.insert("points")
+            case .nothing?: #expect(result.hit && result.damage == 0); seen.insert("nothing")
+            default: Issue.record("unexpected word")
+            }
+        }
+        #expect(seen.contains("missed") && seen.contains("points"))
+        // A kill shows no word.
+        var (killing, shooter, target) = try duel(weapon: 10, enemyAt: GridPoint(4, 0), rows: ["D.........."])
+        var generator = Seeded(state: 3)
+        _ = try killing.attack(shooter, target: target, using: &generator)
+        #expect(!killing.happenings.contains { if case .damageNumber = $0 { true } else { false } })
     }
 
     @Test func aSureHitFromTheLaserKillsAnAlienAndFreesItsCell() throws {
@@ -391,11 +420,11 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
         var total = 0
         for _ in 0..<200 {
             let damage = GameState.resolveDamage(weapon: laser, attacker: behind, defender: armoured, rules: rules, using: &rng).damage
-            #expect((5...10).contains(damage))
+            #expect((5...14).contains(damage), "`random((d + 1) / 2, d)` is (d + 1) / 2 + [0, d - 1]")
             total += damage
         }
         #expect(total > 200 * 5)
-        // The roll is within [(d+1)/2, d] for a plain target.
+        // The roll for a plain target (rifle: damage 2) is (d + 1) / 2 + [0, d - 1] = 1 ... 2.
         for _ in 0..<200 {
             #expect((1...2).contains(GameState.resolveDamage(weapon: rifle, attacker: behind, defender: soldier(facing: .north), rules: rules, using: &rng).damage))
         }

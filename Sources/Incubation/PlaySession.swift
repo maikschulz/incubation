@@ -82,6 +82,7 @@ final class PlaySession {
     var enemyMoves = true { didSet { stage?.enemyMoveShown = enemyMoves } }
     /// Who earned experience with the latest attack, and how many points (nil when it earned none).
     var experienceNotice: (unit: Int, points: Int)? { stage?.experienceNotice }
+    var floatingNumbers: [FigureStage.FloatingNumber] { stage?.floatingNumbers ?? [] }
     /// The `Events.txt` section of the box being opened while its window shows.
     var eventMessage: Int? { stage?.eventMessage }
     /// The camera of the box being opened (the soldier's cell looking at the box).
@@ -445,7 +446,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
+        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn

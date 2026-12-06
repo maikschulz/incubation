@@ -244,6 +244,11 @@ public struct GameState: Sendable {
     /// and from here learns the way there.
     public internal(set) var happenings: [Happening] = []
 
+    public enum DamageNumber: Sendable, Equatable {
+        case missed, nothing, paralyzed
+        case points(Int)
+    }
+
     public enum Happening: Sendable, Equatable {
         /// A unit walked along `path`: the cells it entered, in order, ending at its destination.
         case moved(unit: Int, path: [GridPoint])
@@ -275,6 +280,9 @@ public struct GameState: Sendable {
         case defused(cell: GridPoint)
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).
         case hurt(unit: Int, killed: Bool, weapon: Int)
+        /// The word the game floats up from a cell after a shot (`0x40c549`...: every cell the attack marked with a result 0x5a...0x5d shows one): "Missed", the damage, a "0" for a hit that did nothing,
+        /// "Paralyzed"; a kill shows none. Follows the `shot` it belongs to.
+        case damageNumber(cell: GridPoint, kind: DamageNumber)
         /// A script moved the camera (`MoveCamera`, `MovePosition`, `MoveTarget`: `0x40eee0`): the eye and the point looked at in world units (x, up, z), either nil to keep what the camera has.
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         /// `RotatingCamera` (`0x40ff30`): the camera glides to 3,200 beside `center` and `height` above it, circles it for 40 draws, and glides back to where it was.
