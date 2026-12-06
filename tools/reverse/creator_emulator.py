@@ -24,6 +24,16 @@ for s in pe.sections:
 STACK, SENTINEL, HEAP = 0x6000000, 0x7FFF000, 0x8000000
 uc.mem_map(STACK, 0x100000); uc.mem_map(SENTINEL, 0x1000); uc.mem_map(HEAP, 0x200000)
 uc.mem_write(SENTINEL, b"\xf4")
+# The exception-handler chain at fs:[0] (Visual C++ prologues): there is no fs here, so the accesses become no-ops.
+import re as _re
+code = bytearray(raw)
+for s_ in pe.sections:
+    if s_.Characteristics & 0x20000000:
+        a0, a1 = s_.PointerToRawData, s_.PointerToRawData + s_.SizeOfRawData
+        chunk = bytearray(raw[a0:a1])
+        chunk = _re.sub(rb"\x64\xa1\x00\x00\x00\x00", b"\x31\xc0\x90\x90\x90\x90", bytes(chunk))
+        chunk = _re.sub(rb"\x64\x89[\x0d\x15\x1d\x25\x2d\x35\x3d\x05]\x00\x00\x00\x00", b"\x90" * 7, chunk)
+        uc.mem_write(base + s_.VirtualAddress, chunk)
 
 args = [a for a in sys.argv[2:] if not a.startswith("--")]
 opts = sys.argv[2:]

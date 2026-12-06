@@ -272,3 +272,18 @@ import Testing
         #expect(system.blobs.allSatisfy { $0.life >= 0 })
     }
 }
+
+@Suite struct PlasmaBoltTests {
+    @Test func twoBoltsHomeInOnTheTargetAfterOneAnother() {
+        var system = BlobSystem(seed: 3)
+        let ticks = system.plasmaBolts(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 0, 9600), aim: SIMD3(32000, 1440, 9600))
+        #expect(system.blobs.count == 2 && system.blobs.map(\.delay) == [0, 1] && system.blobs.allSatisfy { $0.type == 61 })
+        #expect(abs(system.blobs[0].velocity.x - 1920) < 0.01 && abs(system.blobs[0].velocity.y - (-2880.0 / 22400 * 1920)) < 0.01, "emulated: (1920, 0, -246) for a floor 2,880 lower over 22,400")
+        #expect(ticks > 10 && ticks < 40)
+        system.advance(to: 0)
+        for tick in 1...5 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        #expect(system.blobs.contains { $0.position.x > 9600 + 3000 }, "it flies")
+        for tick in 6...(ticks + 3) { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        #expect(system.blobs.isEmpty, "it lands without a burst of its own")
+    }
+}

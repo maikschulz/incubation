@@ -394,6 +394,22 @@ public struct BlobSystem {
         return ticks
     }
 
+    /// `Blob_CreatePlasma` (`0x4264a0`, the Plasma Gun 9; read with the creator emulator): two `A_BLIZ03.3DI` bolts (a card 1,280 wide and 3,200 long with a plasma streak of the effect sheet; type 61, life 100), the second a tick
+    /// after the first, from the shooter's body at 1,920 a tick towards the target's floor; the type-61 tick (`0x42030a`) is the rockets' homing (a sixth of the velocity lost, 240 gained towards the target unit, landing within 1,600).
+    /// Returns the ticks until the last lands.
+    @discardableResult
+    public mutating func plasmaBolts(from shooter: SIMD3<Float>, to floor: SIMD3<Float>, aim: SIMD3<Float>, delay: Int = 0) -> Int {
+        let line = floor - shooter
+        let dominant = max(abs(line.x), abs(line.z), 1)
+        let velocity = SIMD3(line.x / dominant, line.y / dominant, line.z / dominant) * 1920
+        for index in 0..<2 { blobs.append(Blob(kind: .model("A_BLIZ03.3DI"), type: 61, position: shooter, velocity: velocity, life: 100, delay: delay + index, pivot: aim)) }
+        var probe = BlobSystem(seed: 1)
+        probe.blobs = blobs.suffix(2).map { $0 }
+        var ticks = 0
+        while probe.blobs.contains(where: { $0.type == 61 }) && ticks < 200 { probe.step(floor: 0); ticks += 1 }
+        return ticks
+    }
+
     /// The rockets' burst (`0x42a7a0`, called where one lands): a hundred `A_LINE2.3DI` rods (type 19, life 9) thrown from the spot towards random points (`rand(-12800, 25600)` both ways, `rand(-3200, 25600)` up;
     /// the direction as in `laserHit2`) at 1,600 a tick.
     private mutating func rocketBurst(at position: SIMD3<Float>, into spawned: inout [Blob]) {
@@ -538,7 +554,7 @@ public struct BlobSystem {
                 let offset = blob.position - blob.pivot
                 blob.position = blob.pivot + SIMD3(offset.x * c - offset.z * s, offset.y, offset.x * s + offset.z * c)
                 blob.spin += turn
-            case 26, 27:
+            case 26, 27, 61:
                 // `0x41f92f`: each tick the rocket's velocity loses a sixth of itself and gains 240 towards the target (the direction as `0x46d400`: the longer horizontal part 1); within 1,600 of it on every axis, or when
                 // its life runs out, it lands: a flash (row 0, size 30, 16 ticks, `0x423720`) and the burst `0x42a7a0`.
                 let toTarget = blob.pivot - blob.position
@@ -550,8 +566,11 @@ public struct BlobSystem {
                 let left = blob.pivot - blob.position
                 if abs(left.x) < 1600 && abs(left.y) < 1600 && abs(left.z) < 1600 { blob.life = 0 }
                 if blob.life == 0 {
-                    spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 0, size: 30 * 160, life: 16))
-                    rocketBurst(at: blob.position, into: &spawned)
+                    // the plasma bolt (type 61, `0x42030a`) is the same tick without the landing; its impact is the unit's own (`PlasmaExplosion2`)
+                    if blob.type != 61 {
+                        spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 0, size: 30 * 160, life: 16))
+                        rocketBurst(at: blob.position, into: &spawned)
+                    }
                     continue
                 }
             case 19:
