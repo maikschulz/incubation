@@ -125,7 +125,7 @@ public struct BlobSystem {
     /// -80 to 160 (three `rand` calls). Its life is the larger horizontal difference / 2240 less one, at least one tick. On its last tick the rod makes a ring flash where it ends (`0x423720`, the type-15 tick at
     /// `0x420734`: row 1 of `anim`, size 5...15 x 160, 8 ticks). At the muzzle each bullet makes an orange puff (row 0, size 10, 8 ticks) a fifth of a velocity ahead, and a spent case `A_CASE.3DI` (type 11, life 20: moves by
     /// its velocity, falls 100 a tick, turns 10 units a tick) a third of a velocity behind, thrown sideways at 128 and up at 320 plus 0...160. Returns the ticks the first bullet takes to arrive.
-    /// *Not read:* the muzzle and aim heights (`0x42c660` places the muzzle from the model's attachment point), and which side the cases fly to.
+    /// The side the cases fly to is read (emulated for four directions): sideways velocity `(direction.depth, -direction.x) * 128`, i.e. to the shooter's right, as `side` below. *Not read:* the aim heights.
     @discardableResult
     public mutating func tracerBullets(from start: SIMD3<Float>, to end: SIMD3<Float>, count: Int, spacing: Int = 1) -> Int {
         let line = end - start
@@ -441,7 +441,7 @@ public struct BlobSystem {
     }
 
     /// The Spore Cannon (`0x4268b0`, weapon 25): one `anim` sprite (row 3, size 15; type 22, life = distance / 800 - 2) lobbed like the grenade at 800 a tick with a rising speed of the direction's plus **80 x half the life**; the
-    /// type-22 tick (`0x41f6ec`) moves it, takes 80 off the rising speed and steps its column 0...8; it leaves a trail by `0x428e30` (not read).
+    /// type-22 tick (`0x41f6ec`) moves it, takes 80 off the rising speed and steps its column 0...8; it leaves a trail by `0x428e30` (ten sprites of row 6, type 23, each tick: see `step`).
     @discardableResult
     public mutating func sporeShot(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
         let (direction, dominant) = Self.direction(from: start, to: end)
@@ -726,6 +726,15 @@ public struct BlobSystem {
                 blob.position += blob.velocity
                 blob.frame = Int(random(1, 10)) % 8
                 blob.size = random(5, 40) * 160
+                // `0x41f597` calls `0x429430` with its point and its sideways velocity: two sparks (row 3, size 5, type 33, life 8, delay 1) thrown to either side of the flight at a fifth of the speed.
+                let side = SIMD3(-blob.velocity.z / 5, 0, blob.velocity.x / 5)
+                for sign: Float in [1, -1] {
+                    spawned.append(Blob(kind: .sprite, type: 33, position: blob.position, velocity: side * sign, row: 3, size: 5 * 160, life: 8, delay: 1))
+                }
+            case 33:
+                // `0x41f4e3`: moves by its velocity and shows frame 7 - life / 2.
+                blob.position += blob.velocity
+                blob.frame = max(0, min(7, 7 - blob.life / 2))
             case 69:
                 blob.position += blob.velocity
                 blob.size = random(1, 10) * 160
@@ -734,6 +743,15 @@ public struct BlobSystem {
                 blob.position += blob.velocity
                 blob.velocity.y -= 80
                 blob.frame = blob.frame < 8 ? blob.frame + 1 : 0
+                // `0x41f731` calls `0x428e30` with (its point, 10, 16): ten `anim` sprites of row 6 (type 23, size 3, life 16, delay 2) thrown sideways -100...200 and up 100...300.
+                for _ in 0..<10 {
+                    spawned.append(Blob(kind: .sprite, type: 23, position: blob.position, velocity: SIMD3(random(-100, 200), random(100, 300), random(-100, 200)), row: 6, size: 3 * 160, life: 16, delay: 2))
+                }
+            case 23:
+                // `0x41f870`: moves by its velocity, falls 50 a tick and shows frame 7 - life / 2.
+                blob.position += blob.velocity
+                blob.velocity.y -= 50
+                blob.frame = max(0, min(7, 7 - blob.life / 2))
             case 14:
                 // `0x41ed5a`: the vector from the arrow to the centre loses a tenth of itself a tick while more than 3 ticks are left, is turned by 20 angle units for every tick left and is laid from the centre
                 // again: the arrow lands on the far side of the centre each time, a little nearer and a little turned. The last tick (life 1) clears the record's model.

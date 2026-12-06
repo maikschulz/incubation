@@ -346,3 +346,23 @@ import Testing
         }
     }
 }
+
+@Suite struct AlienTrailTests {
+    @Test func theStingLeavesTwoSparksToEitherSideEachTick() {
+        var system = BlobSystem(seed: 3)
+        _ = system.stingStream(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 2880, 9600))
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        let sparks = system.blobs.filter { $0.type == 33 }
+        #expect(sparks.count >= 2 && sparks.allSatisfy { $0.row == 3 && $0.life == 8 })
+        #expect(sparks.contains { $0.velocity.z == 320 } && sparks.contains { $0.velocity.z == -320 }, "a fifth of the 1,600 speed, sideways")
+    }
+
+    @Test func theSporeCannonLeavesTenSpritesEachTick() {
+        var system = BlobSystem(seed: 3)
+        _ = system.sporeShot(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 2880, 9600))
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        #expect(system.blobs.filter { $0.type == 23 }.count == 10)
+    }
+}
