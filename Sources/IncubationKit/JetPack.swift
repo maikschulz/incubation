@@ -11,8 +11,14 @@ extension GameState {
     /// The cells a unit can jump to, the red zeros of the move map (`0x430ee0`, run at the end of `0x430a40` for a unit with a jump range): every cell within the range (the Euclidean distance, truncated) that is free, of terrain class 0, 1 or 8, not
     /// an action-point value 0x50...0x59, with no fire and no mine on it (the ground object state `[cell+0x10]` 1 or 2 clears the cell's flag at `0x430f5a`-`0x430f69`) and not already a cell the unit can walk to. Heights do not matter: the jump flies over everything.
     public func jumpTargets(for id: Int) -> Set<GridPoint> {
+        guard jumpRange(for: id) > 0, let map = moveMap(for: id) else { return [] }
+        return jumpTargets(for: id, avoiding: map)
+    }
+
+    /// The same for a move map of another budget (the computer's classes): the cells that map does not reach.
+    func jumpTargets(for id: Int, avoiding map: MoveMap) -> Set<GridPoint> {
         let range = jumpRange(for: id)
-        guard range > 0, let start = units[id].position, let map = moveMap(for: id) else { return [] }
+        guard range > 0, let start = units[id].position else { return [] }
         var targets: Set<GridPoint> = []
         let burning = Set(fires.map(\.cell)), mined = Set(mines.map(\.cell))
         for y in max(0, start.y - range)...min(height - 1, start.y + range) {

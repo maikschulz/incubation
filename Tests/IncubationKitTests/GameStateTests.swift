@@ -17,6 +17,7 @@ private let rules = GameRules(script: """
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (1, "Human Soldier (2)", "A.3DI", 1, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    SetUnitInfo (60, "Ray'Coo", "A.3DI", 255, 4, 6, 255, 0, 0, 20, 15, 1, 1, 0, 18, "A");
     SetUnitInfo (35, "Concrete Block", "B.3DI", 252, 0, 1, 255, 255, 255, 0, 0, 2, 0, 0, 20, "#");
     SetUnitInfo (58, "Tr'Yn", "A.3DI", 255, 10, 200, 255, 9, 1, 20, 0, 1, 7, 1, 60, "I");
     SetUnitInfo (57, "Metal", "A.3DI", 255, 3, 9, 255, 0, 0, 20, 10, 1, 1, 0, 10, "H");
@@ -568,6 +569,22 @@ struct ItemInfoTextTests {
         let deltas = (0..<8).map { Facing(engineCode: $0)!.delta }
         #expect(deltas == [GridPoint(0, 1), GridPoint(-1, 0), GridPoint(0, -1), GridPoint(1, 0), GridPoint(1, -1), GridPoint(-1, 1), GridPoint(1, 1), GridPoint(-1, -1)])
         #expect(Facing(engineCode: 8) == nil)
+    }
+}
+
+@Suite struct BouncingAlienTests {
+    /// The cell picker beside a target (`0x40adc0`) takes a jump cell (type 0x3c, no points left) when it is the best a small unit can get: the bouncing alien (special 15, up to 7 cells) flies to the soldier the walk cannot reach (`0x40abc7`...`0x40abe6`).
+    @Test func aRayCooJumpsToASoldierBeyondItsWalk() throws {
+        let typeID = 60
+        let coo = LevelMap.Unit(name: "Ray'Coo", index: 0, typeID: typeID, owner: .computer, x: 0, y: 0, movementPoints: 4, hitPoints: 6, firePoints: 255,
+                                frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var game = try started(["......D.", "........"], units: [coo])
+        let id = try #require(game.units.firstIndex { !$0.isHuman && $0.typeID == typeID })
+        game.units[id].awake = true
+        let before = try #require(game.units[id].position)
+        try game.endTurn()
+        let jumped = game.happenings.contains { if case .jumped(let unit, _, _) = $0 { unit == id } else { false } }
+        #expect(jumped, "the alien flew: \(game.units[id].position.map { "\($0)" } ?? "-") from \(before); \(game.happenings) \(game.units[id].orders) awake \(game.units[id].awake)")
     }
 }
 

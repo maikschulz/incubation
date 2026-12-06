@@ -234,7 +234,15 @@ extension GameState {
         }
         let enemies = units.filter { $0.isAlive && $0.owner != units[index].owner }.compactMap(\.position)
         var best: (cell: GridPoint, remaining: Int)?
-        func offer(_ cell: GridPoint, remaining: Int) { if best == nil || remaining > best!.remaining { best = (cell, remaining) } }
+        // The cell picker beside a target (`0x40adc0`) starts with 0 points as the best: a small unit takes a cell that leaves **at least** as many (`jl`, so the last of equals wins, and a jump cell, which leaves none, can be taken), a large one
+        // only a cell that leaves more (`jle`, the first of equals). The flight (goal 10) and a free cell (6) have their own scoring and keep the strict rule.
+        let large = rules.unitTypes[units[index].typeID]?.size == 1
+        let tieTaken = goal != 6 && goal != 10 && !large
+        func offer(_ cell: GridPoint, remaining: Int) {
+            if tieTaken ? (best == nil || remaining >= best!.remaining) : (best == nil || remaining > best!.remaining) { best = (cell, remaining) }
+        }
+        // The jump cells (`0x430ee0`, type 0x3c, no points left) of a unit that can jump: the bouncing alien (special 15) jumps up to 7 cells.
+        let jumps: Set<GridPoint> = goal == 6 || goal == 10 ? [] : jumpTargets(for: index, avoiding: map)
         for y in 0..<height {
             for x in 0..<width {
                 let here = GridPoint(x, y), slot = y * width + x
@@ -265,11 +273,21 @@ extension GameState {
                     if near == start { offer(near, remaining: map.points); continue }
                     let nearSlot = near.y * width + near.x
                     if map.reached[nearSlot], occupant[nearSlot] < 0 { offer(near, remaining: map.left[nearSlot]) }
+                    else if jumps.contains(near), tieTaken { offer(near, remaining: 0) }
                 }
             }
         }
         guard let best else { return }
         units[index].orders.acted = true
+        if best.cell != start, !map.reached[best.cell.y * width + best.cell.x], jumps.contains(best.cell) {
+            // The chosen cell is a jump cell (`0x40abc7`: type 0x3c): the flight `0x46ef50`, which costs every point the unit has left (`0x40ac13`...), then the soldiers in defence fire (`0x46cca0`).
+            units[index].position = best.cell
+            units[index].actionPoints = 0
+            happenings.append(.jumped(unit: index, from: start, to: best.cell))
+            triggerMines(of: index, along: [best.cell], using: &generator)
+            reactionFire(against: index, using: &generator)
+            return
+        }
         guard best.cell != start, let traced = map.trace(to: best.cell), traced.blocked == 0 else { return }
 
         let walked = map.walk(pathStoppingAtMine(traced.path), points: units[index].actionPoints)   // a step onto a mine ends the walk (`0x46d8a0`)
