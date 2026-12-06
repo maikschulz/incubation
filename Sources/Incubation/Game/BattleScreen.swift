@@ -1157,6 +1157,11 @@ final class BattleScreen {
         // every such soldier, selected or not, in place of the green corners; like the other markers it is gone while anything moves and back when it has stopped (the user's report).
         let defenders = Set(state.units.filter { $0.isHuman && $0.isAlive && $0.defending }.map(\.id))
         for id in defenders { if let position = state.units[id].position, let p = markerPoint(position) { draw("mp", 49, at: p) } }
+        // The ground objects (the cell record's state byte +0x10: 1 fire, 2 mine, 3 shield) are the overlay's record types 35, 36 and 37, `mp1` 20 (a flame), 21 (a burst) and 19 (a yellow star). *The state-to-type step was not found in
+        // the executable; it is taken from the numbers (type = 34 + state) and the pictures.*
+        for fire in state.fires { if let p = markerPoint(fire.cell) { draw("mp1", 20, at: p) } }
+        for mine in state.mines { if let p = markerPoint(mine.cell) { draw("mp1", 21, at: p) } }
+        for field in state.fields { if let p = markerPoint(field.cell) { draw("mp1", 19, at: p) } }
         guard let selected = session.selected, state.units.indices.contains(selected), state.units[selected].isHuman else { return }
         let unit = state.units[selected]
         if !defenders.contains(selected), let position = unit.position, let p = markerPoint(position) { draw("mp", 51, at: p) }
