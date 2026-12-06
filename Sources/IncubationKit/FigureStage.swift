@@ -808,12 +808,18 @@ public final class FigureStage {
     public var typeIDs: [Int: Int] = [:]
     /// The yaw of the camera (unused now that the sprites are drawn by the screen).
     public var viewYaw: Float = 0
+    /// The game's gore level (`GameData.goreLevel`, 1...3).
+    public var goreLevel = 3
     private var effectModels: [String: Prototype] = [:]
 
     /// A hit: blood for the living (`BloodFlood` mode 1: 15 sprites on the spot), a ring of flashes for machines (`FlyingDebris` mode 0). A kill adds what the dispatcher at `0x40dc50` picks for
     /// a bullet (kind 1): a large unit bleeds in all directions (`BloodFlood` mode 2, 35 sprites within 4800), a machine bursts (`FlyingDebris` mode 2), a small one leaves the pieces of `0x420b80`.
     private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double, weapon: Int? = nil, from shooter: Figure? = nil) {
         let trait = unit.flatMap { traits[$0] } ?? (large: false, species: 1, height: 1600)
+        // The gore level's two switches (`GameData.goreLevel`): the simple kill for level 1 and for the soldiers at level 2; the cards of the blood spray for level 3 and for the aliens at level 2 (`0x420fe2`).
+        let alien = unit.map { computerUnits.contains($0) } ?? true
+        let simple = goreLevel == 1 || (goreLevel == 2 && !alien)
+        let cards = goreLevel == 3 || (goreLevel == 2 && alien)
         let (x, z) = (victim.x, victim.z), floor = ground(x, z)
         blobs.advance(to: now)
         // The Mine Thrower's shell bursts in a fire explosion where it lands (the impact switch, `0x40e5d4`).
@@ -834,18 +840,27 @@ public final class FigureStage {
             case (2, true), (3, true): blobs.fireExplosion(x: x, z: z, floor: floor)
             default:
                 // `0x421c50` (a small unit's kill): the types 50, 51 and 56 make the big splat six times in ten instead of the spray and the chunks.
+                // The low gore levels replace the kill's pieces with the simple fountain (`0x421c50`, `0x420b80`: `0x4297f0`); the blood spray keeps its own level switch.
+                if killed, simple {
+                    blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: trait.large ? 2 : 1)
+                    blobs.fountain(x: x, z: z, floor: floor)
+                    break
+                }
                 if killed, !trait.large, let unit, let type = typeIDs[unit], [50, 51, 56].contains(type), blobs.splatRoll() {
                     blobs.rayTherSplat(x: x, z: z, floor: floor, height: trait.height, type: type)
                     break
                 }
-                blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: !killed ? 0 : trait.large ? 2 : 1)
-                if killed { blobs.unitDebris(x: x, z: z, floor: floor, height: trait.height) }
+                let mode = !killed ? 0 : trait.large ? 2 : 1
+                if cards { blobs.bloodCards(x: x, z: z, floor: floor, height: trait.height, mode: mode) } else { blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode) }
+                // The death chunks are made at level 3 only (`0x4169ce`).
+                if killed, goreLevel == 3 { blobs.unitDebris(x: x, z: z, floor: floor, height: trait.height) }
             }
         } else if trait.species == 3 || trait.species == 2 {
             if killed { blobs.fireExplosion(x: x, z: z, floor: floor) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
         } else {
-            blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: killed && trait.large ? 2 : 1)
-            if killed, !trait.large { blobs.smallKill(x: x, z: z, floor: floor) }
+            let mode = killed && trait.large ? 2 : 1
+            if cards { blobs.bloodCards(x: x, z: z, floor: floor, height: trait.height, mode: mode) } else { blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode) }
+            if killed, !trait.large { if simple { blobs.fountain(x: x, z: z, floor: floor) } else { blobs.smallKill(x: x, z: z, floor: floor) } }
         }
     }
 
@@ -960,7 +975,7 @@ public final class FigureStage {
     }
 
     /// The sprite blobs to draw (a cell of the `anim` sheet each, added to the picture).
-    public var spriteBlobs: [BlobSystem.Blob] { blobs.blobs.filter { $0.delay == 0 && $0.kind == .sprite && $0.life > 0 } }
+    public var spriteBlobs: [BlobSystem.Blob] { blobs.blobs.filter { $0.delay == 0 && $0.kind == .sprite && $0.life > 0 && $0.type != 59 } }
 
     /// The model blobs (the pieces of `A_BLUT4` and `A_SPLAT5`) as geometry with their own pictures (the blood splashes of the effect sheet, black see-through); the tracer's rods and cases and the heal crosses are flat colours.
     private func appendBlobModels(to mesh: inout RenderMesh) {

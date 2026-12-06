@@ -18,6 +18,24 @@ import Testing
         }
     }
 
+    /// The gore levels (`0x4604a0`): the cards of the full spray (type 17, `A_BLUT4`, life 8) have the sprays' counts, and the simple kill is an unseen emitter that rises 600 a tick and throws sprites of row 1.
+    @Test func theCardSprayAndTheFountain() {
+        for (mode, count) in [(0, 12), (1, 15), (2, 35)] {
+            var system = BlobSystem(seed: 7)
+            system.bloodCards(x: 0, z: 0, floor: 0, height: 1600, mode: mode)
+            #expect(system.blobs.count == count && system.blobs.allSatisfy { $0.type == 17 && $0.life == 8 && $0.kind == .model("A_BLUT4.3DI") })
+        }
+        var fountain = BlobSystem(seed: 5)
+        fountain.fountain(x: 100, z: 200, floor: 50)
+        let emitter = fountain.blobs[0]
+        #expect(emitter.type == 59 && emitter.life == 20 && (5...20).contains(emitter.delay) && emitter.position == SIMD3(100, 50, 200))
+        fountain.advance(to: 0)
+        for second in 1...40 { fountain.advance(to: Double(second) * BlobSystem.tick) }
+        let sprites = fountain.blobs.filter { $0.type == 60 }
+        #expect(!sprites.isEmpty && sprites.allSatisfy { $0.row == 1 && $0.life <= 8 })
+        #expect(sprites.allSatisfy { $0.position.y >= 50 + 600 }, "every sprite starts at least one 600 step above the cell")
+    }
+
     /// `0x4216d0` and `0x421c50`: the death chunks (12 x 5 + 5) and the Ray'Ther splat (2 chunks, 2 flashes, 4 x 5 pieces).
     @Test func theDeathChunksAndTheSplatHaveTheExecutablesCounts() {
         var chunks = BlobSystem(seed: 3)

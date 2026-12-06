@@ -510,6 +510,8 @@ enum GameShots {
             }
             // battle:<mission>:camcheck prints how often the user view's corner is walled off and how often the wall test (`UserView`) frees it, for every soldier and direction.
             if parts.contains("camcheck") {
+                screen.finishGlide()
+                print("selected", screen.session.selected.map { "\($0) at \(String(describing: screen.session.state.units[$0].position))" } ?? "none", "eye", screen.camera.eye, "target", screen.camera.target, "yaw", screen.camera.yaw, "pitch", screen.camera.pitch, "distance", screen.camera.distance)
                 let state = screen.session.state
                 var corners = 0, blocked = 0, freed = 0, turned = 0
                 let started = Date()

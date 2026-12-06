@@ -89,6 +89,24 @@ public struct BlobSystem {
         }
     }
 
+    /// The blood spray of the full gore levels (`0x420d80`, the branch the level test `0x420fe2` picks at level 3, and at level 2 for the computer's units): the same number of pieces, spread and starting heights as the sprite spray, but each a card
+    /// of `A_BLUT4.3DI` (a model blob of type 17, life 8) leaving with sideways speeds 0...50 and a rising speed `100...top` (`0x4210a5`...: arguments 11 to 13 of the creator are `rand(0, 0x32)`, `rand(0, 0x32)`, `rand(0x64, ebx)`).
+    public mutating func bloodCards(x: Float, z: Float, floor: Float, height: Float, mode: Int) {
+        let (count, rise, spread): (Int, Int, Int) = switch mode { case 0: (12, 20, 800); case 1: (15, 400, 0); default: (35, 400, 4800) }
+        for _ in 0..<count {
+            var px = x, pz = z
+            if spread > 0 { px += random(-spread, spread); pz += random(-spread, spread) }
+            blobs.append(Blob(kind: .model("A_BLUT4.3DI"), type: 17, position: SIMD3(px, floor + random(0, Int(height)), pz),
+                              velocity: SIMD3(random(0, 50), random(100, rise), random(0, 50)), life: 8))
+        }
+    }
+
+    /// The simple kill of the low gore levels (`0x4297f0`, called by `0x420b80` and `0x421c50` at level 1, and at level 2 for units that are not the computer's): one emitter (type 59, life 20, an unseen record that starts a random 5...20 ticks
+    /// late) at the unit's cell, which rises 600 a tick and throws sprites of row 1 (type 60, life 8) every tick (`0x4200c7`).
+    public mutating func fountain(x: Float, z: Float, floor: Float) {
+        blobs.append(Blob(kind: .sprite, type: 59, position: SIMD3(x, floor, z), velocity: .zero, row: 1, size: 0, life: 20, delay: Int(random(5, 20))))
+    }
+
     /// `Blob_CreateFlyingDebris` (`0x421360`, which takes the shooter and the target and a mode): flashes (row 1, type 50, size 10 x 160) that stand still where they are made, each one tick later than the one before
     /// (mode 0: 4 of them, mode 1: 15, mode 2: 35 within 4800 of the unit, up to height 6400).
     public mutating func flyingDebris(x: Float, z: Float, floor: Float, mode: Int) {
@@ -680,6 +698,12 @@ public struct BlobSystem {
                 blob.frame = 7 - blob.life
                 blob.position += blob.velocity
                 blob.velocity -= SIMD3(blob.velocity.x / 3, blob.velocity.y / 3, blob.velocity.z / 3)
+            case 59:
+                // `0x4200c7`: up 600 a tick; a sprite of row 1 and type 60 (life 8) with sideways speeds -100...200, 5...10 x 160 across and 5...10 ticks late at the high graphics detail (`0x461e80() == 3`, the one taken),
+                // and always one with speeds -1000...2000, 5...20 x 160 across, 5...20 ticks late.
+                blob.position.y += 600
+                spawned.append(Blob(kind: .sprite, type: 60, position: blob.position, velocity: SIMD3(random(-100, 200), 0, random(-100, 200)), row: 1, size: random(5, 10) * 160, life: 8, delay: Int(random(5, 10))))
+                spawned.append(Blob(kind: .sprite, type: 60, position: blob.position, velocity: SIMD3(random(-1000, 2000), 0, random(-1000, 2000)), row: 1, size: random(5, 20) * 160, life: 8, delay: Int(random(5, 20))))
             case 50:
                 blob.frame = 7 - blob.life
             case 49:

@@ -280,6 +280,7 @@ final class PlaySession {
                 pooled.append(model.mesh(objects: objects, animation: actor.standing, frame: 0))
             }
             let stage = FigureStage(actors: actors, objects: objects)
+            stage.goreLevel = data.goreLevel()
             if let heights = built.groundHeights {
                 let (width, height) = (built.map.width, built.map.height)
                 // Bilinear between the four nearest cell centres, so a figure climbs a ramp instead of jumping.
