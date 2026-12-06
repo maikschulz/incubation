@@ -132,7 +132,7 @@ final class BattleScreen {
     /// `0x43b700` the number of human players and `0x43b1f0` the network test (one human, no network here), `0x43b740` the game type (the campaign and the single game are 1 and 3: both allow saving) and `0x460450`
     /// the difficulty (0, 1 or 2): the undo buttons need 0, remembering and recalling a position anything but 2. The overview, the free view, the briefing, give up and load game always answer; the user view, the unit view,
     /// the visible enemy, the magnifier and save game need the battle to have begun; next unit also that the computer is not moving; next player answers before the battle too, as soon as a soldier is placed.
-    /// *Read from screenshots, not the code:* the recall button (it tests a flag of the interface items, `0x449400(0x20)`) shows only once a position is remembered; the two undo buttons' flags (`0x1f`, `0x21`) are taken as set.
+    /// *Read in the code (see the notes on saved states):* the recall button tests whether the interface's saved state 0x20 exists (`0x449400(0x20)`), made only by "remind position"; the two undo buttons' states (`0x1f`, `0x21`) are made at the start of the battle and of the turn.
     func slotAvailable(_ name: String) -> Bool {
         let state = session.state
         let playing = state.phase != .deployment
