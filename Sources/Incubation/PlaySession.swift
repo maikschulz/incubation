@@ -59,6 +59,8 @@ final class PlaySession {
     var eventMessage: Int? { stage?.eventMessage }
     /// The camera of the box being opened (the soldier's cell looking at the box).
     var eventView: FigureStage.PointOfView? { stage?.eventView }
+    /// The camera move a script asked for, once (the screen takes it).
+    func takeCameraRequest() -> FigureStage.CameraRequest? { defer { stage?.cameraRequest = nil }; return stage?.cameraRequest }
     /// The sprite blobs of hits and kills to draw this frame.
     var spriteBlobs: [BlobSystem.Blob] { stage?.spriteBlobs ?? [] }
     /// The world set of the level (its texture library holds the effect sheets `anim`, `fx_1`, `fx_3`, `fx_4`).
@@ -346,7 +348,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .healed, .found, .planted, .shielded: break
+        case .healed, .found, .planted, .shielded, .camera, .cameraCircle: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn

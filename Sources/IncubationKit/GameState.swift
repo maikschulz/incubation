@@ -243,6 +243,10 @@ public struct GameState: Sendable {
         case planted(unit: Int, cell: GridPoint)
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).
         case hurt(unit: Int, killed: Bool, weapon: Int)
+        /// A script moved the camera (`MoveCamera`, `MovePosition`, `MoveTarget`: `0x40eee0`): the eye and the point looked at in world units (x, up, z), either nil to keep what the camera has.
+        case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
+        /// `RotatingCamera` (`0x40ff30`): the camera glides to 3,200 beside `center` and `height` above it, circles it for 40 draws, and glides back to where it was.
+        case cameraCircle(center: SIMD3<Float>, height: Float)
         /// The Plasma Gun's second mode put a shield on a cell (`0x42fb90`) and the sparks fly (`0x4294e0`).
         case shielded(cell: GridPoint)
     }

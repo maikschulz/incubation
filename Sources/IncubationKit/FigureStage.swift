@@ -120,6 +120,8 @@ public final class FigureStage {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
         case planted(unit: Int, cell: GridPoint)
+        case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
+        case cameraCircle(center: SIMD3<Float>, height: Float)
         /// A shield went up on a cell: the sparks fly until they are gone.
         case sparks(cell: GridPoint)
         /// A unit beside the aim takes a blast: the hit's effects and, for a kill, the fall.
@@ -155,6 +157,14 @@ public final class FigureStage {
     public private(set) var experienceNotice: (unit: Int, points: Int)?
     /// The `Events.txt` section (0 = `E0`) of the box being opened, while its window shows.
     public private(set) var eventMessage: Int?
+    /// A camera move a script asked for, waiting for the screen to take it.
+    public struct CameraRequest: Sendable, Equatable {
+        public var eye: SIMD3<Float>?, target: SIMD3<Float>?
+        /// Set for `RotatingCamera`: the eye circles the target at this height above it.
+        public var circleHeight: Float?
+        public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil) { self.eye = eye; self.target = target; self.circleHeight = circleHeight }
+    }
+    public var cameraRequest: CameraRequest?
     /// The camera while a box opens (see `begin`).
     public private(set) var eventView: PointOfView?
     private var queue: [Step] = []
@@ -216,6 +226,8 @@ public final class FigureStage {
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
+            case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
+            case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
             case .hurt(let unit, let killed, let weapon): queue.append(.hurt(unit: unit, killed: killed, weapon: weapon))
             }
         }
@@ -306,6 +318,12 @@ public final class FigureStage {
             blobs.advance(to: now)
             blobs.plasmaSparks(x: x, z: z, height: ground(x, z) + 1600)
             return Active(step: step, started: now, last: now)
+        case .camera(let eye, let target):
+            cameraRequest = CameraRequest(eye: eye, target: target)
+            return Active(step: step, started: now, last: now)
+        case .cameraCircle(let center, let height):
+            cameraRequest = CameraRequest(eye: nil, target: center, circleHeight: height)
+            return Active(step: step, started: now, last: now)
         case .found(let unit, let message, let cell):
             eventMessage = message
             // The camera (`0x410780`: `0x40eee0` with the unit's cell and the box's cell): the eye over the soldier's cell, 4000 above its floor, looking at the box, 800 above its floor; the camera is put back at the end.
@@ -372,6 +390,12 @@ public final class FigureStage {
                 figures[unit]?.fall = Float(min(1, (now - started) / Self.fallTime))
                 return now - started < Self.fallTime
             }
+            return now - active.started < 0.3
+        case .cameraCircle:
+            // The glide there (about 0.3 s), 40 draws of the circle and the glide back.
+            return now - active.started < 0.3 + Double(Self.cinematicFrames) / Self.drawsPerSecond + 0.3
+        case .camera:
+            // `0x40eee0` draws frames until the camera has arrived: a third of what is left each draw, about a third of a second for a long way.
             return now - active.started < 0.3
         case .sparks:
             blobs.advance(to: now)
@@ -493,7 +517,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks:
+        case .planted, .sparks, .camera, .cameraCircle:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

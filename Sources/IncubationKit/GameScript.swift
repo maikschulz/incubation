@@ -274,6 +274,23 @@ extension GameState {
         case "Statue2":
             soundCues.append("crush")
             swingStatues(low: number(command, 0), high: number(command, 1))
+        case "MoveCamera":
+            // `0x441aa0 (eye x, eye y, target x, target y, height)`: the eye over the first cell at `height` x 1,600, looking at the second cell's floor (z 0), by the glide `0x40eee0`.
+            let size = Battlefield.cellSize
+            happenings.append(.camera(eye: SIMD3(Float(number(command, 0)) * size, Float(number(command, 4)) * 1600, Float(number(command, 1)) * size),
+                                      target: SIMD3(Float(number(command, 2)) * size, 0, Float(number(command, 3)) * size)))
+        case "MovePosition":
+            // `0x441d00 (x, y, height)`: the eye goes over the cell at `height` x 3,200 and the camera keeps looking at what it looked at.
+            let size = Battlefield.cellSize
+            happenings.append(.camera(eye: SIMD3(Float(number(command, 0)) * size, Float(number(command, 2)) * 3200, Float(number(command, 1)) * size), target: nil))
+        case "RotatingCamera":
+            // `0x440fc0 (x, y, n)` -> `0x40ff30`: the camera glides to the eye 3,200 beside the cell and n x 160 above it, circles it for 40 draws (100 units of 4,096 each) and glides back to where it was.
+            let size = Battlefield.cellSize
+            happenings.append(.cameraCircle(center: SIMD3(Float(number(command, 0)) * size, 0, Float(number(command, 1)) * size), height: Float(number(command, 2)) * 160))
+        case "MoveTarget":
+            // `0x441c40 (x, y)`: the camera keeps its eye and looks at the cell's floor.
+            let size = Battlefield.cellSize
+            happenings.append(.camera(eye: nil, target: SIMD3(Float(number(command, 0)) * size, 0, Float(number(command, 1)) * size)))
         case "Spores":
             var generator = SystemRandomNumberGenerator()
             releaseSpores(low: number(command, 0), high: number(command, 1), type: number(command, 2), using: &generator)
@@ -328,8 +345,8 @@ extension GameState {
             fireBarrier(at: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), on: number(command, 3), off: number(command, 4), initial: number(command, 5))
 
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
-        case "MoveCamera", "CreateCameraPath", "CDTrackProgram", "MovePosition", "MoveTarget", "SetGroundFire",
-             "CreateBGB", "BuildVisibleMap", "RotatingCamera", "MoveWorld",
+        case "CreateCameraPath", "CDTrackProgram", "SetGroundFire",
+             "CreateBGB", "BuildVisibleMap", "MoveWorld",
              "Bridge":
             if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }
             runtime.skipped[command.name, default: 0] += 1

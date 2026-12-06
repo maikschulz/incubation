@@ -255,6 +255,18 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.growths.count >= 1 && game.growths.allSatisfy { game.terrain[$0.cell.y * game.width + $0.cell.x] == 2 && game.cellPoints[$0.cell.y * game.width + $0.cell.x] == 120 })
     }
 
+    @Test func theCameraCommandsAskForTheEyeAndTheTarget() throws {
+        let handler = script(next: ">EnvVarCmpNum(_B,2);\nMoveCamera(2,3,4,5,8);\nMovePosition(6,7,2);\nMoveTarget(9,1);\n<")
+        var game = try started(["..........", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: handler)
+        try game.endTurn()
+        let size = Battlefield.cellSize
+        let cameras = game.happenings.compactMap { happening -> (SIMD3<Float>?, SIMD3<Float>?)? in if case .camera(let eye, let target) = happening { (eye, target) } else { nil } }
+        #expect(cameras.count == 3)
+        #expect(cameras[0].0 == SIMD3(2 * size, 8 * 1600, 3 * size) && cameras[0].1 == SIMD3(4 * size, 0, 5 * size), "eye over the first cell at 8 x 1,600, looking at the second cell's floor")
+        #expect(cameras[1].0 == SIMD3(6 * size, 2 * 3200, 7 * size) && cameras[1].1 == nil)
+        #expect(cameras[2].0 == nil && cameras[2].1 == SIMD3(9 * size, 0, 1 * size))
+    }
+
     @Test func insertedUnitsTakeTheNearestFreeCell() throws {
         var game = try started(far, units: [alien(x: 20, y: 1)], squad: [0], script: nil)
         let inserted = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(20, 1), facing: .north, group: 7)

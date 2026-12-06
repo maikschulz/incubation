@@ -1440,3 +1440,17 @@ walls are). `L016EH00.3DI` (`FallingSpores`) is a 2,800 x 3,080 x 3,700 model.
 * **`Spores (low, high, type)`** (`0x4147d0`, 3 uses in `_C_174`): the cells in the range are spore pods; per call each bursts with a chance of 3 in 15 (`0x463870(0, 15)` at most 2; the engine's draw is in [low, high)): its action points and height go to 0 and **an alien of the type (player 255) is made on it** (`0x479cf0`). `GameState.releaseSpores`.
 * **`FallingSpores (x1, y1, x2, y2, count, points, model, rise)`** (`0x441f60` -> `0x414550`, 1 use): `count` tries at a random cell of the rectangle (the draw is half-open); a free cell that is not a wall (`0x479c60`) gets the falling model (`L016EH00.3DI`), becomes **class 2** with `points` as its action points, and a landing-dust cloud rises (`0x4227c0`);
   the routine refuses when the game holds more than 140 props (`0x407410`). `GameState.dropSpores`; the model is drawn like the grown land.
+
+## The script cameras (`MoveCamera` 230 uses, `MovePosition` 189, `MoveTarget` 19, `RotatingCamera` 1; read and played)
+
+All four end in `0x40eee0(eye x, eye y, eye z, target x, target y, target z)`, the camera glide the project already has as `CameraGlide` (the wait `0x40b660(4)`, then a third or a sixth of what is left each draw, a jump when the eye has more than 32,000 to go along x; it
+does not return until the camera has arrived, so the script waits). The engine's coordinates are (x, depth, height), the project's (x, height, depth); a cell is 3,200 across and its place is the cell's prop (`+0x10`, `+0x14`).
+* **`MoveCamera (x1, y1, x2, y2, h)`** (`0x441aa0`): eye over the cell (x1, y1) at **h x 1,600**, looking at the floor (height 0) of the cell (x2, y2).
+* **`MovePosition (x, y, h)`** (`0x441d00`): eye over the cell at **h x 3,200**; the camera keeps the point it looked at (`GetCamera`, `0x403780`, reads it first).
+* **`MoveTarget (x, y)`** (`0x441c40`): the camera keeps its eye and looks at the floor of the cell.
+* **`RotatingCamera (x, y, n)`** (`0x440fc0` -> `0x40ff30`): saves the camera, plays the effect on the soldier `0x422d40`, glides to the eye 3,200 beside the cell (in +y) and **n x 160** above the cell's prop, then 40 draws in which the eye's offset is turned by 100 units of 4,096 about the vertical (cumulatively: the circle
+  of the weapon alerts) and looks at the cell, then glides back to the saved camera.
+Played here: the script emits `GameState.Happening.camera` / `.cameraCircle`, the figure stage queues them in order with the other events (about 0.3 s for a glide, the circle's 2 s and the glide back), and `BattleScreen` runs the glides on its orbit camera (the eye and the target each by `CameraGlide`, the result
+turned back into the orbit's distance, yaw and pitch). *Not read:* `0x422d40` (the effect on the soldier), and the stage waits a fixed time rather than for the camera to arrive.
+* **`MoveWorld (x1, y1, z1, x2, y2, z2, frames, kind, ...)`** (`0x441e50` -> `0x40f230`, 1 use in `_C_132`): puts the camera at the first three numbers x 16 looking at the second three, then for `frames` draws moves **every object of the scene** (`0x407e30`: a step added to every prop's position and turn) while the camera stands still, an earth-shaking or
+  sliding-world shot, then the camera comes back; the `kind` the script gives (0) is none of the 1, 2, 3 of the weapon-trouble texts. Not played (one picture of one mission).

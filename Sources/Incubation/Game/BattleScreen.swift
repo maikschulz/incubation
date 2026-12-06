@@ -380,6 +380,8 @@ final class BattleScreen {
         session.viewYaw = camera.yaw
         _ = session.advance(now: now)
         applyEventCamera()
+        if let request = session.takeCameraRequest() { startScriptCamera(request) }
+        stepScriptCamera(now: now)
         if let glide {
             let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
             var steps = lastGlideDraw.map { min(draw - $0, 20) } ?? 1
@@ -405,6 +407,78 @@ final class BattleScreen {
     }
 
     // MARK: Event cameras
+
+    /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go along x. The orbit
+    /// camera takes the result (the distance, yaw and pitch of the eye round the target), so the player's own camera moves go on from there.
+    private var scriptGlide: (eyeGlide: CameraGlide?, aimGlide: CameraGlide?, aimGoal: SIMD3<Float>, eyePosition: SIMD3<Float>, aimPosition: SIMD3<Float>)?
+    private var lastScriptDraw: Int?
+
+    /// `RotatingCamera` (`0x40ff30`): glide to the eye beside the cell, 40 draws of the circle (the offset turns 100 units of 4,096 a draw), glide back to the saved camera.
+    private var circlePlan: (center: SIMD3<Float>, height: Float, saved: (eye: SIMD3<Float>, target: SIMD3<Float>), frame: Int?)?
+
+    private func startScriptCamera(_ request: FigureStage.CameraRequest) {
+        if let height = request.circleHeight, let center = request.target {
+            let cell = GridPoint(Int((center.x / Battlefield.cellSize).rounded()), Int((center.z / Battlefield.cellSize).rounded()))
+            let target = SIMD3(center.x, session.floorHeight(at: cell), center.z)
+            circlePlan = (target, height, (camera.eye, camera.target), nil)
+            startScriptCamera(FigureStage.CameraRequest(eye: target + SIMD3(0, height, 3200), target: target))
+            return
+        }
+        let eye = camera.eye, aim = camera.target
+        let eyeGoal = request.eye ?? eye, targetGoal = request.target ?? aim
+        glide = nil
+        camera.fixed = nil
+        let moveEye = CameraGlide(from: eye, to: eyeGoal)
+        if moveEye == nil { setOrbit(eye: eyeGoal, target: targetGoal); scriptGlide = nil; return }
+        scriptGlide = (moveEye, CameraGlide(from: aim, to: targetGoal), targetGoal, eye, aim)
+        lastScriptDraw = nil
+    }
+
+    private func stepScriptCamera(now: Double) {
+        guard var move = scriptGlide else {
+            // The glide in has ended: the circle runs a draw at a time, then the camera goes back.
+            if var plan = circlePlan {
+                let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
+                if lastScriptDraw == nil || lastScriptDraw != draw {
+                    lastScriptDraw = draw
+                    let frame = (plan.frame ?? 0) + 1
+                    if frame > FigureStage.cinematicFrames {
+                        circlePlan = nil
+                        startScriptCamera(FigureStage.CameraRequest(eye: plan.saved.eye, target: plan.saved.target))
+                        return
+                    }
+                    plan.frame = frame
+                    circlePlan = plan
+                    let angle = Float(frame) * 100 / 4096 * 2 * .pi
+                    setOrbit(eye: plan.center + SIMD3(sin(angle) * 3200, plan.height, cos(angle) * 3200), target: plan.center)
+                }
+            }
+            return
+        }
+        let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
+        var steps = lastScriptDraw.map { min(draw - $0, 20) } ?? 1
+        lastScriptDraw = draw
+        var arrived = false
+        while steps > 0 {
+            steps -= 1
+            let eyeMoving = move.eyeGlide?.step(&move.eyePosition) ?? false
+            let aimMoving = move.aimGlide?.step(&move.aimPosition) ?? false
+            if move.aimGlide == nil { move.aimPosition = move.aimGoal }
+            if !eyeMoving && !aimMoving { arrived = true; break }
+        }
+        setOrbit(eye: move.eyePosition, target: move.aimPosition)
+        scriptGlide = arrived ? nil : move
+    }
+
+    /// Puts the orbit camera where an eye and a target say.
+    private func setOrbit(eye: SIMD3<Float>, target: SIMD3<Float>) {
+        let offset = eye - target
+        let length = max(simd_length(offset), 1)
+        camera.target = target
+        camera.distance = length
+        camera.yaw = atan2(offset.x, -offset.z)
+        camera.pitch = asin(min(max(offset.y / length, -1), 1))
+    }
 
     /// The option "Enemy Move" (`Txtmod_h` 54): whether a seen alien's walk is shown through its eyes.
     var showsEnemyMoves = true { didSet { session.enemyMoves = showsEnemyMoves } }
