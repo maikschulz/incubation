@@ -617,6 +617,7 @@ public final class FigureStage {
         if weapon == 8 { blobs.mineBurst(x: x, z: z, floor: floor) }
         if weapon == 23 || weapon == 25 || weapon == 26 { blobs.sporeExplosion(x: x, z: z, floor: floor) }
         if weapon == 14 { blobs.laserHit2(x: x, z: z, height: floor + trait.height) }
+        if weapon == 44 { blobs.fireWheel(x: x, z: z, floor: floor) }
         if weapon == 9 { blobs.plasmaExplosion2(x: x, z: z, height: floor + trait.height) }
         if trait.species == 3 || trait.species == 2 {
             if killed { blobs.fireExplosion(x: x, z: z, floor: floor) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
@@ -679,7 +680,7 @@ public final class FigureStage {
         else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
-        else if weapon == 11 || weapon == 44 { blobs.rockets(from: SIMD3(start.x, start.y + 1600, start.z), to: end, aim: end, variant: 0, random: weapon == 44, near: false) }
+        else if weapon == 11 || weapon == 44 { blobs.rockets(from: SIMD3(start.x, start.y + 1600, start.z), to: end, aim: end, variant: 0, random: weapon == 44, near: false); if weapon == 44 { blobs.fireWheel(x: end.x, z: end.z, floor: ground(end.x, end.z)) } }
         else if weapon == 8 || weapon == 42 { blobs.grenade(from: start, to: SIMD3(end.x, end.y + 640, end.z)) }
         else if weapon == 46 { blobs.landingDust(x: end.x, z: end.z, floor: ground(end.x, end.z)) }
     }
@@ -724,10 +725,11 @@ public final class FigureStage {
                 bar(-300, 300, -900, 900); bar(-900, 900, -300, 300)
                 continue
             }
-            if name.hasPrefix("A_BLUT") {
+            if name.hasPrefix("A_BLUT") || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // blood cards are flat polygons: they face the camera
                 let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
-                mesh.append(prototype) { v in centre + right * Float(v.x) * 0.6 + up * Float(v.z) * 0.6 }
+                let scale: Float = name.hasPrefix("A_BLUT") ? 0.6 : 1
+                mesh.append(prototype) { v in centre + right * Float(v.x) * scale + up * Float(v.z) * scale }
             } else if blob.type == 6 {
                 // a grenade tumbles about its three axes
                 let (sx, cx, sy, cy, sz, cz) = (sin(blob.tumble.x), cos(blob.tumble.x), sin(blob.tumble.y), cos(blob.tumble.y), sin(blob.tumble.z), cos(blob.tumble.z))
@@ -749,7 +751,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" {
+            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
                 continue

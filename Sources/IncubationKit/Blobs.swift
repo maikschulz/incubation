@@ -356,6 +356,20 @@ public struct BlobSystem {
         }
     }
 
+    /// `FireWheel` (`0x4228f0`, read with the creator emulator; the impact of weapon 44 on a cell): thirty `anim` sprites (type 44, row 0, size 10, life 16; the delay is half the number, so two a tick) fly up from the
+    /// cell's floor at `rand(400, 800)` with sideways speeds `rand(-100, 200)` in both directions, fall at 60 a tick and, when their life ends, burst into ten `A_FUNKE.3DI` sparks (`0x428ed0`: speeds -100...200 sideways
+    /// and 100...300 up, life 10). Ten ticks in, a ring of thirty fire cards (`A_EXPL03.3DI`, every fourth `A_EXPL04.3DI`: a hexagon 4,100 wide with a picture of the effect sheet, type 36, life 15) spreads from the
+    /// cell's centre, 3,200 up, at 640 a tick, sinking 160 a tick and leaving a small fire card (`0x42a480`: `A_EXPL04.3DI`, type 16, life 4, five ticks late, rising 100 a tick) at every step.
+    public mutating func fireWheel(x: Float, z: Float, floor: Float) {
+        for i in 0..<30 {
+            blobs.append(Blob(kind: .sprite, type: 44, position: SIMD3(x, floor, z), velocity: SIMD3(random(-100, 200), random(400, 800), random(-100, 200)), row: 0, size: 10 * 160, life: 16, delay: i / 2))
+        }
+        for i in 0..<30 {
+            let angle = Float(i) * 136 * 2 * .pi / 4096
+            blobs.append(Blob(kind: .model(i % 4 == 3 ? "A_EXPL04.3DI" : "A_EXPL03.3DI"), type: 36, position: SIMD3(x, floor + 3200, z), velocity: SIMD3(cos(angle) * 640, 0, sin(angle) * 640), life: 15, delay: 10))
+        }
+    }
+
     /// The Multi-target Destroyer's salvo (`0x426070`, weapons 11 and 44; read with `tools/reverse/creator_emulator.py`): six `A_LASER.3DI` rockets (a rod 3,200 long) leave the shooter's body one tick after
     /// each other, at 1,920 a tick towards a point in the air near the target (`variant` 0...5 picks one of six, from 12,800 away and 3,200...12,800 up; a target within 6 cells gets the point on the target's floor;
     /// `random` (weapon 44, type 27) takes -4,800...9,600 away in both directions and 0...16,000 up) and then turn home (the type-26 and type-27 tick): see `step`. Returns the ticks until the last rocket lands.
@@ -549,6 +563,24 @@ public struct BlobSystem {
                 blob.position += blob.velocity
                 blob.tumble += SIMD3(100, 200, 300) * 2 * .pi / 4096
                 blob.velocity.y -= 40
+            case 44:
+                // `0x41f166`: moves, falls 60 a tick faster, shows frame 7 - life / 2; at the end the ground flame `0x428ed0`: ten sparks.
+                blob.position += blob.velocity
+                blob.velocity.y -= 60
+                blob.frame = 7 - blob.life / 2
+                if blob.life == 0 {
+                    for _ in 0..<10 {
+                        spawned.append(Blob(kind: .model("A_FUNKE.3DI"), type: 24, position: blob.position, velocity: SIMD3(random(-100, 200), random(100, 300), random(-100, 200)), life: 10))
+                    }
+                }
+            case 36:
+                // `0x41f1ea`: moves along the ring, sinks 160 a tick and leaves a fire card where it is (`0x42a480`).
+                blob.position += SIMD3(blob.velocity.x, 0, blob.velocity.z)
+                blob.position.y -= 160
+                spawned.append(Blob(kind: .model("A_EXPL04.3DI"), type: 16, position: blob.position, velocity: .zero, life: 4, delay: 5))
+            case 16:
+                // `0x420291`: rises 100 a tick.
+                blob.position.y += 100
             case 14:
                 // `0x41ed5a`: the vector from the arrow to the centre loses a tenth of itself a tick while more than 3 ticks are left, is turned by 20 angle units for every tick left and is laid from the centre
                 // again: the arrow lands on the far side of the centre each time, a little nearer and a little turned. The last tick (life 1) clears the record's model.

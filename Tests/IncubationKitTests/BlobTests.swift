@@ -258,3 +258,17 @@ import Testing
         #expect(system.blobs.filter { $0.type == 19 }.count + system.blobs.filter { $0.kind == .sprite }.count > 0 || ticks > 0)
     }
 }
+
+@Suite struct FireWheelTests {
+    @Test func thirtyPuffsTwoATickAndARingOfThirtyFireCardsTenTicksLater() {
+        var system = BlobSystem(seed: 4)
+        system.fireWheel(x: 32000, z: 32000, floor: 0)
+        let puffs = system.blobs.filter { $0.type == 44 }, ring = system.blobs.filter { $0.type == 36 }
+        #expect(puffs.count == 30 && puffs.map(\.delay).sorted() == (0..<30).map { $0 / 2 } && puffs.allSatisfy { $0.life == 16 && $0.velocity.y >= 400 && $0.velocity.y <= 800 })
+        #expect(ring.count == 30 && ring.allSatisfy { $0.life == 15 && $0.delay == 10 && abs(simd_length(SIMD2($0.velocity.x, $0.velocity.z)) - 640) < 1 })
+        #expect(ring.filter { $0.kind == .model("A_EXPL04.3DI") }.count == 7 && ring[3].kind == .model("A_EXPL04.3DI"), "every fourth piece is the smaller card (the emulated creator)")
+        system.advance(to: 0)
+        for tick in 1...30 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        #expect(system.blobs.allSatisfy { $0.life >= 0 })
+    }
+}

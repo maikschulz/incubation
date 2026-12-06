@@ -106,8 +106,13 @@ def hook(uc, address, size, user):
         for k in (7, 8): uc.mem_write(arg(k), struct.pack("<i", 0))
         ret(1)
     elif address == 0x4039a0:
-        # rotation of a vector by three angle words: the real one is in Eng3d.dll; here the vector is copied unrotated
-        uc.mem_write(arg(2), bytes(uc.mem_read(arg(0), 12))); ret(1)
+        # rotation of a vector by three angle words: the real one is in Eng3d.dll; here a turn about the third axis only
+        import math
+        v = struct.unpack("<iii", bytes(uc.mem_read(arg(0), 12)))
+        w = struct.unpack("<hhh", bytes(uc.mem_read(arg(1), 6)))
+        t = w[2] * 2 * math.pi / 4096    # a turn about the third axis (the direction of the turn is an assumption)
+        out = (int(v[0] * math.cos(t) - v[1] * math.sin(t)), int(v[0] * math.sin(t) + v[1] * math.cos(t)), v[2])
+        uc.mem_write(arg(2), struct.pack("<iii", *out)); ret(1)
     elif address == 0x4ae7b6: pass
 
 for a in (0x420950, 0x42f730, 0x404c40, 0x477ae0, 0x404bd0, 0x47ad30, 0x47ad70, 0x477990, 0x44ae10, 0x43b2c0, 0x42c660, 0x453e00, 0x4638e0, 0x403aa0, 0x4039a0):
