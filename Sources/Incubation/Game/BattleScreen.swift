@@ -255,49 +255,78 @@ final class BattleScreen {
 
     /// The mouse wheel zooms, a drag turns and tilts the view (the executable's cursor tooltips, `Txtmod_h` 20-23, name viewing direction,
     /// camera position, height and centring; the exact gestures are not read, these are the usual ones).
-    func scroll(_ amount: Float) { camera.zoom(by: amount > 0 ? 0.9 : 1.1); limitCamera(); if viewMode == .firstPerson { enterFollowView() } }
-    func drag(dx: Float, dy: Float) { if viewMode == .firstPerson { enterFollowView() }; camera.orbit(dx: dx, dy: dy); limitCamera() }
+    /// The camera, as the executable moves it (mouse-move handler `0x41b98d`, drag routine `0x452500`; the globals `0x5106e8`... eye and focus of the unit view, `0x510708`... of the user and free views). Only the **right
+    /// button** moves it, by the pointer's movement in pixels and only while nothing moves (`0x406c10`), and the mode decides:
+    ///  * **free view** (mode 4): the focus moves 300 units a pixel in the direction of the drag (x by dx, depth by -dy), kept in 800...(size - 1) x 3,200 and not turned;
+    ///  * **user view** (mode 2): the eye and the focus move together 80 units a pixel along the picture's own directions, the eye kept inside the same limits; with the **left button also held** the vertical movement
+    ///    moves the eye's height (64 units a pixel, between 4,800 below the focus and 19,200) and the horizontal one turns the view about the eye (3 / 4096 of a turn a pixel);
+    ///  * **unit view** (mode 1): the soldier looks about: 5 / 4096 of a turn a pixel sideways and 10 units a pixel up or down at the aim.
+    /// There is no wheel, no zoom and no pitch key in the executable (the mouse messages it takes are 0x201...0x206 and the keys of the battle are the arrows left and right, which step the view direction).
+    static let cameraMinimum: Float = 800
+    static let eyeHeightMaximum: Float = 19200
 
-    /// The battle camera is not free: it never goes below the ground plane's horizon or straight over the target (the pitch stays between 0.25 and 1.45 radians, the keys' own limits: about 14 and 83 degrees; the
-    /// executable's views are the four fixed directions at 35 degrees and the free view's 82 degrees) and keeps between 3,000 and 48,000 units from what it looks at. *Estimated limits*: the executable's own were not read.
-    static let pitchLimits: ClosedRange<Float> = 0.25...1.45
-    static let distanceLimits: ClosedRange<Float> = 3000...48000
-    func limitCamera() {
-        camera.pitch = min(max(camera.pitch, Self.pitchLimits.lowerBound), Self.pitchLimits.upperBound)
-        camera.distance = min(max(camera.distance, Self.distanceLimits.lowerBound), Self.distanceLimits.upperBound)
+    /// The mouse wheel is not in the executable; here it is the user view's eye height, a step as 20 pixels of the left-and-right drag.
+    func scroll(_ amount: Float) {
+        guard viewMode == .follow, !overview, !session.isAnimating else { return }
+        moveEyeHeight(by: amount > 0 ? -20 : 20)
+    }
+    /// No gesture of the executable uses another button.
+    func drag(dx: Float, dy: Float) {}
+
+    private func cameraLimits() -> (x: ClosedRange<Float>, z: ClosedRange<Float>) {
+        let size = Battlefield.cellSize
+        return (Self.cameraMinimum...max(Self.cameraMinimum, Float(session.state.width - 1) * size), Self.cameraMinimum...max(Self.cameraMinimum, Float(session.state.height - 1) * size))
     }
 
-    /// Holding the right button in the free view (the squad is placed from it) moves the map with the pointer: the ground point that was under it stays under it.
-    /// In the other views the right button turns the view as before.
-    func rightDrag(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float) {
+    /// The user view's eye height moves by `-dy * 64` (`0x452710`): the focus stays, the eye's distance from it along the ground too.
+    private func moveEyeHeight(by dy: Float) {
+        let focusY = camera.target.y
+        let lowest = focusY - 4800, highest = Self.eyeHeightMaximum
+        let wanted = camera.eye.y - dy * 64
+        let height = wanted > lowest ? min(wanted, highest) : lowest
+        let ground = camera.distance * cos(camera.pitch)
+        let rise = height - focusY
+        camera.pitch = atan2(rise, ground)
+        camera.distance = (ground * ground + rise * rise).squareRoot()
+    }
+
+    func rightDrag(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float, both: Bool = false) {
         if info != nil { info = nil; return }
-        guard !overview else { drag(dx: turnX, dy: turnY); return }
-        // The right button pans the picture in every view while orders are given (it leaves the unit and user views for the free one, as a pan has to); the turn is on the keys (arrows, A S W X) and the wheel zooms.
-        if viewMode != .free { glide = nil; viewMode = .free }
-        let v = Self.viewport
-        let aspect = Float(v.width) / Float(v.height)
-        func ground(_ px: Float, _ py: Float) -> SIMD3<Float>? {
-            let ndc = SIMD2((px - Float(v.x)) / Float(v.width) * 2 - 1, 1 - (py - Float(v.y)) / Float(v.height) * 2)
-            return camera.groundPoint(ndc: ndc, aspect: aspect, sceneRadius: session.field.radius, height: camera.target.y)
-        }
-        guard let before = ground(Float(x) - pixelsX, Float(y) - pixelsY), let after = ground(Float(x), Float(y)) else { return }
-        let shift = before - after
-        let size = Battlefield.cellSize
-        let limit = SIMD2(Float(session.state.width - 1) * size, Float(session.state.height - 1) * size)
-        camera.target.x = min(max(camera.target.x + shift.x, 0), limit.x)
-        camera.target.z = min(max(camera.target.z + shift.z, 0), limit.y)
-    }
-
-    /// Moves the picture over the ground: `right` and `forward` in cells, along the view's own directions (the compass' ones: right = (cos yaw, sin yaw), up = (-sin yaw, cos yaw)); the unit and user views give way to the free view.
-    func pan(right: Float, forward: Float) {
-        guard !overview else { return }
-        if viewMode != .free { glide = nil; viewMode = .free }
-        let size = Battlefield.cellSize
+        guard !overview, !session.isAnimating else { return }
+        let (dx, dy) = (pixelsX, pixelsY)
         let (c, s) = (cos(camera.yaw), sin(camera.yaw))
-        let limit = SIMD2(Float(session.state.width - 1) * size, Float(session.state.height - 1) * size)
-        camera.target.x = min(max(camera.target.x + (right * c - forward * s) * size, 0), limit.x)
-        camera.target.z = min(max(camera.target.z + (right * s + forward * c) * size, 0), limit.y)
+        let right = SIMD2<Float>(c, s), forward = SIMD2<Float>(-s, c)
+        let limits = cameraLimits()
+        switch viewMode {
+        case .free:
+            glide = nil
+            let move = (right * dx - forward * dy) * 300
+            camera.target.x = min(max(camera.target.x + move.x, limits.x.lowerBound), limits.x.upperBound)
+            camera.target.z = min(max(camera.target.z + move.y, limits.z.lowerBound), limits.z.upperBound)
+        case .follow:
+            glide = nil
+            if both {
+                let ground = camera.distance * cos(camera.pitch)
+                let eye = camera.eye
+                moveEyeHeight(by: dy)
+                camera.yaw -= dx * 3 / 4096 * 2 * .pi   // to the right: clockwise seen from above
+                camera.target.x = eye.x - ground * sin(camera.yaw)
+                camera.target.z = eye.z + ground * cos(camera.yaw)
+                compassYaw = camera.yaw
+            } else {
+                let move = (right * dx - forward * dy) * 80
+                let eye = camera.eye
+                if limits.x.contains(eye.x + move.x) { camera.target.x += move.x }
+                if limits.z.contains(eye.z + move.y) { camera.target.z += move.y }
+            }
+        case .firstPerson:
+            lookTurn -= dx * 5 / 4096 * 2 * .pi
+            lookRaise -= dy * 10
+        }
     }
+    /// How far the soldier has looked about in the unit view (turned and raised the aim), for the soldier it was done for.
+    private var lookTurn: Float = 0, lookRaise: Float = 0
+    private var lookUnit: Int?
 
     // MARK: Input
 
@@ -374,10 +403,6 @@ final class BattleScreen {
         if info != nil { info = nil; return }      // any key closes the window and is not used otherwise (`0x41b9a9`)
         switch characters.lowercased() {
         // The cursor keys turn the view by one of its four directions (0x452960: the binary's key codes 8 and 10 step it one way and the other; which is which is assumed).
-        case "\u{F700}": pan(right: 0, forward: 2); return    // up arrow: the picture goes forward
-        case "\u{F701}": pan(right: 0, forward: -2); return   // down arrow
-        case "[": pan(right: -2, forward: 0); return
-        case "]": pan(right: 2, forward: 0); return
         case "\u{F702}": turnView(increment: true, now: CACurrentMediaTime())
         case "\u{F703}": turnView(increment: false, now: CACurrentMediaTime())
         case "q": session.rotate(by: -1)
@@ -389,12 +414,6 @@ final class BattleScreen {
         case "u": session.use()
         case "n": session.nextUnit()
         case "\r": session.confirm()
-        case "a": camera.yaw -= 0.2
-        case "s": camera.yaw += 0.2
-        case "w": camera.pitch += 0.1; limitCamera()
-        case "x": camera.pitch -= 0.1; limitCamera()
-        case "+", "=": camera.zoom(by: 0.85); limitCamera()
-        case "-": camera.zoom(by: 1.18); limitCamera()
         case "v": showGrid.toggle()
         // The executable's own hot keys (0x451240): 1 overview map, 2 unit view, 3 free view, 4 user view, G magnifier, T next visible enemy.
         case "1": toggleOverview()
@@ -560,7 +579,11 @@ final class BattleScreen {
             let size = Battlefield.cellSize
             let face = state.units[selected].facing.delta
             let eye = SIMD3(Float(cell.x) * size + Float(face.x) * 800, session.floorHeight(at: cell) + session.bodyHeight(of: selected) + 640, Float(cell.y) * size + Float(face.y) * 800)
-            camera.fixed = (eye, eye + SIMD3(Float(face.x) * 1600, -320, Float(face.y) * 1600))
+            // The soldier may have looked about with the right button (`0x452870`): the aim turns about the eye and rises or falls (it is set afresh for each soldier, `0x452e90`).
+            if lookUnit != selected { lookUnit = selected; lookTurn = 0; lookRaise = 0 }
+            let (c, s) = (cos(lookTurn), sin(lookTurn))
+            let ahead = SIMD2(Float(face.x) * 1600, Float(face.y) * 1600)
+            camera.fixed = (eye, eye + SIMD3(ahead.x * c - ahead.y * s, -320 + lookRaise, ahead.x * s + ahead.y * c))
             camera.clip = (100, 400000)
         } else if camera.fixed != nil {
             camera.fixed = nil

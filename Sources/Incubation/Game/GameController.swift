@@ -10,7 +10,7 @@ final class GameView: NSView {
     var onScroll: (@MainActor (Float) -> Void)?
     var onDrag: (@MainActor (Float, Float) -> Void)?
     /// A right-button drag: the pointer's canvas position, its movement in canvas pixels (down is positive), then the raw movement for turning (up is positive).
-    var onPan: (@MainActor (Int, Int, Float, Float, Float, Float) -> Void)?
+    var onPan: (@MainActor (Int, Int, Float, Float, Float, Float, Bool) -> Void)?
     /// Called as the mouse moves; returns whether the pointer should be a hand.
     var onMove: (@MainActor (Int, Int) -> Bool)?
     /// Called when the mouse button goes up.
@@ -109,7 +109,8 @@ final class GameView: NSView {
     @MainActor override func rightMouseDragged(with event: NSEvent) {
         let scale = min(bounds.width / CGFloat(Canvas.width), bounds.height / CGFloat(Canvas.height))
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)), let onPan {
-            onPan(x, y, Float(event.deltaX / scale), Float(event.deltaY / scale), Float(event.deltaX), Float(-event.deltaY))
+            // Both buttons (the left one held, or Option on a trackpad) is the executable's second gesture (`0x452710`).
+            onPan(x, y, Float(event.deltaX / scale), Float(event.deltaY / scale), Float(event.deltaX), Float(-event.deltaY), pressed || event.modifierFlags.contains(.option))
         } else { onDrag?(Float(event.deltaX), Float(-event.deltaY)) }
     }
     @MainActor override func otherMouseDragged(with event: NSEvent) { onDrag?(Float(event.deltaX), Float(-event.deltaY)) }
@@ -873,10 +874,10 @@ final class GameFlow {
 
     func scroll(_ amount: Float) { if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true } }
     func drag(dx: Float, dy: Float) { if case .battle(let screen, _) = phase { screen.drag(dx: dx, dy: dy); dirty = true } }
-    func pan(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float) {
+    func pan(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float, both: Bool = false) {
         if case .screen(let screen, _, _) = phase, let map = screen as? MainMapScreen { map.rightDrag(dx: pixelsX, dy: pixelsY); dirty = true; return }
         guard case .battle(let screen, _) = phase else { return }
-        screen.rightDrag(x: x, y: y, pixelsX: pixelsX, pixelsY: pixelsY, turnX: turnX, turnY: turnY)
+        screen.rightDrag(x: x, y: y, pixelsX: pixelsX, pixelsY: pixelsY, turnX: turnX, turnY: turnY, both: both)
         dirty = true
     }
 
@@ -927,7 +928,7 @@ final class GameController: NSObject {
         view.onRelease = { [weak self] x, y in self?.flow.release(x: x, y: y) }
         view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }
         view.onDrag = { [weak self] dx, dy in self?.flow.drag(dx: dx, dy: dy) }
-        view.onPan = { [weak self] x, y, px, py, tx, ty in self?.flow.pan(x: x, y: y, pixelsX: px, pixelsY: py, turnX: tx, turnY: ty) }
+        view.onPan = { [weak self] x, y, px, py, tx, ty, both in self?.flow.pan(x: x, y: y, pixelsX: px, pixelsY: py, turnX: tx, turnY: ty, both: both) }
         view.onCommand = { [weak self] keys in self?.flow.command(keys) ?? false }
         view.onKey = { [weak self] event in self?.flow.key(event.charactersIgnoringModifiers ?? "", code: event.keyCode) }
         flow.onFrame = { [weak self] image in self?.view.show(image) }

@@ -602,25 +602,25 @@ public final class FigureStage {
         }
     }
 
-    /// The attack's cinematic view (`0x40bf77`...`0x40c278`, read): for a shot the squad sees, a coin picks the view **behind the attacker** (the eye `2,400` behind him along the line to the target, `5,600` when the
-    /// target is a large unit, at the attacker's eye height, looking at the target's top) or **behind the target** (the same on the other side, looking back at the attacker). *Assumed:* which unit's size gives the
-    /// distance (the target's) and the exact heights; the executable glides there, here the view cuts and cuts back when the shot is over.
+    /// The attack's cinematic camera (`0x40bf77`...`0x40c4e9`, read). A coin (`rand(0, 10) >= 5.0`) picks the view **behind the attacker** or **behind the target**; the line between their bases (`0x46d400`, a unit vector in
+    /// three dimensions) gives the eye its place: the eye stands `2,400` (a small unit, `5,600` a large one: the size byte `+0x4c` -> `0x51c09b` of **the attacker** in the first view, of **the target** in the second) behind
+    /// the one it is behind along that line, at his base height plus the attacker's height times `(1 - the line's vertical part)`, and looks at the other one's base height plus the attacker's height (both views use the
+    /// attacker's height, `0x47ad70` of the unit kept at `[esp+0x24]`). Then `0x40eee0` makes the camera glide there (the script camera of `MoveCamera`) and the executable **leaves it there**: nothing puts the old camera back.
     private func startShotCamera(attacker: Int, target: Int, now: Double) {
         guard let a = figures[attacker], let t = figures[target] else { return }
         let size = Battlefield.cellSize
         func cell(_ f: Figure) -> GridPoint { GridPoint(Int((f.x / size).rounded()), Int((f.z / size).rounded())) }
         if computerUnits.contains(attacker), let seenAt, !seenAt(attacker, cell(a)) { return }   // an alien the squad cannot see is not shown
-        let dx = t.x - a.x, dz = t.z - a.z, length = (dx * dx + dz * dz).squareRoot()
+        let aBase = ground(a.x, a.z), tBase = ground(t.x, t.z)
+        let attackerHeight = traits[attacker]?.height ?? 1600
+        let behindAttacker = shotCameraCoin()
+        let (from, to, fromBase, toBase, owner) = behindAttacker ? (a, t, aBase, tBase, attacker) : (t, a, tBase, aBase, target)
+        let (dx, dz, dy) = (to.x - from.x, to.z - from.z, toBase - fromBase)
+        let length = (dx * dx + dz * dz + dy * dy).squareRoot()
         guard length > 1 else { return }
-        let (ux, uz) = (dx / length, dz / length)
-        let distance: Float = (traits[target]?.large ?? false) ? 5600 : 2400
-        let attackerHeight = traits[attacker]?.height ?? 1600, targetHeight = traits[target]?.height ?? 1600
-        let aTop = ground(a.x, a.z) + attackerHeight, tTop = ground(t.x, t.z) + targetHeight
-        if shotCameraCoin() {
-            eventView = PointOfView(eye: SIMD3(a.x - ux * distance, aTop, a.z - uz * distance), target: SIMD3(t.x, tTop, t.z))
-        } else {
-            eventView = PointOfView(eye: SIMD3(t.x + ux * distance, tTop, t.z + uz * distance), target: SIMD3(a.x, aTop, a.z))
-        }
+        let distance: Float = (traits[owner]?.large ?? false) ? 5600 : 2400
+        let eye = SIMD3(from.x - distance * dx / length, fromBase + attackerHeight * (1 - dy / length), from.z - distance * dz / length)
+        cameraRequest = CameraRequest(eye: eye, target: SIMD3(to.x, toBase + attackerHeight, to.z))
     }
 
     private func finish(_ active: Active) {
@@ -644,7 +644,6 @@ public final class FigureStage {
             pointOfView = nil
         case .shoot(let attacker, let target, _, let killed, _, _, _):
             experienceNotice = nil
-            eventView = nil
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }
         }

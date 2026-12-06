@@ -211,7 +211,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(now > 0.3, "the full bar stayed for a moment")
     }
 
-    @Test func aShotGetsItsCinematicViewBehindTheAttackerOrTheTargetAndGivesItUp() throws {
+    @Test func aShotSendsTheCameraBehindTheAttackerOrTheTarget() throws {
         for behindAttacker in [true, false] {
             let game = try started(units: [alien(x: 4, y: 0)])
             let stage = try stage()
@@ -219,18 +219,15 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             stage.shotCameraCoin = { behindAttacker }
             let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
             stage.enqueue([.shot(attacker: shooter, target: target, hit: false, killed: false, melee: false)])
-            var seen: PointOfViewProbe?, now = 0.0
-            while stage.advance(now: now) && now < 10 {
-                if seen == nil, let view = stage.eventView, let a = stage.figures[shooter], let t = stage.figures[target] { seen = PointOfViewProbe(eyeX: view.eye.x, attackerX: a.x, targetX: t.x) }
-                now += 1.0 / 60
-            }
-            let probe = try #require(seen, "a view was set")
-            // The shooter stands left of the target: behind him is further left, behind the target further right.
-            #expect(behindAttacker ? probe.eyeX < probe.attackerX : probe.eyeX > probe.targetX)
-            #expect(stage.eventView == nil, "and it is given up when the shot is over")
+            var now = 0.0
+            while stage.advance(now: now) && now < 10 { now += 1.0 / 60 }
+            let request = try #require(stage.cameraRequest, "the camera was sent")
+            let (a, t) = (try #require(stage.figures[shooter]), try #require(stage.figures[target]))
+            // The shooter stands left of the target: behind him is further left, behind the target further right; 2,400 away, and it looks at the other one.
+            #expect(abs((request.eye?.x ?? 0) - (behindAttacker ? a.x - 2400 : t.x + 2400)) < 1)
+            #expect(abs((request.target?.x ?? 0) - (behindAttacker ? t.x : a.x)) < 1)
         }
     }
-    private struct PointOfViewProbe { var eyeX: Float, attackerX: Float, targetX: Float }
 
     @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
         var game = try started()
