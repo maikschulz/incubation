@@ -123,7 +123,7 @@ final class UpgradeScreen {
             canvas.draw(icons.sprites[11], palette: palette, x: 64, y: 118)
             canvas.draw(icons.sprites[12], palette: palette, x: 78, y: 96)
             let type = rules.unitTypes[roster.types[slot]]
-            canvas.draw(text: "3", font: small, x: 124, y: 98, style: .amber)
+            canvas.draw(text: "\(max(3, roster.experience(of: slot) / 12))", font: small, x: 124, y: 98, style: .amber)   // the fire points he starts with (`0x475120`: experience / 12, at least 3)
             canvas.draw(text: "\(type?.hitPoints ?? 0)/\(type?.hitPoints ?? 0)", font: small, x: 70, y: 142, style: .bright)
 
             // The weapon and what it does: action points, damage, ammunition.
@@ -134,6 +134,10 @@ final class UpgradeScreen {
                 if let (guns, gunPalette) = assets.library("uweapons"), weaponID < guns.sprites.count {
                     let gun = guns.sprites[weaponID]
                     canvas.draw(gun, palette: gunPalette, x: 92 + max(0, (36 - gun.width) / 2), y: 292)
+                }
+                // A weapon with a second mode shows its two lamps, A lit (`uicons.LIB` 25; 24 is B lit), left of the action points (a screenshot of the real menu).
+                if let other = rules.weaponToggles[weaponID], other != weaponID, let (lamps, lampPalette) = assets.library("uicons"), lamps.sprites.indices.contains(25) {
+                    canvas.draw(lamps.sprites[25], palette: lampPalette, x: 63, y: 313)
                 }
                 canvas.draw(text: String(weapon.actionPoints), font: small, x: 98, y: 316, style: .bright)
                 canvas.draw(text: String(weapon.damage), font: small, x: 123, y: 316, style: .bright)
@@ -161,9 +165,14 @@ final class UpgradeScreen {
                 canvas.draw(icon, palette: palette, x: 328 + (57 - icon.width) / 2, y: top + (34 - icon.height) / 2)
                 // One pip a level; a skill the item asks more of than he has shows the missing ones in red.
                 let have = levels[index], missing = max(0, need[index] - have)
-                for pip in 0..<max(have + missing, 1) {
-                    let color = pip < have ? RGBA8(r: 90, g: 230, b: 90) : (pip < have + missing ? RGBA8(r: 235, g: 60, b: 45) : RGBA8(r: 60, g: 60, b: 50))
-                    canvas.fill(x: 342 + pip * 6, y: top + 36, width: 4, height: 3, color)
+                // The pips are small round lamps: green (`uicons.LIB` 19, 4x4) for a level he has, red (`uicons2.LIB` 10) for one he lacks (a screenshot of the real menu: a row centred under the icon, none at level 0).
+                let count = have + missing
+                if count > 0, let (greens, greenPalette) = assets.library("uicons"), greens.sprites.indices.contains(19) {
+                    let width = count * 6 - 2
+                    for pip in 0..<count {
+                        let lamp = pip < have ? greens.sprites[19] : icons.sprites[10]
+                        canvas.draw(lamp, palette: pip < have ? greenPalette : palette, x: 328 + (57 - width) / 2 + pip * 6, y: top + 36)
+                    }
                 }
             }
         }
