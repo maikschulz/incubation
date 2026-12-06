@@ -78,6 +78,10 @@ enum GameShots {
                 print(n, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax, "materials", p.polygons.map { $0.material }, "colors", p.polygons.map { $0.color })
                 print("  uvs", p.polygons.map { $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }.joined() })
             }
+        case "txtmod":
+            // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
+            let parts = name.split(separator: ":").map(String.init)
+            if parts.count >= 4, let first = Int(parts[2]), let last = Int(parts[3]) { let texts = assets.textModule(parts[1]); for i in first...last { print(i, texts[i] ?? "-") } }
         case "unittypes":
             // unittypes:<from>:<to> lists unit types with their model files.
             let parts = name.split(separator: ":").map(String.init)
@@ -445,6 +449,7 @@ enum GameShots {
                 screen.advance(now: 100 + later)
             }
             // battle:<mission>:fire=<weapon id>@<seconds> shows a weapon's shot effect from the selected soldier four cells along the map's x.
+            for part in parts where part.hasPrefix("fp=") { if let n = Int(part.dropFirst(3)) { screen.session.debugFirePoints(n) } }
             for part in parts where part.hasPrefix("fire=") {
                 let spec = part.dropFirst(5).split(separator: "@")
                 if let id = spec.first.flatMap({ Int($0) }), let selected = screen.session.selected, let at = screen.session.state.units[selected].position {

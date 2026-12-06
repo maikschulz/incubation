@@ -95,6 +95,9 @@ final class PlaySession {
     }
 
     /// The poison skulls, message and camera for the selected soldier, `later` seconds into it (for headless pictures).
+    /// Sets the selected soldier's fire points (for headless pictures of the panel's panic words).
+    func debugFirePoints(_ points: Int) { if let selected { state.setFirePoints(points, of: selected) } }
+
     func debugPoison(later: Double) {
         // A soldier that stands on the map (the squad is not placed yet before the deployment).
         guard let unit = state.units.first(where: { $0.isHuman && $0.isAlive && $0.position != nil })?.id ?? selected else { return }

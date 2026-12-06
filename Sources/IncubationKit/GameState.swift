@@ -348,6 +348,9 @@ public struct GameState: Sendable {
         }
     }
 
+    /// Sets a unit's fire points (for headless pictures).
+    public mutating func setFirePoints(_ points: Int, of unit: Int) { if units.indices.contains(unit) { units[unit].firePoints = points } }
+
     /// The AI orders that wait to be seen (`0x4794b0` wakes the group of a computer unit with order 8, 5 or 6 when it comes into sight).
     static let waitingOrders: Set<Int> = [5, 6, 8]
 

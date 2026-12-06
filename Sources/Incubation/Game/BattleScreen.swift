@@ -879,7 +879,7 @@ final class BattleScreen {
     }
 
     /// The unit panel (bottom left; sprites of `uicons.LIB`, positions from screenshots): the name with its status after it (`Txtmod_h` 72 "- Weapon is hot" in orange, 73 "- Out of
-    /// ammo!" in red; 70 and 71 are panic, not in this game's rules), the hexagonal plate with the soldier, the fire points in yellow, the hit points, the vertical gauge, and the weapon: its
+    /// ammo!" in red; 70 "In panic" at 0 fire points and 71 "Light panic" at 1 come first, as `0x474c40` has it), the hexagonal plate with the soldier, the fire points in yellow, the hit points, the vertical gauge, and the weapon: its
     /// name and picture (`uweapons.LIB`), the ramp that fills with its heat (green to red, up to the weapon's limit), then the action points a shot costs (orange), the damage (white, with the burst
     /// symbol) and the ammunition left / carried, and the blue ring with the action points the soldier has left.
     private func drawPanel(on canvas: Canvas) {
@@ -901,7 +901,12 @@ final class BattleScreen {
         let weapon = state.rules.weapons[unit.weaponID]
         let limit = weapon.flatMap { $0.heat == 255 ? nil : $0.heat }
         let usesAmmunition = unit.ammunition != 255
-        if usesAmmunition, unit.ammunition == 0 {
+        // `0x474c40`: fighting strength (the fire points, +0x19) of 0 shows `Txtmod_h` 70 "- In panic" (red), of 1 shows 71 "- Light panic" (0x9980 on 0x60e0); only otherwise the ammunition and the heat.
+        if unit.firePoints == 0 {
+            canvas.draw(text: texts[70] ?? "", font: small, x: 59 + nameWidth + 4, y: 388, style: .alarm)
+        } else if unit.firePoints == 1 {
+            canvas.draw(text: texts[71] ?? "", font: small, x: 59 + nameWidth + 4, y: 388, style: .lightPanic)
+        } else if usesAmmunition, unit.ammunition == 0 {
             canvas.draw(text: texts[73] ?? "", font: small, x: 59 + nameWidth + 4, y: 388, style: .alarm)
         } else if let limit, unit.heat >= limit {
             canvas.draw(text: texts[72] ?? "", font: small, x: 59 + nameWidth + 4, y: 388, style: .orange)
