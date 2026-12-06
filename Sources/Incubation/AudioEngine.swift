@@ -27,6 +27,8 @@ final class AudioEngine {
     private let musicNode = AVAudioPlayerNode()
     private var voices: [AVAudioPlayerNode] = []
     private var nextVoice = 0
+    /// When each voice's sound ends (`.infinity` for a loop): a new sound takes a free voice first, so a long one (a briefing's voice) is not cut off by the short ones that follow (the typing beep), as every DirectSound buffer of the original has its own.
+    private var busyUntil: [Double] = []
     private var buffers: [URL: AVAudioPCMBuffer] = [:]
     private var musicPlaylist: [URL] = []
     private var musicPosition = 0
@@ -36,7 +38,7 @@ final class AudioEngine {
     var effectsScale: Float = 1 { didSet { for voice in voices { voice.volume = min(1, effectsScale) } } }
     private var musicBase: Float = 0.55
 
-    init(voiceCount: Int = 8) {
+    init(voiceCount: Int = 16) {
         engine.attach(musicNode)
         engine.connect(musicNode, to: engine.mainMixerNode, format: Self.mixFormat)
         for _ in 0..<voiceCount {
@@ -44,6 +46,7 @@ final class AudioEngine {
             engine.attach(voice)
             engine.connect(voice, to: engine.mainMixerNode, format: Self.mixFormat)
             voices.append(voice)
+            busyUntil.append(0)
         }
     }
 
@@ -57,9 +60,11 @@ final class AudioEngine {
         guard engine.isRunning else { return nil }
         let buffer: AVAudioPCMBuffer
         if let cached = buffers[url] { buffer = cached } else { buffer = try Self.decode(url); buffers[url] = buffer }
-        let index = nextVoice
+        let now = Date.timeIntervalSinceReferenceDate
+        let index = (0..<voices.count).map { (nextVoice + $0) % voices.count }.first { busyUntil[$0] <= now } ?? nextVoice
         let voice = voices[index]
-        nextVoice = (nextVoice + 1) % voices.count
+        nextVoice = (index + 1) % voices.count
+        busyUntil[index] = loops ? .infinity : now + Double(buffer.frameLength) / buffer.format.sampleRate
         voice.stop()
         voice.volume = min(1, volume ?? effectsScale)
         voice.pan = max(-1, min(1, pan))
@@ -72,6 +77,7 @@ final class AudioEngine {
     func stopVoice(_ index: Int) {
         guard voices.indices.contains(index) else { return }
         voices[index].stop()
+        busyUntil[index] = 0
     }
 
     func playMusic(at url: URL) throws {
