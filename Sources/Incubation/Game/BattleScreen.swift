@@ -1201,18 +1201,23 @@ final class BattleScreen {
         // every such soldier, selected or not, in place of the green corners; like the other markers it is gone while anything moves and back when it has stopped (the user's report).
         let defenders = Set(state.units.filter { $0.isHuman && $0.isAlive && $0.defending }.map(\.id))
         for id in defenders { if let position = state.units[id].position, let p = markerPoint(position) { draw("mp", 49, at: p) } }
-        // The ground objects (the cell record's state byte +0x10: 1 fire, 2 mine, 3 shield) are the overlay's record types 35, 36 and 37, `mp1` 20 (a flame), 21 (a burst) and 19 (a yellow star). *The state-to-type step was not found in
-        // the executable; it is taken from the numbers (type = 34 + state) and the pictures.*
-        for fire in state.fires { if let p = markerPoint(fire.cell) { draw("mp1", 20, at: p) } }
-        for mine in state.mines { if let p = markerPoint(mine.cell) { draw("mp1", 21, at: p) } }
-        for field in state.fields { if let p = markerPoint(field.cell) { draw("mp1", 19, at: p) } }
         guard let selected = session.selected, state.units.indices.contains(selected), state.units[selected].isHuman else { return }
         let unit = state.units[selected]
         if !defenders.contains(selected), let position = unit.position, let p = markerPoint(position) { draw("mp", 51, at: p) }
-        for (cell, cost) in state.reachableCells(for: selected) where cell != unit.position {
+        // The marks of the weapon in hand (`0x42ff30` sets the cell record's type, the overlay draws it in the place of the move number): the mine and the spider (weapons 42 and 46) mark the free cells they can be put on with the
+        // swirl (type 36, `mp1` 21), the energy field (weapon 43) the units it can be raised on with the star (type 37, `mp1` 19). (The flame thrower's second mode, weapon 40, marks the cells it reaches with the flame, type 35,
+        // `mp1` 20; its reach test `0x46a4e0` was not read.) These are not marks of the fires, mines and fields that lie on the ground: those are drawn by their own models.
+        var weaponMarks: [GridPoint: Int] = [:]
+        switch unit.weaponID {
+        case GameState.mineWeapon, GameState.spiderWeapon: for cell in state.placementTargets(for: selected) { weaponMarks[cell] = 21 }
+        case GameState.sparkWeapon: for cell in state.placementTargets(for: selected) where state.unit(at: cell).map({ $0.isAlive }) == true { weaponMarks[cell] = 19 }
+        default: break
+        }
+        for (cell, cost) in state.reachableCells(for: selected) where cell != unit.position && weaponMarks[cell] == nil {
             let left = unit.actionPoints - cost
             if left >= 0, let p = markerPoint(cell) { draw("mp1", min(left, 14), at: p) }
         }
+        for (cell, picture) in weaponMarks { if let p = markerPoint(cell) { draw("mp1", picture, at: p) } }
         // The jet pack's jump cells are red zeros (`mp1` 17).
         for cell in state.jumpTargets(for: selected) { if let p = markerPoint(cell) { draw("mp1", 17, at: p) } }
         if let cell = facingCell {
