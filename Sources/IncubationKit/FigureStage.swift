@@ -51,6 +51,9 @@ public final class FigureStage {
         public let animation: CharacterAnimation
         public let started: Double
         public let loops: Bool
+        /// Key frames a second: the walk's (30), or the fight clip's 6 a draw (120).
+        public var rate: Double = FigureStage.framesPerSecond
+        public func frame(at now: Double) -> Float { Float((now - started) * rate) }
     }
 
     /// Draws a second of the battle's frame function (`0x40b6f0`, which presents every frame of the effects and camera sequences): it waits with `0x47f2e0 (10, 20)`, at least 1000 / 20 = 50 ms from the last (and not at all once a frame
@@ -59,6 +62,8 @@ public final class FigureStage {
     /// The pace of a character animation's own frames. *Not read:* `0x40b6f0` does not advance them (the Charisma engine does, inside the render); what the executable shows is that it sets the value 1.5 (`0x3fc00000`) on the animation
     /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
     public static let framesPerSecond: Double = 30
+    /// The constant at `0x4b116c`: draws a fight clip lasts per key frame (its speed is 6.0 frames a draw).
+    static let drawsPerClipFrame: Float = 0.1666666716
     /// A standing figure plays its stand animation (`S0`, named by `0x42ddf0`) over and over: the animation setter `0x4055e0` gives it 100,000 repeats at speed 2.0, a speed being frames to a draw.
     /// *Measured, not read:* in a video of the original (the start of `_C_100`, three soldiers and an alien, 60 frames a second) the soldiers' loops take 3.15 and 3.85 s (the animation is 90 frames) and the alien's 3.1 s (127 frames): 24 to 40 animation frames
     /// a second, 30 on average, so 15 draws a second at 2.0 frames each are used. The executable's own draw rate was not found (its interface routine is limited to 30 a second, `0x47f2e0 (10, 30)`). Each loop is mostly a calm stretch with one burst of the arms (the
@@ -610,16 +615,16 @@ public final class FigureStage {
                     active.fightStarted = now
                     active.shotSoundAt = 0   // a blow without a clip sounds at once; with one, see below
                     startShotCamera(attacker: attacker, target: target, now: now)
-                    experienceNotice = experience > 0 ? (attacker, experience) : nil
                     if let animation = (melee ? actor.striking : nil) ?? actor.fighting {
-                        shooter.clip = Clip(animation: animation, started: now, loops: false)
-                        // The fight loop (`0x40e2f2`) draws `(int)` the clip's length times, 20 draws a second, while the clip itself runs 1.5 frames a draw and so ends after length / 1.5 draws and holds its last pose
-                        // (`0x4a0c50` clamps the time to the length): the sequence lasts longer than the clip, and the hit comes at the BREAK frame of the clip's own time.
-                        active.fightLength = Double(Int(animation.duration)) / Self.drawsPerSecond
-                        // The weapon's sounds start (`0x40e1e8`, `0x40e217`) only after the preparing loop `0x40be98`...`0x40bef2`, which draws `length / 3` times (at least once) with the fight animation already running, and before the fight loop `0x40e2f2`: so the shot is heard
-                        // a third of the clip's length (in draws) into the animation, not when it begins (the user: the sound came too early).
-                        active.shotSoundAt = Double(max(Int(animation.duration) / 3, 1)) / Self.drawsPerSecond
-                        active.hitAt = min(active.fightLength, Double(animation.frame(ofEvent: "BREAK") ?? animation.duration * 0.5) / Self.framesPerSecond)
+                        // The fight animation is made by `0x4055e0` (`0x405b17`) with the speed **6.0** (key frames a draw: the idle's is 2.0) and a stored length of its key-frame length times 1/6 (`0x405b26`, the constant at
+                        // `0x4b116c`): the draws that last as long as the clip. A clip of 60 frames is 10 draws (half a second). The preparing loop (`0x40bec9`) draws a third of that (`(int)length / 3`, none when it is under 3), and only then
+                        // the shot is made: the message, the flying effects and the weapon's sounds (`0x40bf15`, `0x40cef4`..., `0x40e1e8`, `0x40e217`), at about the clip's BREAK frame (3 draws = frame 18 against BREAK 17 and 20). The fight loop
+                        // (`0x40e2f2`) then draws the whole length again, longer while effects still run. The hit does not wait for the BREAK frame: the executable never reads it.
+                        shooter.clip = Clip(animation: animation, started: now, loops: false, rate: 6 * Self.drawsPerSecond)
+                        let draws = Int(Float(animation.duration) * Self.drawsPerClipFrame)
+                        active.fightLength = Double(draws + draws / 3) / Self.drawsPerSecond   // the preparing draws, then the fight loop's `length`; the clip ends on its last pose (clamped) and holds it
+                        active.shotSoundAt = Double(draws / 3) / Self.drawsPerSecond
+                        active.hitAt = active.shotSoundAt ?? 0
                     }
                 }
                 figures[attacker] = shooter
@@ -629,6 +634,7 @@ public final class FigureStage {
             if let at = active.shotSoundAt, elapsed >= at { active.shotSoundAt = nil; onShot?(attacker, weapon, melee) }
             if !active.shotMade, elapsed >= active.hitAt {
                 active.shotMade = true
+                experienceNotice = experience > 0 ? (attacker, experience) : nil   // made together with the shot (`0x40bf15`)
                 let travel = Double(fireEffects(from: shooter, at: figures[target], target: target, weapon: weapon, melee: melee, now: now)) * BlobSystem.tick
                 active.impactAt = active.hitAt + travel
             }
@@ -791,7 +797,7 @@ public final class FigureStage {
         var muzzle = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
         if let actor = actors[shooter.modelName] {
             var animation = actor.fighting, frame: Float = 0
-            if let clip = shooter.clip { animation = clip.animation; frame = Float((now - clip.started) * Self.framesPerSecond) }
+            if let clip = shooter.clip { animation = clip.animation; frame = clip.frame(at: now) }
             let placement = CharacterModel.placement(x: shooter.x, z: shooter.z, yaw: shooter.yaw, fall: shooter.fall, pitch: shooter.pitch, height: ground(shooter.x, shooter.z) + shooter.lift)
             if let point = actor.model.nodePosition(named: "M", animation: animation, frame: frame, placement: placement) { muzzle = point }
         }
@@ -999,7 +1005,7 @@ public final class FigureStage {
             if figure.clip == nil, let standing = actor.standing { frame = Self.idleFrame(at: now + figure.idlePhase, duration: standing.duration) }
             if let clip = figure.clip {
                 animation = clip.animation
-                frame = Float((now - clip.started) * Self.framesPerSecond)
+                frame = clip.frame(at: now)
                 if clip.animation.duration > 0 {
                     frame = clip.loops ? frame.truncatingRemainder(dividingBy: clip.animation.duration) : min(frame, clip.animation.duration)
                 }

@@ -32,7 +32,9 @@ private let catalogue = CharacterCatalogue(models: ["P0_000", "P1_000", "PC_000"
 private func stage() throws -> FigureStage {
     let model = try CharacterModel(data: syntheticModel())
     let animation = try CharacterAnimation(data: syntheticAnimation())
-    let actor = FigureStage.Actor(model: model, standing: animation, walking: animation, fighting: animation, striking: nil)
+    // The soldiers' fight clip `F0` is 60 frames: 10 draws at 6 frames a draw.
+    let fight = try CharacterAnimation(data: syntheticAnimation(length: 60))
+    let actor = FigureStage.Actor(model: model, standing: animation, walking: animation, fighting: fight, striking: nil)
     let library = makeLibrary([])
     let objects = try ObjectLibrary(directory: library.directory, payload: library.payload)
     return FigureStage(actors: ["P0_000": actor, "P1_000": actor, "PC_000": actor], objects: objects)
@@ -166,12 +168,12 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             if !playing, began != nil, ended == nil { ended = now }
             now += 1.0 / 60
         }
-        // The synthetic clip has ten frames: the fight loop draws ten times, 0.5 s at 20 a second, though at 1.5 frames a draw the clip itself is over after 0.33 s (it holds its last pose).
+        // The synthetic clip has 60 frames, 10 draws at the speed 6.0 (`0x405b1e`, `0x405b26`): the preparing loop draws 3 of them, the fight loop 10 more, and the clip holds its last pose after its own 10.
         let lasted = (ended ?? now) - (began ?? now)
-        #expect(began != nil && abs(lasted - 0.5) < 0.05, "the fight animation was on for \(lasted) s")
+        #expect(began != nil && abs(lasted - 13.0 / 20) < 0.05, "the fight animation was on for \(lasted) s")
     }
 
-    /// The weapon's sound starts after the preparing loop of `length / 3` draws (`0x40bec9`), a third of the way into the clip's draws, not when the animation begins.
+    /// The weapon's sound starts after the preparing loop of `length / 3` draws (`0x40bec9`), a third of the clip's draws (a 60-frame clip is 10 draws at 6 frames a draw), not when the animation begins.
     @Test func theShotIsHeardAThirdOfTheWayIntoTheFightAnimation() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
@@ -185,7 +187,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             now += 1.0 / 60
         }
         let delay = try #require(heard) - (began ?? 0)
-        #expect(abs(delay - 3.0 / 20) < 0.05, "ten frames: three draws in, 0.15 s (was \(delay) s)")
+        #expect(abs(delay - 3.0 / 20) < 0.05, "60 frames: 10 draws, three of them in, 0.15 s (was \(delay) s)")
     }
 
     /// An alien's model goes the moment its splatter starts (the user's report of the original).

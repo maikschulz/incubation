@@ -30,7 +30,7 @@ func syntheticModel() -> Data {
     return Data(w.bytes)
 }
 
-func syntheticAnimation(version: Int = 1, travel: Bool = false) -> Data {
+func syntheticAnimation(version: Int = 1, travel: Bool = false, length: Float = 10) -> Data {
     var w = Writer()
     w.u32(1); w.string("KeyFramedAnimationDesc"); w.u16(version)
     if version == 0 { w.u16(1) } else { w.u32(1) }
@@ -48,9 +48,9 @@ func syntheticAnimation(version: Int = 1, travel: Bool = false) -> Data {
         w.string(kind + "Movement"); w.string("\(bone).\(property)"); w.u32(3); w.u16(0)
     }
     // The root rises by 40 over ten frames; the child turns a quarter about z (quaternion x y z w).
-    track(kind: "LinearVector", key: "LinearVectorKey", property: "Position", bone: "Root", keys: [(0, [0, 0, 0]), (10, [travel ? 30 : 0, travel ? 20 : 0, 40])])
+    track(kind: "LinearVector", key: "LinearVectorKey", property: "Position", bone: "Root", keys: [(0, [0, 0, 0]), (length, [travel ? 30 : 0, travel ? 20 : 0, 40])])
     let h = Float(0.5).squareRoot()
-    track(kind: "LinearRotation", key: "LinearRotationKey", property: "Rotation matrix", bone: "Block", keys: [(0, [0, 0, 0, 1]), (10, [0, 0, h, h])])
+    track(kind: "LinearRotation", key: "LinearRotationKey", property: "Rotation matrix", bone: "Block", keys: [(0, [0, 0, 0, 1]), (length, [0, 0, h, h])])
     w.string("SkeletonDesc")   // what follows is not read
     return Data(w.bytes)
 }
