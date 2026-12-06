@@ -116,6 +116,8 @@ public final class FigureStage {
         case skillUp(unit: Int, levels: Int)
         /// First aid: the message, the circle of crosses and the camera round the healed soldier (`0x40fd18`).
         case heal(unit: Int, amount: Int)
+        /// A soldier stood on poison when the battle began (`0x40f8f0`): the message, the ring of skulls and the camera round him, like the heal's.
+        case poison(unit: Int)
         /// A box was opened (`0x410780`): its message window shows while the lid lifts, 5 + 20 + 15 frames, then closes.
         case found(unit: Int, message: Int, cell: GridPoint)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
@@ -225,6 +227,7 @@ public final class FigureStage {
                 if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
+            case .poisoned(let unit): queue.append(.poison(unit: unit))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
@@ -290,6 +293,7 @@ public final class FigureStage {
         case .alert(let unit, let hot):
             guard figures[unit] != nil else { return nil }
             cinematic = Cinematic(unit: unit, hot: hot, progress: 0)
+            arrowRing(around: unit)
             onSound?("jammed")
             return Active(step: step, started: now, last: now)
         case .heal(let unit, let amount):
@@ -299,9 +303,18 @@ public final class FigureStage {
             blobs.healCircle(x: figure.x, z: figure.z, floor: ground(figure.x, figure.z), height: trait.height, large: trait.large)
             onSound?("heal")
             return Active(step: step, started: now, last: now)
+        case .poison(let unit):
+            // `0x40f8f0`: the same sequence as the heal (the eye 6400 away turning -40 units a frame), with the skulls of `0x4232e0`, the sound of the alerts (`jammed.wav`) and `Txtmod_h` 5.
+            guard let figure = figures[unit] else { return nil }
+            cinematic = Cinematic(unit: unit, hot: false, progress: 0, poisoned: true)
+            let trait = traits[unit] ?? (large: false, species: 1, height: 1600)
+            blobs.skullCircle(x: figure.x, z: figure.z, floor: ground(figure.x, figure.z), height: trait.height, large: trait.large)
+            onSound?("jammed")
+            return Active(step: step, started: now, last: now)
         case .skillUp(let unit, let levels):
             guard figures[unit] != nil else { return nil }
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, skillLevels: levels)
+            arrowRing(around: unit)
             onSound?("skill")
             return Active(step: step, started: now, last: now)
         case .hurt(let unit, let killed, let weapon):
@@ -334,6 +347,7 @@ public final class FigureStage {
             return Active(step: step, started: now, last: now)
         case .cameraCircle(let center, let height):
             cameraRequest = CameraRequest(eye: nil, target: center, circleHeight: height)
+            if let unit = figures.first(where: { abs($0.value.x - center.x) < Battlefield.cellSize / 2 && abs($0.value.z - center.z) < Battlefield.cellSize / 2 })?.key { arrowRing(around: unit) }
             return Active(step: step, started: now, last: now)
         case .found(let unit, let message, let cell):
             eventMessage = message
@@ -358,6 +372,14 @@ public final class FigureStage {
         public var skillLevels: Int? = nil
         /// Set when the camera circles a soldier who was healed: the hit points he gained. The eye is then 6400 away and turns the other way, 40 units a frame (`0x40fd18`).
         public var healAmount: Int? = nil
+        /// Set when the camera circles a soldier standing on poison (`0x40f8f0`): the heal's camera, the message `Txtmod_h` 5.
+        public var poisoned = false
+    }
+
+    /// The ring of arrows (`0x422d40`) round a unit's cell.
+    private func arrowRing(around unit: Int) {
+        guard let figure = figures[unit] else { return }
+        blobs.arrowCircle(x: figure.x, z: figure.z, floor: ground(figure.x, figure.z), large: traits[unit]?.large ?? false)
     }
     public private(set) var cinematic: Cinematic?
 
@@ -418,7 +440,7 @@ public final class FigureStage {
             // `0x416cf0` draws frames while the blob system still holds a blob (`0x42b4a0`).
             blobs.advance(to: now)
             return !blobs.isEmpty
-        case .alert, .skillUp, .heal:
+        case .alert, .skillUp, .heal, .poison:
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
@@ -526,7 +548,7 @@ public final class FigureStage {
         case .jump(let unit, _, _):
             flightFocus = nil
             if !computerUnits.contains(unit) { onSound?("drop") }
-        case .alert, .skillUp, .heal:
+        case .alert, .skillUp, .heal, .poison:
             cinematic = nil
         case .found:
             eventMessage = nil
@@ -549,6 +571,11 @@ public final class FigureStage {
 
     /// The blobs of the hits and kills in flight (`BlobSystem`: the executable's effect engine, read from `0x420950`, `0x420d80`, `0x4216d0` and the jump table `0x420814`).
     public private(set) var blobs = BlobSystem()
+    /// The lowest floor of the map, under which the effect blobs end (see `BlobSystem.floorLevel`).
+    public var blobFloor: Float {
+        get { blobs.floorLevel }
+        set { blobs.floorLevel = min(newValue, 0) }
+    }
     /// How the units are built, for choosing the effect: whether a unit is large and its species (`SetUnitInfo`: 0 human, 1 alien, 2 unorganic, 3 mech). Set by the caller.
     public var traits: [Int: (large: Bool, species: Int, height: Float)] = [:]
     /// The yaw of the camera (unused now that the sprites are drawn by the screen).
@@ -674,7 +701,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" {
+            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
                 continue

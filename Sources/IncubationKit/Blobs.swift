@@ -42,6 +42,9 @@ public struct BlobSystem {
         public var counter: Int
     }
 
+    /// The height under which a blob is gone (`0x41e531`: the record's height below 0 ends it). The executable's heights are the scene's own, 0 for the ground of an ordinary map; a map whose floors lie below 0 (the halls of
+    /// `_C_118`) would end every effect on them at once, so the stage sets this to the lowest floor of the map (never above 0).
+    public var floorLevel: Float = 0
     public private(set) var blobs: [Blob] = []
     public private(set) var creators: [Creator] = []
     /// The length of a tick in seconds: the battle's 20 a second, or the main map's 25 (`0x454596` limits the menu's frame to 25 a second).
@@ -151,6 +154,38 @@ public struct BlobSystem {
             for sign: Float in [1, -1] {
                 blobs.append(Blob(kind: .model(model), type: 37, position: centre + offset * sign, velocity: .zero, life: 40, pivot: centre))
             }
+        }
+    }
+
+    /// The way a model standing at `offset` from its centre faces so its y axis points away from the centre (what `0x403aa0` gives from the centre to the model); with the mapping of `appendBlobModels` the y axis goes to (-sin, cos).
+    private static func outward(_ offset: SIMD3<Float>) -> Float { atan2(-offset.x, offset.z) }
+
+    /// The poison skulls (`0x4232e0`, made by `0x40f8f0` when a soldier stands on a poison cell): four `A_SKULL.3DI` cards (a green skull on black, 1,920 wide and 2,400 high, from the picture
+    /// `fx_4`) round the soldier, 1,600 from him (6,400 for a large unit), a quarter turn apart, with their foot at half his body height, facing away from him; type 37 (`0x41ef0e`), life 40: each tick they turn about him
+    /// by 102 angle units (once round in the 40 ticks). *Assumed:* the direction of the turn.
+    public mutating func skullCircle(x: Float, z: Float, floor: Float, height: Float, large: Bool) {
+        let radius: Float = large ? 6400 : 1600
+        let centre = SIMD3(x, floor + height / 2, z)
+        for i in 0..<4 {
+            let angle = Float(i) * .pi / 2
+            let offset = SIMD3(sin(angle) * radius, 0, cos(angle) * radius)
+            var skull = Blob(kind: .model("A_SKULL.3DI"), type: 37, position: centre + offset, velocity: .zero, life: 40, pivot: centre)
+            skull.spin = Self.outward(offset)
+            blobs.append(skull)
+        }
+    }
+
+    /// The ring of arrows (`0x422d40`, made for the alerts of a weapon, a level gained and the script's `RotatingCamera`): four `A_ARROW.3DI` (a small red and yellow arrow of `fx_4` lying a little above the floor, its tip toward
+    /// the soldier) 4,800 from his cell (9,600 for a large unit), a quarter turn apart, type 14 (`0x41ed5a`), life 15: see the tick. *Assumed:* the tip is the model's -y end and the model's y axis points away from him.
+    public mutating func arrowCircle(x: Float, z: Float, floor: Float, large: Bool) {
+        let radius: Float = large ? 9600 : 4800
+        let centre = SIMD3(x, floor, z)
+        for i in 0..<4 {
+            let angle = Float(i) * .pi / 2
+            let offset = SIMD3(sin(angle) * radius, 0, cos(angle) * radius)
+            var arrow = Blob(kind: .model("A_ARROW.3DI"), type: 14, position: centre + offset, velocity: .zero, life: 15, pivot: centre)
+            arrow.spin = Self.outward(offset)
+            blobs.append(arrow)
         }
     }
 
@@ -377,7 +412,7 @@ public struct BlobSystem {
         var spawned: [Blob] = []
         for var blob in blobs {
             if blob.delay > 0 { blob.delay -= 1; kept.append(blob); continue }
-            if blob.life == 0 || blob.position.y < 0 { continue }
+            if blob.life == 0 || blob.position.y < floorLevel { continue }
             blob.life -= 1
             switch blob.type {
             case 60:
@@ -439,6 +474,17 @@ public struct BlobSystem {
                 let offset = blob.position - blob.pivot
                 blob.position = blob.pivot + SIMD3(offset.x * c - offset.z * s, offset.y, offset.x * s + offset.z * c)
                 blob.spin += turn
+            case 14:
+                // `0x41ed5a`: the vector from the arrow to the centre loses a tenth of itself a tick while more than 3 ticks are left, is turned by 20 angle units for every tick left and is laid from the centre
+                // again: the arrow lands on the far side of the centre each time, a little nearer and a little turned. The last tick (life 1) clears the record's model.
+                var toCentre = SIMD2(blob.pivot.x - blob.position.x, blob.pivot.z - blob.position.z)
+                if blob.life > 3 { toCentre -= SIMD2((toCentre.x / 10).rounded(.towardZero), (toCentre.y / 10).rounded(.towardZero)) }
+                let turn = Float(blob.life * 20) * 2 * .pi / 4096
+                let (c, s) = (cos(turn), sin(turn))
+                let rotated = SIMD2(toCentre.x * c - toCentre.y * s, toCentre.x * s + toCentre.y * c)
+                blob.position = SIMD3(blob.pivot.x + rotated.x, blob.position.y, blob.pivot.z + rotated.y)
+                blob.spin = atan2(-rotated.x, rotated.y)
+                if blob.life == 1 { continue }
             case 15:
                 blob.position += blob.velocity
                 // On its last tick (the life byte, +0x45, has run down to 0) it makes the ring flash of its arrival (`0x42075d`).

@@ -16,7 +16,8 @@ enum GameShots {
             // modelinfo:<world>:<model>[:<model>...] prints the polygon count and bounds of models of a world's object library.
             let parts = name.split(separator: ":").map(String.init)
             let library = try data.loadObjectLibrary(worldSet: parts.count > 1 ? parts[1] : "A00")
-            for model in parts.dropFirst(2) { if let p = try? library.prototype(named: model) { print(model, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax) } else { print(model, "missing") } }
+            for model in parts.dropFirst(2) { if let p = try? library.prototype(named: model) { print(model, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax)
+                if p.vertices.count <= 16 { print("  vertices", p.vertices); print("  polygons", p.polygons.map { ($0.vertexIndices, $0.material, $0.color, $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }) }) } } else { print(model, "missing") } }
         case "objnames":
             // objnames:<world>[:<regex>] lists the names in a world's object library.
             let parts = name.split(separator: ":").map(String.init)
@@ -429,6 +430,12 @@ enum GameShots {
             for part in parts where part.hasPrefix("heal") {
                 let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5
                 screen.session.debugHeal(amount: 1, later: later)
+                screen.advance(now: 100 + later)
+            }
+            // battle:<mission>:poison@<seconds> shows the skulls, the message and the camera of the poison effect for the selected soldier.
+            for part in parts where part.hasPrefix("poison") {
+                let later = part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.5
+                screen.session.debugPoison(later: later)
                 screen.advance(now: 100 + later)
             }
             // battle:<mission>:fire=<weapon id>@<seconds> shows a weapon's shot effect from the selected soldier four cells along the map's x.

@@ -503,7 +503,7 @@ final class BattleScreen {
             let height = session.bodyHeight(of: event.unit)
             let centre = SIMD3(Float(cell.x) * size, session.floorHeight(at: cell) + height, Float(cell.y) * size)
             // The alert and the skill-up circle at 3200 turning +100 units a frame; the heal at 6400 turning -40 (`0x40fd18`).
-            let healing = event.healAmount != nil
+            let healing = event.healAmount != nil || event.poisoned
             let angle = event.progress * Float(FigureStage.cinematicFrames) * (healing ? -40 : 100) / 4096 * 2 * .pi
             let reach: Float = healing ? 6400 : 3200
             let eye = centre + SIMD3(sin(angle) * reach, 3200, cos(angle) * reach)
@@ -778,7 +778,8 @@ final class BattleScreen {
         if let levels = event.skillLevels { line = "\(texts[3] ?? "increased skill level") \(levels)" }
         else if let amount = event.healAmount, session.state.units.indices.contains(event.unit) {
             line = "\(session.state.units[event.unit].name): \(texts[4] ?? "increased hit points by") \(amount)"      // `%s: %s %d` at 0x4c12d0
-        } else { return }
+        } else if event.poisoned { line = texts[5] ?? "Fightingpower reduced!" }
+        else { return }
         canvas.draw(text: line, font: font, x: 320, y: 75, align: .center,
                     style: TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99)))
     }
@@ -829,7 +830,7 @@ final class BattleScreen {
     private var litCells = 0
 
     /// True while the computer moves, or a seen alien walks with "Enemy Move" on, or an alert plays: the interface is in mode 3.
-    private var inMode3: Bool { (session.cinematic != nil && session.cinematic?.skillLevels == nil && session.cinematic?.healAmount == nil) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
+    private var inMode3: Bool { (session.cinematic != nil && session.cinematic?.skillLevels == nil && session.cinematic?.healAmount == nil && session.cinematic?.poisoned != true) || session.computerProgress != nil || (showsEnemyMoves && session.pointOfView != nil) }
 
     private func drawButtons(on canvas: Canvas) {
         // The side slots with no function (the eighth of each column always) show the blank button, `mi.LIB` 31 (`0x451dbe`: a slot that answers -1 draws sprite 0x1f); the executable draws a slot's picture at its top-left corner.

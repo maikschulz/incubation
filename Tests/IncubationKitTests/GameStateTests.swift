@@ -7,6 +7,7 @@ private let rules = GameRules(script: """
     SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
     SetCtrlMapInfo (2, 2, 255, 255, "Wall");
     SetCtrlMapInfo (5, 5, 1, 0, "Debris");
+    SetCtrlMapInfo (6, 6, 0, 0, "Poison");
     SetCtrlMapInfo (7, 7, 255, 40, "Enormous Obs");
     SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
     SetWeaponInfo ( 3, "Sniper Rifle", 1,30, 20, 4, 1, 3,0,1,0, 1, 1, 1, 15, 4, 40, 0, 0);
@@ -30,7 +31,7 @@ private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
     var heights: [Int] = []
     for line in rows.reversed() {
         for character in line {
-            let terrain: UInt8 = character == "#" ? 2 : character == "," ? 5 : character == "D" ? 1 : character == "O" ? 7 : 0
+            let terrain: UInt8 = character == "#" ? 2 : character == "," ? 5 : character == "D" ? 1 : character == "O" ? 7 : character == "p" ? 6 : 0
             cells.append(LevelMap.Cell(terrainClass: terrain, unitIndex: nil, objectWord: 0, actionPoints: character == "D" ? 1 : 0))
             heights.append(character == "l" ? 2000 : character == "h" ? 3000 : 0)
         }
@@ -597,5 +598,32 @@ struct ItemInfoTextTests {
         #expect(flight.frames == 33, "5 cells = 16,000 units / 480")
         #expect(flight.lift(at: 0) == 0)
         #expect(flight.lift(at: 16) > flight.lift(at: 4) && flight.lift(at: 33) == 0, "an arc that lands where it left (for an odd number of draws)")
+    }
+}
+
+@Suite struct PoisonTests {
+    private func human(x: Int, y: Int, type: Int = 0) -> LevelMap.Unit {
+        LevelMap.Unit(name: "Soldier", index: 0, typeID: type, owner: .human(player: 1), x: x, y: y, movementPoints: 3, hitPoints: 5, firePoints: 3,
+                      frontArmour: 0, rearArmour: 0, weapon: 0, ammunition: 10, skills: Skills(), equipment: [], record: [])
+    }
+
+    @Test func aSoldierOnPoisonLosesTwoFirePointsAndTheComputersUnitsAreLeftAlone() {
+        var game = GameState(map: map(["....", "pp.D"], units: [human(x: 0, y: 0), alien(x: 1, y: 0)]), rules: rules)
+        let soldier = 0
+        game.units[soldier].actionPoints = 0
+        game.executePoison()
+        #expect(game.units[soldier].firePoints == 1, "3 - 2")
+        #expect(game.units[soldier].actionPoints == game.movementAllowance(of: soldier), "the action points are the movement allowance again")
+        #expect(game.units[1].firePoints == 255, "the alien on poison is not touched")
+        #expect(game.happenings.contains(.poisoned(unit: soldier)) && !game.happenings.contains(.poisoned(unit: 1)))
+    }
+
+    @Test func fightingPowerStopsAtZeroAndOtherGroundDoesNothing() {
+        var game = GameState(map: map(["....", "p..D"], units: [human(x: 0, y: 0), human(x: 2, y: 0)]), rules: rules)
+        game.units[0].firePoints = 1
+        game.executePoison()
+        #expect(game.units[0].firePoints == 0, "1 - 2 stops at 0")
+        #expect(game.units[1].firePoints == 3)
+        #expect(game.happenings.filter { if case .poisoned = $0 { true } else { false } }.count == 1)
     }
 }

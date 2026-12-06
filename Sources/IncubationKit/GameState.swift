@@ -237,6 +237,8 @@ public struct GameState: Sendable {
         case weaponAlert(unit: Int, hot: Bool)
         /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.
         case healed(unit: Int, amount: Int)
+        /// A soldier stood on a poison cell when the battle began (`ExecutePoision` `0x4706a0`, the effect `0x40f8f0`): the camera circles him in a ring of skulls and the message says his fighting power is reduced.
+        case poisoned(unit: Int)
         /// A unit opened a box (`ExecuteUse` 0x46dc60): the window of `Events.txt` section `E<message>` ("Examine... Found ...") shows while the lid opens.
         case found(unit: Int, message: Int, cell: GridPoint)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
@@ -328,6 +330,20 @@ public struct GameState: Sendable {
             self.units[index].actionPoints = self.units[index].maxActionPoints
         }
         fire(.initMap)
+    }
+
+    /// `ExecutePoision` (`0x4706a0(player)`, called once at the end of the battle's start-up, `0x41a6d1`): every living unit of that human player on a cell of terrain type 6 (poison) loses 2 fire points (down to 0) and gets its
+    /// movement allowance as action points (`0x475160`), and the effect `0x40f8f0` follows (a `.poisoned` happening). The cells are taken in the order of the executable's cell array (row by row). The computer's units are not touched.
+    public mutating func executePoison(player: Int = 1) {
+        for y in 0..<height {
+            for x in 0..<width {
+                guard rules.terrainClasses[Int(terrain[y * width + x])]?.type == 6, let index = units.firstIndex(where: { $0.isAlive && $0.position == GridPoint(x, y) }),
+                      units[index].owner == .human(player: player) else { continue }
+                units[index].firePoints = units[index].firePoints > 2 ? units[index].firePoints - 2 : 0
+                units[index].actionPoints = movementAllowance(of: index)
+                happenings.append(.poisoned(unit: index))
+            }
+        }
     }
 
     /// The AI orders that wait to be seen (`0x4794b0` wakes the group of a computer unit with order 8, 5 or 6 when it comes into sight).

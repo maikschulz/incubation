@@ -93,6 +93,16 @@ final class PlaySession {
         refresh()
     }
 
+    /// The poison skulls, message and camera for the selected soldier, `later` seconds into it (for headless pictures).
+    func debugPoison(later: Double) {
+        // A soldier that stands on the map (the squad is not placed yet before the deployment).
+        guard let unit = state.units.first(where: { $0.isHuman && $0.isAlive && $0.position != nil })?.id ?? selected else { return }
+        stage?.skip()
+        stage?.enqueue([.poisoned(unit: unit)])
+        _ = advance(now: 100)
+        _ = advance(now: 100 + later)
+    }
+
     /// Opens the box at a cell without the sequence (for headless pictures).
     func debugOpenBox(_ cell: GridPoint) {
         state.setCellPoints(cell, to: 0)
@@ -174,7 +184,7 @@ final class PlaySession {
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
-        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_BLUT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_BLUT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         var actors: [String: FigureStage.Actor] = [:]
         if let objects {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
@@ -199,11 +209,22 @@ final class PlaySession {
                     return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v
                 }
             }
+            // The effects end under the lowest floor (0 on an ordinary map; the halls of `_C_118` lie below it).
+            stage.blobFloor = built.groundHeights?.compactMap { $0 }.min() ?? 0
             self.stage = stage
         }
         self.field = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
         selected = state.squad.first?.id
         refresh()
+        applyPoison()
+    }
+
+    /// `ExecutePoision` at the end of the battle's start-up (`0x41a6d1`, state 3 of the game): soldiers that stand on poison lose fire points, with the skulls and the message. The start-up runs when a battle
+    /// begins and, as far as read, when one is loaded (`restore`): the executable has no other call.
+    private func applyPoison() {
+        let mark = state.happenings.count
+        state.executePoison()
+        if state.happenings.count > mark { play(from: mark); refresh() }
     }
 
     /// The figures' mesh alone (soldiers, aliens, effects), for drawing something under them.
@@ -217,6 +238,7 @@ final class PlaySession {
         stage?.skip()
         selected = state.squad.first(where: \.isAlive)?.id
         refresh()
+        applyPoison()
         return true
     }
 
@@ -348,7 +370,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .healed, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused: break
+        case .healed, .poisoned, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn

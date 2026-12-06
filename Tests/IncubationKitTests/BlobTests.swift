@@ -187,3 +187,35 @@ import Testing
         #expect(system.blobs.allSatisfy { $0.velocity.y <= 50 && $0.life == 55 } && system.blobs.contains { $0.velocity.y < 0 }, "gravity of 50 a tick: 5 ticks take 250 off a rising speed of 200 to 300")
     }
 }
+
+@Suite struct PoisonRingTests {
+    @Test func fourSkullsCircleTheSoldierOnceRoundInTheirForty() {
+        var system = BlobSystem(seed: 5)
+        system.skullCircle(x: 6400, z: 6400, floor: 0, height: 1600, large: false)
+        #expect(system.blobs.count == 4 && system.blobs.allSatisfy { $0.type == 37 && $0.life == 40 && $0.kind == .model("A_SKULL.3DI") })
+        let centre = SIMD3<Float>(6400, 800, 6400)
+        #expect(system.blobs.allSatisfy { abs(simd_length($0.position - centre) - 1600) < 1 }, "1600 from him, at half his body height")
+        let start = system.blobs.map(\.position)
+        system.advance(to: 0)
+        for tick in 1...40 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        for (before, after) in zip(start, system.blobs.map(\.position)) { #expect(simd_length(before - after) < 40, "102 x 40 = 4080 of 4096: nearly once round") }
+        system.skullCircle(x: 0, z: 0, floor: 0, height: 4000, large: true)
+        #expect(system.blobs.suffix(4).allSatisfy { abs(simd_length($0.position - SIMD3(0, 2000, 0)) - 6400) < 1 }, "a large unit: 6400")
+    }
+
+    @Test func fourArrowsConvergeOnTheSoldierAndAreGoneAfterFifteenTicks() {
+        var system = BlobSystem(seed: 5)
+        system.arrowCircle(x: 6400, z: 6400, floor: 0, large: false)
+        #expect(system.blobs.count == 4 && system.blobs.allSatisfy { $0.type == 14 && $0.life == 15 })
+        let centre = SIMD3<Float>(6400, 0, 6400)
+        func distance() -> Float { simd_length(system.blobs[0].position - centre) }
+        #expect(abs(distance() - 4800) < 1)
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick + 0.001)
+        #expect(abs(distance() - 4320) < 2, "a tenth less after the first tick")
+        for tick in 2...12 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        #expect(distance() > 1400 && distance() < 1600, "0.9 ^ 11 of 4800: it shrinks while more than 3 ticks are left (life 14 down to 4), then stays")
+        for tick in 13...20 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        #expect(system.blobs.isEmpty)
+    }
+}
