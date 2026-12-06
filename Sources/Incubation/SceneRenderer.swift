@@ -406,6 +406,8 @@ final class SceneRenderer {
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
             base = saturate(picture * saturate(in.color * 2.0) * exposure);
+            // Mode 7 (the masked polygons, type 20: `_E3D_c_draw_texture_polygon_masked`): a texel that is black is not drawn, the rest is opaque (the lattices, grates and fences).
+            if (in.clampEdges == 7 && max(picture.r, max(picture.g, picture.b)) < 0.004) { discard_fragment(); }
             // A picture drawn on black (the effect sheets) is added to what lies behind it: black is see-through, bright parts show.
             // A character's atlas (mode 4): its black is the chroma key, so the gaps between the claws show what lies behind.
             if (in.clampEdges == 4 && max(picture.r, max(picture.g, picture.b)) < 0.002) {
@@ -430,7 +432,7 @@ final class SceneRenderer {
         }
         // Mode 6 (`alpha_plus`, `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`): alpha 0 makes the premultiplied blend add the colour to what lies behind (it would replace it with alpha 1).
         if (in.clampEdges == 6) { alpha = 0.0; }
-        if (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
+        if (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5 && in.clampEdges != 7) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
         return float4(base * shade, alpha);
     }
     """

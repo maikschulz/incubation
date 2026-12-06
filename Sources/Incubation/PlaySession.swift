@@ -358,7 +358,13 @@ final class PlaySession {
         // A tube's lid (a model with a part and no leaves) is open only when a script opened it (`OpenTube`); a door's pose follows its cell.
         let lidCells = Set(doorProps.filter { $0.prototype.closedVertices == nil }.map(\.prop.cell))
         var mesh = Battlefield.doors(doorCells, map: map, pose: { poses[$0] ?? stateOpen($0) }, groundHeights: groundHeights)
-        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, pose: { poses[$0.cell] ?? (lidCells.contains($0.cell) ? (state.openedProps.contains($0.cell) ? 1 : 0) : stateOpen($0.cell)) }))
+        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, pose: { prop in
+            let cell = prop.cell
+            if lidCells.contains(cell) { return poses[cell] ?? (state.openedProps.contains(cell) ? 1 : 0) }
+            // A front door a script opened (`OpenFrontDoor`) swings the other way from a door opened by its cell's code.
+            if state.openedProps.contains(cell) { return -(poses[cell] ?? 1) }
+            return poses[cell] ?? stateOpen(cell)
+        }))
         doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
     }
     private var doorsDraw: GPUMesh?

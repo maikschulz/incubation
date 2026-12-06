@@ -99,12 +99,15 @@ public struct Prototype: Sendable, Equatable {
         if closedVertices == nil, part != nil { return lidPose(open) }
         guard let closedVertices else { return self }
         if open >= 1 { return self }
-        if open <= 0 { return closed() }
+        if open == 0 || (open < 0 && leaves.isEmpty) { return closed() }
         if !leaves.isEmpty {
+            // A negative `open` is the front door of `OpenFrontDoor` (`0x4112e0`): +51 a draw on the first part's word for 19 draws, the opposite sense of the door sequence's -100, 969 words in all.
+            let angle = open < 0 ? -Self.lidAngle : Self.swingAngle
+            let open = abs(open)
             // Each leaf turns about its hinge: opening (the odd code's branch, `ebx` = -100) subtracts 100 a draw from the first part's word and adds it to the second's, and a word turns a part by its negative, as the engine's matrix builder (`Eng3d.dll` `0x411bf6`, `neg` of the three angles) does for every object (a prop's own yaw, `Battlefield.propMapping`, and the crate's lid).
             var turned = closedVertices
             for leaf in leaves {
-                let turn = leaf.sign * open * Self.swingAngle
+                let turn = leaf.sign * open * angle
                 let (sine, cosine) = (sin(turn), cos(turn))
                 for i in leaf.range {
                     let (x, y) = (Float(closedVertices[i].x - leaf.hinge.x), Float(closedVertices[i].y - leaf.hinge.y))

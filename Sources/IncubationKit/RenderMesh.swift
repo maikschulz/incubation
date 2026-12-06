@@ -56,7 +56,7 @@ public struct RenderMesh: Sendable, Equatable {
         var kept: [(polygon: Polygon, points: [SIMD3<Float>], normal: SIMD3<Float>)] = []
         for polygon in prototype.polygons {
             let points = polygon.vertexIndices.map { map(prototype.vertices[$0]) }
-            if let ceiling, points.reduce(0, { $0 + $1.y }) / Float(points.count) > ceiling { continue }
+            if let ceiling, points.reduce(0, { $0 + $1.y }) / Float(points.count) > ceiling, !Self.isColumnFace(points) { continue }
             var normal = SIMD3<Float>(repeating: 0)
             for i in 0..<points.count {
                 let a = points[i], b = points[(i + 1) % points.count]
@@ -89,9 +89,19 @@ public struct RenderMesh: Sendable, Equatable {
                 vertices.append(MeshVertex(position: point, normal: length > 0 ? smooth / length : entry.normal, color: color, uv: uv, texture: texture))
                 // The polygon record's type word 28 marks the glowing ones (the `licht` sheet's light strips, beams and flames on black, every polygon of `L049`, the beam cones): drawn unlit and added to what lies behind (mode 6, the engine's `alpha_plus`: Glide `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`, `ENG3DFX.DLL` `0x402901`).
                 if polygon.kind == 28 { vertices[vertices.count - 1].clampsEdges = 6 }
+                // Type 20 is the engine's masked draw (black texels are skipped, `ENG3DFX.DLL`'s masked list `0x40c7ab`).
+                if polygon.kind == 20 { vertices[vertices.count - 1].clampsEdges = 7 }
             }
             for i in 1..<(points.count - 1) { indices += [first, first + UInt32(i), first + UInt32(i + 1)] }
         }
+    }
+
+    /// A face of a tall column (`_C_101`'s lattice pillars, 0...25,600 high): an upright face that stands on the floor and is narrow. Roofs and the wide walls of the halls above the ceiling stay out.
+    static func isColumnFace(_ points: [SIMD3<Float>]) -> Bool {
+        guard points.count >= 3, let low = points.map(\.y).min(), let high = points.map(\.y).max(), low < 1000, high - low > 4000 else { return false }
+        let xs = points.map(\.x), zs = points.map(\.z)
+        let width = ((xs.max()! - xs.min()!) * (xs.max()! - xs.min()!) + (zs.max()! - zs.min()!) * (zs.max()! - zs.min()!)).squareRoot()
+        return width < 2400
     }
 
     /// Two planes whose normals are closer than this (cosine of 75 degrees) share their corners' light.
