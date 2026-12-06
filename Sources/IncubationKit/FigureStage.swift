@@ -203,6 +203,7 @@ public final class FigureStage {
 
     /// Cancels the playback: the next `reconcile` puts every figure where the state has it.
     public func skip() {
+        if !platformEnded { platformEnded = true; onSound?("platform-stop") }
         queue = []
         active = nil
         computerProgress = nil; computerTotal = 0; computerDone = 0
@@ -317,8 +318,8 @@ public final class FigureStage {
         case .moveWorld(let eye, let target, _, _):
             // The sounds `platform.wav` and `platform2.wav` start it (`0x40f259`, `0x40f29f`); the scenery's offset is 0 at the first draw.
             worldSlide = WorldSlide(eye: eye, target: target, shift: .zero)
-            onSound?("platform")
-            onSound?("platform2")
+            onSound?("platform-loop")
+            platformEnded = false
             return Active(step: step, started: now, last: now)
         case .skillUp(let unit, let levels):
             guard figures[unit] != nil else { return nil }
@@ -399,6 +400,7 @@ public final class FigureStage {
         public var shift: SIMD3<Float>
     }
     public private(set) var worldSlide: WorldSlide?
+    private var platformEnded = true
 
     /// While a unit that is seen walks on the computer's turn, the camera is in its eyes (`0x46e41b`: camera mode 4, the eye on the walker at its body height, looking at where it goes at
     /// that height less 160; only when the option "Enemy Move" is on and the move is seen).
@@ -462,6 +464,8 @@ public final class FigureStage {
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
             let moved = Float(min(draw, frames))
             worldSlide = WorldSlide(eye: eye, target: target + slide * moved, shift: slide * moved)
+            // The loop is stopped when the slide ends and `platform2.wav` plays once for the 30 draws that follow (`0x40f381`...).
+            if draw >= frames, !platformEnded { platformEnded = true; onSound?("platform-stop"); onSound?("platform2") }
             return draw < frames + 30
         case .alert, .skillUp, .heal, .poison:
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
@@ -645,12 +649,12 @@ public final class FigureStage {
         case 7, 40: return blobs.flameStream(from: muzzle, to: aim, count: weapon == 7 ? 4 : 10)
         case 9:
             let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)
-            return blobs.plasmaBolts(from: body, to: SIMD3(victim.x, ground(victim.x, victim.z), victim.z), aim: SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight * 0.5, victim.z))
+            return blobs.plasmaBolts(from: body, to: SIMD3(victim.x, ground(victim.x, victim.z), victim.z), aim: SIMD3(victim.x, ground(victim.x, victim.z), victim.z))
         case 11, 44:
             // The salvo (`0x426070`): six rockets from the shooter's body, a call for the target (variant 0) in the first mode and five calls with random points in the second.
             let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)   // a soldier's body height (the shooter's `0x47ad30`)
             let floor = SIMD3(victim.x, ground(victim.x, victim.z), victim.z)
-            let aimPoint = SIMD3(victim.x, floor.y + targetHeight * 0.5, victim.z)
+            let aimPoint = floor   // `0x405100`: the character's own position (the translation of its object's matrix: the floor under him)
             let near = max(abs(shooter.x - victim.x), abs(shooter.z - victim.z)) < 6 * Battlefield.cellSize
             var ticks = 0
             for call in 0..<(weapon == 44 ? 5 : 1) { ticks = max(ticks, blobs.rockets(from: body, to: floor, aim: aimPoint, variant: call, random: weapon == 44, near: near && weapon == 11)) }

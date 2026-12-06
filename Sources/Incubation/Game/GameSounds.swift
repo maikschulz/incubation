@@ -33,6 +33,7 @@ final class GameSounds {
     private var jumpVoice: Int?
 
     /// The DirectSound pan (hundredths of a decibel; positive moves the sound to the right) of an interface sound for a pointer at `x`: `(320 - x) * speaker * 10` (`0x43c5c0` and the like, `SetPan`).
+    private var platformVoice: Int?
     func pan(pointerX x: Int) -> Int { (320 - x) * speaker * 10 }
 
     /// Plays an interface sound (the tick and the click of the buttons) panned by the pointer's place, as the executable does before it plays them; `pan` overrides (the speaker button's own click is
@@ -46,9 +47,13 @@ final class GameSounds {
     private func playing(_ name: String, pan: Int?) {
         guard !isMuted, let audio else { return }
         if name == "drop", let voice = jumpVoice { audio.stopVoice(voice); jumpVoice = nil }
-        guard let path = waves[name.lowercased()], let url = try? data.url(for: path) else { return }
-        let voice = try? audio.playSound(at: url, pan: pan.map(Self.pan(fromDirectSound:)) ?? 0)
+        // `MoveWorld` (`0x40f230`): `platform.wav` is played with DirectSound's looping flag (`0x417710(handle, 1)`) for the slide and stopped after it (`0x417750`).
+        if name == "platform-stop" { if let voice = platformVoice { audio.stopVoice(voice) }; platformVoice = nil; return }
+        let looped = name == "platform-loop"
+        guard let path = waves[(looped ? "platform" : name).lowercased()], let url = try? data.url(for: path) else { return }
+        let voice = try? audio.playSound(at: url, pan: pan.map(Self.pan(fromDirectSound:)) ?? 0, loops: looped)
         if name == "jump" { jumpVoice = voice ?? nil }
+        if looped { platformVoice = voice ?? nil }
     }
 
     /// A DirectSound pan as AVAudio's -1...1: the other channel is attenuated by `|pan|` hundredths of a decibel, which an equal-power pan reproduces by `a = 4 atan(1 / r) / pi - 1` for the ratio `r` of the two gains.
