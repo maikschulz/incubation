@@ -590,13 +590,15 @@ final class PlaySession {
     /// D, R, P, H: defense mode, rest, take a stimulant, first aid.
     func act(_ action: (inout GameState, Int) throws -> Void, done: String) {
         guard !interruptsAnimation(), let selected else { return }
+        let mark = state.happenings.count
         do {
             try action(&state, selected)
             message = done
         } catch {
             message = "\(error)"
         }
-        refresh()
+        // What the action made (the heal's circle and message, the skill-ups...) is played like any other step's.
+        defer { play(from: mark); refresh() }
     }
 
     func defend() { act({ try $0.defend($1) }, done: "defense mode on") }

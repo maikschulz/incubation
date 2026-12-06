@@ -139,27 +139,24 @@ extension GameState {
         }
     }
 
-    /// First aid (manual): one action point; heals the unit itself, or the unit it faces next to it. A small
-    /// medic kit heals one hit point, a large one all of them. *Unlimited uses is a guess.*
+    /// First aid (`0x470890`, run for the heal button; one action point if it healed anyone): the amount is 3 with a large medic kit (`+0x31`) and 1 with a small one (`+0x30`, `0x4753c0`), not "all of them" as the
+    /// handbook's summary had it. The unit **in front** (the cell `0x4308c0` gives for the facing) is healed first when it is of the healer's side and below its maximum; otherwise the healer himself, if hurt
+    /// (`0x470a20` falls through to the second heal with the healer as patient); with neither hurt nothing happens and nothing is paid. `0x47b180` adds the amount up to the maximum. *Unlimited uses is a guess.*
     public mutating func heal(_ id: Int, target: Int? = nil) throws {
         try humanUnit(id)
         let large = units[id].equipment.contains(Loadout.Item.largeMedicKit)
         guard large || units[id].equipment.contains(Loadout.Item.smallMedicKit) else { throw ActionFailure.noMedicKit }
         guard units[id].actionPoints >= 1 else { throw ActionFailure.needsActionPoints(1) }
         var patient = target ?? id
-        if target == nil, units[id].hitPoints >= units[id].maxHitPoints, let position = units[id].position,
-           let neighbour = unit(at: position &+ units[id].facing.delta), neighbour.isHuman {
+        if target == nil, let position = units[id].position,
+           let neighbour = unit(at: position &+ units[id].facing.delta), neighbour.isAlive, neighbour.owner == units[id].owner, neighbour.hitPoints < neighbour.maxHitPoints {
             patient = neighbour.id
         }
         guard units.indices.contains(patient), units[patient].isAlive, units[patient].isHuman,
               units[patient].hitPoints < units[patient].maxHitPoints else { throw ActionFailure.nothingToHeal }
-        if patient != id {
-            guard let a = units[id].position, let b = units[patient].position, max(abs(a.x - b.x), abs(a.y - b.y)) == 1,
-                  units[id].facing == Facing.nearest(to: b &- a) else { throw ActionFailure.nothingToHeal }
-        }
         units[id].actionPoints -= 1
         let before = units[patient].hitPoints
-        units[patient].hitPoints = large ? units[patient].maxHitPoints : min(units[patient].maxHitPoints, units[patient].hitPoints + 1)
+        units[patient].hitPoints = min(units[patient].maxHitPoints, units[patient].hitPoints + (large ? 3 : 1))
         happenings.append(.healed(unit: patient, amount: units[patient].hitPoints - before))
     }
 

@@ -166,6 +166,8 @@ public final class FigureStage {
         /// without an animation lasts 0.4 s and lands halfway).
         var fightStarted: Double?
         var fightLength = 0.4
+        /// The fight loop's draws (`0x40e2f2`), counted from the impact: the sequence ends this long after the results were processed.
+        var afterImpact = 0.0
         /// When the weapon's sound starts, seconds into the fight animation (nil once it has).
         var shotSoundAt: Double?
         var hitAt = 0.2
@@ -622,7 +624,8 @@ public final class FigureStage {
                         // (`0x40e2f2`) then draws the whole length again, longer while effects still run. The hit does not wait for the BREAK frame: the executable never reads it.
                         shooter.clip = Clip(animation: animation, started: now, loops: false, rate: 6 * Self.drawsPerSecond)
                         let draws = Int(Float(animation.duration) * Self.drawsPerClipFrame)
-                        active.fightLength = Double(draws + draws / 3) / Self.drawsPerSecond   // the preparing draws, then the fight loop's `length`; the clip ends on its last pose (clamped) and holds it
+                        active.fightLength = Double(draws + draws / 3) / Self.drawsPerSecond   // the clip ends on its last pose (clamped) and holds it
+                        active.afterImpact = Double(draws) / Self.drawsPerSecond
                         active.shotSoundAt = Double(draws / 3) / Self.drawsPerSecond
                         active.hitAt = active.shotSoundAt ?? 0
                     }
@@ -634,12 +637,14 @@ public final class FigureStage {
             if let at = active.shotSoundAt, elapsed >= at { active.shotSoundAt = nil; onShot?(attacker, weapon, melee) }
             if !active.shotMade, elapsed >= active.hitAt {
                 active.shotMade = true
-                experienceNotice = experience > 0 ? (attacker, experience) : nil   // made together with the shot (`0x40bf15`)
                 let travel = Double(fireEffects(from: shooter, at: figures[target], target: target, weapon: weapon, melee: melee, now: now)) * BlobSystem.tick
                 active.impactAt = active.hitAt + travel
             }
             if active.shotMade, !active.fired, elapsed >= active.impactAt {
                 active.fired = true
+                // The message is made at the shot (`0x40bf15`) but the frame renderer draws it only in draw mode 0 (`0x40baf5`); the wait for the flying effects runs in mode 4 (`0x40d4aa`) and mode 0 is
+                // set again once the results (the hit's blood, the kill, state 5 of the target, `0x40da75`...) are processed (`0x40e23a`): the message shows from the impact on, after the alien is gone.
+                experienceNotice = experience > 0 ? (attacker, experience) : nil
                 onImpact?(attacker, target, hit, killed)
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon) }
                 // An alien's model is gone the moment its splatter begins (the user's report of the original); a soldier still falls.
@@ -651,9 +656,9 @@ public final class FigureStage {
             }
             if let started = active.fallStarted {
                 figures[target]?.fall = Float(min(1, (now - started) / Self.fallTime))
-                return now - started < Self.fallTime || elapsed < active.fightLength
+                return now - started < Self.fallTime || elapsed < max(active.fightLength, active.impactAt + active.afterImpact)
             }
-            return elapsed < active.fightLength || !active.fired
+            return elapsed < max(active.fightLength, active.impactAt + active.afterImpact) || !active.fired
         }
     }
 

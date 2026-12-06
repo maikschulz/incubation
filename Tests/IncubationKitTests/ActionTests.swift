@@ -463,7 +463,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(heavy.units[other].actionPoints == 2 + 2)
     }
 
-    @Test func medicKitsHealOneOrAllHitPointsAndTheUnitInFront() throws {
+    @Test func medicKitsHealOneOrThreeHitPointsAndTheUnitInFront() throws {
         var state = try game()
         let bratt = state.squad[0].id
         #expect(throws: GameState.ActionFailure.nothingToHeal) { try state.heal(bratt) }
@@ -480,8 +480,9 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.units[neighbour].hitPoints == 2)
 
         state.units[bratt].equipment = [Loadout.Item.largeMedicKit]
+        state.units[neighbour].hitPoints = 1
         try state.heal(bratt)
-        #expect(state.units[neighbour].hitPoints == 5, "large kit heals everything")
+        #expect(state.units[neighbour].hitPoints == 4, "large kit: three points (`0x4753c0`)")
         #expect(throws: GameState.ActionFailure.noMedicKit) { try state.heal(state.squad[2].id) }
     }
 
