@@ -492,6 +492,30 @@ public struct BlobSystem {
         return ticks
     }
 
+    /// The Plasma Gun's second mode (`0x427810`, weapon 43; read with the creator emulator): three `A_PLSMA1.3DI` bolts (type 1, life `(the larger horizontal difference - 2,400) / 4,800`, delays 0, 5 and 10) set 2,400 from the shooter's
+    /// body and flying along the line at 4,800 a tick, and `(difference / 2,400)` pairs of `A_BLIZ02.3DI` and `A_BLIZ03.3DI` cards (type 12, life 10) at 2,400, 4,800 ... along it. The type-1 tick (`0x41f5cb`) moves a bolt by its velocity; the
+    /// type-12 tick (`0x41f0fb`) only turns a card by a random angle. *Assumed:* the cards face along the line (the creator's turn about 2,048 is a half turn of an angle the DLL computes).
+    @discardableResult
+    public mutating func plasmaStream(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let (direction, dominant) = Self.direction(from: start, to: end)
+        let spin = atan2(-direction.x, direction.z)
+        let life = max(Int((dominant - 2400) / 4800), 0)
+        for index in 0..<3 {
+            var bolt = Blob(kind: .model("A_PLSMA1.3DI"), type: 1, position: start + direction * 2400, velocity: direction * 4800, life: life, delay: index * 5)
+            bolt.spin = spin
+            blobs.append(bolt)
+        }
+        let pairs = Int(dominant / 2400)
+        for index in 1...max(pairs, 1) where index <= pairs {
+            for name in ["A_BLIZ02.3DI", "A_BLIZ03.3DI"] {
+                var card = Blob(kind: .model(name), type: 12, position: start + direction * (2400 * Float(index)), velocity: .zero, life: 10)
+                card.spin = spin
+                blobs.append(card)
+            }
+        }
+        return max(life, 10) + 10
+    }
+
     /// The rockets' burst (`0x42a7a0`, called where one lands): a hundred `A_LINE2.3DI` rods (type 19, life 9) thrown from the spot towards random points (`rand(-12800, 25600)` both ways, `rand(-3200, 25600)` up;
     /// the direction as in `laserHit2`) at 1,600 a tick.
     private mutating func rocketBurst(at position: SIMD3<Float>, into spawned: inout [Blob]) {
@@ -622,7 +646,11 @@ public struct BlobSystem {
                 blob.size += 160
                 if blob.life < 9 { blob.frame = 7 - blob.life / 2 }
             case 1:
-                break
+                // `0x41f5cb`: moves by its velocity (a beam piece's is zero).
+                blob.position += blob.velocity
+            case 12:
+                // `0x41f0fb`: only a random turn.
+                blob.spin = random(0, 4095) * 2 * .pi / 4096
             case 18:
                 blob.spin += 140 * 2 * .pi / 4096
                 blob.position += blob.velocity

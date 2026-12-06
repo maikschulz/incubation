@@ -327,3 +327,22 @@ import Testing
         #expect(Set(system.blobs.map(\.delay)) == [0, 1, 2] && system.blobs.filter { $0.delay == 0 }.count == 24)
     }
 }
+
+@Suite struct PlasmaStreamTests {
+    @Test func threeBoltsAndPairsOfCardsAlongTheLine() {
+        var system = BlobSystem(seed: 5)
+        _ = system.plasmaStream(from: SIMD3(3200, 2880, 3200), to: SIMD3(16000, 2880, 3200))
+        let bolts = system.blobs.filter { $0.type == 1 }, cards = system.blobs.filter { $0.type == 12 }
+        #expect(bolts.count == 3 && bolts.map(\.delay) == [0, 5, 10] && bolts.allSatisfy { $0.life == 2 && $0.velocity.x == 4800 && $0.position.x == 5600 })
+        #expect(cards.count == 10, "five pairs for 12,800 (the emulated creator)")
+        #expect(cards.map(\.position.x).max() == 15200)
+    }
+
+    @Test func boltLifeFollowsTheDistance() {
+        for (cells, life) in [(2, 0), (4, 1), (7, 3), (9, 4)] {
+            var system = BlobSystem(seed: 5)
+            _ = system.plasmaStream(from: SIMD3(3200, 2880, 3200), to: SIMD3(Float(3200 * cells), 2880, 3200))
+            #expect(system.blobs.first?.life == life)
+        }
+    }
+}

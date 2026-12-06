@@ -667,6 +667,10 @@ public final class FigureStage {
             for call in 0..<(weapon == 44 ? 5 : 1) { ticks = max(ticks, blobs.rockets(from: body, to: floor, aim: aimPoint, variant: call, random: weapon == 44, near: near && weapon == 11)) }
             return ticks
         case 16: return blobs.needles(from: muzzle, to: aim)
+        case 43:
+            // The Plasma Gun's second mode (`0x427810`): from the shooter's body to the target's body.
+            let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)
+            return blobs.plasmaStream(from: body, to: SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight, victim.z))
         case 26:
             // The Spike Gun (`0x425810`): from the shooter's body to the target's body (each `0x47ad30` above its cell's floor).
             let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)
@@ -705,6 +709,7 @@ public final class FigureStage {
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
         else if weapon == 16 { blobs.needles(from: start, to: end) }
+        else if weapon == 43 { blobs.plasmaStream(from: SIMD3(start.x, start.y + 1600, start.z), to: SIMD3(end.x, end.y + 640, end.z)) }
         else if weapon == 26 { blobs.spikeStream(from: SIMD3(start.x, start.y + 1600, start.z), to: SIMD3(end.x, end.y + 640, end.z)) }
         else if weapon == 23 { blobs.stingStream(from: start, to: end) }
         else if weapon == 29 { blobs.shockBolts(from: start, to: end) }
@@ -771,7 +776,7 @@ public final class FigureStage {
                     let r = SIMD3(b.x * cz - b.y * sz, b.x * sz + b.y * cz, b.z)
                     return centre + SIMD3(r.x, r.z, r.y)
                 }
-            } else if blob.type == 15 || blob.type == 1 || blob.type == 26 || blob.type == 27 || blob.type == 19 || blob.type == 61 {
+            } else if blob.type == 15 || (blob.type == 1 && name != "A_PLSMA1.3DI") || blob.type == 26 || blob.type == 27 || blob.type == 19 || blob.type == 61 {
                 // a tracer rod lies along its flight, a beam piece along its axis (the model's long axis is y)
                 let along = blob.type == 1 ? simd_normalize(blob.axis) : simd_normalize(blob.velocity)
                 let across = simd_normalize(simd_cross(SIMD3(0, 1, 0), along)), above = simd_cross(along, across)
@@ -782,7 +787,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
+            if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
                 continue
