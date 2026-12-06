@@ -1405,3 +1405,11 @@ The impact switch (`0x40e5d4`) gives weapons 8 and 37 (the Mine Thrower's shell,
 * `SparkingPlug`: thirty `A_FUNKE.3DI` sparks, type 20, life 30, from 2,400 above the prop; sideways speeds `rand(-10, 20)` x 16 twice, rising speed `rand(5, 10)` x 32; the type-20 tick (`0x41fd7f`) moves them and takes 40 off the rising speed. (The creators' blob record is: x +0x10, +0x14, +0x18, height +0x1c; speeds +0x48, +0x4c, +0x50 with +0x50 the rising one.)
 * **Read in part, not drawn:** `LandingDust` (`0x4227c0`, weapons 42 and 46): twenty sprite blobs of `anim` (type 2 and size 9 are among the arguments, life 10) whose velocity is the vector (3,200, 0, 0) turned by the angle steps of `0x4039a0` and divided by 3, a ring spreading on the ground; `ShockWave` (`0x422b80`, the ParaBomb):
   a ring of 30, 50 or 60 pieces (by its mode argument 0, 1 or 2) with the vector (160, 0, 0) turned by 4096 / count each, through `0x403aa0`. Both need the sprite-blob types they create (9 and the ring's) read before they can be drawn right.
+
+## The flag `[0x510c5e]`: "Recruit unit" in the Unit Menu (read)
+
+The place cases that set the tech band also set `[0x510c5e]`: 1 for places 2, 6 and 8, 0 for the rest. Its only reader is the Unit Menu's set-up (`0x459bb1`): in a game of type 1 with the flag 0 it destroys gadget 27 (`0x43aaf0(27)`), which is the `SelectUnits` button
+"recruit unit" (`Menu_b.lcl`; gadget 28 is "undo", destroyed by `0x45c0c0` at every place). So **at the supply places 2, 6 and 8 the Unit Menu offers "Recruit unit"**, which opens the recruit window; elsewhere it does not. Done: `Roster.recruitAllowed`, `CampaignTable.recruitPlaces`, the button
+opens `RecruitScreen`. *Not read:* what the undo button (28) does and when it comes back.
+**The second campaign's pool:** the only writers of the unit pool (`0x51f2a0`, 4 x 15 records of 91 bytes) are the campaign start (`0x478710`), the compaction (`0x478630`) and the save/load of the whole block (`0x479220`, `0x479260`); no mission-end code copies soldiers
+into it, so in the second campaign (no pool at the start) the Upgrade menu has only the soldiers recruited at a place.

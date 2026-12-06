@@ -736,6 +736,8 @@ final class GameFlow {
             if mission.isEmpty, let roster, let rules = try? data.loadRules() {
                 phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster)), mission: "")
             } else { openUpgrade(mission) }
+        case (.unitMenu, .custom("recruit")):
+            openRecruit("")
         case (.unitMenu, .back):
             if let menu = screen as? UnitMenuScreen, case .upgrade(let upgrade, _) = back { upgrade.select(slot: menu.selected) }
             phase = back

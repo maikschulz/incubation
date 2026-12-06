@@ -172,7 +172,9 @@ import Testing
         roster.visitUpgradePlace(number: 4)
         #expect(roster.techRange == 1...1, "the range is the place's own, not a level that only rises")
         roster.visitUpgradePlace(number: 216)
-        #expect(roster.techRange == 0...9)
+        #expect(roster.techRange == 0...9 && !roster.recruitAllowed)
+        roster.visitUpgradePlace(number: 6)
+        #expect(roster.recruitAllowed, "places 2, 6 and 8 keep the Unit Menu's Recruit unit button")
     }
 
     @Test func atTechLevelZeroOnlyTheScanModuleAndTheLightArmourAreOnOffer() throws {

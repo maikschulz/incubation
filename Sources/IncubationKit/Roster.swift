@@ -37,6 +37,8 @@ public struct Roster: Sendable, Equatable, Codable {
     /// The tech levels of the weapons and equipment on offer: the range the upgrade place last visited sets (`[0x510c5c]` and `[0x510c5d]`, `CampaignTable.techRanges`). A campaign starts at 0...0 (a real item
     /// list at the first place shows only the Scan Module and the Light Armor, the two tech-0 items).
     public var techRange: ClosedRange<Int> = 0...0
+    /// Whether the Unit Menu offers "Recruit unit": the flag `[0x510c5e]` of the place last visited (`CampaignTable.recruitPlaces`); the executable destroys that button (`0x459bb1`) when it is 0.
+    public var recruitAllowed = false
 
     /// What the code counts in for one skill level: 12 (the multiplier in 0x4756ab and 0x475658, 3 · 4). The windows show skill points in levels (a real upgrade window asks "Skill
     /// points: 1" for the Light Armor, whose requirement is one level), so a point here is 12 of the code's units; the report's Result is in the code's units.
@@ -77,6 +79,7 @@ public struct Roster: Sendable, Equatable, Codable {
     /// The squad visits an upgrade place (`LocationHandling` `0x45c7d0` sets the range of tech levels on offer there; the place's own number, `CampaignTable.Kind.upgrade`).
     public mutating func visitUpgradePlace(number: Int) {
         techRange = CampaignTable.techRanges[number] ?? 0...0
+        recruitAllowed = CampaignTable.recruitPlaces.contains(number)
     }
 
     /// A battle place was won: it is done and the campaign moves one step on. Returns true when that was the last step of the campaign.

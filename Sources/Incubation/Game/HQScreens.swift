@@ -208,7 +208,9 @@ final class ItemListScreen: MenuScreen {
 @MainActor
 final class UnitMenuScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("SelectUnits", "b") }
-    override var hiddenButtons: Set<Int> { [27, 28] }
+    override var hiddenButtons: Set<Int> { canRecruit ? [28] : [27, 28] }
+    /// "Recruit unit" is there only at the places that allow it (`Roster.recruitAllowed`).
+    private let canRecruit: Bool
     private let rules: GameRules
     private let roster: Roster
     private let backdrop: [UInt8]?
@@ -219,6 +221,7 @@ final class UnitMenuScreen: MenuScreen {
     private static let rows = 9, top = 70, pitch = 30, left = 130, width = 240
 
     init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil) {
+        self.canRecruit = roster.recruitAllowed
         self.rules = rules
         self.roster = roster
         self.selected = selected
@@ -296,7 +299,11 @@ final class UnitMenuScreen: MenuScreen {
         if let slot = row(atX: x, y: y) { selected = slot; return .back }   // a click on a soldier opens the upgrade menu for him
         if arrowHit(x, y, at: (425, 65)) { offset = max(0, offset - 1); return .none }
         if arrowHit(x, y, at: (425, 98)) { offset = min(max(0, roster.types.count - Self.rows), offset + 1); return .none }
-        return button(in: "SelectUnits", script: "b", x: x, y: y, skipping: hiddenButtons) == 29 ? .back : .none
+        switch button(in: "SelectUnits", script: "b", x: x, y: y, skipping: hiddenButtons) {
+        case 29?: return .back
+        case 27?: return .custom("recruit")
+        default: return .none
+        }
     }
 
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
