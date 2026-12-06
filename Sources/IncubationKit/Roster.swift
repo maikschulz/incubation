@@ -23,6 +23,8 @@ public struct Roster: Sendable, Equatable, Codable {
     public var skillPoints: [Int]
     /// The experience each soldier has (the Unit Menu's "Exp"): a campaign starts Bratt with 17 and the others with 12 (a screenshot of the real menu); nil in a save from before it was kept.
     public var experienceList: [Int]?
+    /// The commendations each soldier has (the byte at +0x38 of his record, shown as ribbons by the gauge); nil in a save from before they were kept.
+    public var commendationList: [Int]?
     public static let heroStartExperience = 17, startExperience = 12
     public var loadouts: [Loadout]
     public var points: Int
@@ -102,12 +104,38 @@ public struct Roster: Sendable, Equatable, Codable {
         return types.indices.contains(slot) && types[slot] == GameState.heroTypeID ? Self.heroStartExperience : Self.startExperience
     }
 
+    /// The commendations of a soldier.
+    public func commendations(of slot: Int) -> Int { commendationList.flatMap { $0.indices.contains(slot) ? $0[slot] : nil } ?? 0 }
+
+    /// A soldier's rank (`0x475550`): 0 below 40 experience, 1 from 40, 2 from 60, 3 from 100. It limits his commendations.
+    public static func rank(experience: Int) -> Int { experience >= 100 ? 3 : experience >= 60 ? 2 : experience >= 40 ? 1 : 0 }
+
+    /// The most skill points a soldier can hold: the byte at +0x18 stops the "Commend Unit" button at 120 (`0x458416`), which is 10 of the project's points (12 to a point).
+    public static let skillPointCap = 10
+
+    /// Whether "Commend Unit" is offered for the soldier (the gadget is destroyed otherwise, `0x45837a`...`0x45842a`): the player has a decoration left, the soldier has fewer commendations than his rank and under 120 skill points.
+    public func canCommend(slot: Int) -> Bool {
+        types.indices.contains(slot) && record.commendations > 0 && commendations(of: slot) < Self.rank(experience: experience(of: slot)) && skillPoints[slot] < Self.skillPointCap
+    }
+
+    /// "Commend Unit" (`0x45ae00`): the soldier gets a commendation and 12 skill points (a point of the project's), and the player's decorations go down by one.
+    @discardableResult
+    public mutating func commend(slot: Int) -> Bool {
+        guard canCommend(slot: slot) else { return false }
+        commendationList = types.indices.map { commendations(of: $0) }
+        commendationList?[slot] += 1
+        skillPoints[slot] += 1
+        record.commendations -= 1
+        return true
+    }
+
     /// Writes the list out in full so that it can be changed.
     mutating func materializeExperience() { experienceList = types.indices.map { experience(of: $0) } }
 
     public mutating func add(type: Int, name: String, skills newSkills: Skills, loadout: Loadout = Loadout()) {
         materializeExperience()
         experienceList?.append(Self.startExperience)
+        if commendationList != nil { commendationList?.append(0) }
         types.append(type); names.append(name); skills.append(newSkills); skillPoints.append(recruitSkillPoints); loadouts.append(loadout)
     }
 

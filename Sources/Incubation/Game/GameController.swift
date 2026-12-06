@@ -438,7 +438,7 @@ final class GameFlow {
                                           skillPoints: kept.map { Array($0.skillPoints.prefix(places)) })
             screen.showsEnemyMoves = options.enemyMove
             screen.session.setDifficulty(options.difficulty)
-            if let kept { screen.session.setExperience((0..<min(places, kept.count)).map { kept.experience(of: $0) }) }
+            if let kept { screen.session.setExperience((0..<min(places, kept.count)).map { kept.experience(of: $0) }); screen.session.setCommendations((0..<min(places, kept.count)).map { kept.commendations(of: $0) }) }
             let resumed = savedBattle.map { screen.session.restore($0) } ?? false
             savedBattle = nil
             screen.onSave = { [weak self, weak screen] in

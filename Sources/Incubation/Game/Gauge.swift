@@ -20,9 +20,6 @@ extension Canvas {
             draw(lib.sprites[10], palette: palette, x: x + 14, y: y + height - 5 - 4 * i)
         }
         for i in 0..<max(commendations, 0) { draw(lib.sprites[18], palette: palette, x: x + 23, y: y + height - 24 - 7 * i) }
-        for i in 0..<Self.rank(experience: experience) { draw(lib.sprites[16 - i], palette: palette, x: x + 23, y: y + height - 24 - 7 * i) }
+        for i in 0..<Roster.rank(experience: experience) { draw(lib.sprites[16 - i], palette: palette, x: x + 23, y: y + height - 24 - 7 * i) }
     }
-
-    /// `0x475550`: 0 below 40 experience, 1 from 40, 2 from 60, 3 from 100.
-    static func rank(experience: Int) -> Int { experience >= 100 ? 3 : experience >= 60 ? 2 : experience >= 40 ? 1 : 0 }
 }

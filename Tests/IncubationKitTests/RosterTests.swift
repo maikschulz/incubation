@@ -202,3 +202,38 @@ import Testing
         #expect(roster.count == 2 && roster.experience(of: 0) == 22 && roster.experience(of: 1) == 15, "the dead soldier's figure leaves with him: \(roster.count) \(String(describing: roster.experienceList))")
     }
 }
+
+@Suite struct SoldierCommendationTests {
+    @Test func rankFollowsTheExperienceThresholds() {
+        #expect([0, 39, 40, 59, 60, 99, 100, 144].map { Roster.rank(experience: $0) } == [0, 0, 1, 1, 2, 2, 3, 3])
+    }
+
+    @Test func aCommendationNeedsADecorationAndARank() {
+        var roster = Roster(squad: [0, 0])
+        roster.experienceList = [60, 20]
+        #expect(!roster.canCommend(slot: 0), "no decoration to spend")
+        roster.record.commendations = 3
+        #expect(roster.canCommend(slot: 0) && !roster.canCommend(slot: 1), "a soldier below rank 1 cannot be commended")
+        #expect(roster.commend(slot: 0) && roster.commend(slot: 0))
+        #expect(!roster.canCommend(slot: 0), "two commendations for rank 2")
+        #expect(roster.commendations(of: 0) == 2 && roster.commendations(of: 1) == 0)
+        #expect(roster.record.commendations == 1 && roster.skillPoints[0] == 2, "each one costs a decoration and gives a skill point (12 of the executable's)")
+    }
+
+    @Test func skillPointsStopItAt120() {
+        var roster = Roster(squad: [0])
+        roster.experienceList = [144]
+        roster.record.commendations = 5
+        roster.skillPoints[0] = Roster.skillPointCap
+        #expect(!roster.canCommend(slot: 0))
+    }
+
+    @Test func aDeadSoldiersCommendationsLeaveWithHim() {
+        var roster = Roster(squad: [0, 0])
+        roster.experienceList = [100, 100]
+        roster.record.commendations = 2
+        roster.commend(slot: 1)
+        roster.add(type: 0, name: "New", skills: Skills(condition: 0, lightWeapon: 0, heavyWeapon: 0, technical: 0, medical: 0, leadership: 0))
+        #expect(roster.commendationList == [0, 1, 0])
+    }
+}

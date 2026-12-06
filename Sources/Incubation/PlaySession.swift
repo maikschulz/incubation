@@ -247,6 +247,7 @@ final class PlaySession {
     /// The options bar's difficulty (0, 1 or 2): the damage rolls' widening and which buttons answer (see `GameState.difficulty`).
     /// The soldiers' experience scores from the roster (`GameState.setExperience`).
     func setExperience(_ totals: [Int]) { state.setExperience(totals) }
+    func setCommendations(_ counts: [Int]) { state.setCommendations(counts) }
 
     func setDifficulty(_ level: Int) {
         guard state.difficulty != level else { return }

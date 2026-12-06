@@ -59,7 +59,7 @@ extension Roster {
         record.commendations += report.commendations
         record.result += report.result
         for (slot, soldier) in report.soldiers.enumerated().reversed() where !soldier.survived && slot < count {
-            types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot); experienceList?.remove(at: slot)
+            types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot); experienceList?.remove(at: slot); if commendationList?.indices.contains(slot) == true { commendationList?.remove(at: slot) }
         }
     }
 }

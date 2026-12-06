@@ -90,7 +90,8 @@ final class UpgradeScreen {
         if let image = assets.image("Graphics/GUI/plate_6.bmp") { canvas.draw(image) } else { canvas.clear() }
         let owned = selected.map(owns) ?? false
         // Buy Item (0) only when it can be bought, Undo (18) only for carried equipment: they share a place.
-        var hiding: Set<Int> = [5]
+        // Commend Unit (5) only while the soldier can be commended (the executable destroys the gadget otherwise, `0x45837a`...`0x45842a`).
+        var hiding: Set<Int> = hasUnit && roster.canCommend(slot: slot) ? [] : [5]
         if !canBuy { hiding.insert(0) }
         if !(owned && mode == .equipment) { hiding.insert(18) }
         var overrides: [Int: String] = [
@@ -151,7 +152,7 @@ final class UpgradeScreen {
             let worn = GameState.armour(for: roster.loadouts[slot].equipment)
             canvas.draw(icons.sprites[17], palette: palette, x: 236, y: 289)
             canvas.draw(text: String(worn.front), font: small, x: 247, y: 293, align: .center, style: .bright)   // in the middle of the badge (measured on a zoomed picture)
-            canvas.drawGauge(assets: assets, x: 276, y: 280, experience: roster.experience(of: slot), skillLevels: roster.skillPoints[slot], commendations: 0)
+            canvas.drawGauge(assets: assets, x: 276, y: 280, experience: roster.experience(of: slot), skillLevels: roster.skillPoints[slot], commendations: roster.commendations(of: slot))
 
             // The six skills with their levels (`Txtmod_b` 160-165 name them).
             let levels = [roster.skills[slot].condition, roster.skills[slot].lightWeapon, roster.skills[slot].heavyWeapon, roster.skills[slot].technical,
@@ -238,7 +239,7 @@ final class UpgradeScreen {
     /// The button under (x, y) among the ones shown now (Buy Item or Undo only when they apply).
     func buttonID(atX x: Int, y: Int) -> Int? {
         let owned = selected.map(owns) ?? false
-        var hidden: Set<Int> = [5]
+        var hidden: Set<Int> = hasUnit && roster.canCommend(slot: slot) ? [] : [5]
         if !canBuy { hidden.insert(0) }
         if !(owned && mode == .equipment) { hidden.insert(18) }
         for element in assets.script("b")["UpGrade"] {
@@ -276,6 +277,7 @@ final class UpgradeScreen {
             case 10 where hasUnit: mode = .weapons; selected = items.first; request = .itemList(weapons: true)
             case 11 where hasUnit: mode = .equipment; selected = items.first; request = .itemList(weapons: false)
             case 0 where canBuy, 18: act()
+            case 5 where hasUnit: roster.commend(slot: slot)
             default: break
             }
             return false

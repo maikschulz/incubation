@@ -916,7 +916,7 @@ final class BattleScreen {
         centred("uicons", 12, 93, 423)
         canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 408, style: .amber)
         canvas.draw(text: "\(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 61, y: 447, style: .bright)
-        canvas.drawGauge(assets: assets, x: 134, y: 405, experience: unit.experienceTotal, skillLevels: unit.skillBase / Roster.pointsPerSkillLevel, commendations: 0)
+        canvas.drawGauge(assets: assets, x: 134, y: 405, experience: unit.experienceTotal, skillLevels: unit.skillBase / Roster.pointsPerSkillLevel, commendations: unit.commendations)
         // weapon
         canvas.draw(text: weapon?.name ?? "-", font: small, x: 197, y: 403, style: .bright)
         if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(7) { canvas.draw(lib.sprites[7], palette: palette, x: 206, y: 417) }
