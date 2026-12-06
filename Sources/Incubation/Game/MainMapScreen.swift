@@ -195,6 +195,9 @@ final class MainMapScreen: MenuScreen {
         painter.draw(screen: "MainMap", script: "b", texts: "b", on: canvas, hiding: selected == nil ? [1] : [])
         guard let (library, palette) = assets.library("map") else { return }
         drawFires(on: canvas, now: now)
+        // The rings, frames and names belong to the picture: they are painted only inside the camera's window, never over the plate's decoration around it (the picture turns, and a place can leave the window).
+        let inWindow: (Int, Int) -> Bool = { x, y in x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height }
+        let outside: (Int, Int) -> Bool = { x, y in !inWindow(x, y) }
         for location in openLocations {
             guard let at = screenPoint(of: location) else { continue }
             let kind = table.kind(of: location)
@@ -203,15 +206,18 @@ final class MainMapScreen: MenuScreen {
                 // The framed picture with its ring: red for a battle, blue for an upgrade place, green for a dialogue (sprites 8/9, 14/15, 11/12 of `map.LIB`: the first has the full red ring, the second the light one).
                 // The pointer on a place shows the light ring, a click (and the place the squad is at) the full one; nothing blinks.
                 let base = kind.isBattle ? 8 : (kind.isUpgrade ? 14 : 11)
-                canvas.draw(library.sprites[base + (isChosen ? 0 : 1)], palette: palette, x: at.x, y: at.y, anchored: true)
-                if (isHovered || location == selected), let font = assets.font(0) {
+                canvas.draw(library.sprites[base + (isChosen ? 0 : 1)], palette: palette, x: at.x, y: at.y, anchored: true, skipping: outside)
+                if (isHovered || location == selected), inWindow(at.x, at.y), let font = assets.font(0) {
                     let label = names[location] ?? ""
                     let width = Canvas.width(of: label, font: font)
-                    let right = at.x + 22 + width < Self.viewport.x + Self.viewport.width - 4
-                    canvas.draw(text: label, font: font, x: right ? at.x + 22 : at.x - 16, y: at.y - 6, align: right ? .left : .right, style: .bright)
+                    let right = at.x + 22 + width < v.x + v.width - 4
+                    // The name stays inside the window too: pushed in from its left, top and bottom edges.
+                    let x = right ? at.x + 22 : max(at.x - 16, v.x + 4 + width)
+                    let y = min(max(at.y - 6, v.y + 2), v.y + v.height - 16)
+                    canvas.draw(text: label, font: font, x: x, y: y, align: right ? .left : .right, style: .bright)
                 }
             } else {
-                canvas.draw(library.sprites[7], palette: palette, x: at.x, y: at.y, anchored: true)
+                canvas.draw(library.sprites[7], palette: palette, x: at.x, y: at.y, anchored: true, skipping: outside)
             }
         }
     }
@@ -248,6 +254,8 @@ final class MainMapScreen: MenuScreen {
     private func location(at x: Int, y: Int) -> Int? {
         for location in openLocations {
             guard let at = screenPoint(of: location), abs(x - at.x) < 14, abs(y - at.y) < 14 else { continue }
+            let v = Self.viewport
+            guard x >= v.x, x < v.x + v.width, y >= v.y, y < v.y + v.height else { continue }   // a place outside the window (behind the plate's decoration) cannot be picked
             return location
         }
         return nil

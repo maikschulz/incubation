@@ -710,3 +710,30 @@ struct MissionOneZeroZeroScannerTests {
         #expect(try marked([]) == 0, "no scanner, no markers")
     }
 }
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct CampaignSquadTests {
+    /// `_C_101` has a leftover "Human Soldier (1)" with 0 hit points at (4, 12), off the three red cells: the real game has no fourth soldier there (user's report).
+    @Test func missionOneZeroOneHasOnlyTheThreeSoldiersOfTheSquad() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules()
+        let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
+        let game = GameState(map: try data.loadLevelMap("Missions/_C_101.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts)
+        #expect(game.squad.count == 3 && game.squad.allSatisfy { $0.position == nil }, "three soldiers wait to be placed, none stands on the map")
+    }
+
+    /// Bratt starts the campaign with a scanner (the user's report: hidden aliens show once he is deployed), so the deployment of `_C_100` marks the aliens near him, and without one nobody is marked.
+    @Test func brattsScanModuleMarksAliensOnceHeIsDeployed() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules()
+        let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
+        #expect(roster.loadouts[0].equipment == [Loadout.Item.longRangeScan])
+        #expect(try GameState(map: data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts).markedUnits.isEmpty, "nobody is placed: nothing is marked")
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts)
+        try game.place(game.squad[0].id, at: game.deploymentCells[0])
+        #expect(!game.markedUnits.isEmpty, "Bratt on the field marks the aliens near him")
+        var plain = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts.map { Loadout(weapon: $0.weapon, equipment: []) })
+        try plain.place(plain.squad[0].id, at: plain.deploymentCells[0])
+        #expect(plain.markedUnits.isEmpty, "without the module nobody is marked")
+    }
+}

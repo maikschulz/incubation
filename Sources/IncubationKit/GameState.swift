@@ -309,6 +309,10 @@ public struct GameState: Sendable {
             let hitPoints = unit.hitPoints > 0 ? unit.hitPoints : (type?.hitPoints ?? 1)
             // A computer unit whose record says 0 hit points is dead already: a screenshot of the first mission's overview shows 9 of its 13 aliens, the missing ones being the three with 0 (and the one the view cuts off).
             // It keeps its place in the list (the cells and the scripts name units by index) but is not on the field.
+            // A soldier record with 0 hit points that stands off the deployment cells is a leftover of the map (`_C_101`: one "Human Soldier (1)" at (4, 12) beside three red cells): the real game has no fourth soldier there (user's report), so he is left out (he is the map's last record, so no unit's index moves). The ones on the red cells are the squad's places.
+            var placeholder = false
+            if case .human = unit.owner, unit.hitPoints == 0, !map.deploymentCells.contains(where: { $0.x == unit.x && $0.y == unit.y }) { placeholder = true }
+            if placeholder { continue }
             let deadAtStart = unit.owner == .computer && unit.hitPoints == 0
             units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: deadAtStart ? nil : GridPoint(unit.x, unit.y),
                                    facing: Facing(engineCode: unit.facingCode) ?? .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,

@@ -110,14 +110,11 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
         #expect(module.markedUnits == [ray], "5 cells")
     }
 
-    @Test func beforeTheSquadIsPlacedTheDeploymentCellsScanAsFarAsTheLongRangeScan() throws {
+    @Test func beforeTheSquadIsPlacedNothingIsMarked() throws {
         var game = GameState(map: map(wallAt: nil), rules: rules, squad: [0])
         let ray = game.units.firstIndex { $0.typeID == 50 }!
-        #expect(game.markedUnits.isEmpty, "the alien at (9, 1) is 9 cells from the deployment cell (0, 0)")
-        game.units[ray].position = GridPoint(7, 0)
-        #expect(game.markedUnits == [ray], "seven cells is within the range")
         game.units[ray].position = GridPoint(4, 0)
-        #expect(game.unseenUnits == [ray] && game.markedUnits == [ray], "the placement cells only mark: not even within 5 cells do they show the alien outright (it may stand behind a wall)")
+        #expect(game.markedUnits.isEmpty, "the placement cells watch nothing: a soldier on the field is the observer (`0x4794b0`; the user: hidden aliens show once Bratt is deployed)")
     }
 
     @Test func anAlienThatWaitsWakesWithItsGroupWhenASoldierSeesIt() throws {
@@ -142,18 +139,15 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
 
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
 struct OriginalVisibilityTests {
-    /// The deployment screen of the first mission shows green markers for 8 of its 13 aliens: the ones within 7 cells (the range
-    /// of the Long Range Scan, truncated Euclidean distance) of a deployment cell; the placement cells never show an alien outright.
-    @Test func theFirstMissionsDeploymentScreenMarksEightOfThirteenAliens() throws {
+    /// The deployment screen of the first mission shows green markers for the aliens a deployed Bratt picks up (the user: only once he is deployed); the placement cells watch nothing.
+    @Test func theFirstMissionsDeploymentCellsAloneMarkNobody() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: try data.loadRules())
         // 13 aliens are in the file, 3 of them with 0 hit points (dead at the start, as the overview of a screenshot shows)
         let aliens = game.units.filter { $0.owner == .computer && $0.isAlive }
         #expect(game.units.filter { $0.owner == .computer }.count == 13 && aliens.count == 10)
-        let within7 = aliens.filter { alien in game.deploymentCells.contains { GameState.truncatedDistance($0, alien.position!) <= 7 } }
-        #expect(within7.count == 6)
         #expect(game.unseenUnits.count == 10, "nobody stands on the field yet: nothing is shown outright")
-        #expect(game.markedUnits.count == within7.count)
+        #expect(game.markedUnits.isEmpty, "and nothing is marked")
     }
 }
 

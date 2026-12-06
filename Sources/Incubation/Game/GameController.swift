@@ -136,8 +136,8 @@ final class GameFlow {
         case briefing(mission: String, page: ScreenPainter.BriefingPage)
         case control(mission: String, notice: String)
         case upgrade(UpgradeScreen, mission: String)
-        /// The cut-scene of a supply place (`BackdropScene`) before its menus: it runs until its last picture or until a mouse button or a key breaks it off; `then` is where the squad goes on.
-        case supplyFlight(BackdropScene, place: Int, started: Double, then: Phase)
+        /// The cut-scene of a supply place (`BackdropScene`) before its menus: it runs until its last picture or until a mouse button or a key breaks it off; the Unit Menu follows (`0x45c0c0`).
+        case supplyFlight(BackdropScene, place: Int, started: Double)
         /// A menu-system window (`MenuScreen`); `back` is where it returns to.
         case screen(MenuScreen, role: ScreenRole, back: Phase)
         case loading(mission: String, step: Int)
@@ -302,9 +302,9 @@ final class GameFlow {
                 if now >= briefingBeepUntil { sounds.play("textbeep"); briefingBeepUntil = now + 0.1156 }
             }
         case .upgrade: dirty = true
-        case .supplyFlight(let scene, let place, let started, let then):
+        case .supplyFlight(let scene, let place, let started):
             dirty = true
-            if flightFrame(scene, started: started, now: now).finished, now - started >= Double(scene.frameCount) / FigureStage.drawsPerSecond { endSupplyFlight(place: place, then: then) }
+            if flightFrame(scene, started: started, now: now).finished, now - started >= Double(scene.frameCount) / FigureStage.drawsPerSecond { endSupplyFlight(place: place) }
         case .screen(let screen, _, _):
             dirty = true
             if let credits = screen as? CreditsScreen, credits.isFinished(now: now) { sounds.playMusic(program: Self.menuProgram); phase = .menu }
@@ -371,7 +371,7 @@ final class GameFlow {
                                    squad: min(roster?.count ?? 0, map?.deploymentCells.count ?? 0), equipmentPoints: roster?.points ?? Roster.startingPoints)
             if let font = assets.font(0), !note.isEmpty { canvas.draw(text: note, font: font, x: 320, y: 340, align: .center, style: .amber) }
         case .upgrade(let screen, _): screen.draw(on: canvas, now: now, painter: painter)
-        case .supplyFlight(let scene, _, let started, _):
+        case .supplyFlight(let scene, _, let started):
             if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) } else { canvas.clear() }   // `0x417510` loads plate_7 (0x417580) and draws it on both buffers before the flight
             if let bytes = flightFrame(scene, started: started, now: now).bytes { canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
         case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
@@ -598,7 +598,7 @@ final class GameFlow {
                 } else if won, let next { startBriefing(next) } else if won { phase = .menu; sounds.playMusic(program: Self.menuProgram) } else { startBriefing(mission) }
             }
         case .loading: break
-        case .supplyFlight(_, let place, _, let then): endSupplyFlight(place: place, then: then)   // a mouse button breaks the cut-scene off: its picture stays
+        case .supplyFlight(_, let place, _): endSupplyFlight(place: place)   // a mouse button breaks the cut-scene off: its picture stays
         case .sequence(_, _, let after): finishSequence(after)
         }
     }
@@ -643,19 +643,18 @@ final class GameFlow {
             startBriefing(mission)
         case .dialogue(let sequence):
             let folder = sequence == 1 ? "Extro" : String(format: "Dialog_%02d", sequence)
-            roster?.done.insert(location)
+            // The place stays on the map: `LocationHandling` only plays the sequence (`0x456fc0`) and marks nothing done, so it can be watched again; the next step of the campaign replaces the places.
             sounds.stopAll()
             startSequence(folder, then: .mainMap)
         case .upgrade(let place):
             upgradePlace = place
             roster?.visitUpgradePlace(number: place)
-            guard let roster, let rules = try? data.loadRules() else { return }
-            let menu = Phase.upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster)), mission: "")
+            guard roster != nil else { return }
             backdrops["upgrade_\(place)"] = nil   // every visit plays the flight again (the picture stays only while the squad is at the place)
             if let scene = BackdropScene(mission: "upgrade_\(place)", data: data, renderer: renderer) {
                 flightPicture = nil
-                phase = .supplyFlight(scene, place: place, started: CACurrentMediaTime(), then: menu)
-            } else { phase = menu }
+                phase = .supplyFlight(scene, place: place, started: CACurrentMediaTime())
+            } else { openUnitMenu() }
         case .unused: break
         }
     }
@@ -672,10 +671,17 @@ final class GameFlow {
     }
 
     /// Ends the cut-scene of a supply place: the picture on the screen now becomes the backdrop of its menus, dimmed (`0x463f00`), and the menus open.
-    private func endSupplyFlight(place: Int, then: Phase) {
+    private func endSupplyFlight(place: Int) {
         if let picture = flightPicture { backdrops["upgrade_\(place)"] = BriefingBackdrop.dimmed(picture) }
         flightPicture = nil; flightDraw = -1
-        phase = then
+        openUnitMenu()
+    }
+
+    /// The Unit Menu of a supply place: what the place opens (`0x45c0c0` sets the game state to 4, whose window is the Unit Menu, `0x4595f0`), not the upgrade menu; a click on a soldier goes to the upgrade menu for him, Back to the main map.
+    private func openUnitMenu() {
+        guard let roster, let rules = try? data.loadRules() else { return }
+        phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop()), role: .unitMenu, back: .menu)   // Back never uses this: it leads to the main map
+        dirty = true
     }
 
     /// The upgrade place the squad is at: `PlayLocationAnimation_Upgrade` loads the map `upgrade_<n>` (`"upgrade_%d"` at `0x4c1710`) of the place's own number, and the item list and the Unit Menu show its still.
@@ -758,14 +764,21 @@ final class GameFlow {
         case (.credits, .custom("exit")): onQuit?()
         case (.recruit(let mission), .back):
             if let screen = screen as? RecruitScreen { roster = screen.roster }
-            if mission.isEmpty, let roster, let rules = try? data.loadRules() {
-                phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster)), mission: "")
-            } else { openUpgrade(mission) }
+            if mission.isEmpty { openUnitMenu() } else { openUpgrade(mission) }
         case (.unitMenu, .custom("recruit")):
             openRecruit("")
+        case (.unitMenu, .custom("soldier")):
+            // A click on a soldier: the upgrade menu for him (`0x45b6f0` stores the row and calls `0x45bf20`).
+            guard let menu = screen as? UnitMenuScreen, let rules = try? data.loadRules(), let roster else { return }
+            if case .upgrade(let upgrade, _) = back { upgrade.select(slot: menu.selected); phase = back; return }
+            let upgrade = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster))
+            upgrade.select(slot: menu.selected)
+            phase = .upgrade(upgrade, mission: "")
         case (.unitMenu, .back):
-            if let menu = screen as? UnitMenuScreen, case .upgrade(let upgrade, _) = back { upgrade.select(slot: menu.selected) }
-            phase = back
+            // Back: in the campaign the main map (`0x45b919`, `0x457590`); in a mission's own menus the upgrade menu it came from.
+            if case .upgrade(_, let mission) = back, !mission.isEmpty { phase = back; return }
+            backdrops["upgrade_\(upgradePlace)"] = nil
+            openMainMap()
         case (.loadSave, .custom(let command)):
             guard command.hasPrefix("load:"), let slot = Int(command.dropFirst(5)), let game = (screen as? LoadSaveScreen)?.game(slot: slot) else { return }
             roster = game.roster; instant = game.instant

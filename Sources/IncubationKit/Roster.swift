@@ -64,7 +64,8 @@ public struct Roster: Sendable, Equatable, Codable {
             roster.skills[slot] = given[slot]
             roster.skillPoints[slot] = slot == 2 ? 1 : 0
             // `CreateUnitPoolForCampaign` sets no weapon (the Light Combat Gun, 0) and only one piece of equipment: West's byte +0x30 (the medic kits) is 1. Experience is the byte +0x17 (17, 12, 12), skill points +0x18 (Maxon 12: one level).
-            roster.loadouts[slot] = Loadout(weapon: 0, equipment: slot == 1 ? [Loadout.Item.smallMedicKit] : [])
+            // *Not from the executable:* its pool sets no scanner flag (+0x21/+0x22 stay 0), yet in the real game the hidden aliens of `_C_100` and `_C_101` show as soon as Bratt is deployed (the user's report), so the squad's lead starts with a scanner. *Which one is a guess:* the Long Range Scan (range 7) comes closest to the 8 markers of the first mission's deployment screenshot (the Scan Module's 5 cells give fewer).
+            roster.loadouts[slot] = Loadout(weapon: 0, equipment: slot == 1 ? [Loadout.Item.smallMedicKit] : slot == 0 ? [Loadout.Item.longRangeScan] : [])
         }
         roster.experienceList = roster.types.indices.map { $0 == 0 ? Roster.heroStartExperience : Roster.startExperience }
         return roster

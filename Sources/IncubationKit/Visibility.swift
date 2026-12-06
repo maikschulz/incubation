@@ -38,17 +38,14 @@ extension GameState {
         return Int(Double(d.x * d.x + d.y * d.y).squareRoot())
     }
 
-    /// Where the player's eyes and scanners are: the living soldiers, and while the squad is being placed the deployment cells
-    /// (the markers show on the deployment screen before anyone stands there; *assumed* to carry the Long Range Scan, as the
-    /// first mission's 8 markers of 13 need a range of 7).
+    /// Where the player's eyes and scanners are: the living soldiers on the field. (An earlier version also made the deployment cells scan with a range of 7, to explain the first mission's 8 markers; the user reports the hidden aliens show only
+    /// once Bratt is deployed, so the cells watch nothing: the observer is a soldier, `0x4794b0`.)
     private func watchers() -> [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)] {
-        var result: [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)] = units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in
+        let result: [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)] = units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in
             guard let cell = unit.position else { return nil }
             let scan = unit.equipment.contains(Loadout.Item.longRangeScan) ? 7 : (unit.equipment.contains(Loadout.Item.scanModule) ? 5 : nil)
             return (cell, topHeight(of: unit), scan, true)
         }
-        // The placement cells only mark aliens (within 7) before anyone stands there; they never show one outright.
-        if phase == .deployment { result += deploymentCells.map { ($0, 18 * 160, 7, false) } }
         return result
     }
 

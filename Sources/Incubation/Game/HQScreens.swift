@@ -296,7 +296,7 @@ final class UnitMenuScreen: MenuScreen {
     override func hover(x: Int, y: Int) -> Bool { hovered = row(atX: x, y: y); return hitsControl(x: x, y: y) }
 
     override func click(x: Int, y: Int) -> MenuAction {
-        if let slot = row(atX: x, y: y) { selected = slot; return .back }   // a click on a soldier opens the upgrade menu for him
+        if let slot = row(atX: x, y: y) { selected = slot; return .custom("soldier") }   // a click on a soldier opens the upgrade menu for him (`0x45b6f0`: the row's index, then `0x45bf20`)
         if arrowHit(x, y, at: (425, 65)) { offset = max(0, offset - 1); return .none }
         if arrowHit(x, y, at: (425, 98)) { offset = min(max(0, roster.types.count - Self.rows), offset + 1); return .none }
         switch button(in: "SelectUnits", script: "b", x: x, y: y, skipping: hiddenButtons) {
