@@ -34,6 +34,17 @@ extension GameState {
         public var phase: Int
     }
 
+    /// Whether the direction choice marks a direction as blocked (the overlay `0x418b7d`...`0x418c0a`): the neighbour of `cell` toward `facing` (`0x4308c0`) is in the map and its action points are 10...70, or it holds an object, or
+    /// a mine lies on it (ground object state 2). Such a mark blinks red (`dir.LIB` +12) in the original.
+    public func facingBlocked(from cell: GridPoint, toward facing: Facing) -> Bool {
+        let near = cell &+ facing.delta
+        guard contains(near) else { return false }
+        let index = near.y * width + near.x
+        if (10...70).contains(Int(cellPoints[index])) { return true }
+        if objectPresent.indices.contains(index), objectPresent[index] { return true }
+        return mines.contains { $0.cell == near }
+    }
+
     public static let mineWeapon = 42, sparkWeapon = 43, spiderWeapon = 46
     public static let spiderTypeID = 24
     static func placesOnCell(weapon id: Int) -> Bool { id == mineWeapon || id == sparkWeapon || id == spiderWeapon }

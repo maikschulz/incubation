@@ -428,6 +428,8 @@ final class SceneRenderer {
                 base = saturate(picture * saturate(in.color * 2.0) * exposure);
             }
         }
+        // Mode 6 (`alpha_plus`, `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`): alpha 0 makes the premultiplied blend add the colour to what lies behind (it would replace it with alpha 1).
+        if (in.clampEdges == 6) { alpha = 0.0; }
         if (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
         return float4(base * shade, alpha);
     }

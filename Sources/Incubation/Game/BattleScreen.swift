@@ -441,7 +441,7 @@ final class BattleScreen {
     }
 
     /// True while something moves and the screen must be redrawn every frame.
-    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || session.idleRedrawn || lit != nil || hoveredSpot != nil || cameraTurn != nil || compassTurn != nil || hoveredCell != nil }
+    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || session.idleRedrawn || lit != nil || hoveredSpot != nil || facingCell != nil || cameraTurn != nil || compassTurn != nil || hoveredCell != nil }
 
     func advance(now: Double) {
         syncPhase()
@@ -676,6 +676,8 @@ final class BattleScreen {
     private(set) var facingChoice: Facing?
     /// True while the nearest mark is the X in the middle: releasing there cancels the order.
     private(set) var facingCancels = false
+    /// How far the pointer is from the nearest mark (the executable's `[esp+0x44]`): within 20 pixels the chosen mark of a blocked direction blinks instead of staying green.
+    private var facingDistance = 0.0
     /// The button under the pointer: lit, and its tooltip is in the top bar.
     private(set) var hoveredButton: String?
     /// True while the squad is placed: the pointer is the hand over the whole screen then (screenshot of the real game).
@@ -1138,6 +1140,7 @@ final class BattleScreen {
             best = (nil, distance(middle))
         }
         facingChoice = best?.facing
+        facingDistance = best?.distance ?? 0
         facingCancels = best != nil && best?.facing == nil
     }
 
@@ -1175,7 +1178,13 @@ final class BattleScreen {
             for handle in facingHandles(around: cell) {
                 let cardinal: Int? = switch handle.facing { case .north: 0; case .south: 1; case .west: 2; case .east: 3; default: nil }
                 let chosen = facingChoice == handle.facing
-                draw("dir", (cardinal ?? 4) + (chosen ? 6 : 0), at: (handle.x, handle.y))
+                // `0x418bd9`...`0x418d92`: a blocked direction's mark shows only on the odd ticks of the 100 ms counter (`0x523068`), red (+12) when it is not chosen and green when it is and the pointer is within 20 of it;
+                // a chosen mark further off stays green; a free direction's is grey, green when chosen.
+                let blocked = state.facingBlocked(from: cell, toward: handle.facing)
+                let lit = Int(CACurrentMediaTime() * 10) & 1 == 1
+                if chosen, facingDistance > 20 || !blocked { draw("dir", (cardinal ?? 4) + 6, at: (handle.x, handle.y)) }
+                else if blocked { if lit { draw("dir", (cardinal ?? 4) + (chosen ? 6 : 12), at: (handle.x, handle.y)) } }
+                else { draw("dir", cardinal ?? 4, at: (handle.x, handle.y)) }
             }
             if let p = markerPoint(cell, lift: 300) { draw("dir", facingCancels ? 11 : 5, at: p) }
             return

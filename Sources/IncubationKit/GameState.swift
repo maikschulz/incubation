@@ -214,6 +214,8 @@ public struct GameState: Sendable {
     /// The height table of the map (`LevelMap.objectHeights`), empty when it has none.
     /// The height of the obstacle in each cell (the cell's object word; `SetHeight` changes it). Empty when the map has no table.
     var objectHeights: [Int]
+    /// Which cells held a scenery object when the map was made (the runtime record's word +7 is not 0xffff); empty without a map.
+    var objectPresent: [Bool] = []
     public internal(set) var units: [Combatant]
     public internal(set) var phase: Phase = .deployment
     public internal(set) var side: Side = .human
@@ -329,6 +331,7 @@ public struct GameState: Sendable {
         self.supplyBoxCells = map.cells.enumerated().filter { (10...18).contains(Int($0.element.actionPoints)) || (38...42).contains(Int($0.element.actionPoints)) }
             .map { GridPoint($0.offset % map.width, $0.offset / map.width) }
         self.objectHeights = map.objectHeights
+        self.objectPresent = map.cells.map { $0.objectWord != 0 }
         self.script = script
 
         var units: [Combatant] = []
