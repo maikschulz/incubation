@@ -146,6 +146,12 @@ enum GameShots {
                 print("turn", turn, String(format: "%.0f ms", (CFAbsoluteTimeGetCurrent() - started) * 1000), "aliens moved", moved, "orders", orders,
                       "soldiers", state.squad.map { "\($0.hitPoints)" }.joined(separator: "/"), "log", state.eventLog.count, state.eventLog.prefix(3))
             }
+        case "recbyte":
+            // recbyte:<mission>:<offset hex>: that byte of every unit record of the map (which units carry what).
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
+            let offset = Int(parts[2].replacingOccurrences(of: "0x", with: ""), radix: 16) ?? 0
+            for unit in map.units where unit.record.count > offset { print(unit.name, unit.x, unit.y, unit.owner, String(unit.record[offset], radix: 16)) }
         case "cells":
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             print(try data.loadLevelMap("Missions/\(id).lev").deploymentCells)

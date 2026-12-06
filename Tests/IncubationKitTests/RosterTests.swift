@@ -43,8 +43,8 @@ import Testing
         roster.loadouts[0].equipment = []
         roster.skillPoints[0] = 10
         let a = roster.buyEquipment(10, slot: 0, rules: rules2), b = roster.buyEquipment(11, slot: 0, rules: rules2)
-        #expect(a && b && roster.loadouts[0].equipment == [11], "one armour at a time; the first one's cost comes back")
-        #expect(roster.points == 1000 - 20)
+        #expect(a && b && roster.loadouts[0].equipment == [11], "one armour at a time")
+        #expect(roster.points == 1000 - 10 - 20, "both are paid for: the replaced item is not refunded (`0x45a9dd` pays the new cost only; the user's 80 - 30 = 50)")
         let jet = roster.buyEquipment(7, slot: 0, rules: rules2)
         #expect(jet && roster.loadouts[0].equipment.contains(1), "the Jet Pack sets the Long Range Scan flag")
     }

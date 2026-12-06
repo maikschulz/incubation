@@ -439,6 +439,7 @@ final class GameFlow {
             let map = try data.loadLevelMap("Missions/\(mission).lev")
             let places = map.deploymentCells.count
             let ownSoldiers = GameState.defaultSquad(for: map, rules: rules).isEmpty
+            if ProcessInfo.processInfo.environment["INCUBATION_DEBUG"] != nil { print("loadBattle", mission, "ownSoldiers", ownSoldiers, "roster", roster?.types ?? [], "places", places, map.units.filter { if case .human = $0.owner { return true } else { return false } }.map { "\($0.x),\($0.y)" }, map.deploymentCells.map { "\($0.x),\($0.y)" }) }
             let kept = ownSoldiers ? nil : roster
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer,
                                           squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },

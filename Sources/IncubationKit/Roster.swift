@@ -183,18 +183,15 @@ public struct Roster: Sendable, Equatable, Codable {
         return true
     }
 
-    /// Buys equipment. Another item of the same exclusive group goes back first (*assumed:* for its cost), and the Jet Pack brings the Long Range Scan with it (the code
-    /// sets that flag, 0x475603, while buying item 7). False when something does not reach, or the soldier carries too much.
+    /// Buys equipment. Another item of the same exclusive group goes (the executable clears the group's flags, `0x475611`...`0x47563d`) **without a refund**: the window pays only the new item's cost (`0x45a9dd` ->
+    /// `0x43b060`; the refund of `0x43b010` exists only on the weapon path, `0x45aac7`). The Jet Pack brings the Long Range Scan with it (the code sets that flag, 0x475603, while buying item 7). False when something does not
+    /// reach, or the soldier carries too much.
     public mutating func buyEquipment(_ id: Int, slot: Int, rules: GameRules) -> Bool {
         guard let item = rules.equipment[id], slot < loadouts.count, !loadouts[slot].equipment.contains(id), skillPoints[slot] >= skillCost(item.requirement, slot: slot) else { return false }
         var kit = loadouts[slot].equipment
-        var refund = 0
-        for group in Self.exclusiveEquipment where group.contains(id) {
-            for other in kit where group.contains(other) { refund += rules.equipment[other]?.cost ?? 0 }
-            kit.removeAll { group.contains($0) }
-        }
-        guard kit.count < Self.equipmentSlots, points + refund >= item.cost else { return false }
-        points += refund - item.cost
+        for group in Self.exclusiveEquipment where group.contains(id) { kit.removeAll { group.contains($0) } }
+        guard kit.count < Self.equipmentSlots, points >= item.cost else { return false }
+        points -= item.cost
         raiseSkills(to: item.requirement, slot: slot)
         kit.append(id)
         if id == 7, !kit.contains(1) { kit.append(1) }
