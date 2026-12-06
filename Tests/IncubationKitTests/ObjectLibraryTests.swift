@@ -264,7 +264,16 @@ struct OriginalObjectTests {
             let closed = try #require(prototype.closedVertices, "\(name)")
             #expect(closed.map(\.z).max()! <= prototype.boundsMax.z + 1, "\(name): the raised leaves end at the top of the box")
             #expect(closed.map(\.z).min()! >= prototype.boundsMin.z - 1, "\(name): nothing hangs below the floor when closed")
-            #expect(prototype.vertices.map(\.z).min()! < prototype.boundsMin.z - 200, "\(name): the stored pose has the leaves retracted")
+            if prototype.leaves.isEmpty {
+                #expect(prototype.vertices.map(\.z).min()! < prototype.boundsMin.z - 200, "\(name): the stored pose has the leaves retracted")
+            } else {
+                // The leaves swing about hinges at the outer edges (`0x410a20`: the two parts' angles change by +-100 a draw for 10 draws): open, the leaves stand across the doorway, nothing sinks into the floor.
+                #expect(prototype.leaves.count == 2, "\(name)")
+                #expect(prototype.vertices.map(\.z).min()! >= prototype.boundsMin.z - 1, "\(name): the open leaves still hang at their height")
+                #expect(prototype.vertices.map(\.y).map(abs).max()! > 1000, "\(name): the open leaves swing out of the doorway's plane")
+                let half = prototype.blended(0.5)
+                #expect(half.vertices != prototype.vertices && half.vertices != closed, "\(name): half open is between")
+            }
         }
         let wall = try data.loadObjectLibrary(worldSet: "A00").prototype(named: "L040EA00.3DI")
         #expect(wall.closedVertices == nil)

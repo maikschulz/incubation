@@ -478,7 +478,9 @@ public final class FigureStage {
     public var cameraSees: ((_ cellPoint: SIMD3<Float>, _ attacker: Bool) -> Bool)?
     public var cameraIsFree: (() -> Bool)?
     /// The doors, tubes and gates being moved by the steps of the queue, from shut (0) to open (1): they stay at the pose of their step until the whole queue is played (the state is ahead of the picture).
-    public private(set) var doorPoses: [GridPoint: Float] = [:]
+    public internal(set) var doorPoses: [GridPoint: Float] = [:]
+    /// Shows every door at `pose` (0 shut, 1 open), for headless pictures.
+    public func debugDoorPose(_ pose: Float, cells: [GridPoint]) { for cell in cells { doorPoses[cell] = pose } }
     public var enemyMoveShown = true
     private var computerBarStored = 0, computerBarShown = -1
     /// The smallest `done` that makes the bar show `lit` (of 21) steps for `total` units: the bar's cells are `1 + 21 * done / total`.

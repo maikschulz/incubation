@@ -165,6 +165,12 @@ final class PlaySession {
         refresh()
     }
 
+    /// Draws every door prop at `pose` (for headless pictures).
+    func debugDoorPose(_ pose: Float) {
+        stage?.debugDoorPose(pose, cells: doorProps.map { $0.prop.cell })
+        refresh()
+    }
+
     /// Puts the selected soldier next to the nearest supply box, facing it, and shows the box being opened `later` seconds in (for headless pictures of its camera).
     func debugFoundAtBox(later: Double) {
         guard let selected, let from = state.units[selected].position else { return }

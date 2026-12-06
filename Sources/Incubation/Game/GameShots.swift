@@ -123,6 +123,24 @@ enum GameShots {
             for (i, poly) in p.polygons.enumerated() where parts.count < 4 || poly.material == Int32(parts[3])! {
                 print(i, "kind", poly.kind, "material", poly.material, "colour", poly.color, poly.vertexIndices.map { p.vertices[$0] })
             }
+        case "rawobject":
+            // rawobject:<world>:<model> prints the object's bytes as s32 words (little endian), 8 to a line, with the byte offset.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            if let bytes = library.rawBytes(named: parts[2]) {
+                print(parts[2], bytes.count, "bytes")
+                var o = 0
+                while o + 4 <= bytes.count {
+                    var line = String(format: "%04x:", o)
+                    for _ in 0..<8 where o + 4 <= bytes.count { line += " " + String(Int32(bitPattern: UInt32(bytes[o]) | UInt32(bytes[o + 1]) << 8 | UInt32(bytes[o + 2]) << 16 | UInt32(bytes[o + 3]) << 24)); o += 4 }
+                    print(line)
+                }
+            }
+        case "doormodels":
+            // doormodels:<world> lists the models with a door (shut pose) and whether their leaves swing about a hinge.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            for n in library.names { if let p = try? library.prototype(named: n), p.closedVertices != nil { print(n, "leaves", p.leaves.map { "\($0.range) hinge \($0.hinge)" }) } }
         case "txtmod":
             // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
             let parts = name.split(separator: ":").map(String.init)
@@ -531,6 +549,7 @@ enum GameShots {
                 if nums.count == 2 { screen.session.debugOpenBox(GridPoint(nums[0], nums[1])) }
             }
             // battle:<mission>:found=<n>@<seconds> shows the window of box message E<n> for the selected soldier.
+            if let pose = parts.first(where: { $0.hasPrefix("doors=") }).flatMap({ Float($0.dropFirst(6)) }) { screen.session.debugDoorPose(pose) }
             if let later = parts.first(where: { $0.hasPrefix("box@") }).flatMap({ Double($0.dropFirst(4)) }) {
                 screen.session.debugFoundAtBox(later: later)
                 screen.advance(now: 100 + later)

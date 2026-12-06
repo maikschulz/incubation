@@ -137,6 +137,16 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(added.name == "Ray'Ther" && added.position == GridPoint(20, 1))
     }
 
+    /// `CreateBGB` type 2 is the warning light (`0x42a4c0`): the numbers times 16 are its place (x, height, y), it turns 102 of 4096 a tick one way or the other, and two lights never turn in step.
+    @Test func warningLightsTurnAgainstEachOther() throws {
+        let lights = script(next: "CreateBGB(1,2,3000,1600,340,0,0,0);\nCreateBGB(2,2,2400,1600,340,0,0,0);\nCreateBGB(3,7,100,100,10,0,0,0);")
+        var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: lights)
+        try game.endTurn()
+        #expect(game.beacons.count >= 2 && game.beacons.count % 2 == 0, "two lights a run of the handler; the fire (type 7) is not a warning light")
+        #expect(game.beacons[0].position == SIMD3(48_000, 5_440, 25_600) && game.beacons[1].position == SIMD3(38_400, 5_440, 25_600))
+        #expect(abs(game.beacons[0].step) == 102 && zip(game.beacons, game.beacons.dropFirst()).allSatisfy { $0.step == -$1.step })
+    }
+
     /// `0x4418c0`: the last number of `InsertUnit` is the most units that come, not a facing: none for a 1 at difficulty 0 or 1 (`rand() % 1`), one to three for a 3 at difficulty 2 (`rand() % 3 + 1`), and none onto a destroyed entry point (71).
     @Test func insertUnitsLastNumberIsTheMostUnitsThatComeByDifficulty() throws {
         func inserted(_ last: Int, difficulty: Int, cell: Int = 0) throws -> Int {

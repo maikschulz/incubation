@@ -381,7 +381,10 @@ extension GameState {
             // `CreateBGB (id, type, x, y, z, live, random, gamma)` (`0x41df10`, the positions shifted left by 4): type 2 is the warning light (`0x42a4c0`: `A_FLIGHT.3DI`, turning one way or the other); the other
             // types (3 a computer light, 4 fire, 5 the spotlight `A_SPOTL`, 6 `L049`, 7 the main map's fire) are not drawn here.
             if number(command, 1) == 2 {
-                beacons.append(Beacon(position: SIMD3(Float(number(command, 2)) * 16, Float(number(command, 4)) * 16, Float(number(command, 3)) * 16), step: Bool.random() ? 102 : -102))
+                // The creator rolls its own coin for the direction (`0x42a4c0`: 5 or -5 as the divisor) and starts the angle at 0 for every light, so two lights with the same coin would turn in step. The original's two lights
+                // do not (the user asked that they not circle in step): each light here turns the other way from the one made before it (the first by a coin).
+                let step = beacons.last.map { $0.step > 0 ? -102 : 102 } ?? (Bool.random() ? 102 : -102)
+                beacons.append(Beacon(position: SIMD3(Float(number(command, 2)) * 16, Float(number(command, 4)) * 16, Float(number(command, 3)) * 16), step: step))
             } else {
                 runtime.skipped[command.name, default: 0] += 1
             }

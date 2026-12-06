@@ -67,11 +67,36 @@ public struct Prototype: Sendable, Equatable {
     }
     public var part: Part? = nil
 
+    /// A door leaf (`0x410a20`, the door sequence: a door prop has two moving parts whose vertical angle words `+0x2a` and `+0x30` the sequence changes by +100 and -100 a draw for 10 draws, 1,000 of 4,096 = 87.9 degrees):
+    /// the vertices of one leaf and the hinge it turns about (the part record's offset). The leaf's vertices are stored relative to the hinge; `vertices` here are the open pose and `closedVertices` the shut one, both with the hinge added.
+    public struct Leaf: Sendable, Equatable {
+        public var range: Range<Int>
+        public var hinge: SIMD3<Int32>
+        public var sign: Float
+    }
+    public var leaves: [Leaf] = []
+    /// The angle the leaves swing open by: 1,000 of 4,096 of a turn (10 draws of 100).
+    public static let swingAngle: Float = 1000 * 2 * .pi / 4096
+
     /// The door between shut (0) and open (1): every vertex of the leaves moves that part of the way from its closed place to its open one (the slide of `0x410a20` is a linear one, 100 a draw for 10 draws; a swing is approximated the same way).
     public func blended(_ open: Float) -> Prototype {
         guard let closedVertices else { return self }
         if open >= 1 { return self }
         if open <= 0 { return closed() }
+        if !leaves.isEmpty {
+            // Each leaf turns about its hinge, the first one way and the second the other (the turn convention of a prop's own turn, `Battlefield.propMapping`).
+            var turned = closedVertices
+            for leaf in leaves {
+                let turn = -leaf.sign * open * Self.swingAngle
+                let (sine, cosine) = (sin(turn), cos(turn))
+                for i in leaf.range {
+                    let (x, y) = (Float(closedVertices[i].x - leaf.hinge.x), Float(closedVertices[i].y - leaf.hinge.y))
+                    turned[i].x = leaf.hinge.x + Int32((x * cosine - y * sine).rounded())
+                    turned[i].y = leaf.hinge.y + Int32((x * sine + y * cosine).rounded())
+                }
+            }
+            return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: turned, polygons: polygons)
+        }
         let mixed = zip(closedVertices, vertices).map { shut, wide in
             SIMD3<Int32>(Int32((Float(shut.x) + Float(wide.x - shut.x) * open).rounded()), Int32((Float(shut.y) + Float(wide.y - shut.y) * open).rounded()), Int32((Float(shut.z) + Float(wide.z - shut.z) * open).rounded()))
         }
@@ -138,6 +163,13 @@ public struct ObjectLibrary: Sendable {
     private let index: [String: Int]
 
     public func contains(_ name: String) -> Bool { index[name] != nil }
+
+    /// The file's bytes of one object (for the survey tools).
+    public func rawBytes(named name: String) -> [UInt8]? {
+        guard let i = index[name] else { return nil }
+        let end = i + 1 < offsets.count ? offsets[i + 1] : payload.count
+        return [UInt8](payload[(payload.startIndex + offsets[i])..<(payload.startIndex + end)])
+    }
 
     public func prototype(named name: String) throws -> Prototype {
         guard let i = index[name] else { throw ObjectLibraryError.notFound(name) }
@@ -237,7 +269,40 @@ public struct ObjectLibrary: Sendable {
             for index in block { closed[index].z += high.z - top }
             retracted = true
         }
-        if retracted { prototype.closedVertices = closed }
+        if retracted {
+            prototype.closedVertices = closed
+            // The part records at the file's end give each leaf's hinge (s32 x, y, z, the leaf's first vertex, a count 0...12, 0): the leaf's vertices are relative to it, so the shut door is the vertices plus the hinge and
+            // it swings about it (`0x410a20`). Without such records the old reading (leaves stored retracted, slid back up) stays.
+            var leaves: [Prototype.Leaf] = []
+            for (index, block) in blocks.enumerated() {
+                var at = max(vertexEnd, bytes.count - 0x100), found = false
+                while at + 24 <= bytes.count {
+                    let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
+                    if Int(s32(at + 12)) == block.lowerBound, (0...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
+                        leaves.append(Prototype.Leaf(range: block, hinge: SIMD3(x, y, z), sign: index % 2 == 0 ? 1 : -1))
+                        found = true
+                        break
+                    }
+                    at += 1
+                }
+                if !found { break }
+            }
+            if leaves.count == blocks.count, leaves.count >= 2 {
+                var shut = vertices, open = vertices
+                for leaf in leaves { for i in leaf.range { shut[i] &+= leaf.hinge } }
+                for leaf in leaves {
+                    let turn = -leaf.sign * Prototype.swingAngle
+                    let (sine, cosine) = (sin(turn), cos(turn))
+                    for i in leaf.range {
+                        let (x, y) = (Float(vertices[i].x), Float(vertices[i].y))
+                        open[i] = SIMD3(leaf.hinge.x + Int32((x * cosine - y * sine).rounded()), leaf.hinge.y + Int32((x * sine + y * cosine).rounded()), vertices[i].z + leaf.hinge.z)
+                    }
+                }
+                prototype = Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: open, polygons: polygons)
+                prototype.closedVertices = shut
+                prototype.leaves = leaves
+            }
+        }
         if !retracted, blocks.count > 1, let last = blocks.last {
             // The part record sits in the last 0x80 bytes: s32 x, y, z, then first vertex, count (1...12) and 0.
             var at = max(vertexEnd, bytes.count - 0x80)

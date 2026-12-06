@@ -169,10 +169,12 @@ final class SceneRenderer {
         descriptor.colorAttachments[0].isBlendingEnabled = true
         descriptor.colorAttachments[0].rgbBlendOperation = .add
         descriptor.colorAttachments[0].alphaBlendOperation = .add
-        descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        // The fragments are premultiplied (colour times alpha): an opaque one replaces what is behind it, a see-through one is mixed in, and an additive one (mode 6, alpha 0: `alpha_plus`, the engine's
+        // `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)` for the polygons of type 28) is added to it. The picture's own alpha is left as cleared.
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = .one
         descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-        descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
-        descriptor.colorAttachments[0].destinationAlphaBlendFactor = .zero
+        descriptor.colorAttachments[0].sourceAlphaBlendFactor = .zero
+        descriptor.colorAttachments[0].destinationAlphaBlendFactor = .one
 
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .less
@@ -400,7 +402,7 @@ final class SceneRenderer {
         float alpha = 1.0;
         if (in.texture >= 0) { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
         if (in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) {
-            float3 picture = (in.clampEdges == 1 || in.clampEdges == 2 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
+            float3 picture = (in.clampEdges == 1 || in.clampEdges == 2 || in.clampEdges == 6 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
             base = saturate(picture * saturate(in.color * 2.0) * exposure);
