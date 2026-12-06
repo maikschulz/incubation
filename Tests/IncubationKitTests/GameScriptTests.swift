@@ -301,7 +301,8 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         var game = try started(["..#####...", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: opening)
         #expect(game.soundCues.isEmpty)
         try game.endTurn()
-        #expect(Array(game.soundCues.prefix(2)) == ["door", "platform"] && game.soundCues.contains("elevator"), "the tube's sound belongs to its swing (the stage plays it)")
+        #expect(Array(game.soundCues.prefix(1)) == ["platform"] && game.soundCues.contains("elevator"), "the tube's and the door's sounds belong to their moves (the stage plays them)")
+        #expect(game.happenings.contains { if case .doorMoved = $0 { true } else { false } })
     }
 
     @Test func usingAnObjectCostsAPointAndRunsTheUseHandler() throws {

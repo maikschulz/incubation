@@ -198,10 +198,14 @@ extension GameState {
             guard contains(point) else { break }
             openedProps.insert(point)
             happenings.append(.opened(cell: point, tube: command.name != "OpenFrontDoor"))
-        case "OpenDoor", "CrushWall":
-            // The animation is skipped; what matters to play is that the cell can be entered afterwards (*assumed*; `OpenDoor` is the door sequence `0x410a20`, which toggles by the cell code's lowest bit, see "Doors and levers").
+        case "OpenDoor":
+            // The door sequence itself (`0x442122` calls `0x410a20(x, y, -1, -1)`): it toggles by the lowest bit of the cell's action points, whatever the code is; the scripts set the code (31 to open, 30 to shut) and then the cell's type and height themselves.
             let point = GridPoint(number(command, 0), number(command, 1))
-            soundCues.append(["CrushWall": "crushwall"][command.name] ?? "door")
+            if contains(point) { doorSequence(at: point) }
+        case "CrushWall":
+            // The animation is skipped; what matters to play is that the cell can be entered afterwards (*assumed*).
+            let point = GridPoint(number(command, 0), number(command, 1))
+            soundCues.append("crushwall")
             if contains(point), !isPassableTerrain(point) {
                 setTerrain(at: point, to: 1)
                 // An opened door or wall no longer blocks the line of sight (*assumed*: the original's open sequences do not show where they do it).
@@ -604,18 +608,26 @@ extension GameState {
     /// with the door sound `0x43`) is not drawn; `Battlefield.doors` shows the state. The user's report: Use on a door of `_C_101` did nothing.
     mutating func toggleDoor(at cell: GridPoint) {
         let index = cell.y * width + cell.x
-        let code = Int(cellPoints[index])
-        guard (30...33).contains(code) else { return }
-        if code % 2 == 1 {
-            cellPoints[index] = UInt8(code - 1)
+        guard (30...33).contains(Int(cellPoints[index])) else { return }
+        doorSequence(at: cell)
+    }
+
+    /// `0x410a20`: the cell's action points are toggled by their lowest bit: odd (closed) goes down one, the type becomes 1 and the height 0, and the door slides open; even goes up one, the type becomes 2 and the height rises by 3,200, and the door slides shut.
+    /// The slide is 10 draws (`0x410d01`: the two leaves 100 a draw) with the door sound `0x43`.
+    mutating func doorSequence(at cell: GridPoint) {
+        let index = cell.y * width + cell.x
+        let code = cellPoints[index]
+        let opening = code & 1 == 1
+        if opening {
+            cellPoints[index] = code &- 1
             setTerrain(at: cell, to: 1)
             if objectHeights.indices.contains(index) { objectHeights[index] = 0 }
         } else {
-            cellPoints[index] = UInt8(code + 1)
+            cellPoints[index] = code &+ 1
             setTerrain(at: cell, to: 2)
             if objectHeights.indices.contains(index) { objectHeights[index] += 3200 }
         }
-        soundCues.append("door")
+        happenings.append(.doorMoved(cell: cell, opening: opening))
     }
 
     /// Using a lever (36 up, 37 down; `ExecuteUse` cases 9 and 10, `0x46e046` and `0x46e084`) turns it the other way before the script's `Use` handler is asked, which then sees the new code (`_C_107`, `_C_115`, `_C_154`

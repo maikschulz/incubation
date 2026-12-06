@@ -67,10 +67,13 @@ final class BattleScreen {
         buttons = Self.makeButtons()
         session.plateCells = false
         // What an alien's shot asks of the camera (`0x453050`, `0x4536d0`): is the point on the screen, and is the free camera on.
-        session.cameraSees = { [unowned self] world in
+        // The executable's tests, reproduced: the attack function projects the cell object's point (`0x403960`, the engine's projection `0x4112a9`: nothing behind the eye) and wants the screen row `y` of it within (20, 100) for the attacker and
+        // under 100 for the target (`0x40c2b8`...`0x40c31b`, the surface being the 520 x 340 window), and then (`0x453050`) a ray from the eye to the point 3,200 above the cell object (`0x403e90`, `0x453490`) must meet nothing of the scene.
+        session.cameraSees = { [unowned self] world, attacker in
             let v = Self.viewport
             guard let p = self.camera.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: self.session.field.radius) else { return false }
-            return p.x >= 0 && p.y >= 0 && Int(p.x) < v.width && Int(p.y) < v.height
+            guard attacker ? (p.y > 20 && p.y < 100) : p.y < 100 else { return false }
+            return self.session.scene.isClear(from: self.camera.eye, to: world + SIMD3(0, 3200, 0))
         }
         session.cameraIsFree = { [unowned self] in self.viewMode == .free }
         // The placement of the squad starts from above (`0x452420`: the camera goes over the placement area, then the free view is set).

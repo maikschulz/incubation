@@ -37,7 +37,9 @@ final class PlaySession {
     }
     private(set) var message = ""
     /// What the camera sees and whether it is the free one (set by the screen that owns the camera; the alien shot's camera asks them).
-    var cameraSees: ((SIMD3<Float>) -> Bool)?
+    var cameraSees: ((SIMD3<Float>, Bool) -> Bool)?
+    /// The scene's triangles, for the camera's line to a point.
+    private(set) var scene = RayScene()
     var cameraIsFree: (() -> Bool)?
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
     var onSound: ((String) -> Void)? { didSet {
@@ -211,6 +213,7 @@ final class PlaySession {
         // A door model stands where something can work it: a cell whose action points are a door's (30...33, the Use button) or one the script opens by name. The other door-numbered cells of the cell table (`_C_101`: (10, 5), (19, 5), (10, 15),
         // (19, 15) and the border cells (0, 11)...(0, 13), all with 0 action points and named by no command) are not doors anyone can use, and showed as strays.
         let workable = (try? data.loadMissionScript(forMap: mapPath))?.openTargets ?? []
+        self.scene = RayScene(built.mesh)
         self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue).filter { cell in
             let point = GridPoint(cell.index % built.map.width, cell.index / built.map.width)
             return (30...33).contains(Int(built.map.cells[cell.index].actionPoints)) || workable.contains(point)
@@ -407,7 +410,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .defenceFire, .opened, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
+        case .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn

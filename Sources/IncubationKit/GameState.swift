@@ -252,6 +252,8 @@ public struct GameState: Sendable {
         case defenceFire(unit: Int)
         /// `OpenTube`, `OpenPlantTube` or `OpenFrontDoor` swung the model of a cell open (19 draws; a tube also plays `air_current.wav` at the tenth) without changing the cell.
         case opened(cell: GridPoint, tube: Bool)
+        /// The door sequence `0x410a20` slid a door open or shut: 10 draws with the door sound.
+        case doorMoved(cell: GridPoint, opening: Bool)
         /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.
         case healed(unit: Int, amount: Int)
         /// A soldier stood on a poison cell when the battle began (`ExecutePoision` `0x4706a0`, the effect `0x40f8f0`): the camera circles him in a ring of skulls and the message says his fighting power is reduced.

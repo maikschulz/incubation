@@ -287,7 +287,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         var now = 0.0
         while stage.advance(now: now) && now < 10 { now += 1.0 / 60 }
         #expect(stage.cameraRequest == nil, "both in sight, the free camera off: the camera stays")
-        stage.cameraSees = { _ in false }
+        stage.cameraSees = { _, _ in false }
         stage.enqueue([.shot(attacker: alienID, target: target, hit: false, killed: false, melee: false)])
         now = 0
         while stage.advance(now: now) && now < 10 { now += 1.0 / 60 }

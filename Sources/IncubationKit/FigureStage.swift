@@ -128,6 +128,8 @@ public final class FigureStage {
         case effect(cell: GridPoint, kind: Int)
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
         case opening(cell: GridPoint, tube: Bool)
+        /// A door slides (`0x410a20`): 10 draws with `door.wav`.
+        case doorSlide(cell: GridPoint)
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// A shield went up on a cell: the sparks fly until they are gone.
@@ -237,6 +239,7 @@ public final class FigureStage {
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .defenceFire(let unit): reactionShooters.insert(unit)
             case .opened(let cell, let tube): queue.append(.opening(cell: cell, tube: tube))
+            case .doorMoved(let cell, _): queue.append(.doorSlide(cell: cell))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .poisoned(let unit): queue.append(.poison(unit: unit))
             case .moveWorld(let eye, let target, let frames, let step): queue.append(.moveWorld(eye: eye, target: target, frames: frames, step: step))
@@ -317,6 +320,9 @@ public final class FigureStage {
             return Active(step: step, started: now, last: now)
         case .opening:
             onSound?("tube")
+            return Active(step: step, started: now, last: now)
+        case .doorSlide:
+            onSound?("door")
             return Active(step: step, started: now, last: now)
         case .alert(let unit, let hot):
             guard figures[unit] != nil else { return nil }
@@ -457,7 +463,7 @@ public final class FigureStage {
     /// Whether the squad would see a computer unit on a cell, and the option "Enemy Move" (`Txtmod_h` 54): see `begin`.
     public var seenAt: ((Int, GridPoint) -> Bool)?
     /// Whether the camera sees a point of the scene (`0x453050` and `0x403960` in the attack function: on the screen and the camera's line to it clear) and whether the free camera is on (`0x4536d0 == 4`): what decides whether an alien's shot moves the camera.
-    public var cameraSees: ((SIMD3<Float>) -> Bool)?
+    public var cameraSees: ((_ cellPoint: SIMD3<Float>, _ attacker: Bool) -> Bool)?
     public var cameraIsFree: (() -> Bool)?
     public var enemyMoveShown = true
     private var computerBarStored = 0, computerBarShown = -1
@@ -488,10 +494,19 @@ public final class FigureStage {
                 return now - started < Self.fallTime
             }
             return now - active.started < 0.3
-        case .opening(_, let tube):
-            // 19 draws of the swing (`0x410f10`: the loop from 0 to 18); a tube starts `air_current.wav` at the tenth.
+        case .doorSlide:
+            return (now - active.started) * Self.drawsPerSecond < 10
+        case .opening(let cell, let tube):
+            // 19 draws of the swing (`0x410f10`: the loop from 0 to 18); a tube starts `air_current.wav` and lets its smoke out (`0x423770`) at the tenth.
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
-            if tube, draw >= 10, !active.fired { active.fired = true; onSound?("air_current") }
+            if tube, draw >= 10, !active.fired {
+                active.fired = true
+                onSound?("air_current")
+                let (x, z) = (Float(cell.x) * Battlefield.cellSize, Float(cell.y) * Battlefield.cellSize)
+                blobs.advance(to: now)
+                blobs.tubeSmoke(x: x, z: z, floor: ground(x, z))
+            }
+            blobs.advance(to: now)
             return draw < 19
         case .effect:
             blobs.advance(to: now)
@@ -628,7 +643,7 @@ public final class FigureStage {
 
     /// An alien's ordinary shot (`0x40c27d`...`0x40c4f8`, read), when the attacker is a computer unit: with both units in the camera's sight and the free camera off nothing moves; when attacker and target stand on one cell, the unit-view camera (`0x4529d0`) goes behind the attacker
     /// (5 half-cells back, 2 up); within 3 cells and 4,800 of height it goes behind the attacker if the target's cell is empty (9 back, 5 up) and behind the target otherwise (5 back, 3 up); farther away or higher the eye goes behind the attacker along the line to the target,
-    /// 3,200 (5,600 for a large unit) back and 1,600 above his height, looking at the target (`0x46d400`, then the same glide `0x40eee0`). *Approximated:* "in the camera's sight" is the point on the screen (`cameraSees`); the executable also asks a screen scale between 20 and 100 (`0x403960`).
+    /// 3,200 (5,600 for a large unit) back and 1,600 above his height, looking at the target (`0x46d400`, then the same glide `0x40eee0`). "In the camera's sight" is the executable's own test (`cameraSees`, set by the screen): see there.
     private func startAlienShotCamera(attacker: Int, target: Int) {
         guard let a = figures[attacker], let t = figures[target] else { return }
         let size = Battlefield.cellSize
@@ -636,8 +651,8 @@ public final class FigureStage {
         if let seenAt, !seenAt(attacker, cell(a)) { return }   // an alien the squad cannot see is not shown
         let (aBase, tBase) = (ground(a.x, a.z), ground(t.x, t.z))
         let unitHeight = traits[attacker]?.height ?? 1600
-        let sees = cameraSees ?? { _ in true }
-        let (seesA, seesT) = (sees(SIMD3(a.x, aBase + 3200, a.z)), sees(SIMD3(t.x, tBase + 3200, t.z)))
+        let sees = cameraSees ?? { _, _ in true }
+        let (seesA, seesT) = (sees(SIMD3(a.x, aBase, a.z), true), sees(SIMD3(t.x, tBase, t.z), false))
         let (ca, ct) = (cell(a), cell(t))
         /// `0x4529d0` with kind 1: the eye behind the unit along its facing, the focus 1,600 above the floor under it.
         func behind(_ f: Figure, unit: Int, back: Float, up: Float) {
@@ -704,7 +719,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle, .effect, .progress, .opening:
+        case .planted, .sparks, .camera, .cameraCircle, .effect, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

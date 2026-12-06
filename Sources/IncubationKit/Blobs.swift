@@ -302,6 +302,15 @@ public struct BlobSystem {
         }
     }
 
+    /// The smoke a tube lets out as it opens (`0x423770`, read; `OpenTube` calls it at the tenth draw of the swing): 15 sprite blobs of `anim` row 4 (grey smoke), type 10, size 20 x 160 (3,200 across), life 10, each waiting its own number in ticks, flung with sideways speeds
+    /// `rand(-48, 96)` on both axes and rising at `rand(320, 160)` a tick; the type-10 tick (`0x41f08c`) moves it and shows frame 7 - life / 2 once the life is under 9.
+    public mutating func tubeSmoke(x: Float, z: Float, floor: Float) {
+        for index in 0..<15 {
+            let sideways = SIMD2(random(-48, 96), random(-48, 96))
+            blobs.append(Blob(kind: .sprite, type: 10, position: SIMD3(x, floor, z), velocity: SIMD3(sideways.x, random(320, 160), sideways.y), row: 4, size: 20 * 160, life: 10, delay: index))
+        }
+    }
+
     /// `ShockWave` (`0x422b80`, read; the ParaBomb's blast is mode 2): a ring of `A_EXPL05.3DI` pieces (a flat card 1,900 across), type 13, flung out from the cell: mode 0 makes 30 for 5 ticks at ten times the vector, mode 1 50 for 60 ticks, mode 2 **60 for 20 ticks at six times**;
     /// the vector (160, 0) turns 4096 / count units cumulatively from piece to piece, and the type-13 tick (`0x41f117`) moves a piece and takes a twentieth of its speed off every tick.
     public mutating func shockWave(x: Float, z: Float, floor: Float, mode: Int) {
