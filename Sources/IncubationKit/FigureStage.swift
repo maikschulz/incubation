@@ -384,6 +384,8 @@ public final class FigureStage {
         public var healAmount: Int? = nil
         /// Set when the camera circles a soldier standing on poison (`0x40f8f0`): the heal's camera, the message `Txtmod_h` 5.
         public var poisoned = false
+        /// Whether this is a weapon alert ("Weapon runs hot!" or "Out of ammo!"), not the camera circling for a skill level, a heal or the acid: only an alert has a message of its own to show in mode 3.
+        public var isWeaponAlert: Bool { skillLevels == nil && healAmount == nil && !poisoned }
     }
 
     /// The ring of arrows (`0x422d40`) round a unit's cell.

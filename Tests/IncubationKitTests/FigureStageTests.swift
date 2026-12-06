@@ -312,3 +312,13 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(!stage.advance(now: 2.1) && stage.eventMessage == nil)
     }
 }
+
+@Suite struct CinematicKindTests {
+    @Test func onlyAWeaponAlertHasTheAlertWords() {
+        typealias C = FigureStage.Cinematic
+        #expect(C(unit: 0, hot: false, progress: 0).isWeaponAlert && C(unit: 0, hot: true, progress: 0).isWeaponAlert)
+        #expect(!C(unit: 0, hot: false, progress: 0, skillLevels: 1).isWeaponAlert, "a skill level's camera is not an out-of-ammunition alert")
+        #expect(!C(unit: 0, hot: false, progress: 0, healAmount: 3).isWeaponAlert)
+        #expect(!C(unit: 0, hot: false, progress: 0, poisoned: true).isWeaponAlert)
+    }
+}

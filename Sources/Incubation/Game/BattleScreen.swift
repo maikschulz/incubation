@@ -827,7 +827,8 @@ final class BattleScreen {
     /// computer's progress (`0x47da00`: 22 cells of `vp.LIB` from x = 59 at y = 406, 1 + 21 * done / total of them lit, `progress.wav` with each change). An alert also shows its message in the
     /// picture (`Txtmod_h` 6 "Weapon runs hot!" or 7 "Out of ammo!").
     private func drawMode3(alert: FigureStage.Cinematic?, on canvas: Canvas) {
-        if let alert, let font = assets.font(1) {
+        // Only a weapon alert shows its words: the camera circling for a skill level, a heal or the acid also runs while the interface is in mode 3 (the computer's turn) and has `hot` false, which showed "Out of ammo!" for no reason.
+        if let alert, alert.isWeaponAlert, let font = assets.font(1) {
             canvas.draw(text: assets.textModule("h")[alert.hot ? 6 : 7] ?? "", font: font, x: 320, y: 70, align: .center, style: .bright)
         }
         let progress = session.computerProgress
