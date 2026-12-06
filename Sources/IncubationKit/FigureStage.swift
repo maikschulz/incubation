@@ -214,9 +214,14 @@ public final class FigureStage {
 
     /// Brings the figures in line with the state. While a playback runs only figures that are missing are
     /// added, so the ones being animated keep the place the picture last showed them at.
+    private var modelNames: [Int: (name: String, banner: Bool, phase: Double)] = [:]
     public func reconcile(_ state: GameState, catalogue: CharacterCatalogue, hiding hidden: Set<Int> = []) {
         let playing = isBusy
         var seen: Set<Int> = []
+        // The models of every living unit, the hidden ones too: a jump shows its unit (`0x411460` makes it visible, `0x479370`) whether the squad saw it or not.
+        for unit in state.units where unit.isAlive {
+            if let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil { modelNames[unit.id] = (name, unit.equipment.contains(Loadout.Item.banner), Self.idlePhase(of: unit.id)) }
+        }
         for unit in state.units where unit.isAlive && !hidden.contains(unit.id) {
             guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
             seen.insert(unit.id)
@@ -338,9 +343,13 @@ public final class FigureStage {
             onWalk?(unit)   // a move that is not shown (out of sight) makes no sound
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
-        case .jump(let unit, _, _):
+        case .jump(let unit, let from, _):
+            // An alien the squad does not see is shown for the flight all the same (`0x411460` sets it visible first).
+            if figures[unit] == nil, let model = modelNames[unit] {
+                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(from.x) * Battlefield.cellSize, z: Float(from.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
+            }
             guard figures[unit] != nil else { return nil }
-            if !computerUnits.contains(unit) { onSound?("jump") }
+            onSound?("jump")
             return Active(step: step, started: now, last: now)
         case .shoot(let attacker, _, _, _, _, _, _):
             let numbers = pendingNumbers.isEmpty ? [] : pendingNumbers.removeFirst()
@@ -998,7 +1007,8 @@ public final class FigureStage {
             }
             if name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
-                for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+                // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
+            _ = start
                 continue
             }
             for i in start..<mesh.vertices.count {
