@@ -37,7 +37,28 @@ final class PlaySession {
     }
     private(set) var message = ""
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
-    var onSound: ((String) -> Void)? { didSet { stage?.onSound = { [weak self] name in self?.onSound?(name) } } }
+    var onSound: ((String) -> Void)? { didSet {
+        stage?.onSound = { [weak self] name in self?.onSound?(name) }
+        // The shot's sounds go with what is drawn: the weapon's when its animation starts, the ricochet, the damage or the alien's cry when it lands.
+        stage?.onShot = { [weak self] attacker, weapon, melee in
+            guard let self, self.state.units.indices.contains(attacker) else { return }
+            let id = melee && self.state.units[attacker].isHuman ? 30 : weapon
+            if let name = self.state.rules.weaponSounds[id] { self.onSound?(name) }
+        }
+        stage?.onWalk = { [weak self] id in
+            guard let self, self.state.units.indices.contains(id) else { return }
+            let unit = self.state.units[id], name = unit.name.lowercased()
+            self.onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
+        }
+        stage?.onHurt = { [weak self] id, killed in
+            guard let self, self.state.units.indices.contains(id) else { return }
+            if killed && !self.state.units[id].isHuman { self.onSound?("alien_scream") }
+        }
+        stage?.onImpact = { [weak self] _, target, hit, killed in
+            guard let self, self.state.units.indices.contains(target) else { return }
+            if !hit { self.onSound?("ricochet") } else if killed && !self.state.units[target].isHuman { self.onSound?("alien_scream") } else { self.onSound?("damage") }
+        }
+    } }
     private let objects: ObjectLibrary?
     private let map: LevelMap
     private let groundHeights: [Float?]?
@@ -226,7 +247,8 @@ final class PlaySession {
             self.stage = stage
         }
         self.field = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
-        selected = state.squad.first?.id
+        // The first soldier still to be placed (a map's own soldier, like the lone one of `_C_101`, already stands where he is: selecting him first made the first click move *him* onto the red cell).
+        selected = state.squad.first { $0.position == nil }?.id ?? state.squad.first?.id
         refresh()
     }
 
@@ -370,14 +392,17 @@ final class PlaySession {
     private func sound(for happening: GameState.Happening) {
         switch happening {
         case .moved(let id, _):
+            guard stage == nil else { break }   // the stage plays the footsteps when the walk begins
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
-        case .hurt(let unit, let killed, _): if killed && !state.units[unit].isHuman { onSound?("alien_scream") }
+        case .hurt(let unit, let killed, _): if stage == nil, killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
+            // With a stage the sounds come from it, when the animation starts and when the shot lands (`onShot`, `onImpact`); without one (no picture) they play at once.
+            guard stage == nil else { break }
             let unit = state.units[attacker]
             let weapon = melee && unit.isHuman ? 30 : unit.weaponID
             if let name = state.rules.weaponSounds[weapon] { onSound?(name) }
@@ -478,7 +503,13 @@ final class PlaySession {
             switch state.phase {
             case .deployment:
                 guard state.deploymentCells.contains(cell) else { message = "units go on the red cells"; return }
-                let target = selected.flatMap { state.units[$0].isHuman ? $0 : nil } ?? state.squad.first { $0.position == nil }?.id
+                // A soldier who stands on the map outside the red cells (the map's own) is not moved by the placement: the next soldier to be placed takes the cell.
+                let chosen = selected.flatMap { id -> Int? in
+                    guard state.units[id].isHuman else { return nil }
+                    if let at = state.units[id].position, !state.deploymentCells.contains(at) { return nil }
+                    return id
+                }
+                let target = chosen ?? state.squad.first { $0.position == nil }?.id
                 guard let target else { return }
                 try state.place(target, at: cell)
                 selected = state.squad.first { $0.position == nil }?.id ?? target

@@ -299,6 +299,7 @@ public final class FigureStage {
                 }
                 active.pov = !seenStart && seenEnd
             }
+            onWalk?(unit)   // a move that is not shown (out of sight) makes no sound
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
         case .jump(let unit, _, _):
@@ -344,6 +345,7 @@ public final class FigureStage {
         case .hurt(let unit, let killed, let weapon):
             guard let victim = figures[unit] else { return nil }
             spawnEffects(at: victim, unit: unit, killed: killed, now: now, weapon: weapon)
+            onHurt?(unit, killed)
             var active = Active(step: step, started: now, last: now)
             if killed { active.fallStarted = now }
             return active
@@ -431,6 +433,12 @@ public final class FigureStage {
     /// The progress of the computer's move (`0x47da00`): how many of the steps of units that are not the player's are done and how many there are. The panel shows it as a bar of 22 cells,
     /// 1 + 21 * done / total of them lit (`vp.LIB` 0 lit, 1 dark), with the sound `progress.wav` each time the count changes.
     public private(set) var computerProgress: (done: Int, total: Int)?
+    /// A shot or blow begins (its fight animation starts; the weapon's sound plays there, `0x417710` at `0x40e217` just before the fight loop) and its hit or miss lands (the effects' moment).
+    public var onShot: ((_ attacker: Int, _ weapon: Int, _ melee: Bool) -> Void)?
+    /// A walk begins (its footsteps) and a unit beside the aim is hurt by a blast.
+    public var onWalk: ((_ unit: Int) -> Void)?
+    public var onHurt: ((_ unit: Int, _ killed: Bool) -> Void)?
+    public var onImpact: ((_ attacker: Int, _ target: Int, _ hit: Bool, _ killed: Bool) -> Void)?
     /// The units that are not the player's, so their steps count towards `computerProgress`.
     public var computerUnits: Set<Int> = []
     /// Whether the squad would see a computer unit on a cell, and the option "Enemy Move" (`Txtmod_h` 54): see `begin`.
@@ -554,6 +562,7 @@ public final class FigureStage {
                 shooter.yaw = Self.turn(shooter.yaw, toward: aim, by: Self.turnRate * dt)
                 if abs(Self.difference(shooter.yaw, aim)) < 0.01 {
                     active.fightStarted = now
+                    onShot?(attacker, weapon, melee)
                     experienceNotice = experience > 0 ? (attacker, experience) : nil
                     if let animation = (melee ? actor.striking : nil) ?? actor.fighting {
                         shooter.clip = Clip(animation: animation, started: now, loops: false)
@@ -574,6 +583,7 @@ public final class FigureStage {
             }
             if active.shotMade, !active.fired, elapsed >= active.impactAt {
                 active.fired = true
+                onImpact?(attacker, target, hit, killed)
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon) }
                 if killed, figures[target] != nil { active.fallStarted = now }
             }

@@ -690,3 +690,23 @@ struct MissionOneZeroOneDoorTests {
         #expect(game.units[soldier].actionPoints == 3, "one point each")
     }
 }
+
+@Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+struct MissionOneZeroZeroScannerTests {
+    /// `_C_100` has no soldiers of its own: the campaign's squad deploys with what the roster says. A soldier who has bought the Scan Module marks the aliens within 5 cells; one without marks none (`0x4794b0`).
+    @Test func aBoughtScanModuleMarksTheNearAliens() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let path = "Missions/_C_100.lev"
+        let rules = try data.loadRules()
+        func marked(_ equipment: [Int]) throws -> Int {
+            let map = try data.loadLevelMap(path)
+            var game = GameState(map: map, rules: rules, squad: [23, 0, 0], loadouts: [Loadout(weapon: 0, equipment: equipment), Loadout(weapon: 0, equipment: []), Loadout(weapon: 0, equipment: [])],
+                                 script: try data.loadMissionScript(forMap: path))
+            for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+            try game.startMission()
+            return game.markedUnits.count
+        }
+        #expect(try marked([Loadout.Item.scanModule]) > 0, "the aliens at (12, 12) and (13, 13) are within 5 cells of the cells (11, 9)...")
+        #expect(try marked([]) == 0, "no scanner, no markers")
+    }
+}

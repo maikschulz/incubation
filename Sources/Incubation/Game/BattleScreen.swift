@@ -262,7 +262,9 @@ final class BattleScreen {
     /// In the other views the right button turns the view as before.
     func rightDrag(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float) {
         if info != nil { info = nil; return }
-        guard viewMode == .free, !overview else { drag(dx: turnX, dy: turnY); return }
+        guard !overview else { drag(dx: turnX, dy: turnY); return }
+        // The right button pans the picture in every view while orders are given (it leaves the unit and user views for the free one, as a pan has to); the turn is on the keys (arrows, A S W X) and the wheel zooms.
+        if viewMode != .free { glide = nil; viewMode = .free }
         let v = Self.viewport
         let aspect = Float(v.width) / Float(v.height)
         func ground(_ px: Float, _ py: Float) -> SIMD3<Float>? {
@@ -275,6 +277,17 @@ final class BattleScreen {
         let limit = SIMD2(Float(session.state.width - 1) * size, Float(session.state.height - 1) * size)
         camera.target.x = min(max(camera.target.x + shift.x, 0), limit.x)
         camera.target.z = min(max(camera.target.z + shift.z, 0), limit.y)
+    }
+
+    /// Moves the picture over the ground: `right` and `forward` in cells, along the view's own directions (the compass' ones: right = (cos yaw, sin yaw), up = (-sin yaw, cos yaw)); the unit and user views give way to the free view.
+    func pan(right: Float, forward: Float) {
+        guard !overview else { return }
+        if viewMode != .free { glide = nil; viewMode = .free }
+        let size = Battlefield.cellSize
+        let (c, s) = (cos(camera.yaw), sin(camera.yaw))
+        let limit = SIMD2(Float(session.state.width - 1) * size, Float(session.state.height - 1) * size)
+        camera.target.x = min(max(camera.target.x + (right * c - forward * s) * size, 0), limit.x)
+        camera.target.z = min(max(camera.target.z + (right * s + forward * c) * size, 0), limit.y)
     }
 
     // MARK: Input
@@ -352,6 +365,10 @@ final class BattleScreen {
         if info != nil { info = nil; return }      // any key closes the window and is not used otherwise (`0x41b9a9`)
         switch characters.lowercased() {
         // The cursor keys turn the view by one of its four directions (0x452960: the binary's key codes 8 and 10 step it one way and the other; which is which is assumed).
+        case "\u{F700}": pan(right: 0, forward: 2); return    // up arrow: the picture goes forward
+        case "\u{F701}": pan(right: 0, forward: -2); return   // down arrow
+        case "[": pan(right: -2, forward: 0); return
+        case "]": pan(right: 2, forward: 0); return
         case "\u{F702}": turnView(increment: true, now: CACurrentMediaTime())
         case "\u{F703}": turnView(increment: false, now: CACurrentMediaTime())
         case "q": session.rotate(by: -1)
