@@ -1572,3 +1572,5 @@ turned back into the orbit's distance, yaw and pitch). The ring of arrows `0x422
 * **The fire-mode lamps**: `uicons.LIB` 24/25 (22x13, "A" and "B" with a red and a green lamp; 25 has A lit, 24 has B lit) sit at the left of the weapon's bottom row for a weapon that has a second mode (`weaponToggles` to another weapon, e.g. the Rapid Fire Machine Gun); the project draws 25 (mode A) there. *Position assumed* from the screenshot (the screenshot's layout is scaled and cropped, so its pixels are not exact).
 * **The fire points next to the portrait are the soldier's own** (screenshot: Maxon, 9): `max(3, experience / 12)` (`0x475120`), not a fixed 3.
 * The screenshot also shows a sixth button "Commend Unit" (Commendations 1) and "Buy Item" (a place with items), which the project shows only in those conditions; the name sits in a wide boxed field; both differ from the project's picture and were not changed here.
+
+* **The fireball between the damage and the ammunition is also part of `uicons.LIB` 7** (user's correction): no extra sprite is drawn for it (the project drew `uicons2.LIB` 23 there). The armour value in the silver badge sits 1 px lower (y 293).

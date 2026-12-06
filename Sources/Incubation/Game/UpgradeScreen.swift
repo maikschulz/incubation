@@ -143,7 +143,6 @@ final class UpgradeScreen {
                 }
                 canvas.draw(text: String(weapon.actionPoints), font: small, x: 98, y: 316, style: .bright)
                 canvas.draw(text: String(weapon.damage), font: small, x: 123, y: 316, style: .bright)
-                canvas.draw(icons.sprites[23], palette: palette, x: 128, y: 312)
                 let ammunition = weapon.ammunition == 255 ? "-" : "\(roster.loadouts[slot].equipment.contains(Loadout.Item.ammoPack) ? weapon.ammunition * 2 : weapon.ammunition)"
                 let ammunitionText = "\(ammunition)/\(ammunition)"
                 canvas.draw(text: ammunitionText, font: small, x: 162 - Canvas.width(of: ammunitionText, font: small), y: 316, style: .bright)
@@ -151,7 +150,7 @@ final class UpgradeScreen {
             // The armour of what he wears, and the gauge.
             let worn = GameState.armour(for: roster.loadouts[slot].equipment)
             canvas.draw(icons.sprites[17], palette: palette, x: 236, y: 289)
-            canvas.draw(text: String(worn.front), font: small, x: 247, y: 292, align: .center, style: .bright)   // in the middle of the badge (measured on a zoomed picture)
+            canvas.draw(text: String(worn.front), font: small, x: 247, y: 293, align: .center, style: .bright)   // in the middle of the badge (measured on a zoomed picture)
             canvas.draw(icons.sprites[8], palette: palette, x: 276, y: 280)
 
             // The six skills with their levels (`Txtmod_b` 160-165 name them).
