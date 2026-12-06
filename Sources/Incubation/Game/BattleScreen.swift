@@ -441,6 +441,14 @@ final class BattleScreen {
         syncPhase()
         session.viewYaw = camera.yaw
         _ = session.advance(now: now)
+        // The computer's turn is over and the player's begins: the cameras the aliens' moves, shots and the script's glides left behind give way to the squad, so orders can be given. The executable refreshes the camera for its mode at the
+        // start of the turn (`0x4533d0`: overview, unit view `0x451150`, user view `0x4510a0`, otherwise `0x450f60`), the user view standing on the selected soldier (`0x4529d0(x, y, 8, 7, 0, 1)`, the `next unit` camera).
+        if session.computerProgress != nil { computerWasMoving = true }
+        else if computerWasMoving, !session.isAnimating, session.state.phase == .playing {
+            computerWasMoving = false
+            scriptGlide = nil; circlePlan = nil
+            if viewMode == .follow { enterFollowView() }
+        }
         applyEventCamera()
         if let request = session.takeCameraRequest() { startScriptCamera(request) }
         stepScriptCamera(now: now)
@@ -472,6 +480,7 @@ final class BattleScreen {
 
     /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go along x. The orbit
     /// camera takes the result (the distance, yaw and pitch of the eye round the target), so the player's own camera moves go on from there.
+    private var computerWasMoving = false
     private var scriptGlide: (eyeGlide: CameraGlide?, aimGlide: CameraGlide?, aimGoal: SIMD3<Float>, eyePosition: SIMD3<Float>, aimPosition: SIMD3<Float>)?
     private var lastScriptDraw: Int?
 
