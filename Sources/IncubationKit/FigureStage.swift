@@ -231,6 +231,7 @@ public final class FigureStage {
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
+            case .defenceFire(let unit): reactionShooters.insert(unit)
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .poisoned(let unit): queue.append(.poison(unit: unit))
             case .moveWorld(let eye, let target, let frames, let step): queue.append(.moveWorld(eye: eye, target: target, frames: frames, step: step))
@@ -439,6 +440,8 @@ public final class FigureStage {
     public var onWalk: ((_ unit: Int) -> Void)?
     public var onHurt: ((_ unit: Int, _ killed: Bool) -> Void)?
     /// The coin of the attack camera (`0x40bfe5`: `rand(0, 10) >= 5.0` chooses the view behind the attacker, otherwise the one behind the target); replaceable for tests.
+    /// The soldiers and aliens whose next shot is reaction fire (the happening before it).
+    private var reactionShooters: Set<Int> = []
     public var shotCameraCoin: () -> Bool = { Int.random(in: 0...10) >= 5 }
     public var onImpact: ((_ attacker: Int, _ target: Int, _ hit: Bool, _ killed: Bool) -> Void)?
     /// The units that are not the player's, so their steps count towards `computerProgress`.
@@ -602,11 +605,14 @@ public final class FigureStage {
         }
     }
 
-    /// The attack's cinematic camera (`0x40bf77`...`0x40c4e9`, read). A coin (`rand(0, 10) >= 5.0`) picks the view **behind the attacker** or **behind the target**; the line between their bases (`0x46d400`, a unit vector in
+    /// The attack's cinematic camera for reaction fire (`0x40bf77`...`0x40c4e9`, read). A coin (`rand(0, 10) >= 5.0`) picks the view **behind the attacker** or **behind the target**; the line between their bases (`0x46d400`, a unit vector in
     /// three dimensions) gives the eye its place: the eye stands `2,400` (a small unit, `5,600` a large one: the size byte `+0x4c` -> `0x51c09b` of **the attacker** in the first view, of **the target** in the second) behind
     /// the one it is behind along that line, at his base height plus the attacker's height times `(1 - the line's vertical part)`, and looks at the other one's base height plus the attacker's height (both views use the
     /// attacker's height, `0x47ad70` of the unit kept at `[esp+0x24]`). Then `0x40eee0` makes the camera glide there (the script camera of `MoveCamera`) and the executable **leaves it there**: nothing puts the old camera back.
     private func startShotCamera(attacker: Int, target: Int, now: Double) {
+        // Only reaction fire gets it: the attack function's fifth argument is 1 for the two reaction-fire calls (`0x46cdfe`, `0x46d080`) and 0 for a soldier's own shot (`0x473197`) and an alien's (`0x40a56f`); with 0 the camera block is skipped (`0x40bfaf`) and
+        // a soldier's shot moves no camera at all (`0x40c285`: only a computer unit's goes on, to the unit-view camera `0x4529d0`, not drawn here).
+        guard reactionShooters.remove(attacker) != nil else { return }
         guard let a = figures[attacker], let t = figures[target] else { return }
         let size = Battlefield.cellSize
         func cell(_ f: Figure) -> GridPoint { GridPoint(Int((f.x / size).rounded()), Int((f.z / size).rounded())) }

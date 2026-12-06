@@ -192,6 +192,7 @@ extension GameState {
         }
         if weapon.id == 7 || weapon.id == 40 { ignite(around: targetCell) }   // the Flame Thrower's mark leaves fires on the cells (`0x42f840`)
         let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
+        if reaction { happenings.append(.defenceFire(unit: id)) }
         happenings.append(.shot(attacker: id, target: targetID, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         alert()

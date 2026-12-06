@@ -242,6 +242,8 @@ public struct GameState: Sendable {
         case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0, experience: Int = 0, levels: Int = 0)
         /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").
         case weaponAlert(unit: Int, hot: Bool)
+        /// The `shot` that follows is reaction fire (`0x46cca0`, called with the attack's flag 1): only those shots get the cinematic camera (`0x40bd70`'s fifth argument).
+        case defenceFire(unit: Int)
         /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.
         case healed(unit: Int, amount: Int)
         /// A soldier stood on a poison cell when the battle began (`ExecutePoision` `0x4706a0`, the effect `0x40f8f0`): the camera circles him in a ring of skulls and the message says his fighting power is reduced.
