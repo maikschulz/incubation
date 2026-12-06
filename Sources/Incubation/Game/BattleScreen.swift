@@ -338,6 +338,16 @@ final class BattleScreen {
         return session.pickCell(camera: camera, ndc: ndc, aspect: Float(v.width) / Float(v.height)).flatMap { session.state.contains($0) ? $0 : nil }
     }
 
+    /// A Cmd+key, the Mac's Ctrl: the executable's key code of it (`ControlKey`) goes through the same switch (`0x41c0fc`). Returns whether the key was used.
+    func command(_ characters: String) -> Bool {
+        guard let code = ControlKey.code(forCommand: characters), code == ControlKey.startUpAgain else { return false }
+        if info != nil { info = nil; return true }
+        switch code {
+        case ControlKey.startUpAgain: session.startUpAgain(); focusOnSelection(); return true
+        default: return false
+        }
+    }
+
     func key(_ characters: String) {
         if info != nil { info = nil; return }      // any key closes the window and is not used otherwise (`0x41b9a9`)
         switch characters.lowercased() {

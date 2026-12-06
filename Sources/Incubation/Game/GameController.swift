@@ -115,6 +115,13 @@ final class GameView: NSView {
     @MainActor override func otherMouseDragged(with event: NSEvent) { onDrag?(Float(event.deltaX), Float(-event.deltaY)) }
 
     @MainActor override func keyDown(with event: NSEvent) { onKey?(event) }
+
+    /// Cmd+key is the Mac's Ctrl: the game takes it before the menu bar does, except for the keys the game has no use for (Cmd+Q still quits).
+    var onCommand: ((String) -> Bool)?
+    @MainActor override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, let keys = event.charactersIgnoringModifiers, onCommand?(keys) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// The game: title, main menu, briefing, loading, battle and the report, in the order the original shows them.
@@ -221,6 +228,8 @@ final class GameFlow {
     func run(step: String) {
         let parts = step.split(separator: " ", maxSplits: 1).map(String.init)
         switch parts.first {
+        case "cmd":
+            if parts.count > 1, command(parts[1]) { dirty = true }
         case "click":
             let xy = (parts.count > 1 ? parts[1] : "0,0").split(separator: ",").compactMap { Int($0) }
             if xy.count == 2 { click(x: xy[0], y: xy[1]) }
@@ -847,6 +856,13 @@ final class GameFlow {
         dirty = true
     }
 
+    /// A Cmd+key (Windows' Ctrl+key); true when the game used it.
+    func command(_ characters: String) -> Bool {
+        guard case .battle(let screen, _) = phase else { return false }
+        dirty = true
+        return screen.command(characters)
+    }
+
     func key(_ characters: String, code: UInt16 = 0) {
         dirty = true
         switch phase {
@@ -888,6 +904,7 @@ final class GameController: NSObject {
         view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }
         view.onDrag = { [weak self] dx, dy in self?.flow.drag(dx: dx, dy: dy) }
         view.onPan = { [weak self] x, y, px, py, tx, ty in self?.flow.pan(x: x, y: y, pixelsX: px, pixelsY: py, turnX: tx, turnY: ty) }
+        view.onCommand = { [weak self] keys in self?.flow.command(keys) ?? false }
         view.onKey = { [weak self] event in self?.flow.key(event.charactersIgnoringModifiers ?? "", code: event.keyCode) }
         flow.onFrame = { [weak self] image in self?.view.show(image) }
         flow.onQuit = { NSApp.terminate(nil) }

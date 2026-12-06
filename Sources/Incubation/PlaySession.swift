@@ -568,6 +568,24 @@ final class PlaySession {
         refresh()
     }
 
+    /// What the battle start-up (`0x419d90`) does at the start of each of the player's turns, the first included: the acid takes fire points from the soldiers standing in it and the skulls turn round them (the user's
+    /// report of the real game; `ExecutePoision`), and the states the undo buttons go back to are stored.
+    private func startUp() {
+        guard state.phase == .playing else { return }
+        state.executePoison()
+        if missionStart == nil { missionStart = state }
+        turnStart = state
+    }
+
+    /// Cmd+E (the executable's Ctrl+E, key code 5 at `0x41d0ba`): the battle start-up runs again for the player whose turn it is.
+    func startUpAgain() {
+        if interruptsAnimation() { return }
+        let mark = state.happenings.count
+        startUp()
+        play(from: mark)
+        refresh()
+    }
+
     /// Return: begin the mission once the squad is placed, otherwise end the turn.
     func confirm() {
         if interruptsAnimation() { return }
@@ -581,12 +599,7 @@ final class PlaySession {
             case .playing: try state.endTurn()
             case .finished: break
             }
-            // The acid: at the start of each of the player's turns (the first included) the soldiers standing on poison lose fire points and the skulls turn round them (the user's report of the real game; `ExecutePoision`).
-            if state.phase == .playing { state.executePoison() }
-            if state.phase == .playing {
-                if missionStart == nil { missionStart = state }
-                turnStart = state
-            }
+            startUp()
             let news = state.eventLog[logged...]
             if !news.isEmpty { message = news.suffix(3).joined(separator: "; ") + (news.count > 3 ? " …" : "") }
         } catch {
