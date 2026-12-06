@@ -120,6 +120,8 @@ public final class FigureStage {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
         case planted(unit: Int, cell: GridPoint)
+        /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
+        case effect(cell: GridPoint, kind: Int)
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// A shield went up on a cell: the sparks fly until they are gone.
@@ -225,6 +227,8 @@ public final class FigureStage {
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
+            case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
+            case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
@@ -318,6 +322,13 @@ public final class FigureStage {
             blobs.advance(to: now)
             blobs.plasmaSparks(x: x, z: z, height: ground(x, z) + 1600)
             return Active(step: step, started: now, last: now)
+        case .effect(let cell, let kind):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
+            blobs.advance(to: now)
+            if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: ground(x, z)); blobs.shockWave(x: x, z: z, floor: ground(x, z), mode: 2) }
+            else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)) }
+            return Active(step: step, started: now, last: now)
         case .camera(let eye, let target):
             cameraRequest = CameraRequest(eye: eye, target: target)
             return Active(step: step, started: now, last: now)
@@ -391,6 +402,9 @@ public final class FigureStage {
                 return now - started < Self.fallTime
             }
             return now - active.started < 0.3
+        case .effect:
+            blobs.advance(to: now)
+            return !blobs.isEmpty
         case .cameraCircle:
             // The glide there (about 0.3 s), 40 draws of the circle and the glide back.
             return now - active.started < 0.3 + Double(Self.cinematicFrames) / Self.drawsPerSecond + 0.3
@@ -517,7 +531,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle:
+        case .planted, .sparks, .camera, .cameraCircle, .effect:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

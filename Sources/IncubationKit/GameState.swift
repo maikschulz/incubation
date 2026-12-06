@@ -241,6 +241,10 @@ public struct GameState: Sendable {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
         case planted(unit: Int, cell: GridPoint)
+        /// A ParaBomb's blast (weapon 36, `ExecuteBomb`): the shock wave and the fire explosion.
+        case blast(cell: GridPoint)
+        /// A mine was shot away (`PlayDestroyMineSequence`, `0x416de0`): the puffs of `0x429d40`.
+        case defused(cell: GridPoint)
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).
         case hurt(unit: Int, killed: Bool, weapon: Int)
         /// A script moved the camera (`MoveCamera`, `MovePosition`, `MoveTarget`: `0x40eee0`): the eye and the point looked at in world units (x, up, z), either nil to keep what the camera has.

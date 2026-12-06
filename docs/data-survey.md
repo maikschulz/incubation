@@ -1454,3 +1454,13 @@ Played here: the script emits `GameState.Happening.camera` / `.cameraCircle`, th
 turned back into the orbit's distance, yaw and pitch). *Not read:* `0x422d40` (the effect on the soldier), and the stage waits a fixed time rather than for the camera to arrive.
 * **`MoveWorld (x1, y1, z1, x2, y2, z2, frames, kind, ...)`** (`0x441e50` -> `0x40f230`, 1 use in `_C_132`): puts the camera at the first three numbers x 16 looking at the second three, then for `frames` draws moves **every object of the scene** (`0x407e30`: a step added to every prop's position and turn) while the camera stands still, an earth-shaking or
   sliding-world shot, then the camera comes back; the `kind` the script gives (0) is none of the 1, 2, 3 of the weapon-trouble texts. Not played (one picture of one mission).
+
+## ShockWave (the ParaBomb's blast) and the defused mine's puffs (read, drawn)
+
+* **`ShockWave (cell, mode)`** (`0x422b80`; the impact switch gives weapon 36, the ParaBomb, **mode 2**, at `0x40d7b0`): a ring of `A_EXPL05.3DI` pieces (a flat card, 1,900 x 1,617, lying at 320 above its origin), type 13; the mode gives the count, the life and the speed factor
+  (0: 30, 5, 10; 1: 50, 60, 10; **2: 60, 20, 6**); the vector (160, 0) is turned `4096 / count` units from piece to piece, cumulatively (`0x4039a0`), times the factor is a piece's speed; the angle function `0x403aa0` turns the card to face its way. The type-13 tick (`0x41f117`) moves a piece and takes a twentieth
+  of its speed off every tick (`v - v / 20`, truncated). With it a ParaBomb's blast draws the fire explosion too. `BlobSystem.shockWave`; a mine blown up by a step (`ExecuteBomb`) now makes `.blast`.
+* **A mine shot away** (`PlayDestroyMineSequence` `0x416de0` -> `0x429d40`): three rounds (each 960 higher than the last), each one fire puff (type 50, life 8, row 0, 2 and 4 of the round: orange, dark red, grey) at -1,600...3,200 round the cell and eight grey puffs (row 4, type 10, life 12, size 10, rising 800) within
+  -800...1,600. The type-10 tick (`0x41f08c`) is the type-58 one without the growth: it moves the puff and shows frame 7 - life / 2 from life 8 down. `BlobSystem.mineDefuse`, `.defused`. (Before, a shot mine was drawn as a fire explosion.)
+* Where the other impact creators are called (case of the switch at `0x40e5d4`): `LaserHit2` (`0x42a9d0`) weapon 14; `PlasmaExplosion2` (`0x42af10`) weapon 9; `SporeExplosion` (`0x429f40`) weapons 23, 25, 26 (arguments 1, 0 pushed: its own mode); `FireWheel` (`0x4228f0`) weapon 44; `LandingDust` 42 and 46; the effect on the
+  soldier `0x422d40` is called by `RotatingCamera`, the weapon alerts and the kill/level-up sequences (`0x4102d4`, `0x4105aa`, `0x473942`).

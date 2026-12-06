@@ -379,7 +379,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         state.units[soldier].position = neighbour; state.units[soldier].hitPoints = 100
         state.triggerMines(of: 0, along: [mine], using: &rng)
         #expect(!state.mines.contains { $0.cell == mine } && state.units[0].hitPoints < 100 && state.units[soldier].hitPoints < 100, "the blast reaches the neighbours")
-        #expect(state.happenings.contains { if case .planted(_, let cell) = $0 { cell == mine } else { false } })
+        #expect(state.happenings.contains { if case .blast(let cell) = $0 { cell == mine } else { false } })
     }
 
     @Test func aFlameThrowersMarkLeavesNineFiresThatCloseTheirCellsToEveryoneAndReplaceMines() throws {

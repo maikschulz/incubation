@@ -42,6 +42,24 @@ import Testing
         #expect(system.blobs[0].velocity.y == 480, "800 less 320")
     }
 
+    @Test func theShockWaveIsARingOfSixtyThatSlowsByAFifthteenthPerTick() {
+        var system = BlobSystem(seed: 9)
+        system.shockWave(x: 0, z: 0, floor: 0, mode: 2)
+        #expect(system.blobs.count == 60 && system.blobs.allSatisfy { $0.type == 13 && $0.life == 20 })
+        let speed = system.blobs.map { ($0.velocity.x * $0.velocity.x + $0.velocity.z * $0.velocity.z).squareRoot() }
+        #expect(speed.allSatisfy { abs($0 - 960) < 1 }, "160 x 6")
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        let slowed = system.blobs[0].velocity
+        #expect(abs((slowed.x * slowed.x + slowed.z * slowed.z).squareRoot() - 912) < 2, "a twentieth gone")
+    }
+
+    @Test func aDefusedMineMakesThreeRoundsOfPuffs() {
+        var system = BlobSystem(seed: 2)
+        system.mineDefuse(x: 0, z: 0, floor: 0)
+        #expect(system.blobs.filter { $0.type == 50 }.map(\.row) == [0, 2, 4] && system.blobs.filter { $0.type == 10 }.count == 24)
+    }
+
     @Test func aBloodSpriteShowsFramesSevenDownToOneAndSlowsByAThirdATick() {
         var system = BlobSystem(seed: 3)
         system.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 1)

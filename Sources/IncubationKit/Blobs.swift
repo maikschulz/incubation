@@ -250,6 +250,34 @@ public struct BlobSystem {
         }
     }
 
+    /// `ShockWave` (`0x422b80`, read; the ParaBomb's blast is mode 2): a ring of `A_EXPL05.3DI` pieces (a flat card 1,900 across), type 13, flung out from the cell: mode 0 makes 30 for 5 ticks at ten times the vector, mode 1 50 for 60 ticks, mode 2 **60 for 20 ticks at six times**;
+    /// the vector (160, 0) turns 4096 / count units cumulatively from piece to piece, and the type-13 tick (`0x41f117`) moves a piece and takes a twentieth of its speed off every tick.
+    public mutating func shockWave(x: Float, z: Float, floor: Float, mode: Int) {
+        let (count, life, speed) = [(30, 5, 10), (50, 60, 10), (60, 20, 6)][min(max(mode, 0), 2)]
+        let turn = 2 * Float.pi * Float(4096 / count) / 4096
+        var angle: Float = 0
+        for _ in 0..<count {
+            angle += turn
+            let direction = SIMD3<Float>(160 * cos(angle) * Float(speed), 0, 160 * sin(angle) * Float(speed))
+            var blob = Blob(kind: .model("A_EXPL05.3DI"), type: 13, position: SIMD3(x, floor, z), velocity: direction, life: life)
+            blob.spin = angle
+            blobs.append(blob)
+        }
+    }
+
+    /// `0x429d40` (`PlayDestroyMineSequence`'s effect, read): three rounds, each one fire puff (type 50, life 8, the row 0, 2, 4 of the round: orange, dark red, grey) within -1,600...3,200 of the cell and eight grey puffs (row 4, type 10, life 12, size 10) within -800...1,600
+    /// rising at 800; each round 960 higher than the last.
+    public mutating func mineDefuse(x: Float, z: Float, floor: Float) {
+        for round in 0..<3 {
+            let lift = Float(round * 960)
+            blobs.append(Blob(kind: .sprite, type: 50, position: SIMD3(x + random(-1600, 3200), floor + lift + random(0, 1600), z + random(-1600, 3200)), velocity: .zero, row: round * 2, size: random(5, 15) * 160, life: 8))
+            for _ in 0..<8 {
+                blobs.append(Blob(kind: .sprite, type: 10, position: SIMD3(x + random(-800, 1600), floor + lift + random(0, 800) + 320, z + random(-800, 1600)),
+                                  velocity: SIMD3(0, 800, 0), row: 4, size: 10 * 160, life: 12))
+            }
+        }
+    }
+
     /// The impact of the Mine Thrower's shell and of a mine (`0x40e5d4`: weapons 8 and 37): a fire explosion, the sparking plug and `Explosion2`, all at once.
     public mutating func mineBurst(x: Float, z: Float, floor: Float) {
         fireExplosion(x: x, z: z, floor: floor)
@@ -325,6 +353,13 @@ public struct BlobSystem {
             case 24:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
+            case 13:
+                blob.position += blob.velocity
+                blob.velocity.x -= (blob.velocity.x / 20).rounded(.towardZero)
+                blob.velocity.z -= (blob.velocity.z / 20).rounded(.towardZero)
+            case 10:
+                blob.position += blob.velocity
+                if blob.life < 9 { blob.frame = 7 - blob.life / 2 }
             case 9:
                 blob.position += blob.velocity
                 blob.velocity.y -= 320

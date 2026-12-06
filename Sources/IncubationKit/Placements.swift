@@ -148,7 +148,7 @@ extension GameState {
     /// `ExecuteBomb` (`0x4702c0`): weapon 36's blast on the cell and its eight neighbours; every unit there takes 30 damage through the damage roll, a unit on a shielded cell none (`inField` in `hit`). No experience goes to anyone.
     mutating func detonate<G: RandomNumberGenerator>(at cell: GridPoint, by id: Int, using generator: inout G) {
         guard let weapon = rules.weapons[36] else { return }
-        happenings.append(.planted(unit: id, cell: cell))   // the fire explosion on the cell
+        happenings.append(.blast(cell: cell))   // the shock wave and the fire explosion on the cell
         for target in units.indices where units[target].isAlive {
             guard let position = units[target].position, abs(position.x - cell.x) <= 1, abs(position.y - cell.y) <= 1 else { continue }
             let result = hit(target, by: target, weapon: weapon, damage: 30, paralysing: false, using: &generator)
@@ -198,7 +198,7 @@ extension GameState {
         mines.removeAll { $0.cell == cell }
         fields.removeAll { $0.cell == from }   // firing takes the shooter's own shield down
         eventLog.append("\(units[id].name) destroys a mine")
-        happenings.append(.planted(unit: id, cell: cell))
+        happenings.append(.defused(cell: cell))
         fire(.moveUnit(x: from.x, y: from.y, actionPoints: units[id].actionPoints, unit: id))
     }
 }
