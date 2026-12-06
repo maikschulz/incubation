@@ -31,6 +31,14 @@ import Testing
         #expect(splat.blobs.contains { $0.kind == .model("A_51A.3DI") } && splat.blobs.contains { $0.kind == .model("A_51C.3DI") })
     }
 
+    /// `0x421360`: a hit on a large unit shows four flashes 1,280 from it toward the shooter.
+    @Test func theAimedDebrisStandsInFrontOfTheTarget() {
+        var system = BlobSystem(seed: 2)
+        system.aimedDebris(x: 0, z: 0, floor: 0, height: 3200, toward: SIMD2(8000, 0))
+        #expect(system.blobs.count == 4 && system.blobs.allSatisfy { $0.type == 50 && $0.row == 1 && $0.position == SIMD3(1280, 1600, 0) })
+        #expect(system.blobs.map(\.delay) == [0, 1, 2, 3])
+    }
+
     @Test func theMineBurstMakesTheThreeEffectsOfTheImpactSwitch() {
         var system = BlobSystem(seed: 5)
         system.mineBurst(x: 0, z: 0, floor: 0)

@@ -675,7 +675,7 @@ public final class FigureStage {
                 experienceNotice = experience > 0 ? (attacker, experience) : nil
                 floatingNumbers = active.numbers.map { FloatingNumber(cell: $0.0, kind: $0.1, started: now) }
                 onImpact?(attacker, target, hit, killed)
-                if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon) }
+                if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon, from: figures[attacker]) }
                 // An alien's model is gone the moment its splatter begins (the user's report of the original); a soldier still falls.
                 if killed, figures[target] != nil { if computerUnits.contains(target) { figures[target] = nil } else { active.fallStarted = now } }
             }
@@ -803,7 +803,7 @@ public final class FigureStage {
 
     /// A hit: blood for the living (`BloodFlood` mode 1: 15 sprites on the spot), a ring of flashes for machines (`FlyingDebris` mode 0). A kill adds what the dispatcher at `0x40dc50` picks for
     /// a bullet (kind 1): a large unit bleeds in all directions (`BloodFlood` mode 2, 35 sprites within 4800), a machine bursts (`FlyingDebris` mode 2), a small one leaves the pieces of `0x420b80`.
-    private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double, weapon: Int? = nil) {
+    private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double, weapon: Int? = nil, from shooter: Figure? = nil) {
         let trait = unit.flatMap { traits[$0] } ?? (large: false, species: 1, height: 1600)
         let (x, z) = (victim.x, victim.z), floor = ground(x, z)
         blobs.advance(to: now)
@@ -819,6 +819,9 @@ public final class FigureStage {
             // `0x421c50` adds for the Ray'Ther types 50, 51 and 56 six times in ten is not drawn.
             switch (trait.species, killed) {
             case (2, false): break
+            // A hit that leaves a *large* unit alive (the table's size flag, `0x40e036`) throws the aimed flashes of `0x421360` instead of the spray.
+            case (_, false) where trait.large:
+                if let shooter { blobs.aimedDebris(x: x, z: z, floor: floor, height: trait.height, toward: SIMD2(shooter.x, shooter.z)) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
             case (2, true), (3, true): blobs.fireExplosion(x: x, z: z, floor: floor)
             default:
                 // `0x421c50` (a small unit's kill): the types 50, 51 and 56 make the big splat six times in ten instead of the spray and the chunks.

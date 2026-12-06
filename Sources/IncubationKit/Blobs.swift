@@ -100,6 +100,17 @@ public struct BlobSystem {
         }
     }
 
+    /// The aimed form of `Blob_CreateFlyingDebris` (`0x421360`, called for a bullet that hits a *large* unit and leaves it alive, `0x40e052`): the direction from the target to the shooter is taken as `0x46d400` gives it (the longer horizontal
+    /// part 1, the other the ratio) and the four flashes (row 1, type 50, size 10 x 160, standing still, a tick apart) appear **1,280 along it** from the target, at half its height: in front of the unit, on the shooter's side.
+    public mutating func aimedDebris(x: Float, z: Float, floor: Float, height: Float, toward shooter: SIMD2<Float>) {
+        let (dx, dz) = (shooter.x - x, shooter.y - z)
+        let longest = max(abs(dx), abs(dz), 1)
+        let at = SIMD3(x + dx / longest * 1280, floor + height / 2, z + dz / longest * 1280)
+        for index in 0..<4 {
+            blobs.append(Blob(kind: .sprite, type: 50, position: at, velocity: .zero, row: 1, size: 10 * 160, life: 8, delay: index))
+        }
+    }
+
     /// The death of a small unit by a projectile (`0x420b80`): 15 times two pieces of `A_BLUT4.3DI` (type 17 and type 43, 15 ticks, the second 1600 higher), each a tick after the one before,
     /// at a random height up to 2400 with sideways speeds 0...100 and a rising speed of about 500.
     public mutating func smallKill(x: Float, z: Float, floor: Float) {
