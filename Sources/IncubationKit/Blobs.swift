@@ -377,6 +377,22 @@ public struct BlobSystem {
         return dominant > 0 ? (SIMD3(line.x / dominant, line.y / dominant, line.z / dominant), dominant) : (.zero, 0)
     }
 
+    /// The Light Plasma Gun's needles (`0x424250`, weapon 16, called with 3 groups and 2 ticks apart and the muzzle "M"; read with the creator emulator): each group is **nine `anim` sprites** (row 1, life 8) strung along the line
+    /// of fire a step (a eighth of the velocity) apart from the muzzle, growing from size 2 to 10 towards the head (the head is type 73, the rest type 74: `0x4206d1` moves a sprite by its velocity), the whole group flying at
+    /// 2,400 a tick along the direction plus `rand(-80, 160)` on each axis: a comet of rings. Returns the ticks the first group needs.
+    @discardableResult
+    public mutating func needles(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+        let (direction, dominant) = Self.direction(from: start, to: end)
+        guard dominant > 0 else { return 0 }
+        for group in 0..<3 {
+            let velocity = direction * 2400 + SIMD3(random(-80, 160), random(-80, 160), random(-80, 160))
+            for index in 0..<9 {
+                blobs.append(Blob(kind: .sprite, type: index == 8 ? 73 : 74, position: start + velocity * (Float(index + 1) / 8), velocity: velocity, row: 1, size: Float(index + 2) * 160, life: 8, delay: group * 2))
+            }
+        }
+        return max(Int(dominant / 2400), 1)
+    }
+
     /// The Sting Thrower (`0x425400`, weapon 23; read with the creator emulator): five bursts of two `anim` sprites (row 3, green; type 32, life = distance / 1,600 - 1) at 1,600 a tick along the line, the bursts five ticks apart and
     /// the pair a tick apart; the type-32 tick (`0x41f52b`) moves a sprite and gives it a random column (1...10) and a random size (5...40) each tick: a flickering green stream.
     @discardableResult
@@ -654,6 +670,8 @@ public struct BlobSystem {
             case 16:
                 // `0x420291`: rises 100 a tick.
                 blob.position.y += 100
+            case 73, 74:
+                blob.position += blob.velocity
             case 32:
                 blob.position += blob.velocity
                 blob.frame = Int(random(1, 10)) % 8

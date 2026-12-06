@@ -666,6 +666,7 @@ public final class FigureStage {
             var ticks = 0
             for call in 0..<(weapon == 44 ? 5 : 1) { ticks = max(ticks, blobs.rockets(from: body, to: floor, aim: aimPoint, variant: call, random: weapon == 44, near: near && weapon == 11)) }
             return ticks
+        case 16: return blobs.needles(from: muzzle, to: aim)
         case 23: return blobs.stingStream(from: muzzle, to: aim)
         case 29: return blobs.shockBolts(from: muzzle, to: aim)
         case 25: return blobs.sporeShot(from: muzzle, to: aim)
@@ -699,6 +700,7 @@ public final class FigureStage {
         else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
         else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
+        else if weapon == 16 { blobs.needles(from: start, to: end) }
         else if weapon == 23 { blobs.stingStream(from: start, to: end) }
         else if weapon == 29 { blobs.shockBolts(from: start, to: end) }
         else if weapon == 25 { blobs.sporeShot(from: start, to: end) }

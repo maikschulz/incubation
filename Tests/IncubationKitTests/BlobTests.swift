@@ -306,3 +306,14 @@ import Testing
         #expect(life == 26 && cannon.blobs[0].velocity == SIMD3(800, 1040, 0), "emulated: (800, 0, 1040) in the engine's order")
     }
 }
+
+@Suite struct NeedleTests {
+    @Test func threeCometsOfNineRingsTwoTicksApart() {
+        var system = BlobSystem(seed: 3)
+        _ = system.needles(from: SIMD3(9600, 2880, 9600), to: SIMD3(32000, 2880, 9600))
+        #expect(system.blobs.count == 27 && Set(system.blobs.map(\.delay)) == [0, 2, 4])
+        let group = system.blobs.prefix(9)
+        #expect(group.map(\.size) == (2...10).map { Float($0) * 160 } && group.last?.type == 73 && group.dropLast().allSatisfy { $0.type == 74 })
+        #expect(abs((group[1].position.x - group[0].position.x) - group[0].velocity.x / 8) < 0.01, "a step is an eighth of the velocity (305 for 2,440)")
+    }
+}
