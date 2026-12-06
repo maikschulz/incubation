@@ -85,7 +85,7 @@ enum GameShots {
             let library = try data.loadObjectLibrary(worldSet: "E00")
             for prop in map.props {
                 let model = String(format: "L%03dE%@00.3DI", prop.number, String(UnicodeScalar(prop.letter)))
-                guard let p = try? library.prototype(named: model) else { print(model, "cell", prop.cell.x, prop.cell.y, "missing"); continue }
+                guard let p = try? library.prototype(named: model) else { print(model, "cell", prop.cell.x, prop.cell.y, "z", prop.z, "yaw", prop.yaw, "missing"); continue }
                 var kinds: [Int: Int] = [:]; for poly in p.polygons { kinds[poly.kind, default: 0] += 1 }
                 print(model, "cell", prop.cell.x, prop.cell.y, "z", prop.z, "yaw", prop.yaw, "polys", p.polygons.count, "part", p.part.map { "first \($0.firstVertex) at \($0.offset)" } ?? "-", "closed", p.closedVertices != nil, "kinds", kinds.sorted { $0.key < $1.key }, "materials", Set(p.polygons.map(\.material)).sorted())
             }

@@ -362,7 +362,8 @@ final class BattleScreen {
         // A press on a cell the selected soldier can walk to starts the choice of the direction he will face there; the move happens when the button is released.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
            session.state.reachableCells(for: selected)[cell] != nil {
-            facingCell = cell; facingChoice = nil
+            facingCell = cell; facingChoice = nil; facingCancels = false
+            updateFacing(x: x, y: y)
             return
         }
         // A red zero is a jump with the jet pack: the press and the release are the same click (`0x472f10` takes no facing).
@@ -376,12 +377,14 @@ final class BattleScreen {
         focusOnSelection()
     }
 
-    /// The mouse button went up: the move is made, facing the chosen direction.
+    /// The mouse button went up: the move is made, facing the chosen direction. The nearest of the nine marks wins (`0x406ca0`, the release handler `0x471b2a`); when that is the X in the middle (index 8) the
+    /// handler only clears the order mode (`0x471d00`) and nothing happens.
     func release(x: Int, y: Int) {
         guard let cell = facingCell else { return }
         updateFacing(x: x, y: y)
-        let facing = facingChoice
-        facingCell = nil; facingChoice = nil
+        let facing = facingChoice, cancelled = facingCancels
+        facingCell = nil; facingChoice = nil; facingCancels = false
+        if cancelled { focusOnSelection(); return }
         session.click(cell: cell, facing: facing)
         focusOnSelection()
     }
@@ -671,6 +674,8 @@ final class BattleScreen {
     /// While the button is held on a cell to walk to: that cell and the direction chosen so far (nil: the way he walks).
     private(set) var facingCell: GridPoint?
     private(set) var facingChoice: Facing?
+    /// True while the nearest mark is the X in the middle: releasing there cancels the order.
+    private(set) var facingCancels = false
     /// The button under the pointer: lit, and its tooltip is in the top bar.
     private(set) var hoveredButton: String?
     /// True while the squad is placed: the pointer is the hand over the whole screen then (screenshot of the real game).
@@ -1121,14 +1126,19 @@ final class BattleScreen {
         }
     }
 
+    /// The nearest of the nine marks to the pointer (`0x406ca0`: it projects each mark's point and keeps the one with the smallest straight distance to the mouse; index 8 is the X in the middle).
     private func updateFacing(x: Int, y: Int) {
         guard let cell = facingCell else { return }
-        var best: (Facing, Int)?
-        for handle in facingHandles(around: cell) {
-            let distance = abs(handle.x - x) + abs(handle.y - y)
-            if distance < 22, distance < (best?.1 ?? Int.max) { best = (handle.facing, distance) }
+        func distance(_ p: (x: Int, y: Int)) -> Double { (Double((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y))).squareRoot() }
+        var best: (facing: Facing?, distance: Double)?
+        for handle in facingHandles(around: cell) where distance((handle.x, handle.y)) < (best?.distance ?? .infinity) {
+            best = (handle.facing, distance((handle.x, handle.y)))
         }
-        facingChoice = best?.0
+        if let middle = markerPoint(cell, lift: 300), distance(middle) < (best?.distance ?? .infinity) {
+            best = (nil, distance(middle))
+        }
+        facingChoice = best?.facing
+        facingCancels = best != nil && best?.facing == nil
     }
 
     /// While a soldier is selected on his turn: his cell has the four green corners (`mp.LIB` 51), every cell he can walk to the number of action points he has left there
@@ -1162,7 +1172,7 @@ final class BattleScreen {
                 let chosen = facingChoice == handle.facing
                 draw("dir", (cardinal ?? 4) + (chosen ? 6 : 0), at: (handle.x, handle.y))
             }
-            if let p = markerPoint(cell, lift: 300) { draw("dir", facingChoice == nil ? 11 : 5, at: p) }
+            if let p = markerPoint(cell, lift: 300) { draw("dir", facingCancels ? 11 : 5, at: p) }
             return
         }
         guard let cell = hoveredCell else { return }
