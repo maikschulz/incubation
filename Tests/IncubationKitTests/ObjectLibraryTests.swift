@@ -279,6 +279,30 @@ struct OriginalObjectTests {
         #expect(wall.closedVertices == nil)
     }
 
+    /// Which way the leaves swing: the engine's matrix builder (`Eng3d.dll` `0x411bf6`) negates the three angle words before it looks up the sines, so a part's word +A turns it by -A about the vertical (as a prop's own yaw and the crate's lid).
+    /// The door sequence (`0x410a20`) opening adds +100 a draw to the first part's word (`+0x2a`) and subtracts it from the second's (`+0x30`): the leaves, hinged at opposite edges, turn in opposite senses and so both go out to the same side.
+    @Test func doorLeavesSwingToOneSide() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        // Leaves lying across the doorway (x from the hinge toward the middle): out to +y, the first part being hinged at +x.
+        for (world, name) in [("A00", "L100EX00.3DI"), ("D00", "L108EX00.3DI")] {
+            let prototype = try data.loadObjectLibrary(worldSet: world).prototype(named: name)
+            let closed = try #require(prototype.closedVertices, "\(name)")
+            #expect(prototype.leaves[0].hinge.x > 0, "\(name)")
+            for leaf in prototype.leaves {
+                let farthest = leaf.range.max { abs(closed[$0].x - leaf.hinge.x) < abs(closed[$1].x - leaf.hinge.x) }!
+                #expect(abs(closed[farthest].x - leaf.hinge.x) > 1000, "\(name): shut, the leaf reaches across the doorway")
+                #expect(prototype.vertices[farthest].y - leaf.hinge.y > 1000, "\(name): open, the leaf's free edge is out on the +y side")
+            }
+        }
+        // `L106EX00`'s leaves lie along y, hinged at -x first: the first turns its free edge (at -y) out to -x, the second out to +x.
+        let side = try data.loadObjectLibrary(worldSet: "A00").prototype(named: "L106EX00.3DI")
+        let shut = try #require(side.closedVertices)
+        let (first, second) = (side.leaves[0], side.leaves[1])
+        #expect(first.hinge.x < 0 && second.hinge.x > 0)
+        #expect(side.vertices[first.range.lowerBound + 4].x < shut[first.range.lowerBound + 4].x - 1000)
+        #expect(side.vertices[second.range.lowerBound + 4].x > shut[second.range.lowerBound + 4].x + 1000)
+    }
+
     /// Pins the object axes: with y forward and z up, the first mission's level hall (`Level01e`) is a
     /// closed box whose floor, roof and walls span the 20 x 20 cell grid (cell 0 centred on the origin)
     /// exactly; read the other way round it is a jumble of slabs.

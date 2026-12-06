@@ -84,7 +84,7 @@ public struct Prototype: Sendable, Equatable {
         if open >= 1 { return self }
         if open <= 0 { return closed() }
         if !leaves.isEmpty {
-            // Each leaf turns about its hinge, the first one way and the second the other (the turn convention of a prop's own turn, `Battlefield.propMapping`).
+            // Each leaf turns about its hinge: the first part by -A, the second by +A. The word the sequence adds (+100 a draw opening) turns a part by its negative, as the engine's matrix builder (`Eng3d.dll` `0x411bf6`, `neg` of the three angles) does for every object (a prop's own yaw, `Battlefield.propMapping`, and the crate's lid).
             var turned = closedVertices
             for leaf in leaves {
                 let turn = -leaf.sign * open * Self.swingAngle
