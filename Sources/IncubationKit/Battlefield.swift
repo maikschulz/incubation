@@ -416,7 +416,7 @@ public enum Battlefield {
         for prop in map.props where !crateNumbers.contains(prop.number) {
             let model: Prototype?
             if let known = models[prop.number] { model = known } else {
-                model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil ? nil : $0 }
+                model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil ? nil : $0 }
                 models[prop.number] = model
             }
             guard let model else { continue }
@@ -432,7 +432,7 @@ public enum Battlefield {
         guard let objects else { return [] }
         return map.props.compactMap { prop in
             guard !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
-                  let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil, !prototype.polygons.isEmpty else { return nil }
+                  let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil || prototype.part != nil, !prototype.polygons.isEmpty else { return nil }
             return (prop, prototype)
         }
     }

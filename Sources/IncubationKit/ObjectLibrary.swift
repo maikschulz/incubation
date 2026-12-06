@@ -79,7 +79,24 @@ public struct Prototype: Sendable, Equatable {
     public static let swingAngle: Float = 1000 * 2 * .pi / 4096
 
     /// The door between shut (0) and open (1): every vertex of the leaves moves that part of the way from its closed place to its open one (the slide of `0x410a20` is a linear one, 100 a draw for 10 draws; a swing is approximated the same way).
+    /// The angle a tube's or hatch's lid opens by: `OpenTube` (`0x410f10`) adds 51 to the part's x angle word (`+0x26`) for 19 draws, 969 of 4,096; a word turns a part by its negative (as the crate's lid).
+    public static let lidAngle: Float = 51 * 19 * 2 * .pi / 4096
+
+    /// A model with one moving part and no leaves (a tube's lid): the part's vertices, stored relative to its origin, turned about the x axis through it by `open` of `lidAngle` and set at the part's offset.
+    public func lidPose(_ open: Float) -> Prototype {
+        guard let part else { return self }
+        let turn = -open * Self.lidAngle
+        let (sine, cosine) = (sin(turn), cos(turn))
+        var moved = vertices
+        for i in part.firstVertex..<vertices.count {
+            let (y, z) = (Float(vertices[i].y), Float(vertices[i].z))
+            moved[i] = SIMD3(vertices[i].x + part.offset.x, part.offset.y + Int32((y * cosine - z * sine).rounded()), part.offset.z + Int32((y * sine + z * cosine).rounded()))
+        }
+        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: moved, polygons: polygons)
+    }
+
     public func blended(_ open: Float) -> Prototype {
+        if closedVertices == nil, part != nil { return lidPose(open) }
         guard let closedVertices else { return self }
         if open >= 1 { return self }
         if open <= 0 { return closed() }

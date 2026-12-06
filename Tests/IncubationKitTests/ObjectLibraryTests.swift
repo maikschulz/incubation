@@ -302,6 +302,19 @@ struct OriginalObjectTests {
         #expect(side.vertices[second.range.lowerBound + 4].x < shut[second.range.lowerBound + 4].x - 1000)
     }
 
+    /// `OpenTube` (`0x410f10`): the lid (the part, stored relative to its hinge) turns about x by 51 x 19 words; shut it lies at the hinge's offset, open it stands up.
+    @Test func aTubeLidTurnsAboutItsHinge() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let tube = try data.loadObjectLibrary(worldSet: "E00").prototype(named: "L081EE00.3DI")
+        let part = try #require(tube.part)
+        let shut = tube.lidPose(0), open = tube.lidPose(1)
+        let lid = part.firstVertex..<tube.vertices.count
+        #expect(lid.allSatisfy { shut.vertices[$0].x == tube.vertices[$0].x + part.offset.x })
+        let rise = { (p: Prototype) in lid.map { p.vertices[$0].z }.max()! }
+        #expect(rise(open) != rise(shut) && open.vertices[0] == tube.vertices[0], "only the lid moves")
+        #expect(tube.blended(0.5).vertices != shut.vertices && tube.blended(0.5).vertices != open.vertices)
+    }
+
     /// Pins the object axes: with y forward and z up, the first mission's level hall (`Level01e`) is a
     /// closed box whose floor, roof and walls span the 20 x 20 cell grid (cell 0 centred on the origin)
     /// exactly; read the other way round it is a jumble of slabs.
