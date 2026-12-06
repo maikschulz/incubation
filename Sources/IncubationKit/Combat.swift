@@ -307,6 +307,7 @@ extension GameState {
     mutating func detonate<G: RandomNumberGenerator>(_ id: Int, credit shooter: Int? = nil, using generator: inout G) {
         guard let cell = units[id].position, let special = rules.unitTypes[units[id].typeID]?.special, special == 12 || special == 16 else { return }
         eventLog.append("\(units[id].name) explodes")
+        if special == 12, let model = rules.unitTypes[units[id].typeID]?.modelFile { happenings.append(.exploded(cell: cell, model: model)) }
         for dy in -1...1 {
             for dx in -1...1 where dx != 0 || dy != 0 {
                 let neighbour = cell &+ GridPoint(dx, dy)
@@ -322,6 +323,8 @@ extension GameState {
                         refreshLimits(of: victim)
                     }
                 }
+                // The blast's victims are shown like any area weapon's: a hit or a kill on the unit (the barrels and cases among them go off in turn below).
+                happenings.append(.hurt(unit: victim, killed: !units[victim].isAlive, weapon: -1))
                 if !units[victim].isAlive {
                     if let shooter { credit(kill: victim, to: shooter) }
                     detonate(victim, credit: shooter, using: &generator)

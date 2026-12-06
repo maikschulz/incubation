@@ -371,6 +371,7 @@ final class PlaySession {
     func advance(now: Double) -> Bool {
         idleRedrawn = false
         guard let stage else { return false }
+        if reselectPending, !stage.isBusy, computerProgress == nil { performReselect() }
         guard stage.isBusy else {
             if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
             else if stage.hasIdleFigures {
@@ -447,7 +448,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .defused, .progress: break
+        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .exploded, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && !state.units[unit].isHuman { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
@@ -542,10 +543,13 @@ final class PlaySession {
         if interruptsAnimation() { return }
         message = ""
         let mark = state.happenings.count
-        defer { play(from: mark); refresh() }
+        var orderMade = false
+        defer { play(from: mark); refresh(); if orderMade { cameraRefreshRequested = true; noteOrderMade() } }
         guard let cell, state.contains(cell) else { selected = nil; return }
 
         if let unit = state.unit(at: cell), unit.isHuman {
+            // A soldier with no action points left is not selected at all (`0x4714b0`).
+            if state.phase == .playing, unit.actionPoints == 0 { return }
             selected = unit.id
             speakOnSelect(unit.id, byClick: true)
             return
@@ -568,6 +572,7 @@ final class PlaySession {
                 return
             case .playing:
                 guard let selected else { return }
+                orderMade = true
                 if state.mineTargets(for: selected).contains(cell) {
                     try state.destroyMine(selected, at: cell)   // a shot at a mine takes it away (`mine.wav`)
                     onSound?("mine")
@@ -607,7 +612,7 @@ final class PlaySession {
             message = "\(error)"
         }
         // What the action made (the heal's circle and message, the skill-ups...) is played like any other step's.
-        defer { play(from: mark); refresh() }
+        defer { play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade() }
     }
 
     func defend() { act({ try $0.defend($1) }, done: "defense mode on") }
@@ -638,14 +643,50 @@ final class PlaySession {
         }
     }
 
+    /// The next soldier (`0x453b00` -> `0x471e00(1)` -> `0x4721f0` -> `0x477d40`): the next one in the unit list after the selected, wrapping, that is alive and has action points; with none the selected stays (while alive).
+    /// Then the camera is set again for the view mode (`0x4533d0`).
     func nextUnit() {
         guard !interruptsAnimation() else { return }
         let squad = state.squad.map(\.id)
         guard !squad.isEmpty else { return }
-        let index = selected.flatMap { squad.firstIndex(of: $0) }.map { ($0 + 1) % squad.count } ?? 0
-        selected = squad[index]
-        speakOnSelect(squad[index], byClick: false)
+        let start = selected.flatMap { squad.firstIndex(of: $0) } ?? -1
+        let order = (1...squad.count).map { squad[(start + $0 + squad.count) % squad.count] }
+        guard let pick = order.first(where: { state.units[$0].isAlive && state.units[$0].actionPoints > 0 }) ?? selected.flatMap({ state.units[$0].isAlive ? $0 : nil }) ?? squad.first(where: { state.units[$0].isAlive }) else { return }
+        selected = pick
+        speakOnSelect(pick, byClick: false)
         message = ""
+        cameraRefreshRequested = true
+        refresh()
+    }
+
+    /// Set when the selection changed by itself (next soldier, or the one who gave way): the screen sets the camera for its view mode again (`0x4533d0`).
+    private var cameraRefreshRequested = false
+    func takeCameraRefresh() -> Bool { defer { cameraRefreshRequested = false }; return cameraRefreshRequested }
+
+    /// An order has been carried out: when the soldier has no points left (or is dead) the next one is selected once the picture has stopped (`0x471cb6`: action points 0, the computer not moving, then `0x471e00(0)` and `0x4533d0`;
+    /// the same tail follows the other orders, `0x4717ba`).
+    private var reselectPending = false
+    private func noteOrderMade() {
+        guard state.phase == .playing, state.side == .human, let selected, state.units.indices.contains(selected) else { return }
+        if !state.units[selected].isAlive || state.units[selected].actionPoints == 0 { reselectPending = true }
+    }
+
+    /// `0x477ec0`: of the living soldiers with action points left, the one nearest (straight distance between cells, the first of equals) to the one who is done; with none the selected stays if he is alive.
+    private func performReselect() {
+        reselectPending = false
+        guard state.phase == .playing, state.side == .human else { return }
+        let here = selected.flatMap { state.units.indices.contains($0) ? state.units[$0].position : nil }
+        let candidates = state.squad.filter { $0.id != selected && $0.isAlive && $0.actionPoints > 0 && $0.position != nil }
+        var best: (id: Int, distance: Double)?
+        for unit in candidates {
+            let p = unit.position!
+            let distance = here.map { (Double(($0.x - p.x) * ($0.x - p.x) + ($0.y - p.y) * ($0.y - p.y))).squareRoot() } ?? 0
+            if distance < (best?.distance ?? .infinity) { best = (unit.id, distance) }
+        }
+        guard let pick = best?.id else { return }
+        selected = pick
+        speakOnSelect(pick, byClick: false)
+        cameraRefreshRequested = true
         refresh()
     }
 

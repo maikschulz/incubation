@@ -49,6 +49,9 @@ private func field(units: [LevelMap.Unit]) -> LevelMap {
         try #require(!game.units[barrel].isAlive, "the barrel dies of the first hit")
         #expect(!game.units[ray].isAlive, "an explosion of 3...6 kills the two-hit-point alien beside it")
         #expect(game.eventLog.contains("Barrel explodes"))
+        // The picture gets the barrel's flight and explosion and a kill for each unit beside it (`0x429700`, `0x429a80`; the alien stayed in place until the turn's end without them).
+        #expect(game.happenings.contains { if case .exploded(let cell, let model) = $0 { cell == GridPoint(6, 1) && model == "A_BARAL1.3DI" } else { false } })
+        #expect(game.happenings.contains { if case .hurt(let unit, let killed, _) = $0 { unit == ray && killed } else { false } })
     }
 
     @Test func barrelsSetOffTheirNeighboursAndACaseJustBreaks() throws {

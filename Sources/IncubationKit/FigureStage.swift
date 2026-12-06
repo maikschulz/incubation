@@ -131,6 +131,7 @@ public final class FigureStage {
         case planted(unit: Int, cell: GridPoint)
         /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
         case effect(cell: GridPoint, kind: Int)
+        case barrel(cell: GridPoint, model: String)
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
         case opening(cell: GridPoint, tube: Bool)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
@@ -269,6 +270,7 @@ public final class FigureStage {
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
+            case .exploded(let cell, let model): queue.append(.barrel(cell: cell, model: model))
             case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
@@ -411,6 +413,14 @@ public final class FigureStage {
             if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: ground(x, z)); blobs.shockWave(x: x, z: z, floor: ground(x, z), mode: 2) }
             else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)) }
             return Active(step: step, started: now, last: now)
+        case .barrel(let cell, let model):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
+            blobs.advance(to: now)
+            blobs.barrelFlight(model: model, x: x, z: z, floor: ground(x, z))
+            blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
+            onSound?("explosion")
+            return Active(step: step, started: now, last: now)
         case .camera(let eye, let target):
             cameraRequest = CameraRequest(eye: eye, target: target)
             return Active(step: step, started: now, last: now)
@@ -543,7 +553,7 @@ public final class FigureStage {
             blobs.advance(to: now)
             doorPoses[cell] = Float(min(Double(draw) / 19, 1))
             return draw < 19
-        case .effect:
+        case .effect, .barrel:
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .cameraCircle:
@@ -759,7 +769,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle, .effect, .progress, .opening, .doorSlide:
+        case .planted, .sparks, .camera, .cameraCircle, .effect, .barrel, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

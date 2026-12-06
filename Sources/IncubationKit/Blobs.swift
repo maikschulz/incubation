@@ -169,6 +169,11 @@ public struct BlobSystem {
     /// The die of the splat: `rand(0, 10) <= 6` (`0x421dfb`, six in ten).
     public mutating func splatRoll() -> Bool { random(0, 10) <= 6 }
 
+    /// What `0x429700` makes of a barrel that blows up (read): a blob of the barrel's own model, type 3, life 10, rising at 800 a tick (80 less each tick) and turning (the type-3 tick, `0x42004d`: +300 on its vertical angle a tick).
+    public mutating func barrelFlight(model: String, x: Float, z: Float, floor: Float) {
+        blobs.append(Blob(kind: .model(model), type: 3, position: SIMD3(x, floor, z), velocity: SIMD3(0, 800, 0), life: 10))
+    }
+
     /// `Blob_CreateTracerBullet` (`0x4247c0`; every number below was read except where marked): `count` bullets, the i-th `i * spacing` ticks late (the rifles' call has spacing 1), each a model `A_LINE5.3DI`
     /// (a rod 1600 long, type 15) that leaves at **2240 world units a tick**: the direction comes from `0x46d400`, which divides the horizontal parts by the larger of them (so the longer axis is 1 and the
     /// other the ratio) and gives the height part as the height difference over the horizontal distance; each velocity part is `2240 * direction + rand`, the sideways ones from -160 to 320 and the vertical one from
@@ -670,6 +675,10 @@ public struct BlobSystem {
                 blob.position += blob.velocity
                 blob.size += 160
                 blob.frame = min(7 - blob.life / 2, 4)
+            case 3:
+                blob.position += blob.velocity
+                blob.velocity.y -= 80
+                blob.spin += 300 * 2 * .pi / 4096
             case 24:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50

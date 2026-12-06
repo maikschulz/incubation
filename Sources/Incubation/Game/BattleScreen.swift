@@ -110,6 +110,16 @@ final class BattleScreen {
         focusOnSelection()
     }
 
+    /// The camera set again for the view mode (`0x4533d0`, after the next soldier is selected and after an order): the user view goes back to its corner of the soldier and glides to him (`0x4510a0` -> `0x4529d0`), the free view
+    /// is centred on him (`0x450f60` -> `0x453150`), the unit view is his eyes (always), the overview stays. A view the player had turned or tilted with the right button is therefore put right.
+    func refreshCamera() {
+        switch viewMode {
+        case .follow: enterFollowView()
+        case .free: enterFreeView()
+        case .firstPerson: break
+        }
+    }
+
     /// The battle begins when the last move of the placement is made: the user view takes over from the free view.
     private func syncPhase() {
         guard wasDeploying, !isDeploying else { return }
@@ -326,8 +336,12 @@ final class BattleScreen {
             } else {
                 let move = (right * dx - forward * dy) * 80
                 let eye = camera.eye
-                if limits.x.contains(eye.x + move.x) { camera.target.x += move.x }
-                if limits.z.contains(eye.z + move.y) { camera.target.z += move.y }
+                // Each axis moves only if the eye stays inside the limits (`0x452500`); an eye that already lies outside (the soldier stands near the edge, the corner view is 14 cells off) may move back toward them.
+                func allowed(_ now: Float, _ step: Float, _ range: ClosedRange<Float>) -> Bool {
+                    range.contains(now + step) || abs(now + step - min(max(now + step, range.lowerBound), range.upperBound)) < abs(now - min(max(now, range.lowerBound), range.upperBound))
+                }
+                if allowed(eye.x, move.x, limits.x) { camera.target.x += move.x }
+                if allowed(eye.z, move.y, limits.z) { camera.target.z += move.y }
             }
         case .firstPerson:
             lookTurn -= dx * 5 / 4096 * 2 * .pi
@@ -455,6 +469,7 @@ final class BattleScreen {
             scriptGlide = nil; circlePlan = nil
             if viewMode == .follow { enterFollowView() }
         }
+        if session.takeCameraRefresh() { refreshCamera() }
         applyEventCamera()
         if let request = session.takeCameraRequest() { startScriptCamera(request) }
         stepScriptCamera(now: now)
