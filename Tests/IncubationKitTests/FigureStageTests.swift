@@ -187,6 +187,30 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.experienceNotice == nil, "it goes with the attack")
     }
 
+    @Test func theComputersTurnReportsItsProgressAndEndsFull() throws {
+        var game = try started(units: [alien(x: 8, y: 0), alien(x: 9, y: 1)])
+        for index in game.units.indices where !game.units[index].isHuman { game.units[index].actionPoints = game.movementAllowance(of: index) }   // as every turn after the first starts them
+        let mark = game.happenings.count
+        try game.endTurn()
+        let reports: [(done: Int, total: Int)] = game.happenings[mark...].compactMap { if case .progress(let d, let t) = $0 { return (d, t) } else { return nil } }
+        #expect(reports.first?.done == 0 && reports.first?.total == 2, "it starts empty: \(reports.map { "\($0.done)/\($0.total)" })")
+        #expect(reports.last?.done == 2 && reports.last?.total == 2, "and ends with every unit done: \(reports)")
+        #expect(zip(reports, reports.dropFirst()).allSatisfy { $0.done <= $1.done }, "the count only grows here")
+    }
+
+    @Test func theBarFillsAtTheEndOfTheComputersTurnAndGoesBeforeTheNextOrders() throws {
+        let stage = try stage()
+        stage.enqueue([.progress(done: 0, total: 4), .progress(done: 2, total: 4), .progress(done: 4, total: 4)])
+        var seen: [Int] = [], now = 0.0
+        while stage.advance(now: now) && now < 5 {
+            if let bar = stage.computerProgress { let lit = 1 + 21 * bar.done / bar.total; if seen.last != lit { seen.append(lit) } }
+            now += 1.0 / 60
+        }
+        #expect(seen == [1, 11, 22], "the bar passes 1, 11 and 22 cells: \(seen)")
+        #expect(stage.computerProgress == nil && !stage.isBusy, "and is gone when the player may act")
+        #expect(now > 0.3, "the full bar stayed for a moment")
+    }
+
     @Test func aWalkMovesTheFigureCellByCellToItsDestination() throws {
         var game = try started()
         let stage = try stage()

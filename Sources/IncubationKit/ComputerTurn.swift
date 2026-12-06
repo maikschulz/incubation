@@ -10,6 +10,7 @@ extension GameState {
     /// sounds and camera of an enemy move (the bouncing alien's jump never happens in the AI, see `docs/data-survey.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false; units[index].defenceOrder = 0 }
+        reportProgress()   // `0x40996f`: the interface's callback is called once before the first unit
         for pass in 0..<2 {
             for rangeClass in 0...5 {
                 var again = true
@@ -22,11 +23,24 @@ extension GameState {
                         // The first pass is for the units that shoot from afar (the maximum range byte of the weapon, `0x51b2ef`, above 1).
                         if pass == 0, (rules.weapons[units[index].weaponID]?.rangeMax ?? 0) <= 1 { continue }
                         runOrder(index, rangeClass: rangeClass, using: &generator)
-                        if units[index].isAlive, units[index].actionPoints == 0 { again = true }
+                        if units[index].isAlive, units[index].actionPoints == 0 { again = true; reportProgress() }   // `0x409bc8`: a unit left without points calls the callback
                     }
                 }
             }
         }
+        // `0x409c56`: the units that still have points end their turns (`0x40b380`), each calling the callback; the bar is full when the last one has.
+        for index in units.indices where units[index].isAlive && units[index].owner == .computer && units[index].position != nil && units[index].actionPoints > 0 {
+            units[index].actionPoints = 0
+            reportProgress()
+        }
+    }
+
+    /// The callback the executable's AI calls (`0x47da00`): the units of the computer that have used points (`0x477fb0`) of all that live (`0x477bf0`).
+    private mutating func reportProgress() {
+        let living = units.indices.filter { units[$0].isAlive && units[$0].owner == .computer }
+        guard !living.isEmpty else { return }
+        let done = living.filter { units[$0].actionPoints != movementAllowance(of: $0) }.count
+        happenings.append(.progress(done: done, total: living.count))
     }
 
     /// The jump table of `0x409940` on the order byte. `c` is the range class; the argument (`+0x48`) is a group, a range or a count of turns by the order.

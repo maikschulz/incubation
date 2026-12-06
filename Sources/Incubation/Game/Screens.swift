@@ -89,7 +89,16 @@ struct ScreenPainter {
     /// The briefing of a mission (`Menu_b.lcl` "Briefing" gives the title and the buttons; the positions of the pictures are in the briefing file), laid out after a
     /// screenshot of the real one: the text starts at x = 82 under the title, about 12 pixels to a line (a blank line is a line too), headings bold white, and the level
     /// itself is dimly there behind it (`backdrop`, see `BriefingBackdrop`). Each picture has its caption centred below it.
-    func briefing(on canvas: Canvas, mission: String, page: BriefingPage = .full, pressed: Set<Int> = [], backdrop: [UInt8]? = nil) {
+    /// How many words the text of a briefing page has (the typing of `briefing(words:)` ends when all of them are shown).
+    func briefingWordCount(mission: String, page: BriefingPage) -> Int {
+        guard let briefing = try? assets.data.loadBriefing(forMission: mission) else { return 0 }
+        let lines = switch page { case .full: briefing.full; case .short: briefing.short; case .tips: briefing.tips }
+        return lines.reduce(0) { $0 + $1.text.split(separator: " ").count }
+    }
+
+    /// `words`: the text is *typed*: the briefing window of the executable (`0x43eab0` with its typing flag, `0x456d96`) shows one more word each draw, 30 draws a second at most (`0x47f2e0(10, 30)` in the loop `0x454d12`; the
+    /// text box's word limit `[0x50b4c8]` starts at 1 and counts up once a draw, `0x43f0c8`) with `textbeep.wav` for each new word (`0x43e3b8`). nil shows it all.
+    func briefing(on canvas: Canvas, mission: String, page: BriefingPage = .full, pressed: Set<Int> = [], backdrop: [UInt8]? = nil, words: Int? = nil) {
         if let image = assets.image("Graphics/GUI/plate_3.bmp") { canvas.draw(image) } else { canvas.clear() }
         if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
         let texts = assets.textModule("b")
@@ -119,12 +128,25 @@ struct ScreenPainter {
         let lineHeight = 12.3
         var previous: Briefing.Line?
         var pendingBlank = false
+        var wordsLeft = words ?? Int.max
         for line in lines {
             if line.text.isEmpty { pendingBlank = true; continue }
+            if wordsLeft <= 0 { break }
             if pendingBlank, let previous { y += previous.isHeading || !line.isHeading ? lineHeight : 10 }
             pendingBlank = false
             let face = line.isHeading ? heading : body
-            let height = canvas.draw(paragraph: line.text, font: face, x: 82, y: Int(y.rounded()), width: textWidth, lineHeight: Int(lineHeight.rounded()), style: line.isHeading ? .bright : .normal)
+            var shown = line.text
+            if wordsLeft != Int.max {
+                let parts = line.text.split(separator: " ", omittingEmptySubsequences: false)
+                let used = parts.filter { !$0.isEmpty }.count
+                if used > wordsLeft {
+                    var kept = 0, cut = parts.endIndex
+                    for (index, part) in parts.enumerated() where !part.isEmpty { kept += 1; if kept == wordsLeft { cut = index + 1; break } }
+                    shown = parts[..<cut].joined(separator: " ")
+                }
+                wordsLeft -= min(used, wordsLeft)
+            }
+            let height = canvas.draw(paragraph: shown, font: face, x: 82, y: Int(y.rounded()), width: textWidth, lineHeight: Int(lineHeight.rounded()), style: line.isHeading ? .bright : .normal)
             y += line.isHeading ? 13.5 : max(Double(height), lineHeight)
             previous = line
         }

@@ -292,6 +292,14 @@ final class GameFlow {
             if now - started >= length {
                 if kind == .threeDfx { phase = .splash(.blueByte, started: now) } else { phase = .title; sounds.playMusic(program: Self.menuProgram) }
             }
+        case .briefing(let mission, let page):
+            // The text is typed: a word more each draw, the beep of `textbeep.wav` for the new ones (a Play on a buffer that is still sounding does nothing, so it runs on in 0.116 s pieces).
+            let total = painter.briefingWordCount(mission: mission, page: page), shown = min(briefingWords(now: now), total)
+            if shown < total || briefingWordsHeard < total { dirty = true }
+            if shown > briefingWordsHeard {
+                briefingWordsHeard = shown
+                if now >= briefingBeepUntil { sounds.play("textbeep"); briefingBeepUntil = now + 0.1156 }
+            }
         case .upgrade: dirty = true
         case .supplyFlight(let scene, let place, let started, let then):
             dirty = true
@@ -355,7 +363,7 @@ final class GameFlow {
             if let font = assets.font(0), !notice.isEmpty { canvas.draw(text: notice, font: font, x: 320, y: 420, align: .center, style: .amber) }
         case .briefing(let mission, let page):
             if backdrops[mission] == nil { backdrops[mission] = BriefingBackdrop.make(mission: mission, data: data, renderer: renderer) ?? [] }
-            painter.briefing(on: canvas, mission: mission, page: page, backdrop: backdrops[mission].flatMap { $0.isEmpty ? nil : $0 })
+            painter.briefing(on: canvas, mission: mission, page: page, backdrop: backdrops[mission].flatMap { $0.isEmpty ? nil : $0 }, words: briefingWords(now: now))
         case .control(let mission, let note):
             let map = try? data.loadLevelMap("Missions/\(mission).lev")
             painter.missionControl(on: canvas, mission: mission, player: instant?.playerName ?? assets.textModule("h")[60] ?? "Bratt", placeFields: map?.deploymentCells.count ?? 0,
@@ -545,8 +553,8 @@ final class GameFlow {
                     if (roster?.count ?? 0) == 0, !ownSoldiers(mission) { openMainMap(); return }
                     sounds.stopAll(); phase = .loading(mission: mission, step: 0)
                 } else { phase = .control(mission: mission, notice: "") }
-            case 2: phase = .briefing(mission: mission, page: .tips)
-            default: phase = .briefing(mission: mission, page: .full)
+            case 2: enterBriefing(mission, page: .tips)
+            default: enterBriefing(mission, page: .full)
             }
         case .control(let mission, _):
             // The overview-map text (`GUI_SetTextOnly`, 510, 50, 90 x 30) and the "Briefing:" line open their windows.
@@ -781,9 +789,18 @@ final class GameFlow {
     }
 
     private func startBriefing(_ mission: String) {
-        phase = .briefing(mission: mission, page: .full)
+        enterBriefing(mission, page: .full)
         sounds.playBriefing(mission: mission)
     }
+
+    /// A briefing page begins: its text is typed from now on (`ScreenPainter.briefing(words:)`).
+    private func enterBriefing(_ mission: String, page: ScreenPainter.BriefingPage) {
+        phase = .briefing(mission: mission, page: page)
+        briefingTypedFrom = CACurrentMediaTime(); briefingWordsHeard = 0; briefingBeepUntil = 0
+    }
+    private var briefingTypedFrom = 0.0, briefingWordsHeard = 0, briefingBeepUntil = 0.0
+    /// 30 draws a second at most, one more word each (`0x47f2e0(10, 30)`, `0x43f0c8`); the first draw shows one.
+    private func briefingWords(now: Double) -> Int { Int(max(0, now - briefingTypedFrom) * 30) + 1 }
 
     /// The script button of the current window under (x, y).
     private func buttonUnder(x: Int, y: Int) -> Int? {

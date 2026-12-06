@@ -264,6 +264,9 @@ public struct GameState: Sendable {
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// The Plasma Gun's second mode put a shield on a cell (`0x42fb90`) and the sparks fly (`0x4294e0`).
         case shielded(cell: GridPoint)
+        /// The computer's progress bar (`0x47da00`, called back by `AISystemControl` `0x409940`): `done` of the player's `total` living units have used some of their points (`0x477fb0`: the points differ from the allowance). Made at the start of the
+        /// computer's turn, each time a unit's points run out in a sweep and for each unit the closing loop ends; the bar shows 1 + 21 * done / total of its 22 cells.
+        case progress(done: Int, total: Int)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).

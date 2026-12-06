@@ -132,10 +132,14 @@ public final class FigureStage {
         case sparks(cell: GridPoint)
         /// A unit beside the aim takes a blast: the hit's effects and, for a kill, the fall.
         case hurt(unit: Int, killed: Bool, weapon: Int)
+        /// The computer's progress bar changes (`0x47da00`); the one that fills it holds for a moment.
+        case progress(done: Int, total: Int)
     }
 
     private struct Active {
         var step: Step
+        /// How long a `progress` step stays.
+        var hold = 0.0
         var started: Double
         var last: Double
         var leg = 0
@@ -206,7 +210,7 @@ public final class FigureStage {
         if !platformEnded { platformEnded = true; onSound?("platform-stop") }
         queue = []
         active = nil
-        computerProgress = nil; computerTotal = 0; computerDone = 0
+        computerProgress = nil; computerBarStored = 0; computerBarShown = -1
         blobs.clear()
         experienceNotice = nil
         eventMessage = nil
@@ -222,12 +226,10 @@ public final class FigureStage {
             switch happening {
             case .moved(let unit, let path):
                 queue.append(.walk(unit: unit, path: path))
-                if computerUnits.contains(unit) { computerTotal += 1 }
             case .jumped(let unit, let from, let to): queue.append(.jump(unit: unit, from: from, to: to))
             case .shot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience, let levels):
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
-                if computerUnits.contains(attacker) { computerTotal += 1 }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .healed(let unit, let amount): queue.append(.heal(unit: unit, amount: amount))
             case .poisoned(let unit): queue.append(.poison(unit: unit))
@@ -240,6 +242,7 @@ public final class FigureStage {
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
             case .hurt(let unit, let killed, let weapon): queue.append(.hurt(unit: unit, killed: killed, weapon: weapon))
+            case .progress(let done, let total): queue.append(.progress(done: done, total: total))
             }
         }
     }
@@ -252,6 +255,8 @@ public final class FigureStage {
             budget -= 1
             if active == nil {
                 guard !queue.isEmpty else {
+                    // The computer's move is over: the bar goes before the player can give orders again.
+                    computerProgress = nil; computerBarStored = 0; computerBarShown = -1
                     blobs.advance(to: now)
                     return !blobs.isEmpty
                 }
@@ -266,8 +271,17 @@ public final class FigureStage {
     }
 
     private func begin(_ step: Step, now: Double) -> Active? {
-        if computerTotal > 0, computerProgress == nil { computerProgress = (computerDone, computerTotal) }
         switch step {
+        case .progress(let done, let total):
+            // `0x47da00`: the bar shows the larger of the new count and the one stored before (the stored one is then replaced by the new).
+            let lit = 21 * done / max(total, 1)
+            let shown = max(lit, computerBarStored)
+            let changed = shown != computerBarShown
+            computerBarStored = lit; computerBarShown = shown
+            computerProgress = (done: Self.countFor(lit: shown, total: total), total: total)
+            var active = Active(step: step, started: now, last: now)
+            active.hold = done >= total ? 0.35 : (changed ? 1.0 / Self.drawsPerSecond : 0)
+            return active
         case .walk(let unit, let path):
             guard let figure = figures[unit], let actor = actors[figure.modelName] else { return nil }
             var active = Active(step: step, started: now, last: now)
@@ -422,7 +436,12 @@ public final class FigureStage {
     /// Whether the squad would see a computer unit on a cell, and the option "Enemy Move" (`Txtmod_h` 54): see `begin`.
     public var seenAt: ((Int, GridPoint) -> Bool)?
     public var enemyMoveShown = true
-    private var computerTotal = 0, computerDone = 0
+    private var computerBarStored = 0, computerBarShown = -1
+    /// The smallest `done` that makes the bar show `lit` (of 21) steps for `total` units: the bar's cells are `1 + 21 * done / total`.
+    private static func countFor(lit: Int, total: Int) -> Int {
+        guard total > 0 else { return 0 }
+        return (0...total).first { 21 * $0 / total >= lit } ?? total
+    }
     /// The eye height (the unit type's height byte times 160) of the units whose walks are shown from their own eyes.
     public var eyeHeights: [Int: Float] = [:]
     /// What the camera shows is one draw of the battle's frame function, 20 a second (see `drawsPerSecond`).
@@ -451,6 +470,10 @@ public final class FigureStage {
         case .cameraCircle:
             // The glide there (about 0.3 s), 40 draws of the circle and the glide back.
             return now - active.started < 0.3 + Double(Self.cinematicFrames) / Self.drawsPerSecond + 0.3
+        case .progress:
+            // Each call redraws the interface once (`0x47c2c0`), one draw (a twentieth of a second) here, so the bar's states show; the call that fills the bar is held for about a third of a second (*estimated*: it keeps
+            // the full bar visible before the interface changes back).
+            return now - active.started < active.hold
         case .camera:
             // `0x40eee0` draws frames until the camera has arrived: a third of what is left each draw, about a third of a second for a long way.
             return now - active.started < 0.3
@@ -568,13 +591,6 @@ public final class FigureStage {
 
     private func finish(_ active: Active) {
         switch active.step {
-        case .walk(let unit, _) where computerUnits.contains(unit): computerDone += 1
-        case .shoot(let unit, _, _, _, _, _, _) where computerUnits.contains(unit): computerDone += 1
-        default: break
-        }
-        computerProgress = computerTotal > 0 && computerDone < computerTotal ? (computerDone, computerTotal) : nil
-        if computerProgress == nil { computerTotal = 0; computerDone = 0 }
-        switch active.step {
         case .jump(let unit, _, _):
             flightFocus = nil
             if !computerUnits.contains(unit) { onSound?("drop") }
@@ -585,7 +601,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle, .effect:
+        case .planted, .sparks, .camera, .cameraCircle, .effect, .progress:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

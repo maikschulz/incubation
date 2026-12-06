@@ -266,8 +266,10 @@ enum GameShots {
         case "menu": painter.mainMenu(on: canvas)
         case "briefing":
             let parts = name.split(separator: ":").map(String.init)
-            let page: ScreenPainter.BriefingPage = parts.count > 2 ? (parts[2] == "tips" ? .tips : .short) : .full
-            painter.briefing(on: canvas, mission: parts.count > 1 ? parts[1] : "_C_100", page: page)
+            let page: ScreenPainter.BriefingPage = parts.count > 2 && !parts[2].hasPrefix("words=") ? (parts[2] == "tips" ? .tips : .short) : .full
+            // briefing:<mission>[:tips|short][:words=<n>] shows the first n words only (the typing).
+            let words = parts.first { $0.hasPrefix("words=") }.flatMap { Int($0.dropFirst(6)) }
+            painter.briefing(on: canvas, mission: parts.count > 1 ? parts[1] : "_C_100", page: page, words: words)
         case "control":
             let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             let map = try data.loadLevelMap("Missions/\(mission).lev")
