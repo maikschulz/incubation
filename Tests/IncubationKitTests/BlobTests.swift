@@ -219,3 +219,26 @@ import Testing
         #expect(system.blobs.isEmpty)
     }
 }
+
+@Suite struct GrenadeTests {
+    @Test func theGrenadeFliesForTheDistanceOver800LessTwoTicksLeavingSmoke() {
+        var system = BlobSystem(seed: 2)
+        let steps = system.grenade(from: SIMD3(0, 1280, 0), to: SIMD3(12800, 960, 0))
+        #expect(steps == 14, "12800 / 800 - 2")
+        let grenade = system.blobs[0]
+        #expect(grenade.type == 6 && grenade.kind == .model("A_MINE1.3DI") && grenade.position.x == 800, "it starts one step on")
+        #expect(abs(grenade.velocity.y - (-20 + 40 * 7)) < 0.01 && grenade.velocity.x == 800, "rising speed: the slope plus 40 x (life / 2)")
+        system.advance(to: 0)
+        for tick in 1...14 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        let landed = system.blobs.first { $0.type == 6 }
+        #expect(landed != nil && abs(landed!.position.x - 12000) < 1 && abs(landed!.position.y - 1260) < 1, "it comes down about where it was aimed, one step short")
+        #expect(landed!.tumble.x > 0 && landed!.tumble.z > landed!.tumble.y, "it tumbles by 100, 200 and 300 units a tick")
+        #expect(system.blobs.filter { $0.kind == .sprite }.count >= 8, "a puff of smoke every tick (the oldest fade out)")
+    }
+
+    @Test func aThrowOfTwoCellsOrLessFliesNowhere() {
+        var system = BlobSystem(seed: 2)
+        #expect(system.grenade(from: SIMD3(0, 1280, 0), to: SIMD3(1600, 960, 0)) == 0)
+        #expect(system.blobs.isEmpty)
+    }
+}
