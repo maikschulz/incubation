@@ -384,6 +384,16 @@ extension CharacterModel {
         return mesh
     }
 
+    /// The place of a skeleton node (the point itself, no mesh) in renderer space for a pose and a placement: the weapons' muzzle is the node `M` of the soldiers' models (`0x42c660` asks for the attachment "M", the string
+    /// at `0x4c10d8`). nil when the model has no such node (the aliens' do not).
+    public func nodePosition(named name: String, animation: CharacterAnimation?, frame: Float, placement: simd_float4x4, inPlace: Bool = true) -> SIMD3<Float>? {
+        guard let index = nodeIndex(named: name) else { return nil }
+        var node = globalTransforms(animation: animation, frame: frame, inPlace: inPlace)[index]
+        node.columns.3 = SIMD4(node.columns.3.x * 16, node.columns.3.y * 16, node.columns.3.z * 16, 1)
+        let p = placement * Self.engineToRenderer * Self.skeletonToEngine * node * SIMD4(0, 0, 0, 1)
+        return SIMD3(p.x, p.y, p.z)
+    }
+
     /// Where a unit's character stands: the centre of a map cell on the floor, turned to its facing (renderer
     /// space; the model faces +z, north, and a turn clockwise seen from above takes it east).
     public static func placement(at cell: GridPoint, facing: Facing) -> simd_float4x4 {

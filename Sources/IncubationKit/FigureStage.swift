@@ -640,7 +640,14 @@ public final class FigureStage {
     private func fireEffects(from shooter: Figure, at victim: Figure?, target: Int, weapon: Int, melee: Bool, now: Double) -> Int {
         guard !melee, let victim else { return 0 }
         let targetHeight = traits[target]?.height ?? 1600
-        let muzzle = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
+        // The muzzle is the node "M" of a soldier's model in the pose of the shot's animation at this moment (`0x42c660`); the aliens' models have none (the estimate stays).
+        var muzzle = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
+        if let actor = actors[shooter.modelName] {
+            var animation = actor.fighting, frame: Float = 0
+            if let clip = shooter.clip { animation = clip.animation; frame = Float((now - clip.started) * Self.framesPerSecond) }
+            let placement = CharacterModel.placement(x: shooter.x, z: shooter.z, yaw: shooter.yaw, fall: shooter.fall, pitch: shooter.pitch, height: ground(shooter.x, shooter.z) + shooter.lift)
+            if let point = actor.model.nodePosition(named: "M", animation: animation, frame: frame, placement: placement) { muzzle = point }
+        }
         let aim = SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight * 0.6, victim.z)
         if let count = Self.tracerBullets[weapon] { return blobs.tracerBullets(from: muzzle, to: aim, count: count) }
         switch weapon {
