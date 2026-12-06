@@ -803,12 +803,14 @@ public final class FigureStage {
         if weapon == 9 { blobs.plasmaExplosion2(x: x, z: z, height: floor + trait.height) }
         if let weapon, Self.tracerBullets[weapon] != nil {
             // A bullet (the dispatcher's default case, `0x40dd1e`; the hit `0x40e01d`): a hit that leaves the unit alive is a spray of 12 (`BloodFlood` mode 0, not 15) for every unit but the unorganic species 2, which shows nothing here
-            // (state 4, `0x40c6c6`); a kill is a fire explosion for the mechs (species 3), a large unit's wide spray (mode 2) and a small one's 15 (mode 1, `0x421c50`; the big `A_SPLAT5` splat it adds for the Ray'Ther types
-            // 50, 51 and 56 six times in ten, and the debris `0x4216d0`, are not drawn).
+            // (state 4, `0x40c6c6`); a kill is a fire explosion for the mechs (species 3), a large unit's wide spray (mode 2) and a small one's 15 (mode 1, `0x421c50`) and in both the debris of `0x4216d0` (`unitDebris`); the big `A_SPLAT5` splat
+            // `0x421c50` adds for the Ray'Ther types 50, 51 and 56 six times in ten is not drawn.
             switch (trait.species, killed) {
             case (2, false): break
             case (2, true), (3, true): blobs.fireExplosion(x: x, z: z, floor: floor)
-            default: blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: !killed ? 0 : trait.large ? 2 : 1)
+            default:
+                blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: !killed ? 0 : trait.large ? 2 : 1)
+                if killed { blobs.unitDebris(x: x, z: z, floor: floor, height: trait.height) }
             }
         } else if trait.species == 3 || trait.species == 2 {
             if killed { blobs.fireExplosion(x: x, z: z, floor: floor) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }

@@ -89,7 +89,7 @@ public struct BlobSystem {
         }
     }
 
-    /// `Blob_CreateFlyingDebris` (`0x4216d0`): flashes (row 1, type 50, size 10 x 160) that stand still where they are made, each one tick later than the one before
+    /// `Blob_CreateFlyingDebris` (`0x421360`, which takes the shooter and the target and a mode): flashes (row 1, type 50, size 10 x 160) that stand still where they are made, each one tick later than the one before
     /// (mode 0: 4 of them, mode 1: 15, mode 2: 35 within 4800 of the unit, up to height 6400).
     public mutating func flyingDebris(x: Float, z: Float, floor: Float, mode: Int) {
         let (count, top, spread): (Int, Int, Int) = switch mode { case 0: (4, 160, 0); case 1: (15, 2400, 0); default: (35, 6400, 4800) }
@@ -116,6 +116,27 @@ public struct BlobSystem {
         for _ in 0..<2 {
             blobs.append(Blob(kind: .model("A_SPLAT5.3DI"), type: 18, position: SIMD3(x, floor + height / 2, z),
                               velocity: SIMD3(random(500, 1000), random(500, 1000), random(500, 1000)), life: 30))
+        }
+    }
+
+    /// The pieces a unit's death throws (`0x4216d0`, called with the unit's cell by the kill dispatcher and by `0x421c50`; its position is the cell object's, its height `0x47ad70` of the unit's model, half of it taken here
+    /// as `height / 2`). Three groups of model blobs of type 18 (a spinning chunk under gravity 100):
+    /// * 12 times (5 with a low detail setting, `0x461e80`; the high one is taken) a chunk of `A_SPLAT1`...`A_SPLAT5` in turn, life 50, at a random height 0...3,200 above half the unit's, with the three speeds
+    ///   `rand(-1000, 2000)` (sideways, sideways, and 500 more upward), and with it four pieces (`A_BLUT1`, `A_BLUT1`, `A_BLUT2`, `A_BLUT3`, life 30) that leave at the same speeds;
+    /// * then 5 chunks of `A_SPLAT1`...`A_SPLAT5`, life 30, speeds `rand(-250, 500)` sideways and `rand(0, 500) + 500` upward.
+    /// (The blobs' creator `0x420950` was read; the last argument, a random 0...3 for the chunks and the piece number for the pieces, is not drawn.)
+    public mutating func unitDebris(x: Float, z: Float, floor: Float, height: Float) {
+        for i in 0..<12 {
+            let (vx, vz, vup) = (random(-1000, 2000), random(-1000, 2000), random(-1000, 2000) + 500)
+            let y = floor + height / 2 + random(0, 3200)
+            blobs.append(Blob(kind: .model("A_SPLAT\(i % 5 + 1).3DI"), type: 18, position: SIMD3(x, y, z), velocity: SIMD3(vx, vup, vz), life: 50))
+            for name in ["A_BLUT1.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI"] {
+                blobs.append(Blob(kind: .model(name), type: 18, position: SIMD3(x, y, z), velocity: SIMD3(vx, vup, vz), life: 30))
+            }
+        }
+        for i in 0..<5 {
+            let (vx, vz, vup) = (random(-250, 500), random(-250, 500), random(0, 500) + 500)
+            blobs.append(Blob(kind: .model("A_SPLAT\(i + 1).3DI"), type: 18, position: SIMD3(x, floor + height / 2 + random(0, 3200), z), velocity: SIMD3(vx, vup, vz), life: 30))
         }
     }
 

@@ -2,7 +2,7 @@ import simd
 import Testing
 @testable import IncubationKit
 
-/// The effect blobs follow the executable's `0x420d80`, `0x4216d0`, `0x420b80` and the tick table at `0x420814`.
+/// The effect blobs follow the executable's `0x420d80`, `0x421360`, `0x4216d0`, `0x420b80` and the tick table at `0x420814`.
 @Suite struct BlobTests {
     @Test func theSpraysHaveTheExecutablesCounts() {
         for (mode, count) in [(0, 12), (1, 15), (2, 35)] {
