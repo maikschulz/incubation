@@ -1395,7 +1395,7 @@ The fields are 32 high and the rows 22 (23 for 15). *Assumed:* the lit set is fo
 * **`NewCommands (group, order, _, alert order, argument)`** (`0x4410e0` -> `0x47a850`, 17 uses in 6 missions): every living unit of the group (byte +0x4e) gets order +0x47, argument +0x48 and the alert's argument +0x4a (both the fifth number) and alert order +0x49 (the fourth); the third number is never read.
 * **`FireCircle (x, y)`** (`0x4424f0` -> `0x4131c0`, 34 uses in 7 missions): every unit on the eight cells around (x, y) whose height is within 6,400 of the centre's dies (loss counted, taken off its cell); the centre itself is not tested.
 * **`FixedStatue (x, y, direction)`** (`0x442370` -> `0x414000`, 21 uses): the statue topples in the direction (0 +y, 1 -x, 2 -y, 3 +x) and crushes the first unit within ten cells, stopping at a wall; **no cell changes**. (The routine at `0x414550`, which turns a free cell into a wall, class 2, under a statue dropped from 32,000 units up, is another command's, probably `Statue2`: not implemented.)
-* **Still skipped:** `Statue2` (1 use), `GrowingLand` (5 uses in 3 missions: a random growth over cells whose action points match, which also writes class 0xff and clears ground objects), `Spores` and `FallingSpores` (4 uses), `MoveWorld` (1), `RotatingCamera` (1), `BuildVisibleMap` (6: it only rebuilds what is seen) and `Bridge`
+* **Still skipped (see the later sections for the ones done since):** `MoveWorld` (1, read: a camera and world shake), `BuildVisibleMap` (6: it only rebuilds what is seen) and `Bridge`
   (sound only, see above).
 
 ## Impact effects read later (the mine and the Mine Thrower's shell)
@@ -1418,8 +1418,8 @@ into it, so in the second campaign (no pool at the start) the Upgrade menu has o
 
 * **`GrowingLand (code, model)`** (`0x442010` -> `0x46ff20`, 5 uses in 3 missions): every cell whose action points equal `code` (and whose class is not 0xff) is a seed; it tries up to eight times to grow into a random orthogonal neighbour that is in the map, has no unit, action points 0, no ground object and nothing in its
   object slot (`0x42f6b0`, `[+0x14]`: not read exactly); the neighbour takes the code, the height 1,600 (`0x640`), the model's prop, and is marked class 0xff while the call runs (so it does not seed in the same call); at the end every 0xff cell becomes **class 2 (a wall)**. `GameState.growLand`.
-* **`Spores (low, high, argument)`** (`0x441ff0` -> `0x46fc30`): for each cell with action points in the range it calls `0x4147d0` (a falling spore pod prop with `0x63` as its sound); only objects and animation, no cell data. Not implemented. `FallingSpores` is the same kind.
-* **`Statue2 (low, high)`** (`0x4424b0` -> `0x413500` -> `0x413a40`, 1 use): a statue that crushes units, like `FixedStatue` (`0x43b8d0` and `0x4779c0` on the victims), with more paths (it writes an action-point byte at `0x413c40`). Not implemented.
+* **`Spores (low, high, argument)`** (`0x441ff0` -> `0x46fc30`): see "Statue2, Spores, FallingSpores" below: it is implemented.
+* **`Statue2 (low, high)`** (`0x4424b0` -> `0x413500` -> `0x413a40`, 1 use): a swinging statue that kills (implemented, see below).
 * **The generic blob creator `0x420950` (argument map, read):** `(model name, kind (2 or 3 = sprite), x +0x14, z +0x18, height +0x1c, row word +0x24, column word +0x26, word +0x28, type byte +0x44, life byte +0x45, speed +0x48 (x), speed +0x4c (z), speed +0x50 (up), size byte +0x54 (x 160), byte +0x55)`;
   it returns -1 when there is no free slot of the 450 (`0x1c2`, 88 bytes each) or the life is 0. Every creator read before fits it; the ring creators (`LandingDust` `0x4227c0`: row 4, type 9, life 10, size 10, rising speed 800, sideways speeds a third of a vector of 3,200 turned by `0x4039a0`; `ShockWave`
   `0x422b80`) can now be drawn once the tick handler of type 9 (`0x420814` table) is read. *Not done.*
@@ -1474,3 +1474,11 @@ turned back into the orbit's distance, yaw and pitch). *Not read:* `0x422d40` (t
 * **`FireWheel`** (`0x4228f0`, weapon 44): sprites of **type 44** (`0x41f166`: moves, gravity 60, frame 7 - life / 2, and when its life ends a ground flame by `0x428ed0(x, y, z, 10, 10)`), speeds `rand(400, 800)` and `rand(-100, 200)`, life 16, and a ring of **type 36** pieces (`0x41f1ea`: moves, drops 160 a tick,
   and each tick a fire mark at its place by `0x42a480(x, y, z, 5)`), life 15. **`SporeExplosion`** (`0x429f40`, weapons 23, 25, 26): sprites of row 3 (green puffs), type 50, life 8, size `rand(5, 15)`, within -1,600...3,200, and a second part of puffs within the same spread. Neither is drawn: they are alien weapons, the ground-flame creators `0x428ed0` and
   `0x42a480` and the ring's model and angles were not read.
+
+## The recall and undo flags of the side buttons (read: they are snapshots)
+
+`0x449400(n)` returns the first word of the n-th record (132 bytes from `0x50c778`) of the table the interface keeps its **saved states** in; the word is 1 once `0x448ad0(n)` has stored one there and `0x43aaf0`-style clearing sets it back. The three records the side buttons ask for are made by:
+* **item 31 (0x1f), "undo mission"**: at the start of a battle of game type 1 while the turn counter is 0 (`0x419df5`): the state at the start of the mission, so the button works from the first move on;
+* **item 33 (0x21), "undo turn"**: at the beginning of the first player's turn (`0x419e2d`, game type 1 and the current player 0; for other types at `0x419e47`): the state at the start of the turn;
+* **item 32 (0x20), "recall position"**: by the command "remind position" (cmd 8, `0x41dad0` makes the record and `0x451d50` redraws the buttons): **it exists only after the player has pressed "remind position"**, which is why a screenshot shows the recall slot empty.
+`0x448e60(n)` restores a record (the undo and recall commands, `0x41da94`...`0x41da9e`). The project's behaviour (recall enabled once a position is remembered, the undo buttons from the start) is the executable's.
