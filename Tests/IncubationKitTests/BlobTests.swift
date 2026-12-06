@@ -60,6 +60,22 @@ import Testing
         #expect(system.blobs.filter { $0.type == 50 }.map(\.row) == [0, 2, 4] && system.blobs.filter { $0.type == 10 }.count == 24)
     }
 
+    @Test func thePlasmaExplosionIsThreeFlickeringCards() {
+        var system = BlobSystem(seed: 4)
+        system.plasmaExplosion2(x: 100, z: 200, height: 900)
+        #expect(system.blobs.count == 3 && system.blobs.allSatisfy { $0.type == 8 } && system.blobs.map(\.life) == [10, 20, 20])
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        #expect(system.blobs.allSatisfy { abs($0.position.x - 100) <= 200 && abs($0.position.y - 900) <= 200 }, "shaken by -100...200")
+    }
+
+    @Test func aLaserHitIsAFlareAndFiftySparks() {
+        var system = BlobSystem(seed: 6)
+        system.laserHit2(x: 0, z: 0, height: 800)
+        #expect(system.blobs.filter { $0.type == 51 }.count == 1 && system.blobs.filter { $0.type == 34 }.count == 50)
+        #expect(system.blobs.filter { $0.type == 34 }.allSatisfy { (4...15).contains($0.life) && max(abs($0.velocity.x), abs($0.velocity.z)) <= 1601 })
+    }
+
     @Test func aBloodSpriteShowsFramesSevenDownToOneAndSlowsByAThirdATick() {
         var system = BlobSystem(seed: 3)
         system.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 1)

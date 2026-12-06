@@ -1464,3 +1464,13 @@ turned back into the orbit's distance, yaw and pitch). *Not read:* `0x422d40` (t
   -800...1,600. The type-10 tick (`0x41f08c`) is the type-58 one without the growth: it moves the puff and shows frame 7 - life / 2 from life 8 down. `BlobSystem.mineDefuse`, `.defused`. (Before, a shot mine was drawn as a fire explosion.)
 * Where the other impact creators are called (case of the switch at `0x40e5d4`): `LaserHit2` (`0x42a9d0`) weapon 14; `PlasmaExplosion2` (`0x42af10`) weapon 9; `SporeExplosion` (`0x429f40`) weapons 23, 25, 26 (arguments 1, 0 pushed: its own mode); `FireWheel` (`0x4228f0`) weapon 44; `LandingDust` 42 and 46; the effect on the
   soldier `0x422d40` is called by `RotatingCamera`, the weapon alerts and the kill/level-up sequences (`0x4102d4`, `0x4105aa`, `0x473942`).
+
+## PlasmaExplosion2 and LaserHit2 (read, drawn); FireWheel and SporeExplosion (read in part)
+
+* **`PlasmaExplosion2`** (`0x42af10`, weapon 9, on each unit hit): at the unit's body height (`0x47ad30`) one `A_PLSMA1.3DI` card (type 8, life 10) and two `A_BLIZ01.3DI` cards (type 8, life 20, random turns). The **type-8 tick** (`0x4204f4`) shakes a card every tick, -100...200 on each axis, and gives it a random turn about all three axes: a flickering flash.
+  (`0x42b070`, with `A_PARAB1.3DI`, is a different creator: a falling piece at height 48,000 and a ring of 40-odd, called from elsewhere; not used by a weapon.) `BlobSystem.plasmaExplosion2`.
+* **`LaserHit2`** (`0x42a9d0`, weapon 14, on the unit hit): a white star flare (row 5, **type 51**, life 16, size 40; the tick `0x41efd9` only sets the frame 7 - life / 2) and **fifty** `A_SPARK.3DI` sparks (**type 34**, life `rand(4, 15)`), each towards a random point `rand(-12800, 25600)` sideways in both directions and
+  `rand(-3200, 9600)` up, the direction as `0x46d400` gives it times **1,600** a tick (the double at `0x4b12b8`); the tick (`0x41f37c`) moves a spark and takes 1 off its rising speed. `BlobSystem.laserHit2`.
+* **`FireWheel`** (`0x4228f0`, weapon 44): sprites of **type 44** (`0x41f166`: moves, gravity 60, frame 7 - life / 2, and when its life ends a ground flame by `0x428ed0(x, y, z, 10, 10)`), speeds `rand(400, 800)` and `rand(-100, 200)`, life 16, and a ring of **type 36** pieces (`0x41f1ea`: moves, drops 160 a tick,
+  and each tick a fire mark at its place by `0x42a480(x, y, z, 5)`), life 15. **`SporeExplosion`** (`0x429f40`, weapons 23, 25, 26): sprites of row 3 (green puffs), type 50, life 8, size `rand(5, 15)`, within -1,600...3,200, and a second part of puffs within the same spread. Neither is drawn: they are alien weapons, the ground-flame creators `0x428ed0` and
+  `0x42a480` and the ring's model and angles were not read.

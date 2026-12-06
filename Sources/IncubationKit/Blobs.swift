@@ -278,6 +278,32 @@ public struct BlobSystem {
         }
     }
 
+    /// `PlasmaExplosion2` (`0x42af10`, read; the Plasma Gun's impact on each unit hit): at the unit's body height one `A_PLSMA1.3DI` card (type 8, life 10) and two `A_BLIZ01.3DI` cards (type 8, life 20) with random turns. The type-8 tick (`0x4204f4`) shakes a card
+    /// every tick: -100...200 along each axis and a new random turn about all three axes (one here), so the cards flicker.
+    public mutating func plasmaExplosion2(x: Float, z: Float, height: Float) {
+        blobs.append(Blob(kind: .model("A_PLSMA1.3DI"), type: 8, position: SIMD3(x, height, z), velocity: .zero, life: 10))
+        for _ in 0..<2 {
+            var card = Blob(kind: .model("A_BLIZ01.3DI"), type: 8, position: SIMD3(x, height, z), velocity: .zero, life: 20)
+            card.spin = random(0, 4095) * 2 * .pi / 4096
+            blobs.append(card)
+        }
+    }
+
+    /// `LaserHit2` (`0x42a9d0`, read; the Enhanced Laser's hit on a unit): a white star flare (row 5, type 51, life 16, size 40: 6,400) on the unit, and fifty `A_SPARK.3DI` sparks (type 34, life `rand(4, 15)`) flying to random points
+    /// `rand(-12800, 25600)` away sideways in both directions and `rand(-3200, 9600)` up: the direction (the longer of the two sideways differences is 1, the climb the height over the distance, as `0x46d400` gives it) times 1,600 a tick. The type-51 tick
+    /// (`0x41efd9`) only shows frame 7 - life / 2; the type-34 tick (`0x41f37c`) moves a spark and takes 1 off its rising speed. *Assumed:* the sparks start on the unit's own point and the flare's column is the tick's.
+    public mutating func laserHit2(x: Float, z: Float, height: Float) {
+        blobs.append(Blob(kind: .sprite, type: 51, position: SIMD3(x, height, z), velocity: .zero, row: 5, size: 40 * 160, life: 16))
+        for _ in 0..<50 {
+            let dx = random(-12800, 25600), dz = random(-12800, 25600), dy = random(-3200, 9600)
+            let longest = max(abs(dx), abs(dz), 1)
+            let direction = SIMD3(dx / longest, dy / longest, dz / longest)
+            var spark = Blob(kind: .model("A_SPARK.3DI"), type: 34, position: SIMD3(x, height, z), velocity: direction * 1600, life: Int(random(4, 15)))
+            spark.spin = atan2(dx, dz)
+            blobs.append(spark)
+        }
+    }
+
     /// The impact of the Mine Thrower's shell and of a mine (`0x40e5d4`: weapons 8 and 37): a fire explosion, the sparking plug and `Explosion2`, all at once.
     public mutating func mineBurst(x: Float, z: Float, floor: Float) {
         fireExplosion(x: x, z: z, floor: floor)
@@ -353,6 +379,14 @@ public struct BlobSystem {
             case 24:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
+            case 51:
+                blob.frame = 7 - blob.life / 2
+            case 34:
+                blob.position += blob.velocity
+                blob.velocity.y -= 1
+            case 8:
+                blob.position += SIMD3(random(-100, 200), random(-100, 200), random(-100, 200))
+                blob.spin = random(0, 4095) * 2 * .pi / 4096
             case 13:
                 blob.position += blob.velocity
                 blob.velocity.x -= (blob.velocity.x / 20).rounded(.towardZero)
