@@ -438,6 +438,8 @@ public final class FigureStage {
     /// A walk begins (its footsteps) and a unit beside the aim is hurt by a blast.
     public var onWalk: ((_ unit: Int) -> Void)?
     public var onHurt: ((_ unit: Int, _ killed: Bool) -> Void)?
+    /// The coin of the attack camera (`0x40bfe5`: `rand(0, 10) >= 5.0` chooses the view behind the attacker, otherwise the one behind the target); replaceable for tests.
+    public var shotCameraCoin: () -> Bool = { Int.random(in: 0...10) >= 5 }
     public var onImpact: ((_ attacker: Int, _ target: Int, _ hit: Bool, _ killed: Bool) -> Void)?
     /// The units that are not the player's, so their steps count towards `computerProgress`.
     public var computerUnits: Set<Int> = []
@@ -563,6 +565,7 @@ public final class FigureStage {
                 if abs(Self.difference(shooter.yaw, aim)) < 0.01 {
                     active.fightStarted = now
                     onShot?(attacker, weapon, melee)
+                    startShotCamera(attacker: attacker, target: target, now: now)
                     experienceNotice = experience > 0 ? (attacker, experience) : nil
                     if let animation = (melee ? actor.striking : nil) ?? actor.fighting {
                         shooter.clip = Clip(animation: animation, started: now, loops: false)
@@ -599,6 +602,27 @@ public final class FigureStage {
         }
     }
 
+    /// The attack's cinematic view (`0x40bf77`...`0x40c278`, read): for a shot the squad sees, a coin picks the view **behind the attacker** (the eye `2,400` behind him along the line to the target, `5,600` when the
+    /// target is a large unit, at the attacker's eye height, looking at the target's top) or **behind the target** (the same on the other side, looking back at the attacker). *Assumed:* which unit's size gives the
+    /// distance (the target's) and the exact heights; the executable glides there, here the view cuts and cuts back when the shot is over.
+    private func startShotCamera(attacker: Int, target: Int, now: Double) {
+        guard let a = figures[attacker], let t = figures[target] else { return }
+        let size = Battlefield.cellSize
+        func cell(_ f: Figure) -> GridPoint { GridPoint(Int((f.x / size).rounded()), Int((f.z / size).rounded())) }
+        if computerUnits.contains(attacker), let seenAt, !seenAt(attacker, cell(a)) { return }   // an alien the squad cannot see is not shown
+        let dx = t.x - a.x, dz = t.z - a.z, length = (dx * dx + dz * dz).squareRoot()
+        guard length > 1 else { return }
+        let (ux, uz) = (dx / length, dz / length)
+        let distance: Float = (traits[target]?.large ?? false) ? 5600 : 2400
+        let attackerHeight = traits[attacker]?.height ?? 1600, targetHeight = traits[target]?.height ?? 1600
+        let aTop = ground(a.x, a.z) + attackerHeight, tTop = ground(t.x, t.z) + targetHeight
+        if shotCameraCoin() {
+            eventView = PointOfView(eye: SIMD3(a.x - ux * distance, aTop, a.z - uz * distance), target: SIMD3(t.x, tTop, t.z))
+        } else {
+            eventView = PointOfView(eye: SIMD3(t.x + ux * distance, tTop, t.z + uz * distance), target: SIMD3(a.x, aTop, a.z))
+        }
+    }
+
     private func finish(_ active: Active) {
         switch active.step {
         case .jump(let unit, _, _):
@@ -620,6 +644,7 @@ public final class FigureStage {
             pointOfView = nil
         case .shoot(let attacker, let target, _, let killed, _, _, _):
             experienceNotice = nil
+            eventView = nil
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }
         }

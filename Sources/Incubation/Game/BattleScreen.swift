@@ -255,8 +255,17 @@ final class BattleScreen {
 
     /// The mouse wheel zooms, a drag turns and tilts the view (the executable's cursor tooltips, `Txtmod_h` 20-23, name viewing direction,
     /// camera position, height and centring; the exact gestures are not read, these are the usual ones).
-    func scroll(_ amount: Float) { camera.zoom(by: amount > 0 ? 0.9 : 1.1); if viewMode == .firstPerson { enterFollowView() } }
-    func drag(dx: Float, dy: Float) { if viewMode == .firstPerson { enterFollowView() }; camera.orbit(dx: dx, dy: dy) }
+    func scroll(_ amount: Float) { camera.zoom(by: amount > 0 ? 0.9 : 1.1); limitCamera(); if viewMode == .firstPerson { enterFollowView() } }
+    func drag(dx: Float, dy: Float) { if viewMode == .firstPerson { enterFollowView() }; camera.orbit(dx: dx, dy: dy); limitCamera() }
+
+    /// The battle camera is not free: it never goes below the ground plane's horizon or straight over the target (the pitch stays between 0.25 and 1.45 radians, the keys' own limits: about 14 and 83 degrees; the
+    /// executable's views are the four fixed directions at 35 degrees and the free view's 82 degrees) and keeps between 3,000 and 48,000 units from what it looks at. *Estimated limits*: the executable's own were not read.
+    static let pitchLimits: ClosedRange<Float> = 0.25...1.45
+    static let distanceLimits: ClosedRange<Float> = 3000...48000
+    func limitCamera() {
+        camera.pitch = min(max(camera.pitch, Self.pitchLimits.lowerBound), Self.pitchLimits.upperBound)
+        camera.distance = min(max(camera.distance, Self.distanceLimits.lowerBound), Self.distanceLimits.upperBound)
+    }
 
     /// Holding the right button in the free view (the squad is placed from it) moves the map with the pointer: the ground point that was under it stays under it.
     /// In the other views the right button turns the view as before.
@@ -382,10 +391,10 @@ final class BattleScreen {
         case "\r": session.confirm()
         case "a": camera.yaw -= 0.2
         case "s": camera.yaw += 0.2
-        case "w": camera.pitch = min(camera.pitch + 0.1, 1.45)
-        case "x": camera.pitch = max(camera.pitch - 0.1, 0.25)
-        case "+", "=": camera.zoom(by: 0.85)
-        case "-": camera.zoom(by: 1.18)
+        case "w": camera.pitch += 0.1; limitCamera()
+        case "x": camera.pitch -= 0.1; limitCamera()
+        case "+", "=": camera.zoom(by: 0.85); limitCamera()
+        case "-": camera.zoom(by: 1.18); limitCamera()
         case "v": showGrid.toggle()
         // The executable's own hot keys (0x451240): 1 overview map, 2 unit view, 3 free view, 4 user view, G magnifier, T next visible enemy.
         case "1": toggleOverview()
