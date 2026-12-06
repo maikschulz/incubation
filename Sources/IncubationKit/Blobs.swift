@@ -176,7 +176,7 @@ public struct BlobSystem {
     }
 
     /// The ring of arrows (`0x422d40`, made for the alerts of a weapon, a level gained and the script's `RotatingCamera`): four `A_ARROW.3DI` (a small red and yellow arrow of `fx_4` lying a little above the floor, its tip toward
-    /// the soldier) 4,800 from his cell (9,600 for a large unit), a quarter turn apart, type 14 (`0x41ed5a`), life 15: see the tick. *Assumed:* the tip is the model's -y end and the model's y axis points away from him.
+    /// the soldier) 4,800 from his cell (9,600 for a large unit), a quarter turn apart, type 14 (`0x41ed5a`), life 15: see the tick. The tip is the model's +y end (the user saw the arrows point away from the soldier when it was taken to be the -y end), turned to face him.
     public mutating func arrowCircle(x: Float, z: Float, floor: Float, large: Bool) {
         let radius: Float = large ? 9600 : 4800
         let centre = SIMD3(x, floor, z)
@@ -184,7 +184,7 @@ public struct BlobSystem {
             let angle = Float(i) * .pi / 2
             let offset = SIMD3(sin(angle) * radius, 0, cos(angle) * radius)
             var arrow = Blob(kind: .model("A_ARROW.3DI"), type: 14, position: centre + offset, velocity: .zero, life: 15, pivot: centre)
-            arrow.spin = Self.outward(offset)
+            arrow.spin = Self.outward(offset) + .pi   // the user: they pointed away from the soldier, so the model's tip is its +y end
             blobs.append(arrow)
         }
     }
@@ -771,7 +771,7 @@ public struct BlobSystem {
                 let (c, s) = (cos(turn), sin(turn))
                 let rotated = SIMD2(toCentre.x * c - toCentre.y * s, toCentre.x * s + toCentre.y * c)
                 blob.position = SIMD3(blob.pivot.x + rotated.x, blob.position.y, blob.pivot.z + rotated.y)
-                blob.spin = atan2(-rotated.x, rotated.y)
+                blob.spin = atan2(-rotated.x, rotated.y) + .pi   // facing the centre (the user: the arrows pointed away from the soldier)
                 if blob.life == 1 { continue }
             case 15:
                 blob.position += blob.velocity

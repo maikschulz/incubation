@@ -203,6 +203,21 @@ import Testing
         #expect(system.blobs.suffix(4).allSatisfy { abs(simd_length($0.position - SIMD3(0, 2000, 0)) - 6400) < 1 }, "a large unit: 6400")
     }
 
+    /// The arrows' tips point at the soldier (the user saw them point away): the model's y axis, which goes to (-sin spin, cos spin), points from the arrow to the centre, now and after a tick (when the arrow has jumped to the other side).
+    @Test func theArrowsPointAtTheSoldier() {
+        var system = BlobSystem(seed: 5)
+        system.arrowCircle(x: 6400, z: 6400, floor: 0, large: false)
+        let centre = SIMD3<Float>(6400, 0, 6400)
+        func pointing(_ blob: BlobSystem.Blob) -> Float {
+            let axis = SIMD2(-sin(blob.spin), cos(blob.spin)), toCentre = SIMD2(centre.x - blob.position.x, centre.z - blob.position.z)
+            return (axis.x * toCentre.x + axis.y * toCentre.y) / simd_length(toCentre)
+        }
+        #expect(system.blobs.allSatisfy { pointing($0) > 0.99 }, "at the start")
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick + 0.001)
+        #expect(system.blobs.allSatisfy { pointing($0) > 0.99 }, "and after the jump to the far side")
+    }
+
     @Test func fourArrowsConvergeOnTheSoldierAndAreGoneAfterFifteenTicks() {
         var system = BlobSystem(seed: 5)
         system.arrowCircle(x: 6400, z: 6400, floor: 0, large: false)
