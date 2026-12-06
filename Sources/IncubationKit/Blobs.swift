@@ -195,7 +195,7 @@ public struct BlobSystem {
     /// down on the aim; it starts one step on. Each tick it leaves a puff of grey smoke (row 4, size 10, 8 ticks), moves, turns by 100, 200 and 300 angle units about its three axes and falls 40 faster.
     /// Returns the life: the ticks the flight takes. *Assumed:* the muzzle (`0x42c660` places it at the model's attachment named "M").
     @discardableResult
-    public mutating func grenade(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
+    public mutating func grenade(from start: SIMD3<Float>, to end: SIMD3<Float>, spidy: Bool = false) -> Int {
         let line = end - start
         let dominant = max(abs(line.x), abs(line.z))
         guard dominant > 0 else { return 0 }
@@ -204,7 +204,7 @@ public struct BlobSystem {
         guard steps > 0 else { return 0 }
         let velocity = SIMD3(direction.x * 800, direction.y * 800 + 40 * Float(steps / 2), direction.z * 800)
         let first = start + direction * 800
-        blobs.append(Blob(kind: .model("A_MINE1.3DI"), type: 6, position: first, velocity: velocity, life: steps))
+        blobs.append(Blob(kind: .model(spidy ? "A_MINE2.3DI" : "A_MINE1.3DI"), type: spidy ? 77 : 6, position: first, velocity: velocity, life: steps))
         return steps
     }
 
@@ -576,9 +576,15 @@ public struct BlobSystem {
             case 19:
                 blob.position += blob.velocity
                 blob.velocity -= SIMD3((blob.velocity.x / 10).rounded(.towardZero), (blob.velocity.y / 10).rounded(.towardZero), (blob.velocity.z / 10).rounded(.towardZero))
-            case 6:
-                // `0x41f8b6`: a puff of smoke where it is, then it moves, turns and falls.
-                spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 4, size: 10 * 160, life: 8))
+            case 6, 77:
+                // `0x41f8b6`: a puff of smoke where it is, then it moves, turns and falls. The spidy mine's tick (`0x41f75d`, `Blob_CreateSpidyMines` `0x426b70`, the Enhanced Mine Thrower 13 and 46) is the same flight with a puff of
+                // size rand(5, 10) at most 40 off its place each tick, and the creator is the grenade's (life, speed, rising speed as read with the emulator).
+                if blob.type == 77 {
+                    let jitter = SIMD3(random(-20, 40), random(-20, 40), random(-20, 40))
+                    spawned.append(Blob(kind: .sprite, type: 50, position: blob.position + jitter, velocity: .zero, row: 4, size: random(5, 10) * 160, life: 8))
+                } else {
+                    spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 4, size: 10 * 160, life: 8))
+                }
                 blob.position += blob.velocity
                 blob.tumble += SIMD3(100, 200, 300) * 2 * .pi / 4096
                 blob.velocity.y -= 40
