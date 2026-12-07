@@ -521,7 +521,9 @@ enum GameShots {
         case "slideshow": SlideShowScreen(assets: assets).draw(on: canvas, now: 0)
         case "map":
             let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_101"
-            MapScreen(assets: assets, map: try data.loadLevelMap("Missions/\(mission).lev")).draw(on: canvas, now: 0)
+            let renderer = try PaletteRenderer()
+            let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
+            MapScreen(assets: assets, mission: mission, renderer: scene).draw(on: canvas, now: 0)
         case "recruit":
             let rules = try data.loadRules()
             RecruitScreen(assets: assets, roster: Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3), rules: rules, places: 4).draw(on: canvas, now: 0)

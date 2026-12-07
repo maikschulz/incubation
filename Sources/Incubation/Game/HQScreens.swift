@@ -1,62 +1,21 @@
 import Foundation
 import IncubationKit
 
-/// "Overview Map" (`Menu_b.lcl` `Map`, window 10): the level from above with what a player needs to know before deploying. The legend texts are the game's own, `Txtmod_b` 35 "Your deploy positions", 36 "Objective(s)",
-/// 38 "Position of friendly troops" and 39 "Enemy entry point(s)", read from the file where they stand commented out (`*%:035,...`); the other legend texts of the file (37 "Target(s)", 40 "Area(s) to defend", 41 "The movement
-/// direction", 42 "Close these door(s)", 43 "Hold this line of defense") belong to markers no data holds, so they are left out. *Which cells mean what* (deploy positions: action points 1, objectives: 80-89, enemy entry points: 70,
-/// friendly troops: the human units) is the project's reading; the colours and the legend's place are the project's.
+/// "Overview Map" (`Menu_b.lcl` `Map`, window 10): the level from straight above with the overlay's icons, as the executable draws it (`MapOverview`). Only the title and "Back" are text; the legend texts of the file (`Txtmod_b` 35...43)
+/// are commented out in this install and the window's script has no gadget for them.
 @MainActor
 final class MapScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Map", "b") }
-    private let map: LevelMap
-    init(assets: GameAssets, map: LevelMap) {
-        self.map = map
+    private let overview: MapOverview?
+    init(assets: GameAssets, mission: String, renderer: SceneRenderer) {
+        overview = MapOverview(mission: mission, data: assets.data, renderer: renderer)
         super.init(assets: assets)
     }
 
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
         painter.draw(screen: "Map", script: "b", texts: "b", on: canvas)
-        let area = (x: 50, y: 70, width: 340, height: 320)
-        let scale = max(1, min(area.width / map.width, area.height / map.height))
-        let ox = area.x + (area.width - scale * map.width) / 2, oy = area.y + (area.height - scale * map.height) / 2
-        for y in 0..<map.height {
-            for x in 0..<map.width {
-                let cell = map.cells[y * map.width + x]
-                let color: RGBA8
-                switch cell.terrainClass {
-                case 2: color = RGBA8(r: 70, g: 120, b: 80)
-                case 3, 4: color = RGBA8(r: 5, g: 20, b: 10)
-                default: color = RGBA8(r: 25, g: 60, b: 35)
-                }
-                canvas.fill(x: ox + x * scale, y: oy + (map.height - 1 - y) * scale, width: scale, height: scale, color)
-            }
-        }
-        func mark(_ x: Int, _ y: Int, _ color: RGBA8) {
-            canvas.fill(x: ox + x * scale, y: oy + (map.height - 1 - y) * scale, width: max(scale, 3), height: max(scale, 3), color)
-        }
-        let yellow = RGBA8(r: 255, g: 230, b: 60), red = RGBA8(r: 255, g: 70, b: 60), white = RGBA8(r: 240, g: 240, b: 240), blue = RGBA8(r: 90, g: 150, b: 255)
-        for y in 0..<map.height {
-            for x in 0..<map.width {
-                switch map.cells[y * map.width + x].actionPoints {
-                case 1: mark(x, y, yellow)
-                case 70: mark(x, y, red)
-                case 80...89: mark(x, y, blue)
-                default: break
-                }
-            }
-        }
-        for unit in map.units {
-            if case .human = unit.owner { mark(unit.x, unit.y, white) }
-        }
-        guard let font = assets.font(0) else { return }
-        var y = 150
-        let legend = assets.textModule("b").commented
-        for (text, color) in [(legend[35] ?? "", yellow), (legend[36] ?? "", blue), (legend[38] ?? "", white), (legend[39] ?? "", red)] {
-            canvas.fill(x: 410, y: y + 2, width: 8, height: 8, color)
-            canvas.draw(text: text, font: font, x: 426, y: y, style: .normal)
-            y += 22
-        }
+        overview?.draw(on: canvas, assets: assets)
     }
 
     override func click(x: Int, y: Int) -> MenuAction { button(in: "Map", script: "b", x: x, y: y) == 0 ? .back : .none }

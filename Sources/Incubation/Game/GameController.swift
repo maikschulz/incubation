@@ -559,8 +559,8 @@ final class GameFlow {
             }
         case .control(let mission, _):
             // The overview-map text (`GUI_SetTextOnly`, 510, 50, 90 x 30) and the "Briefing:" line open their windows.
-            if x >= 510, x < 600, y >= 50, y < 80, let map = try? data.loadLevelMap("Missions/\(mission).lev") {
-                phase = .screen(MapScreen(assets: assets, map: map), role: .map, back: phase); return
+            if x >= 510, x < 600, y >= 50, y < 80 {
+                phase = .screen(MapScreen(assets: assets, mission: mission, renderer: renderer), role: .map, back: phase); return
             }
             if x >= 100, x < 300, y >= 115, y < 135 { startBriefing(mission); return }
             guard let id = buttonID(screen: "MainMenu", script: "b", x: x, y: y) else { return }
