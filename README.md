@@ -1,30 +1,72 @@
-# incubation
+# Incubation
 
-A native macOS (Apple Silicon) port of *Battle Isle 4: Incubation* (Blue Byte, 1997),
-written in Swift with Metal. It is a clean-room reimplementation: no original code or
-data is in this repository. The app reads the user's own copy of the game data at runtime.
+A native macOS (Apple Silicon) port of *Battle Isle 4: Incubation* (Blue Byte, 1997), written in Swift and Metal.
 
-Working rules, the method for analysing the original and the project state: [CLAUDE.md](CLAUDE.md), [PROGRESS.md](PROGRESS.md).
+It is a clean-room reimplementation: **no original code or data is in this repository.** The game's rules, screens and
+behaviour were worked out from the original executable and its data files, and the app reads **your own copy of the game** at
+runtime. You need to own the game (it is sold on GOG) and install its files once as described below.
 
-## Original data
+Status: the campaign flow from title and menu through briefing, headquarters screens, battle and mission report is playable;
+some details are still missing or unverified. See [PROGRESS.md](PROGRESS.md) for what works and what does not.
 
-The GOG installer (`setup_battle_isle_incubation_*.exe`) is an Inno Setup archive.
-Unpack it outside the repo:
+## Requirements
+
+- A Mac with Apple Silicon, macOS 14 or later.
+- A Swift 6 toolchain (the Command Line Tools are enough, Xcode is not required): `xcode-select --install`.
+- [Homebrew](https://brew.sh) for `innoextract`, only to unpack the GOG installer.
+- A copy of the game: *Battle Isle: Incubation* from GOG (`setup_battle_isle_incubation_2.2.0.20.exe`, version 2.2.0.20 was used).
+
+## 1. Install the game data (the original files the app needs)
+
+The GOG installer is a Windows Inno Setup archive. Do not run it; unpack it to a folder outside this repository:
 
     brew install innoextract
     innoextract --silent -d ~/Games/incubation-original ~/Downloads/setup_battle_isle_incubation_2.2.0.20.exe
 
-The game lives in `~/Games/incubation-original/app`. See [docs/data-survey.md](docs/data-survey.md).
+This creates `~/Games/incubation-original/app` with `Incubation.exe`, `Eng3d.dll`, `Missions/`, `Graphics/`, `Libs/`, `Waves/`,
+`music/`, `WorldSet/`, `DATA/` and the rest. The app finds it in this order:
 
-## Build and run
+1. `--data <folder>` on the command line,
+2. the environment variable `INCUBATION_DATA`,
+3. `~/Games/incubation-original/app`.
 
-Needs a Swift 6 toolchain on Apple Silicon (the Command Line Tools are enough; Xcode is not required).
+The app reads the data files and a few resources of the 3dfx splash DLLs; nothing is ever executed. `Incubation.exe` and `Eng3d.dll` are
+the reference for development (see `tools/reverse`). Nothing from the game is copied into this repository, and `.gitignore` keeps it out.
 
-    swift build
-    swift run incubation              # the game: title, menu, briefing, battle, report (`--viewer` for the asset viewer)
-    scripts/test                      # swift test, retrying a known toolchain flake (see the script)
+## 2. Build
 
-The game folder is `--data <path>`, else `$INCUBATION_DATA`, else `~/Games/incubation-original/app`.
+    git clone https://github.com/maikschulz/incubation.git
+    cd incubation
+    swift build -c release
+
+## 3. Run the game
+
+    swift run -c release incubation              # the game: title, menu, briefing, battle, report
+    swift run -c release incubation --data /path/to/app    # with the game data somewhere else
+    swift run -c release incubation --viewer     # the asset viewer: browse sprites, maps, 3D scenes, characters, sounds
+
+The game is played with the mouse as in the original; the manual of the original (`Manual.pdf` in the installed game folder)
+describes the rules and the screens. Keyboard shortcuts of the original that used Ctrl are Cmd here. Quit with Cmd+Q.
+
+To check that the setup is right without opening a window:
+
+    swift run -c release incubation --check-audio                     # decodes every shipped sound and music file
+    swift run -c release incubation --screen title /tmp/title.png     # renders the title screen to a PNG
+
+## Tests
+
+    scripts/test      # swift test, retrying a known Command Line Tools flake (see the script)
+
+The unit tests run on synthetic data. One group also runs against your installed game and is skipped when the data is not found.
+
+## For developers
+
+- [CLAUDE.md](CLAUDE.md): rules, layout, how to build and test, and **how to analyse the original executable** (the Python tools in
+  `tools/reverse`, the emulators, and the ledger of what has been read).
+- [PROGRESS.md](PROGRESS.md): current state and what is still to do.
+- [docs/data-survey.md](docs/data-survey.md): the research log, every format and rule worked out. [docs/binary-map.md](docs/binary-map.md): which parts of the executable were read.
+
+### More ways to run it
 
 Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps / 3D scenes / 3D battlefields / **play** / **characters** (in characters `↑` `↓` choose the animation, `←` `→` the model; drag to orbit, scroll to zoom), in the play section: click a red cell to deploy the squad, `Return` to start, click a unit and then a pale cell to move it (1 action point per step, 2 per diagonal), click a yellow-marked alien to fire (the title shows each target's chance), `Q` `E` turn, `U` use the object ahead, `D` defense mode, `R` rest, `P` stimulant, `H` first aid, `N` next unit, `Return` ends the turn (units walk and fight in animation; any key or click skips it; an alien no soldier can see is drawn as a green ring with a spike if it is within about 8 cells, and not at all farther off; doors stand closed until a script opens them; shooting a barrel sets off the ones beside it); `S` random sound effect, `M` next music track, `.` stop audio.
 
@@ -43,9 +85,15 @@ Headless checks (no window needed):
 
 ## Layout
 
-- `Sources/IncubationKit`: the data layer. Original file formats in, plain Swift values out; no UI, GPU or audio.
-- `Sources/Incubation`: the app. Metal rendering (palette lookup in the fragment shader), AVAudioEngine playback, the viewer window.
-- `Tests/IncubationKitTests`: unit tests on synthetic data. One suite also runs against the real install when it exists and is skipped otherwise.
+- `Sources/IncubationKit`: the data layer and game rules. Original file formats in, plain Swift values out; no UI, GPU or audio.
+- `Sources/Incubation`: the app. Metal rendering (palette lookup in the fragment shader), AVAudioEngine playback, the screens, the viewer window.
+- `Tests/IncubationKitTests`: unit tests.
+- `tools/reverse/`: Python scripts used to work formats out from the game's own code (emulators that run routines of the original as a reference); see its README.
 
-`tools/reverse/` has the Python scripts used to work formats out from the game's own code
-(an emulator that runs `Eng3d.dll` as a reference, and a readable reference decoder); see its README.
+## Licence and legal
+
+The code in this repository is released under the [MIT licence](LICENSE).
+
+*Battle Isle* and *Incubation* and all of the game's data (graphics, sounds, music, maps, texts, 3D models, the executable and DLLs)
+belong to their rights holders and are **not** covered by this licence, nor distributed here. This project is not affiliated with
+or endorsed by them.
