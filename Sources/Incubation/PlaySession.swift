@@ -59,6 +59,7 @@ final class PlaySession {
             let unit = self.state.units[id], name = unit.name.lowercased()
             self.onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         }
+        stage?.onBlast = { [weak self] in self?.overlayStale = true }
         stage?.onHurt = { [weak self] id, killed in
             guard let self, self.state.units.indices.contains(id) else { return }
             if killed && !self.state.units[id].isHuman { self.onSound?("alien_scream") }
@@ -68,6 +69,7 @@ final class PlaySession {
             if !hit { self.onSound?("ricochet") } else if killed && !self.state.units[target].isHuman { self.onSound?("alien_scream") } else { self.onSound?("damage") }
         }
     } }
+    private var overlayStale = false
     private let objects: ObjectLibrary?
     private let map: LevelMap
     private let groundHeights: [Float?]?
@@ -361,7 +363,7 @@ final class PlaySession {
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, groundHeights: groundHeights, cellPlates: plateCells)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells)
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawDoors()
@@ -423,7 +425,9 @@ final class PlaySession {
             }
             return false
         }
-        if stage.advance(now: now) {
+        let moving = stage.advance(now: now)
+        if overlayStale { overlayStale = false; refresh() }   // a barrel went up: its model leaves the picture
+        if moving {
             if !stage.doorPoses.isEmpty { redrawDoors() }
             redrawFigures(now: now)
             return true

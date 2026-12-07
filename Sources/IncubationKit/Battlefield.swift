@@ -502,7 +502,7 @@ public enum Battlefield {
     /// computer's red, with a small nose showing the facing), scenery units such as barrels, the cells the
     /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
     /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
-    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [], unseenUnits unseen: Set<Int> = [],
+    public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [], unseenUnits unseen: Set<Int> = [], lingeringUnits lingering: Set<Int> = [],
                                groundHeights: [Float?]? = nil, cellPlates: Bool = true) -> RenderMesh {
         var mesh = RenderMesh()
         let size = cellSize
@@ -587,7 +587,7 @@ public enum Battlefield {
             place(prototype, atCell: SIMD2(Float(fire.cell.x) * size, Float(fire.cell.y) * size), ground: floor(fire.cell), in: &mesh)
             for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
         }
-        for unit in state.units where unit.isAlive && !drawnElsewhere.contains(unit.id) {
+        for unit in state.units where (unit.isAlive || lingering.contains(unit.id)) && !drawnElsewhere.contains(unit.id) {
             guard let position = unit.position else { continue }
             let c = SIMD2(Float(position.x) * size, Float(position.y) * size)
             let base = floor(position)

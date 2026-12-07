@@ -131,7 +131,7 @@ public final class FigureStage {
         case planted(unit: Int, cell: GridPoint)
         /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
         case effect(cell: GridPoint, kind: Int)
-        case barrel(cell: GridPoint, model: String)
+        case barrel(unit: Int, cell: GridPoint, model: String)
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
         case opening(cell: GridPoint, tube: Bool)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
@@ -249,6 +249,7 @@ public final class FigureStage {
         eventView = nil
         cinematic = nil
         pointOfView = nil
+        pendingBlasts = [:]
     }
 
     // MARK: Queue
@@ -277,7 +278,9 @@ public final class FigureStage {
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
-            case .exploded(let cell, let model): queue.append(.barrel(cell: cell, model: model))
+            case .exploded(let unit, let cell, let model):
+                pendingBlasts[unit] = (cell, model)
+                queue.append(.barrel(unit: unit, cell: cell, model: model))
             case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
@@ -424,13 +427,10 @@ public final class FigureStage {
             if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: ground(x, z)); blobs.shockWave(x: x, z: z, floor: ground(x, z), mode: 2) }
             else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)) }
             return Active(step: step, started: now, last: now)
-        case .barrel(let cell, let model):
-            let size = Battlefield.cellSize
-            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
-            blobs.advance(to: now)
-            blobs.barrelFlight(model: model, x: x, z: z, floor: ground(x, z))
-            blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
-            onSound?("explosion")
+        case .barrel(let unit, _, _):
+            // Normally the shot that killed the barrel already set it off at its impact (`playBlast`); a barrel set off by another's blast goes up here, in its turn.
+            guard pendingBlasts[unit] != nil else { return nil }
+            playBlast(of: unit, now: now)
             return Active(step: step, started: now, last: now)
         case .camera(let eye, let target):
             cameraRequest = CameraRequest(eye: eye, target: target)
@@ -689,6 +689,8 @@ public final class FigureStage {
                 experienceNotice = experience > 0 ? (attacker, experience) : nil
                 floatingNumbers = active.numbers.map { FloatingNumber(cell: $0.0, kind: $0.1, started: now) }
                 onImpact?(attacker, target, hit, killed)
+                // A barrel the shot kills goes up at the impact, with the bullets' arrival, not after the whole shot.
+                if killed, pendingBlasts[target] != nil { playBlast(of: target, now: now) }
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon, from: figures[attacker]) }
                 // An alien's model is gone the moment its splatter begins (the user's report of the original); a soldier still falls.
                 if killed, figures[target] != nil { if computerUnits.contains(target) { figures[target] = nil } else { active.fallStarted = now } }
@@ -819,6 +821,23 @@ public final class FigureStage {
 
     /// A hit: blood for the living (`BloodFlood` mode 1: 15 sprites on the spot), a ring of flashes for machines (`FlyingDebris` mode 0). A kill adds what the dispatcher at `0x40dc50` picks for
     /// a bullet (kind 1): a large unit bleeds in all directions (`BloodFlood` mode 2, 35 sprites within 4800), a machine bursts (`FlyingDebris` mode 2), a small one leaves the pieces of `0x420b80`.
+    /// The barrels shot or blasted but not yet gone up: they stay in the picture until their moment (the unit's id: the cell and the model it throws).
+    public private(set) var pendingBlasts: [Int: (cell: GridPoint, model: String)] = [:]
+    /// Called when a barrel goes up, so the picture can drop its model.
+    public var onBlast: (() -> Void)?
+
+    /// The barrel's death (`0x40db08`: `0x429700` throws its own model, `0x429a80` makes the fire, the explosion sound plays).
+    private func playBlast(of unit: Int, now: Double) {
+        guard let blast = pendingBlasts.removeValue(forKey: unit) else { return }
+        let size = Battlefield.cellSize
+        let (x, z) = (Float(blast.cell.x) * size, Float(blast.cell.y) * size)
+        blobs.advance(to: now)
+        blobs.barrelFlight(model: blast.model, x: x, z: z, floor: ground(x, z))
+        blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
+        onSound?("explosion")
+        onBlast?()
+    }
+
     private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double, weapon: Int? = nil, from shooter: Figure? = nil) {
         let trait = unit.flatMap { traits[$0] } ?? (large: false, species: 1, height: 1600)
         // The gore level's two switches (`GameData.goreLevel`): the simple kill for level 1 and for the soldiers at level 2; the cards of the blood spray for level 3 and for the aliens at level 2 (`0x420fe2`).

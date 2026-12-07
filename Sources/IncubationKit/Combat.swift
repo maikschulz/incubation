@@ -328,7 +328,7 @@ extension GameState {
     mutating func detonate<G: RandomNumberGenerator>(_ id: Int, credit shooter: Int? = nil, using generator: inout G) {
         guard let cell = units[id].position, let special = rules.unitTypes[units[id].typeID]?.special, special == 12 || special == 16 else { return }
         eventLog.append("\(units[id].name) explodes")
-        if special == 12, let model = rules.unitTypes[units[id].typeID]?.modelFile { happenings.append(.exploded(cell: cell, model: model)) }
+        if special == 12, let model = rules.unitTypes[units[id].typeID]?.modelFile { happenings.append(.exploded(unit: id, cell: cell, model: model)) }
         for dy in -1...1 {
             for dx in -1...1 where dx != 0 || dy != 0 {
                 let neighbour = cell &+ GridPoint(dx, dy)
