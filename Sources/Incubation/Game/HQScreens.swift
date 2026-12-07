@@ -235,8 +235,9 @@ final class UnitMenuScreen: MenuScreen {
     private var hovered: Int?
     private static let rows = 9, top = 70, pitch = 30, left = 130, width = 240
 
-    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil) {
-        self.canRecruit = roster.recruitAllowed
+    /// `canRecruit` overrides the campaign's rule: the button is destroyed in a campaign unless the place allows it (`0x459bb1`), and in any game when the pool has no free record (`0x4788c0`) or, outside a campaign, when the squad fills the grid positions (`0x459b90`).
+    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil, canRecruit: Bool? = nil) {
+        self.canRecruit = canRecruit ?? roster.recruitAllowed
         self.rules = rules
         self.roster = roster
         self.selected = selected

@@ -111,6 +111,25 @@ import Testing
         #expect(!broke && poor.count == 0)
     }
 
+    /// "Recruit unit" without the window (`0x45b81f`, `0x4789b0`): the first weapon's cost plus 50; the options' skill points give 12 experience and 12 skill points each, nothing in a campaign.
+    @Test func aBasicRecruitCostsTheFirstWeaponPlusFiftyAndTakesTheOptionsSkillPoints() {
+        var roster = Roster(squad: [], points: 100)
+        #expect(roster.basicRecruitCost(rules: rules) == 60)
+        let first = roster.recruitBasic(rules: rules, levels: 6)
+        #expect(first)
+        #expect(roster.points == 40 && roster.names == ["Soldier 1"] && roster.types == [0] && roster.skillPoints == [6] && roster.experience(of: 0) == 72 && roster.skills[0] == Skills())
+        let second = roster.recruitBasic(rules: rules, levels: 6)
+        #expect(!second, "40 points do not reach")
+        var campaign = Roster(squad: [], points: 100)
+        let made = campaign.recruitBasic(rules: rules, levels: 0)
+        #expect(made && campaign.skillPoints == [0] && campaign.experience(of: 0) == 0)
+    }
+
+    @Test func theInstantActionDefaultsAreTheExecutables() {
+        let options = InstantAction(map: "")
+        #expect(options.equipmentPoints == 2000 && options.skillPoints == 6 && options.techLevel == 4 && options.mercenaryMode && !options.solitaireMode && !options.cooperative && options.timeLimit == 0)
+    }
+
     /// `0x476260`: the price is the weapon's cost plus the pieces' costs plus the type's constant (with 0x32), the skills are what the buys needed, the skill points the largest single raise.
     @Test func aCandidateIsMadeByBuyingItsItems() throws {
         let rules = GameRules(script: """

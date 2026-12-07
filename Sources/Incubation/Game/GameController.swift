@@ -422,7 +422,7 @@ final class GameFlow {
         case .unitMenu:
             roster = screen.roster
             if let rules = try? data.loadRules() {
-                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), selected: screen.slot, backdrop: itemBackdrop()), role: .unitMenu, back: .upgrade(screen, mission: mission))
+                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), selected: screen.slot, backdrop: itemBackdrop(), canRecruit: recruitShown(roster ?? Roster(squad: []), mission: mission)), role: .unitMenu, back: .upgrade(screen, mission: mission))
             }
         case .itemList(let weapons):
             roster = screen.roster
@@ -567,7 +567,7 @@ final class GameFlow {
             switch id {
             case 2:
                 ensureRoster(mission)
-                if (roster?.count ?? 0) == 0, !ownSoldiers(mission) { phase = .control(mission: mission, notice: "Recruit at least one soldier first."); return }
+                if (roster?.count ?? 0) == 0, !ownSoldiers(mission) { phase = .control(mission: mission, notice: assets.textModule("h")[133] ?? ""); return }
                 sounds.stopAll(); phase = .loading(mission: mission, step: 0)
             case 0: openUpgrade(mission)
             case 3: openLoadSave(.save, back: phase, mission: mission, screen: nil)
@@ -680,8 +680,17 @@ final class GameFlow {
     /// The Unit Menu of a supply place: what the place opens (`0x45c0c0` sets the game state to 4, whose window is the Unit Menu, `0x4595f0`), not the upgrade menu; a click on a soldier goes to the upgrade menu for him, Back to the main map.
     private func openUnitMenu() {
         guard let roster, let rules = try? data.loadRules() else { return }
-        phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop()), role: .unitMenu, back: .menu)   // Back never uses this: it leads to the main map
+        phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(roster, mission: "")), role: .unitMenu, back: .menu)   // Back never uses this: it leads to the main map
         dirty = true
+    }
+
+    /// Whether the Unit Menu has "Recruit unit" (`0x459b60`...`0x459bc4`): not when the pool has no free record; in a campaign only at the places that allow it; in other games not when the squad fills the map's grid positions.
+    private func recruitShown(_ roster: Roster, mission: String) -> Bool {
+        guard roster.count < Roster.poolSize else { return false }
+        guard let instant else { return roster.recruitAllowed }
+        let map = mission.isEmpty ? instant.map : mission
+        let places = (try? data.loadLevelMap("Missions/\(map).lev"))?.deploymentCells.count ?? 4
+        return roster.count < places
     }
 
     /// The upgrade place the squad is at: `PlayLocationAnimation_Upgrade` loads the map `upgrade_<n>` (`"upgrade_%d"` at `0x4c1710`) of the place's own number, and the item list and the Unit Menu show its still.
@@ -752,7 +761,6 @@ final class GameFlow {
             guard let screen = screen as? LevelOptionsScreen else { return }
             instant = screen.options
             roster = Roster(squad: [], points: screen.options.equipmentPoints)
-            roster?.recruitSkillPoints = screen.options.skillPoints
             startBriefing(screen.options.map)
         case (.mainMap, .custom(let command)):
             if command == "end" { phase = .screen(ConfirmScreen(assets: assets), role: .confirmExit, back: phase) }
@@ -766,7 +774,16 @@ final class GameFlow {
             if let screen = screen as? RecruitScreen { roster = screen.roster }
             if mission.isEmpty { openUnitMenu() } else { openUpgrade(mission) }
         case (.unitMenu, .custom("recruit")):
-            openRecruit("")
+            // `0x45b7f8`: in a campaign, or with mercenary mode off, the button makes a basic soldier at once (`0x45b81f`); only a game with mercenary mode on opens the Recruit window (`0x456640`).
+            if let instant, instant.mercenaryMode { openRecruit(""); return }
+            guard var updated = roster, let rules = try? data.loadRules() else { return }
+            if updated.recruitBasic(rules: rules, levels: instant?.skillPoints ?? 0) {
+                roster = updated
+                var mission = ""
+                if case .upgrade(_, let name) = back { mission = name }
+                if case .control(let name, _) = back { mission = name }
+                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: updated, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(updated, mission: mission)), role: .unitMenu, back: back)
+            }
         case (.unitMenu, .custom("soldier")):
             // A click on a soldier: the upgrade menu for him (`0x45b6f0` stores the row and calls `0x45bf20`).
             guard let menu = screen as? UnitMenuScreen, let rules = try? data.loadRules(), let roster else { return }
@@ -777,6 +794,7 @@ final class GameFlow {
         case (.unitMenu, .back):
             // Back: in the campaign the main map (`0x45b919`, `0x457590`); in a mission's own menus the upgrade menu it came from.
             if case .upgrade(_, let mission) = back, !mission.isEmpty { phase = back; return }
+            if case .control = back { phase = back; return }
             backdrops["upgrade_\(upgradePlace)"] = nil
             openMainMap()
         case (.loadSave, .custom(let command)):
@@ -798,7 +816,13 @@ final class GameFlow {
         _ = map
         ensureRoster(mission)
         guard let roster else { return }
-        if roster.types.isEmpty { openRecruit(mission); return }
+        if roster.types.isEmpty {
+            // Nobody to upgrade yet: with mercenary mode on the Recruit window, else the Unit Menu, whose "Recruit unit" makes a basic soldier.
+            if instant?.mercenaryMode == true || instant == nil { openRecruit(mission); return }
+            phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(roster, mission: mission)), role: .unitMenu, back: .control(mission: mission, notice: ""))
+            dirty = true
+            return
+        }
         phase = .upgrade(UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster)), mission: mission)
     }
 

@@ -28,8 +28,6 @@ public struct Roster: Sendable, Equatable, Codable {
     public static let heroStartExperience = 17, startExperience = 12
     public var loadouts: [Loadout]
     public var points: Int
-    /// What a soldier recruited from now on starts with (the "Skill Points" of an instant-action game).
-    public var recruitSkillPoints = 0
     /// The totals of the campaign so far.
     public var record = CampaignRecord()
     /// Where the campaign stands: which campaign (1 or 2, 0 for none), its step (`CampaignTable`) and the places already done.
@@ -137,7 +135,7 @@ public struct Roster: Sendable, Equatable, Codable {
         materializeExperience()
         experienceList?.append(Self.startExperience)
         if commendationList != nil { commendationList?.append(0) }
-        types.append(type); names.append(name); skills.append(newSkills); skillPoints.append(recruitSkillPoints); loadouts.append(loadout)
+        types.append(type); names.append(name); skills.append(newSkills); skillPoints.append(0); loadouts.append(loadout)
     }
 
     /// The skill levels a soldier lacks for something that needs `requirement`, summed over the six skills.
@@ -228,8 +226,30 @@ public struct Roster: Sendable, Equatable, Codable {
         materializeExperience()
         experienceList?.append(candidate.experience)
         if commendationList != nil { commendationList?.append(0) }
-        types.append(candidate.type); names.append(name); skills.append(candidate.skills); skillPoints.append(candidate.skillPoints + recruitSkillPoints)
+        types.append(candidate.type); names.append(name); skills.append(candidate.skills); skillPoints.append(candidate.skillPoints)
         loadouts.append(Loadout(weapon: candidate.weapon, equipment: candidate.equipment))
+        return true
+    }
+
+    /// The most soldiers of one player the pool holds (`0x1e`, `0x4789cx`: the scan for a free record stops at 30).
+    public static let poolSize = 30
+
+    /// What "Recruit unit" of the Unit Menu costs when it makes a basic soldier (`0x45b81f`: the cost of the first weapon, `[0x51b2fe]`, plus 0x32).
+    public func basicRecruitCost(rules: GameRules) -> Int { (rules.weapons[0]?.cost ?? 0) + 0x32 }
+
+    /// "Recruit unit" without the window (`0x45b81f`...`0x45b868`, the creator `0x4789b0`): in a campaign always, in an instant-action game with mercenary mode off. It costs `basicRecruitCost` (nothing happens if the points
+    /// do not reach, or the pool is full) and makes a `Human Soldier` of the player's number (`[+0x4c]` = the player: type 0 for the first player), named by `"Soldier %d"` with his place in the pool, with no skills, the unit
+    /// type's own weapon and no equipment. **The skill points of the game's options come in here only:** for a game that is not a campaign the soldier gets experience and skill points of 12 for every point of the option, and fire points of
+    /// that many or 3 at least (`0x478a73`...`0x478a95`); in a campaign the number is 0. `levels` is that option (6 at the start of an instant-action game).
+    @discardableResult
+    public mutating func recruitBasic(rules: GameRules, levels: Int, player: Int = 0) -> Bool {
+        guard count < Self.poolSize, points >= basicRecruitCost(rules: rules), rules.unitTypes[player] != nil else { return false }
+        points -= basicRecruitCost(rules: rules)
+        let number = count + 1
+        materializeExperience()
+        experienceList?.append(levels * Self.pointsPerSkillLevel)
+        if commendationList != nil { commendationList?.append(0) }
+        types.append(player); names.append("Soldier \(number)"); skills.append(Skills()); skillPoints.append(levels); loadouts.append(Loadout())
         return true
     }
 }
