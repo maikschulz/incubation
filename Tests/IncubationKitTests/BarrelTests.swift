@@ -5,7 +5,10 @@ import Testing
 private let rules = GameRules(script: """
     SetCtrlMapInfo (0, 0, 0, 0, "Undefined");
     SetCtrlMapInfo (1, 1, 0, 0, "Free Place");
+    SetCtrlMapInfo (2, 2, 255, 255, "Wall");
+    SetCtrlMapInfo (3, 3, 255, 0, "Hole");
     SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 90, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
+    SetWeaponInfo (40, "Flame Thrower", 2, 4, 100, 10, 0, 0,3,0,0, 1, 3, 2, 5, 255, 30, 0, 0);
     SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 3, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (30, "Barrel", "A_BARAL1.3DI", 252, 0, 1, 255, 0, 0, 0, 12, 2, 0, 0, 20, "#");
@@ -23,9 +26,9 @@ private func alien(x: Int, y: Int) -> LevelMap.Unit {
                   frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
 }
 
-private func field(units: [LevelMap.Unit]) -> LevelMap {
+private func field(units: [LevelMap.Unit], classes: [Int: Int] = [:]) -> LevelMap {
     let cells = (0..<(12 * 3)).map { index in
-        LevelMap.Cell(terrainClass: 1, unitIndex: nil, objectWord: 0, actionPoints: index / 12 == 0 && index % 12 < 1 ? 1 : 0)
+        LevelMap.Cell(terrainClass: UInt8(classes[index] ?? 1), unitIndex: nil, objectWord: 0, actionPoints: index / 12 == 0 && index % 12 < 1 ? 1 : 0)
     }
     return LevelMap(id: "_T_001", levelName: "Level01a", worldSet: "A00", width: 12, height: 3, cells: cells, units: units)
 }
@@ -241,5 +244,26 @@ struct OriginalVisibilityTests {
         #expect(texts[tag: "**"]?.map(\.text) == ["No information available."])
         #expect(texts[tag: "H1"] != nil && texts[tag: "Z0"] == nil)
         #expect(texts[tag: "A2"]?.map(\.text) == ["-Simple weapon", "-Short range", "Low impact."], "an @ ends a line")
+    }
+}
+
+@Suite struct FlameMarkTests {
+    /// `0x42ff30`'s case for weapon 40 with the reach test `0x46a4e0`: the cells of the right terrain within the longest range and in the line of fire, the soldier's own among them.
+    @Test func theFlameMarksTheCellsInRangeOfTheTerrainItBurnsOn() throws {
+        let map = field(units: [], classes: [12 + 5: 2, 12 + 4: 3])   // a wall two cells from the soldier's (3, 1) and a hole one cell from him
+        var game = GameState(map: map, rules: rules, squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        let soldier = game.squad[0].id
+        game.units[soldier].position = GridPoint(3, 1)
+        game.units[soldier].weaponID = GameState.flameWeapon
+        let cells = game.flameTargets(for: soldier)
+        #expect(cells.contains(GridPoint(3, 1)) && cells.contains(GridPoint(3, 0)) && cells.contains(GridPoint(2, 1)) && cells.contains(GridPoint(0, 1)), "within the longest range, 4, his own cell too")
+        #expect(!cells.contains(GridPoint(8, 1)), "farther than 4")
+        #expect(!cells.contains(GridPoint(5, 1)), "a wall is not marked")
+        #expect(!cells.contains(GridPoint(4, 1)), "a hole is not marked")
+        #expect(!cells.contains(GridPoint(6, 1)) && !cells.contains(GridPoint(7, 1)), "nothing behind the wall")
+        game.units[soldier].weaponID = 0
+        #expect(game.flameTargets(for: soldier).isEmpty, "only the flame thrower's second mode marks")
     }
 }

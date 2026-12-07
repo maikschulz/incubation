@@ -662,6 +662,7 @@ enum GameShots {
             if let v = parts.first(where: { $0.hasPrefix("verdict=") }) { screen.verdict = v.hasSuffix("won") }
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
             if parts.contains("hover"), let spot = screen.session.state.deploymentCells.last, let p = screen.spotPosition(spot) { screen.hover(x: p.x, y: p.y) }
+            screen.advance(now: 0)   // the battle begins (the user view's glide starts), then the glide is run to its end
             screen.finishGlide()
             screen.draw(on: canvas, now: 0)
         case "splash":

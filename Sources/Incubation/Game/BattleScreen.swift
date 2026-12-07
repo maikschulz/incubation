@@ -101,23 +101,32 @@ final class BattleScreen {
         playCameraSound()
     }
 
-    /// The user view (`0x4529d0` with 8 and 7): the camera goes back to one of the four corners round the selected soldier and follows him.
+    /// The user view (`0x4529d0` with 8 and 7): the camera goes back to one of the four corners round the selected soldier and follows him, **gliding** there (`0x40eee0`: eye and point looked at together, `ViewGlide`).
     func enterFollowView() {
         viewMode = .follow
         camera.fixed = nil
-        let view = followOrbit()
-        camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance
-        compassYaw = view.yaw
-        focusOnSelection()
+        if let goal = followEye() {
+            compassYaw = UserView.orbit(eye: goal.eye, aim: goal.aim).yaw
+            glideCamera(eye: goal.eye, aim: goal.aim)
+        } else {
+            let view = Self.view(direction: viewDirection)
+            camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance
+            compassYaw = view.yaw
+        }
         playCameraSound()
     }
 
-    /// The orbit the user view takes for the soldier now selected and the view direction: the executable's eye (`UserView.eye`: the corner, the clamp to the map and the wall test of `0x453510`). Without a soldier the plain corner.
-    func followOrbit() -> (yaw: Float, pitch: Float, distance: Float) {
-        guard let goal = followGoal() else { return Self.view(direction: viewDirection) }
+    /// The eye the user view takes for the soldier now selected and the view direction, and the point it looks at: the executable's eye (`UserView.eye`: the corner, the clamp to the map and the wall test of `0x453510`). nil without a soldier.
+    func followEye() -> (eye: SIMD3<Float>, aim: SIMD3<Float>)? {
+        guard let goal = followGoal() else { return nil }
         let state = session.state
-        let eye = UserView.eye(aim: goal.aim, floor: goal.floor, direction: viewDirection, width: state.width, height: state.height, scene: session.scene)
-        return UserView.orbit(eye: eye, aim: goal.aim)
+        return (UserView.eye(aim: goal.aim, floor: goal.floor, direction: viewDirection, width: state.width, height: state.height, scene: session.scene), goal.aim)
+    }
+
+    /// The camera goes to an eye and a point looked at by the executable's glide (`0x40eee0`), or at once when the eye has more than 32,000 to go along x.
+    private func glideCamera(eye: SIMD3<Float>, aim: SIMD3<Float>) {
+        camera.fixed = nil
+        if let move = ViewGlide(eye: camera.eye, aim: camera.target, eyeGoal: eye, aimGoal: aim) { viewGlide = move } else { setOrbit(eye: eye, target: aim); viewGlide = nil }
     }
 
     /// The point the user view looks at (the soldier's base plus his body height, `0x452b3e`) and the floor under it.
@@ -146,22 +155,22 @@ final class BattleScreen {
         enterFollowView()
     }
 
-    /// Centres the view on the selected unit (or the first deployment cell).
+    /// Centres the view on the selected unit (or the first deployment cell): the eye keeps its place relative to the point looked at (a view the player has not asked to change) and both glide to the soldier.
     func focusOnSelection() {
         guard viewMode == .follow else { return }
         // The camera looks at the soldier at his body height (`0x452b3e`: the unit type's height byte times 160 above his base).
         guard let goal = followGoal()?.aim else { return }
-        // The camera glides to the soldier (`CameraGlide`), unless the way is too long to be shown.
-        if let glide = CameraGlide(from: camera.target, to: goal) { self.glide = glide } else { camera.target = goal; glide = nil }
+        let offset = (viewGlide?.eyeGoal ?? camera.eye) - (viewGlide?.aimGoal ?? camera.target)
+        glideCamera(eye: goal + offset, aim: goal)
     }
 
-    /// The glide to the soldier being followed, stepped once a draw (20 a second) by `advance`.
-    private var glide: CameraGlide?
+    /// The glide of the camera (eye and point looked at together), stepped once a draw (20 a second) by `advance`.
+    private var viewGlide: ViewGlide?
     private var lastGlideDraw: Int?
     /// Ends a glide at once (headless pictures, which are taken before any time has passed).
     func finishGlide() {
-        if let glide { camera.target = glide.goal }
-        glide = nil
+        if let move = viewGlide { setOrbit(eye: move.eyeGoal, target: move.aimGoal) }
+        viewGlide = nil
     }
 
     /// Whether a side slot shows its button or the blank one, as the executable's slot function (`0x451a70`) decides, with `0x43b280` the turn counter (0 until the first turn begins, so "playing" here),
@@ -335,12 +344,12 @@ final class BattleScreen {
         let limits = cameraLimits()
         switch viewMode {
         case .free:
-            glide = nil
+            viewGlide = nil
             let move = (right * dx - forward * dy) * 300
             camera.target.x = min(max(camera.target.x + move.x, limits.x.lowerBound), limits.x.upperBound)
             camera.target.z = min(max(camera.target.z + move.y, limits.z.lowerBound), limits.z.upperBound)
         case .follow:
-            glide = nil
+            viewGlide = nil
             if both {
                 let ground = camera.distance * cos(camera.pitch)
                 let eye = camera.eye
@@ -471,7 +480,7 @@ final class BattleScreen {
     }
 
     /// True while something moves and the screen must be redrawn every frame.
-    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || session.idleRedrawn || lit != nil || hoveredSpot != nil || facingCell != nil || cameraTurn != nil || compassTurn != nil || hoveredCell != nil }
+    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || session.idleRedrawn || lit != nil || hoveredSpot != nil || facingCell != nil || viewGlide != nil || compassTurn != nil || hoveredCell != nil }
 
     func advance(now: Double) {
         syncPhase()
@@ -482,29 +491,27 @@ final class BattleScreen {
         if session.computerProgress != nil { computerWasMoving = true }
         else if computerWasMoving, !session.isAnimating, session.state.phase == .playing {
             computerWasMoving = false
-            scriptGlide = nil; circlePlan = nil
+            circlePlan = nil
             if viewMode == .follow { enterFollowView() }
         }
         if session.takeCameraRefresh() { refreshCamera() }
         applyEventCamera()
         if let request = session.takeCameraRequest() { startScriptCamera(request) }
         stepScriptCamera(now: now)
-        if let glide {
+        if var move = viewGlide {
             let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
             var steps = lastGlideDraw.map { min(draw - $0, 20) } ?? 1
             lastGlideDraw = draw
+            var arrived = false
             while steps > 0 {
                 steps -= 1
-                if !glide.step(&camera.target) { self.glide = nil; break }
+                if !move.step() { arrived = true; break }
             }
+            setOrbit(eye: move.eye, target: move.aim)
+            viewGlide = arrived ? nil : move
         } else { lastGlideDraw = nil }
         if lit != nil, now > litUntil { lit = nil }
         func ease(_ t: Double) -> Float { let u = Float(min(max(t, 0), 1)); return u * u * (3 - 2 * u) }
-        if let turn = cameraTurn {
-            let t = (now - turn.start) / 0.7
-            camera.yaw = turn.from + (turn.to - turn.from) * ease(t)
-            if t >= 1 { cameraTurn = nil }
-        }
         // The compass follows once the picture has turned.
         if let turn = compassTurn {
             let t = (now - turn.start) / 0.5
@@ -518,7 +525,6 @@ final class BattleScreen {
     /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go along x. The orbit
     /// camera takes the result (the distance, yaw and pitch of the eye round the target), so the player's own camera moves go on from there.
     private var computerWasMoving = false
-    private var scriptGlide: (eyeGlide: CameraGlide?, aimGlide: CameraGlide?, aimGoal: SIMD3<Float>, eyePosition: SIMD3<Float>, aimPosition: SIMD3<Float>)?
     private var lastScriptDraw: Int?
 
     /// `RotatingCamera` (`0x40ff30`): glide to the eye beside the cell, 40 draws of the circle (the offset turns 100 units of 4,096 a draw), glide back to the saved camera.
@@ -534,48 +540,27 @@ final class BattleScreen {
         }
         let eye = camera.eye, aim = camera.target
         let eyeGoal = request.eye ?? eye, targetGoal = request.target ?? aim
-        glide = nil
         camera.fixed = nil
-        let moveEye = CameraGlide(from: eye, to: eyeGoal)
-        if moveEye == nil { setOrbit(eye: eyeGoal, target: targetGoal); scriptGlide = nil; return }
-        scriptGlide = (moveEye, CameraGlide(from: aim, to: targetGoal), targetGoal, eye, aim)
+        glideCamera(eye: eyeGoal, aim: targetGoal)
         lastScriptDraw = nil
     }
 
     private func stepScriptCamera(now: Double) {
-        guard var move = scriptGlide else {
-            // The glide in has ended: the circle runs a draw at a time, then the camera goes back.
-            if var plan = circlePlan {
-                let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
-                if lastScriptDraw == nil || lastScriptDraw != draw {
-                    lastScriptDraw = draw
-                    let frame = (plan.frame ?? 0) + 1
-                    if frame > FigureStage.cinematicFrames {
-                        circlePlan = nil
-                        startScriptCamera(FigureStage.CameraRequest(eye: plan.saved.eye, target: plan.saved.target))
-                        return
-                    }
-                    plan.frame = frame
-                    circlePlan = plan
-                    let angle = Float(frame) * 100 / 4096 * 2 * .pi
-                    setOrbit(eye: plan.center + SIMD3(sin(angle) * 3200, plan.height, cos(angle) * 3200), target: plan.center)
-                }
-            }
+        // The glide in has ended: the circle runs a draw at a time, then the camera goes back.
+        guard viewGlide == nil, var plan = circlePlan else { return }
+        let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
+        guard lastScriptDraw == nil || lastScriptDraw != draw else { return }
+        lastScriptDraw = draw
+        let frame = (plan.frame ?? 0) + 1
+        if frame > FigureStage.cinematicFrames {
+            circlePlan = nil
+            startScriptCamera(FigureStage.CameraRequest(eye: plan.saved.eye, target: plan.saved.target))
             return
         }
-        let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
-        var steps = lastScriptDraw.map { min(draw - $0, 20) } ?? 1
-        lastScriptDraw = draw
-        var arrived = false
-        while steps > 0 {
-            steps -= 1
-            let eyeMoving = move.eyeGlide?.step(&move.eyePosition) ?? false
-            let aimMoving = move.aimGlide?.step(&move.aimPosition) ?? false
-            if move.aimGlide == nil { move.aimPosition = move.aimGoal }
-            if !eyeMoving && !aimMoving { arrived = true; break }
-        }
-        setOrbit(eye: move.eyePosition, target: move.aimPosition)
-        scriptGlide = arrived ? nil : move
+        plan.frame = frame
+        circlePlan = plan
+        let angle = Float(frame) * 100 / 4096 * 2 * .pi
+        setOrbit(eye: plan.center + SIMD3(sin(angle) * 3200, plan.height, cos(angle) * 3200), target: plan.center)
     }
 
     /// Puts the orbit camera where an eye and a target say.
@@ -659,12 +644,10 @@ final class BattleScreen {
     /// Sets the view direction at once (for headless pictures).
     func setViewDirection(_ direction: Int) {
         viewDirection = direction
-        let view = followOrbit()
-        camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance
-        compassYaw = view.yaw
-        focusOnSelection()
+        viewGlide = nil
+        if let goal = followEye() { setOrbit(eye: goal.eye, target: goal.aim); compassYaw = camera.yaw }
+        else { let view = Self.view(direction: direction); camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance; compassYaw = view.yaw }
     }
-    private var cameraTurn: (from: Float, to: Float, start: Double)?
     private var compassTurn: (from: Float, to: Float, start: Double)?
     private(set) var compassYaw: Float = 0
 
@@ -675,14 +658,16 @@ final class BattleScreen {
         guard !overview else { return }
         switch viewMode {
         case .follow:
+            camera.fixed = nil
+            guard let goal = followEye() else { return }
+            // The eye glides to the next corner of the soldier (`0x40eee0`), which takes as many draws as the glide has; the compass follows once the picture has turned.
             let from = camera.yaw
-            let orbit = followOrbit()
-            var difference = orbit.yaw - from.truncatingRemainder(dividingBy: 2 * .pi)
+            let yaw = UserView.orbit(eye: goal.eye, aim: goal.aim).yaw
+            var difference = yaw - from.truncatingRemainder(dividingBy: 2 * .pi)
             while difference > .pi { difference -= 2 * .pi }
             while difference < -.pi { difference += 2 * .pi }
-            camera.pitch = orbit.pitch; camera.distance = orbit.distance
-            cameraTurn = (from, from + difference, now)
-            compassTurn = (compassYaw, from + difference, now + 0.7)
+            glideCamera(eye: goal.eye, aim: goal.aim)
+            compassTurn = (compassYaw, from + difference, now + Double(viewGlide?.draws ?? 0) / FigureStage.drawsPerSecond)
             playCameraSound()
         case .free: enterFreeView()
         case .firstPerson: break
@@ -1205,12 +1190,13 @@ final class BattleScreen {
         let unit = state.units[selected]
         if !defenders.contains(selected), let position = unit.position, let p = markerPoint(position) { draw("mp", 51, at: p) }
         // The marks of the weapon in hand (`0x42ff30` sets the cell record's type, the overlay draws it in the place of the move number): the mine and the spider (weapons 42 and 46) mark the free cells they can be put on with the
-        // swirl (type 36, `mp1` 21), the energy field (weapon 43) the units it can be raised on with the star (type 37, `mp1` 19). (The flame thrower's second mode, weapon 40, marks the cells it reaches with the flame, type 35,
-        // `mp1` 20; its reach test `0x46a4e0` was not read.) These are not marks of the fires, mines and fields that lie on the ground: those are drawn by their own models.
+        // swirl (type 36, `mp1` 21), the energy field (weapon 43) the units it can be raised on with the star (type 37, `mp1` 19). The flame thrower's second mode, weapon 40, marks the cells it reaches with the flame (type 35,
+        // `mp1` 20; `flameTargets`: the terrain classes 0, 1, 6, 8 and the reach test `0x46a4e0`). These are not marks of the fires, mines and fields that lie on the ground: those are drawn by their own models.
         var weaponMarks: [GridPoint: Int] = [:]
         switch unit.weaponID {
         case GameState.mineWeapon, GameState.spiderWeapon: for cell in state.placementTargets(for: selected) { weaponMarks[cell] = 21 }
         case GameState.sparkWeapon: for cell in state.placementTargets(for: selected) where state.unit(at: cell).map({ $0.isAlive }) == true { weaponMarks[cell] = 19 }
+        case GameState.flameWeapon: for cell in state.flameTargets(for: selected) { weaponMarks[cell] = 20 }
         default: break
         }
         for (cell, cost) in state.reachableCells(for: selected) where cell != unit.position && weaponMarks[cell] == nil {

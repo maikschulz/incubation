@@ -23,8 +23,17 @@ import Testing
         for (mode, count) in [(0, 12), (1, 15), (2, 35)] {
             var system = BlobSystem(seed: 7)
             system.bloodCards(x: 0, z: 0, floor: 0, height: 1600, mode: mode)
+            let top = [160, 2400, 6400][mode]
+            #expect(system.blobs.allSatisfy { $0.position.y >= 800 && $0.position.y <= Float(800 + top) }, "half the body height plus 0...top above the floor")
             #expect(system.blobs.count == count && system.blobs.allSatisfy { $0.type == 17 && $0.life == 8 && $0.kind == .model("A_BLUT4.3DI") })
         }
+        // A hit is aimed at the shooter: 1,280 along the direction, the speeds pushed by 16 times it.
+        var aimed = BlobSystem(seed: 9)
+        aimed.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 0, towardShooter: SIMD3(6400, 0, 0))
+        #expect(aimed.blobs.allSatisfy { $0.position.x >= 1280 - 800 && $0.position.x <= 1280 + 800 })
+        var killed = BlobSystem(seed: 9)
+        killed.bloodFlood(x: 0, z: 0, floor: 0, height: 1600, mode: 1, towardShooter: SIMD3(6400, 0, 0))
+        #expect(killed.blobs.allSatisfy { $0.position.x == 0 }, "kills are not aimed")
         var fountain = BlobSystem(seed: 5)
         fountain.fountain(x: 100, z: 200, floor: 50)
         let emitter = fountain.blobs[0]

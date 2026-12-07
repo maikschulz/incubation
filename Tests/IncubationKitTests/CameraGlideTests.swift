@@ -22,3 +22,25 @@ import Testing
         #expect(CameraGlide(from: SIMD3(32000, 0, 0), to: .zero) != nil)
     }
 }
+
+@Suite struct ViewGlideTests {
+    @Test func oneFarCoordinateMakesEveryCoordinateTakeAThird() throws {
+        // The eye is 300 from its goal along z, the aim 900 along y: the aim's 900 sets the third for the eye too (two separate glides would give the eye a sixth).
+        var glide = try #require(ViewGlide(eye: SIMD3(0, 0, 300), aim: SIMD3(0, 900, 0), eyeGoal: .zero, aimGoal: .zero))
+        #expect(glide.divisor == 3)
+        #expect(glide.step() && glide.eye.z == 200 && glide.aim.y == 600)
+    }
+
+    @Test func allNearTakesASixthAndArrivesExactly() throws {
+        var glide = try #require(ViewGlide(eye: SIMD3(0, 0, 300), aim: SIMD3(0, 100, 0), eyeGoal: .zero, aimGoal: .zero))
+        #expect(glide.divisor == 6)
+        var draws = 0
+        while glide.step() { draws += 1; #expect(draws < 100) }
+        #expect(glide.eye == .zero && glide.aim == .zero)
+    }
+
+    @Test func aFarEyeIsNotShown() {
+        #expect(ViewGlide(eye: SIMD3(32001, 0, 0), aim: .zero, eyeGoal: .zero, aimGoal: .zero) == nil)
+        #expect(ViewGlide(eye: SIMD3(32000, 0, 0), aim: .zero, eyeGoal: .zero, aimGoal: .zero) != nil)
+    }
+}

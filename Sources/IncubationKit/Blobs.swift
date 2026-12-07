@@ -77,28 +77,40 @@ public struct BlobSystem {
 
     // MARK: Effects
 
-    /// `Blob_CreateBloodFlood` (`0x420d80`): a spray of sprite blobs (row 5, type 60, size 5-10 x 160) from a unit. Mode 0 gives 12 of them within 800 of the unit, mode 1 15 on the
-    /// spot, mode 2 35 within 4800; they start at a random height up to the unit's and fly with sideways speeds -200...400 and a rising speed 100...(20, 400, 400).
-    public mutating func bloodFlood(x: Float, z: Float, floor: Float, height: Float, mode: Int) {
-        let (count, rise, spread): (Int, Int, Int) = switch mode { case 0: (12, 20, 800); case 1: (15, 400, 0); default: (35, 400, 4800) }
+    /// `Blob_CreateBloodFlood` (`0x420d80`; its level switch `0x420fe2` picks one of three creator calls): the spray of a unit, **sprites** (row 5, type 60, life 8, size 5-10 x 160) at the low gore levels and for the soldiers at
+    /// level 2, **cards** (`A_BLUT4.3DI`, a model blob of type 17, life 8) at level 3 and for the aliens at level 2. Mode 0 (a hit) gives 12 of them within 800 of the unit, mode 1 (a kill) 15 on the spot, mode 2 (a large unit's
+    /// kill) 35 within 4800.
+    /// * **Where:** x and depth are the victim's cell centre and the random spread; the height is **the cell's floor plus half the unit's body height (`0x47ad70` halved, `ebp`) plus `rand(0, top)`**, `top` being 160, 2400 and 6400 for
+    ///   the modes (the local `[esp+0x54]` of `0x420f70`...`0x420fc3`) (*not*, as an earlier version took it, a random height up to the unit's own).
+    /// * **How they fly:** sprites sideways `rand(-200, 400)` and up `rand(100, 20 / 400 / 400)`, cards sideways `rand(0, 50)` and the same upward speed.
+    /// * **A hit (mode 0) with a shooter is aimed** (`0x420eef`: only when the mode is 0, the direction from the victim to the shooter by `0x46d400`, the longer horizontal part 1): every piece starts **1,280 along it** (`0x4b1258`) and its
+    ///   three speeds gain the direction times 16, 16 and 160 (`0x4b1248`, `0x4b1250`; the third is the height part). Kills are not aimed.
+    public mutating func bloodFlood(x: Float, z: Float, floor: Float, height: Float, mode: Int, towardShooter shooter: SIMD3<Float>? = nil, cards: Bool = false) {
+        let (count, rise, spread, top): (Int, Int, Int, Int) = switch mode { case 0: (12, 20, 800, 160); case 1: (15, 400, 0, 2400); default: (35, 400, 4800, 6400) }
+        // The direction as `0x46d400` gives it: the longer horizontal part is 1, the height part is the difference over the horizontal distance (the floors differ; the half body heights cancel).
+        var aim = SIMD3<Float>.zero
+        if mode == 0, let shooter {
+            let (dx, dz) = (shooter.x - x, shooter.z - z)
+            let longest = max(abs(dx), abs(dz), 1), distance = max((dx * dx + dz * dz).squareRoot(), 1)
+            aim = SIMD3(dx / longest, (shooter.y - floor) / distance, dz / longest)
+        }
+        let shift = SIMD3(aim.x * 1280, 0, aim.z * 1280)
+        let push = SIMD3((aim.x * 16).rounded(.towardZero), (aim.y * 160).rounded(.towardZero), (aim.z * 16).rounded(.towardZero))
         for _ in 0..<count {
             var px = x, pz = z
             if spread > 0 { px += random(-spread, spread); pz += random(-spread, spread) }
-            blobs.append(Blob(kind: .sprite, type: 60, position: SIMD3(px, floor + random(0, Int(height)), pz),
-                              velocity: SIMD3(random(-200, 400), random(100, rise), random(-200, 400)), row: 5, size: random(5, 10) * 160, life: 8))
+            let start = SIMD3(px, floor + height / 2 + random(0, top), pz) + shift
+            if cards {
+                blobs.append(Blob(kind: .model("A_BLUT4.3DI"), type: 17, position: start, velocity: SIMD3(random(0, 50), random(100, rise), random(0, 50)) + push, life: 8))
+            } else {
+                blobs.append(Blob(kind: .sprite, type: 60, position: start, velocity: SIMD3(random(-200, 400), random(100, rise), random(-200, 400)) + push, row: 5, size: random(5, 10) * 160, life: 8))
+            }
         }
     }
 
-    /// The blood spray of the full gore levels (`0x420d80`, the branch the level test `0x420fe2` picks at level 3, and at level 2 for the computer's units): the same number of pieces, spread and starting heights as the sprite spray, but each a card
-    /// of `A_BLUT4.3DI` (a model blob of type 17, life 8) leaving with sideways speeds 0...50 and a rising speed `100...top` (`0x4210a5`...: arguments 11 to 13 of the creator are `rand(0, 0x32)`, `rand(0, 0x32)`, `rand(0x64, ebx)`).
-    public mutating func bloodCards(x: Float, z: Float, floor: Float, height: Float, mode: Int) {
-        let (count, rise, spread): (Int, Int, Int) = switch mode { case 0: (12, 20, 800); case 1: (15, 400, 0); default: (35, 400, 4800) }
-        for _ in 0..<count {
-            var px = x, pz = z
-            if spread > 0 { px += random(-spread, spread); pz += random(-spread, spread) }
-            blobs.append(Blob(kind: .model("A_BLUT4.3DI"), type: 17, position: SIMD3(px, floor + random(0, Int(height)), pz),
-                              velocity: SIMD3(random(0, 50), random(100, rise), random(0, 50)), life: 8))
-        }
+    /// The card form of the blood spray (see `bloodFlood`).
+    public mutating func bloodCards(x: Float, z: Float, floor: Float, height: Float, mode: Int, towardShooter shooter: SIMD3<Float>? = nil) {
+        bloodFlood(x: x, z: z, floor: floor, height: height, mode: mode, towardShooter: shooter, cards: true)
     }
 
     /// The simple kill of the low gore levels (`0x4297f0`, called by `0x420b80` and `0x421c50` at level 1, and at level 2 for units that are not the computer's): one emitter (type 59, life 20, an unseen record that starts a random 5...20 ticks

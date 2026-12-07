@@ -22,7 +22,8 @@ public struct RayScene: Sendable {
     public init(triangles: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]) { self.triangles = triangles }
 
     /// The distance along `direction` (a unit vector) to the nearest triangle (Moller-Trumbore, both sides), if it is within `limit`.
-    public func nearestHit(from origin: SIMD3<Float>, direction: SIMD3<Float>, within limit: Float = .infinity) -> Float? {
+    /// With `behind` > 0 a triangle that lies up to that far *behind* the origin counts as well (its distance is then negative): the engine's segment test accepts the parameter along the vector from -1 to 1.
+    public func nearestHit(from origin: SIMD3<Float>, direction: SIMD3<Float>, within limit: Float = .infinity, behind: Float = 0) -> Float? {
         var best: Float?
         for (a, b, c) in triangles {
             let e1 = b - a, e2 = c - a
@@ -37,16 +38,17 @@ public struct RayScene: Sendable {
             let v = simd_dot(direction, q) * inverse
             guard v >= 0, u + v <= 1 else { continue }
             let t = simd_dot(e2, q) * inverse
-            if t > 0.01, t < limit, t < (best ?? .infinity) { best = t }
+            if (t > 0.01 && t < limit) || (t < -0.01 && -t <= behind) { if abs(t) < abs(best ?? .infinity) { best = t } }
         }
         return best
     }
 
-    /// Whether nothing of the scene stands between `from` and `to`.
-    public func isClear(from: SIMD3<Float>, to: SIMD3<Float>) -> Bool {
+    /// Whether nothing of the scene stands between `from` and `to`, as the engine's collision vector tests it (`_E3D_check_collision` mode 2, `Eng3d.dll` `0x40693f`: a polygon's plane is met at the parameter `t` along the vector and
+    /// the hit counts for `|t| <= 1`, so **a polygon up to one vector's length behind the start blocks as well**; `forward: true` asks the plain segment).
+    public func isClear(from: SIMD3<Float>, to: SIMD3<Float>, forward: Bool = false) -> Bool {
         let d = to - from
         let length = simd_length(d)
         guard length > 1 else { return true }
-        return nearestHit(from: from, direction: d / length, within: length) == nil
+        return nearestHit(from: from, direction: d / length, within: length, behind: forward ? 0 : length) == nil
     }
 }

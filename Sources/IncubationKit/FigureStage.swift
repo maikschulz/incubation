@@ -817,6 +817,7 @@ public final class FigureStage {
     private func spawnEffects(at victim: Figure, unit: Int?, killed: Bool, now: Double, weapon: Int? = nil, from shooter: Figure? = nil) {
         let trait = unit.flatMap { traits[$0] } ?? (large: false, species: 1, height: 1600)
         // The gore level's two switches (`GameData.goreLevel`): the simple kill for level 1 and for the soldiers at level 2; the cards of the blood spray for level 3 and for the aliens at level 2 (`0x420fe2`).
+        let shooterPoint = shooter.map { SIMD3($0.x, ground($0.x, $0.z), $0.z) }
         let alien = unit.map { computerUnits.contains($0) } ?? true
         let simple = goreLevel == 1 || (goreLevel == 2 && !alien)
         let cards = goreLevel == 3 || (goreLevel == 2 && alien)
@@ -851,7 +852,7 @@ public final class FigureStage {
                     break
                 }
                 let mode = !killed ? 0 : trait.large ? 2 : 1
-                if cards { blobs.bloodCards(x: x, z: z, floor: floor, height: trait.height, mode: mode) } else { blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode) }
+                blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode, towardShooter: shooterPoint, cards: cards)
                 // The death chunks are made at level 3 only (`0x4169ce`).
                 if killed, goreLevel == 3 { blobs.unitDebris(x: x, z: z, floor: floor, height: trait.height) }
             }
@@ -859,7 +860,7 @@ public final class FigureStage {
             if killed { blobs.fireExplosion(x: x, z: z, floor: floor) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
         } else {
             let mode = killed && trait.large ? 2 : 1
-            if cards { blobs.bloodCards(x: x, z: z, floor: floor, height: trait.height, mode: mode) } else { blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode) }
+            blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode, cards: cards)
             if killed, !trait.large { if simple { blobs.fountain(x: x, z: z, floor: floor) } else { blobs.smallKill(x: x, z: z, floor: floor) } }
         }
     }

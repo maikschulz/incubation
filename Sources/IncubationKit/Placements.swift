@@ -45,7 +45,7 @@ extension GameState {
         return mines.contains { $0.cell == near }
     }
 
-    public static let mineWeapon = 42, sparkWeapon = 43, spiderWeapon = 46
+    public static let mineWeapon = 42, sparkWeapon = 43, spiderWeapon = 46, flameWeapon = 40
     public static let spiderTypeID = 24
     static func placesOnCell(weapon id: Int) -> Bool { id == mineWeapon || id == sparkWeapon || id == spiderWeapon }
 
@@ -65,6 +65,39 @@ extension GameState {
                     let z = aimHeight(of: units[id]) + floorHeight(at: from)
                     guard lineCover(from: from, z1: z, to: cell, z2: floorHeight(at: cell) + 800, single: false) < 255 else { continue }
                 } else if cover(from: from, to: cell) == nil { continue }
+                cells.insert(cell)
+            }
+        }
+        return cells
+    }
+
+    /// The cells the Flame Thrower's second mode (weapon 40) marks with the flame (cell type 35, `mp1` 20): `0x42ff30`'s case `0x430077` takes every cell whose terrain class (`+0x0d`) is 0, 1, 6 or 8 (undefined, free place, poison,
+    /// ladder: not a wall, a hole, debris or an enormous obstacle) and that passes the reach test `0x46a4e0`:
+    /// * a unit on the cell of the types 61 or 35 (`+0x4c`) is no target;
+    /// * the distance is the cells' distance cut down to a whole number, one less for a large attacker (`[0x51c09b]` is 1), and `|difference| / 2,400` more when the cell's floor lies more than 2,400 *above* the attacker's;
+    /// * it may not exceed the weapon's longest range (no shortest range is asked);
+    /// * the line from the attacker's aim height on his floor (`0x47ad30`) to the **floor of the cell itself** must have no cover at all (`0x46c460`: the two rays, the single ray for the computer; a result of 0).
+    /// The attacker's own cell passes too. *Only the mark is made so far:* a shot at a marked cell with no unit on it is not an order the project knows.
+    public func flameTargets(for id: Int) -> Set<GridPoint> {
+        guard units.indices.contains(id), units[id].isAlive, units[id].weaponID == Self.flameWeapon, let from = units[id].position,
+              let weapon = rules.weapons[units[id].weaponID] else { return [] }
+        let large = rules.unitTypes[units[id].typeID]?.size == 1
+        var cells: Set<GridPoint> = []
+        for y in 0..<height {
+            for x in 0..<width {
+                let cell = GridPoint(x, y)
+                guard [0, 1, 6, 8].contains(Int(terrain[y * width + x])) else { continue }
+                if let other = unit(at: cell), other.typeID == 61 || other.typeID == 35 { continue }
+                let delta = cell &- from
+                var distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
+                if large { distance -= 1 }
+                let difference = abs(floorHeight(at: from) - floorHeight(at: cell))
+                if difference > 0x960, floorHeight(at: from) < floorHeight(at: cell) { distance += difference / 0x960 }
+                guard distance <= weapon.rangeMax else { continue }
+                // (A map without heights, a test field, falls back to the terrain classes' wall test, as `shotCover` does.)
+                let cover = objectHeights.isEmpty ? (self.cover(from: from, to: cell) == nil ? 255 : 0)
+                    : lineCover(from: from, z1: aimHeight(of: units[id]) + floorHeight(at: from), to: cell, z2: floorHeight(at: cell), single: units[id].owner == .computer)
+                guard cover == 0 else { continue }
                 cells.insert(cell)
             }
         }
