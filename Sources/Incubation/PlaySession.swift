@@ -45,6 +45,7 @@ final class PlaySession {
     private var rayDoorsShut: Set<GridPoint>?
     var cameraIsFree: (() -> Bool)?
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
+    var cameraIsMoving: () -> Bool = { false } { didSet { stage?.cameraIsMoving = cameraIsMoving } }
     var onSound: ((String) -> Void)? { didSet {
         stage?.onSound = { [weak self] name in self?.onSound?(name) }
         // The shot's sounds go with what is drawn: the weapon's when its animation starts, the ricochet, the damage or the alien's cry when it lands.
@@ -71,6 +72,11 @@ final class PlaySession {
     private let map: LevelMap
     private let groundHeights: [Float?]?
     private let doorCells: [(index: Int, prototype: Prototype)]
+    /// For headless checks: the doors of the map, by cell, with their model's name and number of hinged leaves.
+    var doorList: [String] {
+        doorCells.map { "cell door (\($0.index % map.width), \($0.index / map.width)) \($0.prototype.name) leaves \($0.prototype.leaves.count) code \(state.cellPoints[$0.index])" }
+            + doorProps.map { "prop door \($0.prop.cell) \($0.prototype.name) leaves \($0.prototype.leaves.count)" }
+    }
     private let doorProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue

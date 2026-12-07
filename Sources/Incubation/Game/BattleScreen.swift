@@ -76,6 +76,7 @@ final class BattleScreen {
             return self.session.scene.isClear(from: self.camera.eye, to: world + SIMD3(0, 3200, 0))
         }
         session.cameraIsFree = { [unowned self] in self.viewMode == .free }
+        session.cameraIsMoving = { [unowned self] in self.viewGlide != nil }
         // The placement of the squad starts from above (`0x452420`: the camera goes over the placement area, then the free view is set).
         let spots = session.state.deploymentCells
         let size = Battlefield.cellSize

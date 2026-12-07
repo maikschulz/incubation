@@ -198,6 +198,8 @@ public final class FigureStage {
         public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil) { self.eye = eye; self.target = target; self.circleHeight = circleHeight }
     }
     public var cameraRequest: CameraRequest?
+    /// Whether the picture's camera is still gliding to the place a script asked for (set by the screen).
+    public var cameraIsMoving: () -> Bool = { false }
     /// The camera while a box opens (see `begin`).
     public private(set) var eventView: PointOfView?
     private var queue: [Step] = []
@@ -576,8 +578,8 @@ public final class FigureStage {
             // the full bar visible before the interface changes back).
             return now - active.started < active.hold
         case .camera:
-            // `0x40eee0` draws frames until the camera has arrived: a third of what is left each draw, about a third of a second for a long way.
-            return now - active.started < 0.3
+            // `0x40eee0` draws frames until the camera has arrived (a third of what is left each draw) and only then does the script go on (the door that opens next, the unit that is inserted next): the step lasts as long as the glide.
+            return now - active.started < 0.1 || cameraIsMoving()
         case .sparks:
             blobs.advance(to: now)
             return !blobs.isEmpty

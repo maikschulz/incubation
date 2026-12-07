@@ -318,3 +318,16 @@ struct OriginalCharacterTests {
         #expect(level != climbing && apart < 1e-5, "the same lean as a fall of that angle")
     }
 }
+
+@Suite struct AlienModelTests {
+    /// `0x42d070`'s table: the model is chosen by the unit type's number, not by its key letter.
+    @Test func theAliensModelsAreTheExecutablesNotTheKeyLetters() {
+        #expect(CharacterCatalogue.alienModel(forType: 50) == "PC_000")
+        #expect(CharacterCatalogue.alienModel(forType: 60) == "PC_010")
+        #expect(CharacterCatalogue.alienModel(forType: 61) == "PC_011", "Norc'Yn")
+        #expect(CharacterCatalogue.alienModel(forType: 64) == "PC_012", "Ray'Coo, the jumping one")
+        #expect(CharacterCatalogue.alienModel(forType: 65) == "PC_020")
+        #expect(CharacterCatalogue.alienModel(forType: 68) == "PC_023")
+        #expect(CharacterCatalogue.alienModel(forType: 30) == nil)
+    }
+}

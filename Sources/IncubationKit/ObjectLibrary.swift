@@ -245,14 +245,31 @@ public struct ObjectLibrary: Sendable {
             // Such an object keeps its parts' vertices in blocks one after another, each behind a small plane table
             // (u16 k, k planes, u16 count); the polygons number the vertices across all of them. A moving part (a door leaf) may
             // lie outside the object's box in the pose stored here, so these blocks get two boxes of slack.
-            while vertexEnd + 2 <= bytes.count {
-                let planes = u16(vertexEnd)
-                let countAt = vertexEnd + 2 + 6 * planes
-                guard (1...16).contains(planes), countAt + 2 <= bytes.count,
-                      let block = vertexBlock(at: countAt + 2, count: u16(countAt), margin: (high &- low) &* 2) else { break }
-                blocks.append(vertices.count..<vertices.count + block.count)
-                vertices += block
-                vertexEnd = countAt + 2 + 12 * block.count
+            // The part records at the file's end (s32 x, y, z, the block's first vertex, a count 0...12, 0) say where every block starts in the numbering of the polygons.
+            func partRecord(first: Int) -> Bool {
+                var at = max(vertexEnd, bytes.count - 0x100)
+                while at + 24 <= bytes.count {
+                    if Int(s32(at + 12)) == first, (0...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [s32(at), s32(at + 4), s32(at + 8)].allSatisfy({ abs($0) < 10_000 }) { return true }
+                    at += 1
+                }
+                return false
+            }
+            blockLoop: while vertexEnd + 2 <= bytes.count {
+                // Behind a block there may be a few vertices that belong to no block (`L068EE00`, the front door: its first leaf is followed by four vertices that repeat its last four): when the next part record names the
+                // vertex number the next block would start at, the table is looked for after such a gap.
+                for gap in 0...(partRecord(first: vertices.count) ? 8 : 0) {
+                    let tableAt = vertexEnd + 12 * gap
+                    guard tableAt + 2 <= bytes.count else { break }
+                    let planes = u16(tableAt)
+                    let countAt = tableAt + 2 + 6 * planes
+                    guard (1...16).contains(planes), countAt + 2 <= bytes.count,
+                          let block = vertexBlock(at: countAt + 2, count: u16(countAt), margin: (high &- low) &* 2) else { continue }
+                    blocks.append(vertices.count..<vertices.count + block.count)
+                    vertices += block
+                    vertexEnd = countAt + 2 + 12 * block.count
+                    continue blockLoop
+                }
+                break
             }
         }
 
@@ -294,20 +311,22 @@ public struct ObjectLibrary: Sendable {
             // The part records at the file's end give each leaf's hinge (s32 x, y, z, the leaf's first vertex, a count 0...12, 0): the leaf's vertices are relative to it, so the shut door is the vertices plus the hinge and
             // it swings about it (`0x410a20`). Without such records the old reading (leaves stored retracted, slid back up) stays.
             var leaves: [Prototype.Leaf] = []
+            // A door whose first block is its frame (`L068EE00`, the front door: the frame, then its two leaves) has no part record for that block; it stays as it is.
+            var frames = 0
             for (index, block) in blocks.enumerated() {
                 var at = max(vertexEnd, bytes.count - 0x100), found = false
                 while at + 24 <= bytes.count {
                     let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
                     if Int(s32(at + 12)) == block.lowerBound, (0...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
-                        leaves.append(Prototype.Leaf(range: block, hinge: SIMD3(x, y, z), sign: index % 2 == 0 ? 1 : -1))
+                        leaves.append(Prototype.Leaf(range: block, hinge: SIMD3(x, y, z), sign: leaves.count % 2 == 0 ? 1 : -1))
                         found = true
                         break
                     }
                     at += 1
                 }
-                if !found { break }
+                if !found { if index == 0, blocks.count > 2 { frames = 1; continue } else { break } }
             }
-            if leaves.count == blocks.count, leaves.count >= 2 {
+            if leaves.count == blocks.count - frames, leaves.count >= 2 {
                 var shut = vertices, open = vertices
                 for leaf in leaves { for i in leaf.range { shut[i] &+= leaf.hinge } }
                 for leaf in leaves {

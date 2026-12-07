@@ -21,7 +21,7 @@ enum GameShots {
             let parts = name.split(separator: ":").map(String.init)
             let library = try data.loadObjectLibrary(worldSet: parts.count > 1 ? parts[1] : "A00")
             for model in parts.dropFirst(2) { if let p = try? library.prototype(named: model) { print(model, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax)
-                if p.vertices.count <= 16 { print("  vertices", p.vertices); print("  polygons", p.polygons.map { ($0.vertexIndices, $0.material, $0.color, $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }) }) } } else { print(model, "missing") } }
+                if p.vertices.count <= 32 { print("  vertices", p.vertices); print("  polygons", p.polygons.map { ($0.vertexIndices, $0.material, $0.color, $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }) }) } } else { print(model, "missing") } }
         case "objnames":
             // objnames:<world>[:<regex>] lists the names in a world's object library.
             let parts = name.split(separator: ":").map(String.init)
@@ -511,8 +511,17 @@ enum GameShots {
             if !parts.contains("deploy") {
                 for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
                 screen.session.confirm()
+                screen.advance(now: 0)   // the battle begins: the user view's glide starts, and is run to its end before the picture's own camera options apply
+                screen.finishGlide()
             }
             // battle:<mission>:camcheck prints how often the user view's corner is walled off and how often the wall test (`UserView`) frees it, for every soldier and direction.
+            if parts.contains("unitlist") {
+                for unit in screen.session.state.units where unit.owner == .computer || unit.owner == .equipment {
+                    let type = screen.session.state.rules.unitTypes[unit.typeID]
+                    print("unit \(unit.id) type \(unit.typeID) \(type?.name ?? "?") key \(type?.key ?? "?") special \(type?.special ?? -1) size \(type?.size ?? -1) height \(type?.height ?? -1) at \(String(describing: unit.position))")
+                }
+            }
+            if parts.contains("doorlist") { for line in screen.session.doorList { print(line) } }
             if parts.contains("camcheck") {
                 screen.finishGlide()
                 print("selected", screen.session.selected.map { "\($0) at \(String(describing: screen.session.state.units[$0].position))" } ?? "none", "eye", screen.camera.eye, "target", screen.camera.target, "yaw", screen.camera.yaw, "pitch", screen.camera.pitch, "distance", screen.camera.distance)
@@ -666,7 +675,6 @@ enum GameShots {
             if let v = parts.first(where: { $0.hasPrefix("verdict=") }) { screen.verdict = v.hasSuffix("won") }
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
             if parts.contains("hover"), let spot = screen.session.state.deploymentCells.last, let p = screen.spotPosition(spot) { screen.hover(x: p.x, y: p.y) }
-            screen.advance(now: 0)   // the battle begins (the user view's glide starts), then the glide is run to its end
             screen.finishGlide()
             screen.draw(on: canvas, now: 0)
         case "splash":
