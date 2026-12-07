@@ -66,27 +66,52 @@ public struct Prototype: Sendable, Equatable {
         public var offset: SIMD3<Int32>
     }
     public var part: Part? = nil
-    /// For an alien tube's grate (`L045EA00`, `_C_101`'s entry points): the index of the polygon that is the lid, copied by `withCapLid` as the moving part. The lid turns up like a tube's (the executable's `OpenTube`, 51 words a draw for 19 draws about
+    /// For an alien tube's grate (`L045EA00`, `_C_101`'s entry points): the polygons of the lid, which `withCapLid` adds as the moving part. The lid turns up like a tube's (the executable's `OpenTube`, 51 words a draw for 19 draws about
     /// x) and **disappears when the swing is over**, leaving the open grate (the user's screenshots: closed, half open, open with the smoke).
-    public var capPolygon: Int? = nil
+    public var lidPolygons: Range<Int>? = nil
 
-    /// The same model with its lid as a moving part: the flat polygon of eight or more corners (the grate's mesh plate) is copied to vertices of its own, stored relative to the edge it hinges on (the far edge, so that the positive swing lifts it).
-    /// *Which edge the real lid hinges on is not known* (the screenshot of the half-open grate shows it standing on one side). Nil when the model has no such polygon or already moves.
+    /// The same model with a lid of its own as the moving part. The lid is a solid plug (the user's screenshots show a thick piece, not a plate): a frustum that fills the funnel of the ring, its top flush with the rim (the model's highest
+    /// corners) and its sides sloping down to the corners of the model's flat eight-sided floor, with the round mesh grate on the top and the underside and the ring's hazard picture on the sides. It hinges on the far edge of its top, so
+    /// that the positive swing lifts it; the floor stays under it. *Which edge the real lid hinges on, and the picture of its sides, are not known* (the half-open screenshot shows it standing on one side). Nil when the model has no such floor or already moves.
     public func withCapLid() -> Prototype? {
         guard part == nil, leaves.isEmpty, closedVertices == nil,
               let index = polygons.indices.last(where: { polygons[$0].vertexIndices.count >= 8 && Set(polygons[$0].vertexIndices.map { vertices[$0].z }).count == 1 }) else { return nil }
         let cap = polygons[index]
-        let corners = cap.vertexIndices.map { vertices[$0] }
-        guard let farthest = corners.map(\.y).max() else { return nil }
-        let hinge = SIMD3<Int32>(0, farthest, corners[0].z)
+        let floorCorners = cap.vertexIndices.map { vertices[$0] }
+        guard let rimZ = vertices.map(\.z).max() else { return nil }
+        let rim = vertices.filter { $0.z == rimZ }
+        guard rim.count == floorCorners.count, rimZ > floorCorners[0].z else { return nil }
+        // Each floor corner with the rim corner in the same direction from the middle.
+        func angle(_ v: SIMD3<Int32>) -> Float { atan2(Float(v.y), Float(v.x)) }
+        let tops: [SIMD3<Int32>] = floorCorners.map { corner in
+            rim.min { abs(angle($0) - angle(corner)) < abs(angle($1) - angle(corner)) }!
+        }
+        let inset: Float = 0.985, lift: Int32 = 10
+        func scaled(_ v: SIMD3<Int32>, z: Int32) -> SIMD3<Int32> { SIMD3(Int32((Float(v.x) * inset).rounded()), Int32((Float(v.y) * inset).rounded()), z) }
+        let upper = tops.map { scaled($0, z: rimZ + lift) }, lower = floorCorners.map { scaled($0, z: $0.z + lift) }
+        guard let farthest = upper.map(\.y).max() else { return nil }
+        let hinge = SIMD3<Int32>(0, farthest, rimZ + lift)
         var all = vertices
         let first = all.count
-        for corner in corners { all.append(corner &- hinge) }
+        for corner in upper { all.append(corner &- hinge) }
+        for corner in lower { all.append(corner &- hinge) }
+        let n = floorCorners.count
+        func uv(_ pixels: [(Int, Int)]) -> [TextureCoordinate] { pixels.map { TextureCoordinate(u: UInt16($0.0 * 128), v: UInt16($0.1 * 128)) } }
         var polys = polygons
-        polys[index] = Polygon(planeID: cap.planeID, planeDistance: cap.planeDistance, kind: cap.kind, color: 31727, material: cap.material, vertexIndices: Array(first..<(first + corners.count)), textureCoordinates: Self.meshGrate(cap.textureCoordinates))
+        let firstLid = polys.count
+        let mesh = Self.meshGrate(cap.textureCoordinates)
+        func face(_ ids: [Int], _ coordinates: [TextureCoordinate], color: UInt16) -> Polygon {
+            Polygon(planeID: cap.planeID, planeDistance: cap.planeDistance, kind: cap.kind, color: color, material: cap.material, vertexIndices: ids, textureCoordinates: coordinates)
+        }
+        polys.append(face(Array(first..<(first + n)), mesh, color: 31727))                                   // the top: the mesh grate
+        for i in 0..<n {                                                                                      // the sides: the ring's hazard picture
+            let j = (i + 1) % n
+            polys.append(face([first + i, first + n + i, first + n + j, first + j], uv([(218, 0), (213, 0), (213, 21), (218, 21)]), color: 31727))
+        }
+        polys.append(face(Array((first + n)..<(first + 2 * n)).reversed(), Array(mesh.reversed()), color: 31727))   // the underside
         var result = Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: all, polygons: polys)
         result.part = Part(firstVertex: first, offset: hinge)
-        result.capPolygon = index
+        result.lidPolygons = firstLid..<polys.count
         return result
     }
 
@@ -117,9 +142,9 @@ public struct Prototype: Sendable, Equatable {
     /// A model with one moving part and no leaves (a tube's lid): the part's vertices, stored relative to its origin, turned about the x axis through it by `open` of `lidAngle` and set at the part's offset.
     public func lidPose(_ open: Float) -> Prototype {
         guard let part else { return self }
-        if let capPolygon, open >= 1 {
+        if let lidPolygons, open >= 1 {
             var rest = polygons
-            rest.remove(at: capPolygon)
+            rest.removeSubrange(lidPolygons)
             return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: vertices, polygons: rest)
         }
         let turn = -open * Self.lidAngle
@@ -315,6 +340,22 @@ public struct ObjectLibrary: Sendable {
         while o + 14 <= bytes.count {
             let n = u16(o + 12)
             let length = u16(o + 8)
+            // A flat polygon (a colour word and no picture) has no texture coordinates: its record is 14 + 2 n bytes. A colour of 0 would be a picture, so those records (the six huge planes round a level, `LEVEL05A.025`...) stay out.
+            if (3...32).contains(n), length == 14 + 2 * n, o + length <= bytes.count, u16(o + 10) != 0 {
+                let indices = (0..<n).map { u16(o + 14 + 2 * $0) }
+                if indices.allSatisfy({ $0 < vertices.count }) {
+                    polygons.append(Polygon(
+                        planeID: Int(Int16(truncatingIfNeeded: u16(o + 2))),
+                        planeDistance: Int(s32(o + 4)),
+                        kind: u16(o),
+                        color: UInt16(u16(o + 10)),
+                        material: -1,
+                        vertexIndices: indices,
+                        textureCoordinates: Array(repeating: TextureCoordinate(u: 0, v: 0), count: n)))
+                    o += length
+                    continue
+                }
+            }
             if (3...32).contains(n), length == 18 + 6 * n, o + length <= bytes.count {
                 let indices = (0..<n).map { u16(o + 14 + 2 * $0) }
                 if indices.allSatisfy({ $0 < vertices.count }) {

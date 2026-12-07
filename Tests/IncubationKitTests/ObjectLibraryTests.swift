@@ -341,7 +341,8 @@ struct OriginalObjectTests {
                 guard let prototype = try? library.prototype(named: name) else { continue }
                 for polygon in prototype.polygons {
                     polygons += 1
-                    #expect(polygon.material >= 0 && Int(polygon.material) < pictures, "\(world) \(name): material \(polygon.material) of \(pictures)")
+                    // A flat polygon (a colour word, no picture) has material -1; every other one names a picture of its world.
+                    #expect((polygon.material == -1 && polygon.color != 0) || (polygon.material >= 0 && Int(polygon.material) < pictures), "\(world) \(name): material \(polygon.material) of \(pictures)")
                     #expect(polygon.textureCoordinates.allSatisfy { $0.u < 32768 && $0.v < 32768 }, "\(world) \(name)")
                 }
             }

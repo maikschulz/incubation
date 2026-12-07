@@ -535,13 +535,14 @@ enum SceneLoader {
             objects += 1
             polygons += prototype.polygons.count
         }
+        if ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] != nil { print("scene", scenePath, "world", world, "instances", scene.instances.count, "drawn", objects, "skipped", skipped.count, Dictionary(grouping: skipped, by: { $0 }).mapValues(\.count)) }
         return Result(mesh: mesh, objects: objects, polygons: polygons, skipped: skipped, textures: textures(worldSet: world, from: data, using: mesh))
     }
 }
 
 extension SceneLoader {
     /// Scene polygons whose centre is higher than this (12 m) are left out of the battlefield view.
-    static let battlefieldCeiling: Float = 9600
+    static let battlefieldCeiling: Float = ProcessInfo.processInfo.environment["INCUBATION_NOCEIL"] != nil ? 1_000_000 : 9600
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
     static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false, forceScene: Bool = false) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {

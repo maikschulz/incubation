@@ -322,7 +322,7 @@ final class PlaySession {
             self.stage = stage
         }
         var scenery = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
-        scenery.culls = true
+        scenery.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
         self.field = scenery
         // The first soldier still to be placed (a map's own soldier, like the lone one of `_C_101`, already stands where he is: selecting him first made the first click move *him* onto the red cell).
         selected = state.squad.first { $0.position == nil }?.id ?? state.squad.first?.id

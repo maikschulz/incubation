@@ -58,6 +58,44 @@ enum GameShots {
                     x += sprite.width + 6; rowHeight = max(rowHeight, sprite.height)
                 }
             }
+        case "cellinfo":
+            // cellinfo:<mission>:x,y prints a cell's record and the model the catalogue gives its object number.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
+            let c = parts[2].split(separator: ",").compactMap { Int($0) }
+            let cell = map.cell(x: c[0], y: c[1])
+            print("cell", c, "object", cell.objectNumber, "word", cell.objectWord, "points", cell.actionPoints, "terrain", cell.terrainClass)
+            if let catalogue = try? data.loadCatalogue(worldSet: map.worldSet), catalogue.entries.indices.contains(cell.objectNumber) { let e = catalogue.entries[cell.objectNumber]; print("catalogue", e.fileName, e.type, e.description) }
+        case "scenepolys":
+            // scenepolys:<mission>:x,y[:half width in units] lists the scene polygons with a corner within that horizontal distance of a cell's centre and below 1,500.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
+            let c = parts[2].split(separator: ",").compactMap { Int($0) }
+            let half = (parts.count > 3 ? Int(parts[3]) : nil) ?? 1700
+            let scene = try data.loadScene(map.scenePath)
+            let library = try data.loadObjectLibrary(worldSet: map.worldSet)
+            let centre = SIMD2(c[0] * 3200 + 1600, c[1] * 3200 + 1600)
+            _ = centre
+            if parts.count > 4 { for instance in scene.instances.prefix(6) { print("instance", instance.name, instance.prototype, instance.position, instance.rotation, Scene3DW.positionScale) } }
+            for instance in scene.instances {
+                guard let prototype = try? library.prototype(named: instance.prototype) else { continue }
+                let offset = instance.position &* Scene3DW.positionScale
+                for (i, polygon) in prototype.polygons.enumerated() {
+                    let points = polygon.vertexIndices.map { prototype.vertices[$0] }
+                    let world = points.map { SIMD3(Int($0.x) + offset.x, Int($0.z) - offset.y, Int($0.y) + offset.z) }
+                    guard world.contains(where: { abs($0.x - c[0] * 3200) <= half && abs($0.z - c[1] * 3200) <= half && $0.y < 1500 }) else { continue }
+                    print(instance.name, "poly", i, "material", polygon.material, "kind", polygon.kind, "colour", polygon.color, "corners", points.count, "z", world.map(\.y).min()!, world.map(\.y).max()!, "uv", polygon.textureCoordinates.prefix(3).map { "(\(Int($0.u) * 256 / 32768),\(Int($0.v) * 256 / 32768))" }.joined())
+                }
+            }
+        case "octagons":
+            // octagons:<world> lists the models with a polygon of eight or more corners.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts.count > 1 ? parts[1] : "A00")
+            for n in library.names {
+                guard let p = try? library.prototype(named: n) else { continue }
+                let big = p.polygons.filter { $0.vertexIndices.count >= 8 }
+                if !big.isEmpty { print(n, "polys", p.polygons.count, "verts", p.vertices.count, "octagons", big.count, "materials", Set(big.map(\.material)).sorted(), "bounds", p.boundsMin, p.boundsMax, "part", p.part != nil) }
+            }
         case "texidx":
             // texidx:<world>:<i>[:<j>...] shows textures of a world's library by index (the polygons' material numbers), side by side.
             let parts = name.split(separator: ":").map(String.init)
