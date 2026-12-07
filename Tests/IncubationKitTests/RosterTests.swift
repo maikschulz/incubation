@@ -95,18 +95,39 @@ import Testing
         #expect(roster.name(of: 1, rules: rules) == "West")
     }
 
-    @Test func recruitsAreTheSameEveryTimeAndHireOnlyWhileThereIsPlaceAndMoney() {
+    @Test func recruitsAreTheExecutablesFixedSoldiersAndHireOnlyWhileThereIsPlaceAndMoney() {
         var roster = Roster(squad: [], points: 1000)
         let first = roster.candidates(kind: 0, rules: rules)
-        #expect(first.count == 5 && first == roster.candidates(kind: 0, rules: rules))
-        #expect(first.allSatisfy { $0.cost >= 40 })
-        let hired = roster.hire(first[0], places: 1)
-        #expect(hired && roster.count == 1 && roster.points == 1000 - first[0].cost && roster.names[0] == first[0].name)
-        let full = roster.hire(roster.candidates(kind: 0, rules: rules)[0], places: 1)
+        #expect(first.map(\.type) == [0, 1, 2, 3] && first == roster.candidates(kind: 0, rules: rules))
+        #expect(Roster.recruitKinds.map(\.count) == [4, 5, 4, 5, 5])
+        #expect(first.allSatisfy { $0.cost % 10 == 0 && $0.cost > 0 }, "the price is printed and charged rounded down to ten")
+        let hired = roster.hire(first[0], name: "Squad Leader", places: 1)
+        #expect(hired && roster.count == 1 && roster.points == 1000 - first[0].cost && roster.names[0] == "Squad Leader")
+        #expect(roster.loadouts[0].weapon == 2 && roster.experience(of: 0) == 120 && roster.skills[0] == first[0].skills)
+        let full = roster.hire(roster.candidates(kind: 0, rules: rules)[0], name: "x", places: 1)
         #expect(!full, "no grid position left")
         var poor = Roster(squad: [], points: 10)
-        let broke = poor.hire(first[0], places: 3)
+        let broke = poor.hire(first[0], name: "x", places: 3)
         #expect(!broke && poor.count == 0)
+    }
+
+    /// `0x476260`: the price is the weapon's cost plus the pieces' costs plus the type's constant (with 0x32), the skills are what the buys needed, the skill points the largest single raise.
+    @Test func aCandidateIsMadeByBuyingItsItems() throws {
+        let rules = GameRules(script: """
+            SetWeaponInfo ( 2, "Standard Assault Rifle", 1,20, 4, 4, 1, 3,0,0,0, 1, 1, 0, 10, 4, 30, 1, 30);
+            SetEquipInfo ( 5, "Crowbar", 50, 0,0,0,2,0,0, 1, "Q", 16);
+            SetEquipInfo ( 8, "Item eight", 20, 1,0,0,0,0,0, 1, "A", 2);
+            SetEquipInfo ( 10, "Light Armor", 40, 0,1,0,0,0,0, 1, "B", 2);
+            SetEquipInfo ( 14, "Item fourteen", 25, 0,0,0,0,0,1, 1, "C", 2);
+            """)
+        let leader = try #require(RecruitUnits.candidate(type: 0, rules: rules))
+        let spec = try #require(RecruitUnits.specs[0])
+        let sum = (rules.weapons[spec.weapon]?.cost ?? 0) + spec.equipment.reduce(0) { $0 + (rules.equipment[$1]?.cost ?? 0) } + spec.priceBase
+        #expect(leader.cost == sum / 10 * 10 && leader.equipment == spec.equipment.sorted())
+        let needed = spec.equipment.compactMap { rules.equipment[$0]?.requirement } + [rules.weapons[spec.weapon]?.requirement].compactMap { $0 }
+        #expect(leader.skills.condition == needed.map(\.condition).max() && leader.skills.technical == needed.map(\.technical).max())
+        #expect(leader.skillPoints <= leader.skills.total)
+        #expect(RecruitUnits.candidate(type: 99, rules: rules) == nil)
     }
 
     @Test func aSaveGameSurvivesTheRoundTripThroughItsFolder() throws {

@@ -210,44 +210,26 @@ public struct Roster: Sendable, Equatable, Codable {
 
     // MARK: Recruiting
 
-    /// The five kinds of unit of the recruit window (`Menu_b.lcl` `Recruit`: light, storm, heavy, special, commanders). *Assumed:* which unit types they are: the four
-    /// `Human Soldier` types for the first four and the named characters for the commanders.
-    public static let recruitKinds: [[Int]] = [[0], [1], [2], [3], [22, 25, 26]]
+    /// The rows of the recruit window's five buttons (light, storm, heavy, special, commanders), the unit types the executable lists (`0x456165`...; see `RecruitUnits`).
+    public static let recruitKinds: [[Int]] = RecruitUnits.kinds
 
-    /// A soldier for hire.
-    public struct Candidate: Sendable, Equatable {
-        public let type: Int
-        public let name: String
-        public let skills: Skills
-        public let cost: Int
-    }
+    public typealias Candidate = RecruitUnits.Candidate
 
-    private static let firstNames = ["Adams", "Baker", "Chen", "Duran", "Evers", "Fox", "Grant", "Hale", "Ivers", "Jansen", "Keller", "Lopez", "Moss", "Nash", "Ortiz",
-                                     "Pike", "Quinn", "Reyes", "Stone", "Tate", "Ulrich", "Voss", "Wade", "Yates", "Zane"]
-
-    /// Five soldiers of a kind to choose from, the same every time (made from the kind and the number of soldiers hired so far). *Assumed:* the executable makes them
-    /// at random with a rule that was not read; the cost here is 40 points plus 25 for every skill level, and a commander costs twice that.
-    public func candidates(kind: Int, rules: GameRules, hired: Int = 0) -> [Candidate] {
+    /// The soldiers of a kind: the same every time, as the executable's switch makes them (`RecruitUnits.candidate`).
+    public func candidates(kind: Int, rules: GameRules) -> [Candidate] {
         guard Self.recruitKinds.indices.contains(kind) else { return [] }
-        let types = Self.recruitKinds[kind]
-        var seed = UInt64(kind * 7919 + (hired + count) * 104_729 + 17)
-        func next(_ range: Int) -> Int { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Int((seed >> 33) % UInt64(range)) }
-        return (0..<5).map { index in
-            let type = types[index % types.count]
-            let level = kind + 1 > 4 ? 3 : kind
-            func skill() -> Int { min(6, next(2 + level)) }
-            let skills = Skills(condition: skill(), lightWeapon: skill(), heavyWeapon: skill(), technical: skill(), medical: skill(), leadership: skill())
-            let cost = (40 + 25 * skills.total) * (kind == 4 ? 2 : 1)
-            let name = rules.unitTypes[type]?.name.hasPrefix("Human Soldier") == false ? rules.unitTypes[type]?.name ?? "" : Self.firstNames[next(Self.firstNames.count)]
-            return Candidate(type: type, name: name, skills: skills, cost: cost)
-        }
+        return Self.recruitKinds[kind].compactMap { RecruitUnits.candidate(type: $0, rules: rules) }
     }
 
-    /// Hires a candidate into the squad if the points and the places allow.
-    public mutating func hire(_ candidate: Candidate, places: Int) -> Bool {
+    /// Hires a candidate into the squad if the points and the places allow: `name` is the text of his type; he comes with his weapon, his equipment, his skills and experience, and the skill points the buys left him.
+    public mutating func hire(_ candidate: Candidate, name: String, places: Int) -> Bool {
         guard count < places, points >= candidate.cost else { return false }
         points -= candidate.cost
-        add(type: candidate.type, name: candidate.name, skills: candidate.skills)
+        materializeExperience()
+        experienceList?.append(candidate.experience)
+        if commendationList != nil { commendationList?.append(0) }
+        types.append(candidate.type); names.append(name); skills.append(candidate.skills); skillPoints.append(candidate.skillPoints + recruitSkillPoints)
+        loadouts.append(Loadout(weapon: candidate.weapon, equipment: candidate.equipment))
         return true
     }
 }

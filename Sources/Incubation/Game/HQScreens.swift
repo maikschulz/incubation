@@ -62,9 +62,13 @@ final class MapScreen: MenuScreen {
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
 }
 
-/// "Select Soldier" (`Menu_b.lcl` `Recruit`): the five kinds of unit on the right, five soldiers of the chosen kind on the left with their skills and what they
-/// cost, a `$` icon (`buttons.LIB` sprite 54) to hire one, and the equipment points, the grid positions and the squad size at the bottom right. A hired soldier
+/// "Select Soldier" (`Menu_b.lcl` `Recruit`): the five kinds of unit on the right, the soldiers of the chosen kind on the left, the equipment points, the grid positions and the squad size at the bottom right. A hired soldier
 /// joins the squad while there is a place (a grid position) for him.
+///
+/// **The rows are the executable's** (`0x455c00`, called by `0x4565f3` with x = 65 and y = 85 + 60 row; the unit types, names, equipment and prices are `RecruitUnits`): the name (`Txtmod_h` 140...163) at (x + 66, y - 14), the
+/// carried items as small pictures (`0x475a60` at x + 210, y: the same places as the Unit Menu's), "Cost:" (`Txtmod_b` 92 and `"%s:"`) at (x + 280, y - 12) and the price at (x + 330, y - 12), white when the points reach it and red
+/// when not, the `$` icon (`buttons.LIB` 54, the script's gadget) only while they reach it (`0x43ab30` shows the gadget, `0x43aaf0` hides it), and two lines 295 wide at x = 100, y + 31 and y + 32 under every row but the last.
+/// *Not drawn:* the soldier's figures of the row (the numbers and lamps `0x474dd0`, `0x474220`, `0x474af0` draw at x + 90 and x + 175; they were not decoded).
 @MainActor
 final class RecruitScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Recruit", "b") }
@@ -72,7 +76,6 @@ final class RecruitScreen: MenuScreen {
     let rules: GameRules
     let places: Int
     private var kind = 0
-    private var hired = 0
     private var candidates: [Roster.Candidate] = []
 
     init(assets: GameAssets, roster: Roster, rules: GameRules, places: Int) {
@@ -83,33 +86,44 @@ final class RecruitScreen: MenuScreen {
         candidates = roster.candidates(kind: 0, rules: rules)
     }
 
-    private func refill() { candidates = roster.candidates(kind: kind, rules: rules, hired: hired) }
+    private func refill() { candidates = roster.candidates(kind: kind, rules: rules) }
+
+    /// RGB565 as the executable gives it (`0x632c`, `0x3186`, `0x9cd3`, `0x6000`, `0xf800`).
+    private static func rgb565(_ value: Int) -> RGBA8 { RGBA8(r: UInt8((value >> 11) * 255 / 31), g: UInt8(((value >> 5) & 63) * 255 / 63), b: UInt8((value & 31) * 255 / 31)) }
 
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
         painter.draw(screen: "Recruit", script: "b", texts: "b", on: canvas,
                      overrides: [3: String(roster.points), 6: String(places), 8: String(roster.count)])
-        guard let small = assets.font(0), let large = assets.font(1) else { return }
+        guard let small = assets.font(0) else { return }
+        let names = assets.textModule("h"), labels = assets.textModule("b")
         for (row, candidate) in candidates.enumerated() {
-            let y = 80 + 60 * row
-            if let (library, palette) = assets.library("buttons"), 54 < library.sprites.count {
-                canvas.draw(library.sprites[54], palette: palette, x: 348, y: y)
+            let x = 65, y = 85 + 60 * row
+            let affordable = roster.points >= candidate.cost
+            if affordable, let (library, palette) = assets.library("buttons"), 54 < library.sprites.count {
+                canvas.draw(library.sprites[54], palette: palette, x: 348, y: 80 + 60 * row)
             }
-            canvas.draw(text: candidate.name, font: large, x: 60, y: y - 4, style: .bright)
-            let s = candidate.skills
-            canvas.draw(text: "CON \(s.condition)  LW \(s.lightWeapon)  HW \(s.heavyWeapon)", font: small, x: 60, y: y + 16)
-            canvas.draw(text: "TS \(s.technical)  MS \(s.medical)  LS \(s.leadership)", font: small, x: 60, y: y + 30)
-            canvas.draw(text: "\(candidate.cost)", font: small, x: 330, y: y + 8, align: .right, style: roster.points >= candidate.cost ? .bright : .normal)
+            canvas.draw(text: names[candidate.nameText] ?? "", font: small, x: x + 66, y: y - 14, style: .normal)
+            if let (inventory, palette) = assets.library("inv") {
+                for item in candidate.equipment {
+                    guard let place = UnitMenuScreen.inventoryPlaces[item], place.sprite < inventory.sprites.count else { continue }
+                    canvas.draw(inventory.sprites[place.sprite], palette: palette, x: x + 210 + 19 * place.across, y: y + 15 * place.down, anchored: true)
+                }
+            }
+            canvas.draw(text: "\(labels[92] ?? ""):", font: small, x: x + 280, y: y - 12, style: .normal)
+            canvas.draw(text: String(candidate.cost), font: small, x: x + 330, y: y - 12, style: affordable ? .bright : .red)
+            if row < candidates.count - 1 {
+                canvas.fill(x: 100, y: y + 31, width: 295, height: 1, Self.rgb565(0x632c))
+                canvas.fill(x: 100, y: y + 32, width: 295, height: 1, Self.rgb565(0x3186))
+            }
         }
-        drawNotice(on: canvas, y: 440)
     }
 
     override func click(x: Int, y: Int) -> MenuAction {
-        notice = ""
         if x >= 344, x < 392 {
             for (row, candidate) in candidates.enumerated() where y >= 80 + 60 * row && y < 80 + 60 * row + 40 {
-                if roster.count >= places { notice = "No grid position left for another soldier."; return .none }
-                if roster.hire(candidate, places: places) { hired += 1; refill() } else { notice = "Not enough equipment points." }
+                // The icon is only there while the points reach the price; a free grid position is the project's own condition (the executable's `0x478c10` fails an assertion when the pool is full).
+                if roster.hire(candidate, name: assets.textModule("h")[candidate.nameText] ?? "", places: places) { refill() }
                 return .none
             }
         }
@@ -278,7 +292,7 @@ final class UnitMenuScreen: MenuScreen {
     /// The picture of each piece of equipment (`Inv.LIB`) and its place in the grid, all twelve read from `0x475a60` in mode 1 (`tools/reverse` shows the slots: the first value of a piece multiplies 15 and goes with the y argument, the second multiplies 19 and goes with x, each less the picture's own
     /// origin): the flag bytes the function tests are +0x21 + the equipment id, and the pictures are 0 scan module and 1 long range scan (both across 0, down 0), 2 target system (1, 0), 4 servo system (2, 0), 6 and 7 the stimulants (3, 0), 5 crowbar (4, 0), 3 ammo pack (0, 1), 8 and 9 the medic kits (1, 1),
     /// 10 jet pack (2, 1), 11 explosion pack (3, 1). Five columns of 19 pixels, two rows of 15.
-    private static let inventoryPlaces: [Int: (sprite: Int, across: Int, down: Int)] = [
+    static let inventoryPlaces: [Int: (sprite: Int, across: Int, down: Int)] = [
         Loadout.Item.scanModule: (0, 0, 0), Loadout.Item.longRangeScan: (1, 0, 0),
         Loadout.Item.targetSystem: (2, 1, 0), Loadout.Item.servoSystem: (4, 2, 0),
         Loadout.Item.lightStimulant: (6, 3, 0), Loadout.Item.heavyStimulant: (7, 3, 0), Loadout.Item.crowbar: (5, 4, 0),
