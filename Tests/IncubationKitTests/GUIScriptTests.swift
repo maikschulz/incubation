@@ -16,6 +16,14 @@ import Testing
         #expect(module[99] == nil)
     }
 
+    @Test func textModuleKeepsTheCommentedOutTextsApart() {
+        let module = TextModule(text: """
+            *%:035,"Your deploy positions";;
+            %:030,"Briefing";;
+            """)
+        #expect(module[35] == nil && module.commented[35] == "Your deploy positions" && module[30] == "Briefing" && module.commented[30] == nil)
+    }
+
     @Test func aScreenIsItsElementsInOrder() {
         let script = GUIScript(text: """
             [LCL]

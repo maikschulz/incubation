@@ -1,10 +1,10 @@
 import Foundation
 import IncubationKit
 
-/// "Overview Map" (`Menu_b.lcl` `Map`, window 10): the level from above with what a player needs to know before deploying. The legend texts are
-/// `Txtmod_b` 35-43, which this install has commented out (`*%:035,...`), so the four that fit the data are written out here: the deploy positions (cells with action points 1), the objectives (the victory-point cells 80-89), the position of friendly troops
-/// (units of the human players), and the enemy entry points (cells 70). The other legend texts of the file (areas to defend, movement direction, doors to
-/// close, line of defence) belong to markers no data holds, so they are left out.
+/// "Overview Map" (`Menu_b.lcl` `Map`, window 10): the level from above with what a player needs to know before deploying. The legend texts are the game's own, `Txtmod_b` 35 "Your deploy positions", 36 "Objective(s)",
+/// 38 "Position of friendly troops" and 39 "Enemy entry point(s)", read from the file where they stand commented out (`*%:035,...`); the other legend texts of the file (37 "Target(s)", 40 "Area(s) to defend", 41 "The movement
+/// direction", 42 "Close these door(s)", 43 "Hold this line of defense") belong to markers no data holds, so they are left out. *Which cells mean what* (deploy positions: action points 1, objectives: 80-89, enemy entry points: 70,
+/// friendly troops: the human units) is the project's reading; the colours and the legend's place are the project's.
 @MainActor
 final class MapScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Map", "b") }
@@ -51,7 +51,8 @@ final class MapScreen: MenuScreen {
         }
         guard let font = assets.font(0) else { return }
         var y = 150
-        for (text, color) in [("Your deploy positions", yellow), ("Objective(s)", blue), ("Position of friendly troops", white), ("Enemy entry point(s)", red)] {
+        let legend = assets.textModule("b").commented
+        for (text, color) in [(legend[35] ?? "", yellow), (legend[36] ?? "", blue), (legend[38] ?? "", white), (legend[39] ?? "", red)] {
             canvas.fill(x: 410, y: y + 2, width: 8, height: 8, color)
             canvas.draw(text: text, font: font, x: 426, y: y, style: .normal)
             y += 22

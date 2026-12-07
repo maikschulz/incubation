@@ -4,11 +4,16 @@ import Foundation
 /// number being the "WinText" a GUI script names. (`Campaign.lcl` and `Mission.lcl` use `%:NNN:"text"` the same way.)
 public struct TextModule: Sendable, Equatable {
     public let strings: [Int: String]
+    /// The texts the file has commented out (`*%:035,"Your deploy positions";;`): the game's own wording for things this install no longer prints from the module, which the map screen's legend takes.
+    public let commented: [Int: String]
 
     public init(text: String) {
         var strings: [Int: String] = [:]
+        var commented: [Int: String] = [:]
         for line in text.split(whereSeparator: \.isNewline) {
-            let trimmed = line.drop { $0 == " " || $0 == "\t" }
+            var trimmed = line.drop { $0 == " " || $0 == "\t" }
+            var isComment = false
+            if trimmed.hasPrefix("*%:") { trimmed = trimmed.dropFirst(); isComment = true }
             guard trimmed.hasPrefix("%:") else { continue }
             let afterPrefix = trimmed.dropFirst(2)
             let digits = afterPrefix.prefix { $0.isNumber }
@@ -17,9 +22,11 @@ public struct TextModule: Sendable, Equatable {
             guard let separator = rest.first, separator == "," || separator == ":" || separator == ";" else { continue }   // `%:091;"Skills";;` of `Txtmod_b` has a semicolon
             let body = rest.dropFirst()
             guard body.first == "\"", let end = body.dropFirst().firstIndex(of: "\"") else { continue }
-            if strings[id] == nil { strings[id] = String(body[body.index(after: body.startIndex)..<end]) }
+            let value = String(body[body.index(after: body.startIndex)..<end])
+            if isComment { if commented[id] == nil { commented[id] = value } } else if strings[id] == nil { strings[id] = value }
         }
         self.strings = strings
+        self.commented = commented
     }
 
     public subscript(id: Int) -> String? { strings[id] }
