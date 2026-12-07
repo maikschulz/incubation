@@ -496,10 +496,17 @@ public struct BlobSystem {
             blobs.append(Blob(kind: .sprite, type: 44, position: SIMD3(x, floor, z), velocity: SIMD3(random(-100, 200), random(400, 800), random(-100, 200)), row: 0, size: 10 * 160, life: 16, delay: i / 2))
         }
         for i in 0..<30 {
-            let angle = Float(i) * 136 * 2 * .pi / 4096
-            blobs.append(Blob(kind: .model(i % 4 == 3 ? "A_EXPL04.3DI" : "A_EXPL03.3DI"), type: 36, position: SIMD3(x, floor + 3200, z), velocity: SIMD3(cos(angle) * 640, 0, sin(angle) * 640), life: 15, delay: 10))
+            let (vx, vz) = Self.fireWheelRing[i]
+            blobs.append(Blob(kind: .model(i % 4 == 3 ? "A_EXPL04.3DI" : "A_EXPL03.3DI"), type: 36, position: SIMD3(x, floor + 3200, z), velocity: SIMD3(vx, 0, vz), life: 15, delay: 10))
         }
     }
+
+    /// The ring's thirty velocities, taken from the creator run in the emulator (`0x4228f0`, `tools/reverse/creator_emulator.py 0x4228f0 5 5`). The creator starts with the vector (160, 0) and turns **the result of the last turn** by 136 angle
+    /// units each time with `0x4039a0` (an integer table rotation), then multiplies by 4: the ring is not a circle of 640 but a slow spiral whose speed falls from 638 to 560 as the cards go round (a pure rotation of 136 per card, as
+    /// the first reading had it, would hold 640 and start at (640, 0); the table's rounding loses about half a percent a step).
+    static let fireWheelRing: [(Float, Float)] = [
+        (624, 132), (580, 256), (512, 368), (424, 464), (316, 540), (196, 592), (68, 616), (-60, 616), (-184, 588), (-300, 536), (-404, 460), (-488, 364), (-552, 252), (-592, 132), (-604, 4),
+        (-588, -120), (-548, -236), (-484, -344), (-400, -436), (-300, -508), (-188, -556), (-68, -580), (52, -580), (168, -556), (276, -508), (372, -436), (452, -348), (512, -244), (548, -132), (560, -12)]
 
     /// The direction `0x46d400` gives (the longer horizontal axis is 1, the height over it) from a point to another, and the number of the longer axis's units.
     private static func direction(from start: SIMD3<Float>, to end: SIMD3<Float>) -> (SIMD3<Float>, Float) {
@@ -657,7 +664,7 @@ public struct BlobSystem {
         }
     }
 
-    /// `SporeExplosion` (`0x429f40`, read; weapons 23, 25 and 26 call it with mode 0): the fire explosion in green: nine rounds (mode 0; three for mode 1) of three puffs of `anim` row 3, type 50, life 8, within -1,600...3,200 of the cell, 960 higher a round plus 0...1,600, size
+    /// `SporeExplosion` (`0x429f40`, read and run in the emulator; the impact switch `0x40d4fa`...`0x40d55e` calls it with **mode 1 for weapons 23 and 25 and mode 0 for 26**): the fire explosion in green: nine rounds (mode 0; three for mode 1) of three puffs of `anim` row 3, type 50, life 8, within -1,600...3,200 of the cell, 960 higher a round plus 0...1,600, size
     /// (5...15 + twice the round) x 160 (the creator's column argument, 0 or 4, is overwritten by the type-50 tick).
     public mutating func sporeExplosion(x: Float, z: Float, floor: Float, mode: Int = 0) {
         let rounds = mode == 0 ? 9 : 3

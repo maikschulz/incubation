@@ -1116,7 +1116,8 @@ public final class FigureStage {
         // The Mine Thrower's shell bursts in a fire explosion where it lands (the impact switch, `0x40e5d4`).
         if weapon == 8 { blobs.mineBurst(x: x, z: z, floor: floor) }
         if weapon == 13 { blobs.enhancedMineImpact(x: x, z: z, floor: floor) }
-        if weapon == 23 || weapon == 25 || weapon == 26 { blobs.sporeExplosion(x: x, z: z, floor: floor) }
+        // `0x40d4fa`, `0x40d52c`, `0x40d55e` push (x, y, 0, mode): weapons 25 and 23 mode 1 (three rounds), 26 mode 0 (nine).
+        if weapon == 23 || weapon == 25 || weapon == 26 { blobs.sporeExplosion(x: x, z: z, floor: floor, mode: weapon == 26 ? 0 : 1) }
         if weapon == 14 { blobs.laserHit2(x: x, z: z, height: floor + trait.height) }
         if weapon == 44 { blobs.fireWheel(x: x, z: z, floor: floor) }
         if weapon == 9 { blobs.plasmaExplosion2(x: x, z: z, height: floor + trait.height) }

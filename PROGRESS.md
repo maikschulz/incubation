@@ -73,12 +73,13 @@ Rendering
 
 Rules
 - Poison: the exe applies it at mission start and after load; the project's per-turn trigger is not verified.
-- Effects read only in part: FireWheel, SporeExplosion (see survey "PlasmaExplosion2 and LaserHit2" section).
 
 Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- FireWheel's ring is the emulated spiral of thirty velocities; SporeExplosion makes three rounds for weapons 23 and 25 and nine for 26 (both were read already; the emulator run found the two differences).
 
 - Briefing voices are numbered by the campaign place, not the mission (`0x456e4a`): `_C_105` plays `MB104`, `_C_106` `MB105`, `_C_107` `MB106`, `_C_104` `MB107` (`BriefingVoice`). Return in the save window saves and closes it (user).
 

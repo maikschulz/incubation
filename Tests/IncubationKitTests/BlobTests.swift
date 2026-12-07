@@ -145,7 +145,10 @@ import Testing
     @Test func aSporeExplosionIsTheGreenFireExplosionAndPuffsGrowWithTheRound() {
         var system = BlobSystem(seed: 8)
         system.sporeExplosion(x: 0, z: 0, floor: 0)
-        #expect(system.blobs.count == 27 && system.blobs.allSatisfy { $0.row == 3 && $0.type == 50 && $0.life == 8 })
+        #expect(system.blobs.count == 27 && system.blobs.allSatisfy { $0.row == 3 && $0.type == 50 && $0.life == 8 }, "mode 0 (weapon 26): nine rounds of three")
+        var short = BlobSystem(seed: 8)
+        short.sporeExplosion(x: 0, z: 0, floor: 0, mode: 1)
+        #expect(short.blobs.count == 9, "mode 1 (weapons 23 and 25, `0x40d4fa`, `0x40d52c`): three rounds of three, as the emulated creator makes")
         var fire = BlobSystem(seed: 8)
         fire.fireExplosion(x: 0, z: 0, floor: 0)
         #expect(fire.blobs.allSatisfy { $0.delay == 0 && $0.size >= 5 * 160 && $0.size <= 35 * 160 }, "the size is (5...19 + counter) x 160 (`rand (5, 15)`), not a delay")
@@ -346,7 +349,10 @@ import Testing
         system.fireWheel(x: 32000, z: 32000, floor: 0)
         let puffs = system.blobs.filter { $0.type == 44 }, ring = system.blobs.filter { $0.type == 36 }
         #expect(puffs.count == 30 && puffs.map(\.delay).sorted() == (0..<30).map { $0 / 2 } && puffs.allSatisfy { $0.life == 16 && $0.velocity.y >= 400 && $0.velocity.y <= 1199 })
-        #expect(ring.count == 30 && ring.allSatisfy { $0.life == 15 && $0.delay == 10 && abs(simd_length(SIMD2($0.velocity.x, $0.velocity.z)) - 640) < 1 })
+        #expect(ring.count == 30 && ring.allSatisfy { $0.life == 15 && $0.delay == 10 })
+        // The emulated creator's ring is a spiral, not a circle of 640: the first card goes (624, 132), the last (560, -12).
+        #expect(ring.first.map { SIMD2($0.velocity.x, $0.velocity.z) } == SIMD2(624, 132) && ring.last.map { SIMD2($0.velocity.x, $0.velocity.z) } == SIMD2(560, -12))
+        #expect(ring.allSatisfy { (555...640).contains(simd_length(SIMD2($0.velocity.x, $0.velocity.z))) })
         #expect(ring.filter { $0.kind == .model("A_EXPL04.3DI") }.count == 7 && ring[3].kind == .model("A_EXPL04.3DI"), "every fourth piece is the smaller card (the emulated creator)")
         system.advance(to: 0)
         for tick in 1...30 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
