@@ -21,7 +21,7 @@ enum GameShots {
             let parts = name.split(separator: ":").map(String.init)
             let library = try data.loadObjectLibrary(worldSet: parts.count > 1 ? parts[1] : "A00")
             for model in parts.dropFirst(2) { if let p = try? library.prototype(named: model) { print(model, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax)
-                if p.vertices.count <= 32 { print("  vertices", p.vertices); print("  polygons", p.polygons.map { ($0.vertexIndices, $0.material, $0.color, $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }) }) } } else { print(model, "missing") } }
+                if p.vertices.count <= 32 { print("  vertices", p.vertices); print("  kinds", p.polygons.map { $0.kind }); print("  polygons", p.polygons.map { ($0.vertexIndices, $0.material, $0.color, $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }) }) } } else { print(model, "missing") } }
         case "objnames":
             // objnames:<world>[:<regex>] lists the names in a world's object library.
             let parts = name.split(separator: ":").map(String.init)
@@ -188,6 +188,25 @@ enum GameShots {
                 for y in 0..<map.height { for x in 0..<map.width { let p = map.cell(x: x, y: y).actionPoints; if (80...89).contains(Int(p)) { found.append("(\(x),\(y))=\(p)") } } }
                 if !found.isEmpty { print(file, found.joined(separator: " ")) }
             }
+        case "scenenear":
+            // scenenear:<mission>:<x>,<y>[:<radius cells>] lists the world scene's objects near a cell, with whether their model has a moving part.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
+            let c = parts[2].split(separator: ",").compactMap { Int($0) }
+            let radius = (parts.count > 3 ? Int(parts[3]) : nil) ?? 2
+            let scene = try data.loadScene(map.scenePath)
+            let library = try data.loadObjectLibrary(worldSet: map.worldSet)
+            for instance in scene.instances {
+                let p = instance.vertexSpaceOffset
+                let cx = Float(p.x) / 3200, cy = Float(p.y) / 3200, cz = Float(p.z) / 3200
+                guard abs(cx - Float(c[0])) <= Float(radius), abs(cy - Float(c[1])) <= Float(radius) || abs(cz - Float(c[1])) <= Float(radius) else { continue }
+                let prototype = try? library.prototype(named: instance.prototype)
+                print(instance.name, instance.prototype, "pos", p, "rot", instance.rotation, "part", prototype?.part != nil, "leaves", prototype?.leaves.count ?? -1, "closed", prototype?.closedVertices != nil)
+            }
+        case "guiscript":
+            // guiscript:<script letter>:<screen> prints a window script's elements.
+            let parts = name.split(separator: ":").map(String.init)
+            for element in assets.script(parts[1])[parts[2]] { print(element) }
         case "props":
             // props:<mission> lists the map's props with their model and whether it has a moving part.
             let parts = name.split(separator: ":").map(String.init)
@@ -196,7 +215,7 @@ enum GameShots {
             for prop in map.props {
                 let model = Battlefield.propModelName(number: prop.number, worldSet: map.worldSet, objects: objects)
                 let prototype = model.flatMap { try? objects.prototype(named: $0) }
-                print("prop \(prop.number) \(model ?? "-") cell \(prop.cell) z \(prop.z) yaw \(prop.yaw) tilt \(prop.tiltX),\(prop.tiltY) part \(prototype?.part != nil) closed \(prototype?.closedVertices != nil) polys \(prototype?.polygons.count ?? 0)")
+                print("prop letter \(prop.letter) \(prop.number) \(model ?? "-") cell \(prop.cell) z \(prop.z) yaw \(prop.yaw) tilt \(prop.tiltX),\(prop.tiltY) part \(prototype?.part != nil) closed \(prototype?.closedVertices != nil) polys \(prototype?.polygons.count ?? 0)")
             }
         case "occupants":
             // occupants:<mission> prints the units of the map record against the unit index each cell record holds.

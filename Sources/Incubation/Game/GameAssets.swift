@@ -59,7 +59,8 @@ final class GameAssets {
 
     func script(_ letter: String) -> GUIScript {
         if let cached = scripts[letter] { return cached }
-        let script = (try? data.loadGUIScript(letter)) ?? GUIScript(text: "")
+        var script = (try? data.loadGUIScript(letter)) ?? GUIScript(text: "")
+        if letter == "a" { script = script.reducedMainMenu() }   // the real game's three-button main menu (see `GUIScript.reducedMainMenu`)
         scripts[letter] = script
         return script
     }

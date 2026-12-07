@@ -48,7 +48,24 @@ public enum GUIElement: Sendable, Equatable {
 
 public struct GUIScript: Sendable, Equatable {
     /// The screens by name (`MainMenu`, `Briefing`, ...), each the elements in the order the script gives them.
-    public let screens: [String: [GUIElement]]
+    public var screens: [String: [GUIElement]]
+
+    /// The window `Menu_a`'s main menu has when the program does not find `<fixed drive>:\Incubation\Incubation.exe` (`0x449979`...`0x4499bb`: `0x438f20` tries the drives A: to Z: of type fixed, and `0x43bed0` stores the answer in `[0x509a40]`):
+    /// `0x44c2a0` then deletes the buttons 1, 2 and 4 (`0x43aaf0`: Network Game, Instant Action, Load PBM Game) and moves 3 (Load Game) to (310, 120) and 5 (Exit Program) to (340, 160) (`0x43ac80`). This is the menu of the real game on a
+    /// machine without such an install; the full one has all six.
+    public func reducedMainMenu() -> GUIScript {
+        var copy = self
+        copy.screens["MainMenu"] = (screens["MainMenu"] ?? []).compactMap { element in
+            guard case .button(let id, let font, let text, let library, let x, let y, let width) = element else { return element }
+            switch id {
+            case 1, 2, 4: return nil
+            case 3: return .button(id: id, font: font, text: text, library: library, x: 310, y: 120, width: width)
+            case 5: return .button(id: id, font: font, text: text, library: library, x: 340, y: 160, width: width)
+            default: return .button(id: id, font: font, text: text, library: library, x: x, y: y, width: width)
+            }
+        }
+        return copy
+    }
 
     public init(text: String) {
         var screens: [String: [GUIElement]] = [:]
