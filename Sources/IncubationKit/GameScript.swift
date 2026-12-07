@@ -164,7 +164,7 @@ extension GameState {
                 default: set(target, runtime.variables[target] - value)
                 }
             }
-        case "SetVarRandom": set(target, Int.random(in: 0...max(0, number(command, 1))))
+        case "SetVarRandom": set(target, EngineRandom.value(0, max(0, number(command, 1))))   // `0x4407d0`: `rand (0, n)`, 0...n-1 (`SetVarRandom (_I, 100)` is a percentage)
 
         case "GetUnits":
             let owner = owner(ofPlayer: number(command, 1))
@@ -328,7 +328,7 @@ extension GameState {
             releaseSpores(low: number(command, 0), high: number(command, 1), type: number(command, 2), using: &generator)
         case "FallingSpores":
             var generator = SystemRandomNumberGenerator()
-            dropSpores(from: GridPoint(number(command, 0), number(command, 1)), to: GridPoint(number(command, 2), number(command, 3)), count: number(command, 4), points: number(command, 5),
+            dropSpores(from: GridPoint(number(command, 0), number(command, 1)), size: GridPoint(number(command, 2), number(command, 3)), count: number(command, 4), points: number(command, 5),
                        model: command.text(at: 6) ?? "", using: &generator)
         case "GrowingLand":
             // `GrowingLand (code, model)` (`0x442010` -> `0x46ff20`, read): every cell whose action points are `code` (a seed) tries up to eight times to grow into a random neighbour on one of its four sides: a cell
@@ -461,14 +461,13 @@ extension GameState {
         }
     }
 
-    /// `FallingSpores (x1, y1, x2, y2, count, points, model, rise)` (`0x441f60`, then `0x414550` for each try, read): `count` times a random cell of the rectangle; one that is free of units and not a wall (`0x479c60`) is hit by the falling
+    /// `FallingSpores (x, y, w, h, count, points, model, rise)` (`0x441f60`, then `0x414550` for each try, read; the draws are `rand (x, w)` and `rand (y, h)`: `x + r x w`, an area of w x h cells from (x, y), `EngineRandom`): `count` times a random cell of the area; one that is free of units and not a wall (`0x479c60`) is hit by the falling
     /// model (a prop of 3,700 high, `L016EH00.3DI`): it becomes a wall (terrain class 2) with `points` as its action points, and a cloud of landing dust goes up (`0x4227c0`, not played). The routine gives up when the game already
     /// holds 140 props (`0x407410`).
-    mutating func dropSpores<G: RandomNumberGenerator>(from: GridPoint, to: GridPoint, count: Int, points: Int, model: String, using generator: inout G) {
+    mutating func dropSpores<G: RandomNumberGenerator>(from: GridPoint, size: GridPoint, count: Int, points: Int, model: String, using generator: inout G) {
         guard count > 0 else { return }
-        let (lowX, highX, lowY, highY) = (min(from.x, to.x), max(from.x, to.x), min(from.y, to.y), max(from.y, to.y))
         for _ in 0..<count {
-            let cell = GridPoint(Int.random(in: lowX...max(lowX, highX - 1), using: &generator), Int.random(in: lowY...max(lowY, highY - 1), using: &generator))
+            let cell = GridPoint(EngineRandom.value(from.x, size.x, using: &generator), EngineRandom.value(from.y, size.y, using: &generator))
             guard isFreeNonWall(cell), props.count + growths.count < 140 else { continue }
             let slot = cell.y * width + cell.x
             terrain[slot] = 2

@@ -281,7 +281,7 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         for _ in 0..<40 { game.releaseSpores(low: 100, high: 102, type: 50, using: &generator) }
         #expect(game.units.count == before + 4, "forty tries free all four pods, one alien each")
         #expect((3...6).allSatisfy { game.cellPoints[$0] == 0 })
-        game.dropSpores(from: GridPoint(0, 0), to: GridPoint(10, 1), count: 5, points: 120, model: "L016EH00.3DI", using: &generator)
+        game.dropSpores(from: GridPoint(0, 0), size: GridPoint(10, 1), count: 5, points: 120, model: "L016EH00.3DI", using: &generator)
         #expect(game.growths.count >= 1 && game.growths.allSatisfy { game.terrain[$0.cell.y * game.width + $0.cell.x] == 2 && game.cellPoints[$0.cell.y * game.width + $0.cell.x] == 120 })
     }
 
