@@ -775,6 +775,7 @@ enum GameShots {
                 for line in screen.session.debugEventLog { print("log:", line) }
                 for line in screen.session.debugHappenings.filter({ $0.contains("shot") || $0.contains("defence") || $0.contains("moved") || $0.contains("progress") }).prefix(60) { print(line) }
                 var now = 1000.0
+                defer { print("stale figures of dead units:", screen.session.debugStaleFigures, "dead aliens:", screen.session.state.units.filter { !$0.isAlive && !$0.isHuman && $0.hitPoints == 0 }.count) }
                 for step in 0..<Int(until / 0.05) { screen.advance(now: now); now += 0.05; if step % 2 == 0 { let c = screen.session.debugClips(now: now); if !c.isEmpty { print(String(format: "%5.2f", now - 1000), "clips", c) } } }
             }
             // battle:<mission>:endturn=<seconds> ends the turn and shows the picture that long after the playback began.
