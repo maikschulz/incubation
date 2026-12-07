@@ -141,7 +141,7 @@ public final class FigureStage {
         case barrel(unit: Int, cell: GridPoint, model: String)
         case appear(unit: Int, cell: GridPoint)
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
-        case opening(cell: GridPoint, tube: Bool)
+        case opening(cell: GridPoint, tube: Bool, sound: String)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
         case doorSlide(cell: GridPoint, opening: Bool)
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
@@ -288,9 +288,9 @@ public final class FigureStage {
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .malfunction(let unit, let kind): queue.append(.malfunction(unit: unit, kind: kind))
             case .defenceFire(let unit): reactionShooters.insert(unit)
-            case .opened(let cell, let tube):
+            case .opened(let cell, let tube, let sound):
                 if doorPoses[cell] == nil { doorPoses[cell] = 0 }
-                queue.append(.opening(cell: cell, tube: tube))
+                queue.append(.opening(cell: cell, tube: tube, sound: sound))
             case .doorMoved(let cell, let opening):
                 if doorPoses[cell] == nil { doorPoses[cell] = opening ? 0 : 1 }
                 queue.append(.doorSlide(cell: cell, opening: opening))
@@ -410,8 +410,8 @@ public final class FigureStage {
             var active = Active(step: step, started: now, last: now)
             active.numbers = numbers
             return active
-        case .opening:
-            onSound?("tube")
+        case .opening(_, _, let sound):
+            onSound?(sound)
             return Active(step: step, started: now, last: now)
         case .doorSlide:
             onSound?("door")
@@ -663,7 +663,7 @@ public final class FigureStage {
             // A door with no hinged parts (world A's `L100EA00`) takes its new height at once, before the 10 draws (`0x410b88`, `0x410ba4`: 0 or +3,200); the draws only turn angle words that move nothing of it.
             if instantDoors.contains(cell) { doorPoses[cell] = opening ? 1 : 0 } else { doorPoses[cell] = opening ? t : 1 - t }
             return t < 1
-        case .opening(let cell, let tube):
+        case .opening(let cell, let tube, _):
             // 19 draws of the swing (`0x410f10`: the loop from 0 to 18); a tube starts `air_current.wav` and lets its smoke out (`0x423770`) at the tenth.
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
             if tube, draw >= 10, !active.fired {

@@ -721,13 +721,13 @@ final class GameFlow {
         var current: SaveGame?
         if mapSave, let roster {
             let names = assets.textModule("a")
-            current = SaveGame(title: "\(names[roster.campaign == 2 ? 304 : 303] ?? "Campaign") - step \(roster.step)", mission: "", roster: roster, instant: nil)
+            current = SaveGame(title: "", mission: "", roster: roster, instant: nil)   // the name is typed in the window (`0x449153`): the executable offers none
         }
         if let mission {
             ensureRoster(mission)
             if let roster {
                 let names = data.loadMissionNames()
-                current = SaveGame(title: "\(names.name(of: mission)) (\(mission.dropFirst()))", mission: mission, roster: roster, instant: instant, battle: screen?.session.state.snapshot)
+                current = SaveGame(title: "", mission: mission, roster: roster, instant: instant, battle: screen?.session.state.snapshot)
             }
         }
         let window = LoadSaveScreen(assets: assets, mode: mode, store: saves, current: current)

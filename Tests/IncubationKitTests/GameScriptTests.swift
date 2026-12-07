@@ -824,7 +824,7 @@ struct MissionOneZeroTwoTests {
         try game.endTurn(using: &rng)
         #expect(game.openedProps == [GridPoint(19, 10), GridPoint(9, 15)], "opened: \(game.openedProps)")
         #expect(game.terrain[10 * game.width + 19] == 2 && game.terrain[15 * game.width + 9] == 2, "the cells stay walls")
-        #expect(game.happenings.contains(.opened(cell: GridPoint(19, 10), tube: false)) && game.happenings.contains(.opened(cell: GridPoint(9, 15), tube: true)))
+        #expect(game.happenings.contains(.opened(cell: GridPoint(19, 10), tube: false, sound: "tube")) && game.happenings.contains(.opened(cell: GridPoint(9, 15), tube: true, sound: "tube")))
         #expect(game.units.count >= before + 2, "an alien at the tube and one at the door: \(before) -> \(game.units.count)")
     }
 }

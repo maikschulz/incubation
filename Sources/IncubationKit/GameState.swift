@@ -296,7 +296,8 @@ public struct GameState: Sendable {
         /// The `shot` that follows is reaction fire (`0x46cca0`, called with the attack's flag 1): only those shots get the cinematic camera (`0x40bd70`'s fifth argument).
         case defenceFire(unit: Int)
         /// `OpenTube`, `OpenPlantTube` or `OpenFrontDoor` swung the model of a cell open (19 draws; a tube also plays `air_current.wav` at the tenth) without changing the cell.
-        case opened(cell: GridPoint, tube: Bool)
+        /// `sound` is the file the opening plays: `OpenTube` and `OpenFrontDoor` `tube.wav` (`0x410fe0`, `0x4113a3`), `OpenPlantTube` `planttube.wav` (`0x411215`).
+        case opened(cell: GridPoint, tube: Bool, sound: String)
         /// The door sequence `0x410a20` slid a door open or shut: 10 draws with the door sound.
         case doorMoved(cell: GridPoint, opening: Bool)
         /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.

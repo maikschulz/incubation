@@ -52,7 +52,7 @@ final class MapOverview {
         }
         // The placement fields (the squad's red dots, as the battle's overview shows them before the soldiers stand on them), the victory points, and the units by their visibility (`0x418449`).
         for cell in state.deploymentCells { icon("map", 0, at: cell) }
-        let unseen = state.unseenUnits, marked = state.markedUnits(requiringObserver: false)
+        let unseen = state.unseenUnits, marked = state.markedUnits
         for unit in state.units where unit.isAlive {
             guard let cell = unit.position, unit.owner != .equipment else { continue }
             if unit.isHuman { icon("map", 0, at: cell) }

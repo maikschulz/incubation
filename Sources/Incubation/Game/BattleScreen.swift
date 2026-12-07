@@ -799,17 +799,18 @@ final class BattleScreen {
 
     /// The overview picture: the field from straight above in a square of 224 pixels (as in the real game), then the markers.
     private func drawOverview(on canvas: Canvas) {
-        let state = session.state, size = 224, left = 208, top = 91
+        let state = session.state, v = Self.viewport, left = v.x, top = v.y
         var view = OrbitCamera()
         // The executable's overview camera (`0x4532a0`): the eye 146,000 (`0x23a50`) straight above the middle of the eye's limits ((800 + (size - 1) x 3,200) / 2 on both axes), looking down, through the battle lens of focal length 400
         // (`0x403460`: the surface's width x 10 / 13): a cell of 3,200 is 400 x 3,200 / 146,000 = 8.77 pixels, so the 224-pixel square shows 25.5 cells, the map with a margin of its surroundings. (Before, the square held exactly the map: 11.2 pixels
         // a cell, and every marker stood too far from the middle by a factor 1.28 against the real screenshot.)
-        let shown = Float(size) * 146000 / 400
         view.target = SIMD3((Float(state.width - 1) * Battlefield.cellSize + 800) / 2, 0, (Float(state.height - 1) * Battlefield.cellSize + 800) / 2)
         view.yaw = 0
         view.pitch = .pi / 2 - 0.001
-        view.distance = shown / 2 / tan(view.fieldOfView / 2)
-        if let bytes = try? renderer.renderToBytes([session.field], camera: view, width: size, height: size) { canvas.draw(bgra: bytes, width: size, height: size, x: left, y: top) }
+        view.fieldOfView = BattleView.verticalFieldOfView
+        view.distance = 146000
+        // The whole picture window is the scene seen from there (user's screenshot of `_C_105`: the level fills the window, with its surroundings; the earlier 224-pixel square was fitted to one screenshot of the 20 x 20 map `_C_100`).
+        if let bytes = try? renderer.renderToBytes(session.meshes, camera: view, width: v.width, height: v.height) { canvas.draw(bgra: bytes, width: v.width, height: v.height, x: left, y: top) }
         // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 the green alien emblem for a detected alien (state 1), 4 the same emblem in a yellow ring for one in sight (state 0; the first mission's
         // single alien in sight is the awake one at (6, 12)).
         guard let (library, palette) = assets.library("map"), library.sprites.count > 6 else { return }
@@ -817,29 +818,30 @@ final class BattleScreen {
         if isDeploying {
             for cell in state.deploymentCells {
                 let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
-                guard let p = view.screenPoint(of: world, width: size, height: size, sceneRadius: session.field.radius) else { continue }
+                guard let p = view.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
                 let sprite = library.sprites[0]
                 canvas.draw(sprite, palette: palette, x: left + Int(p.x.rounded()) - sprite.width / 2, y: top + Int(p.y.rounded()) - sprite.height / 2)
             }
         }
         // The icon follows the unit's visibility state (`0x418449`, for a camera 96,000 or more up): a visible unit has its owner's icon (sprite 4 for an alien: the yellow ring), a detected one sprite 6 (the green skull), a hidden one
         // none. An alien that stands next to a marked one is hidden, so the overview shows one icon for such a pair.
-        let unseen = state.unseenUnits, marked = state.markedUnits(requiringObserver: false)
+        let unseen = state.unseenUnits, marked = state.markedUnits
         for unit in state.units where unit.isAlive {
             guard let cell = unit.position, unit.owner != .equipment else { continue }
             let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
-            guard let p = view.screenPoint(of: world, width: size, height: size, sceneRadius: session.field.radius) else { continue }
+            guard let p = view.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
             let x = left + Int(p.x.rounded()), y = top + Int(p.y.rounded())
             let sprite: Sprite? = unit.isHuman ? library.sprites[0] : (unit.owner == .computer ? (!unseen.contains(unit.id) ? library.sprites[4] : marked.contains(unit.id) ? library.sprites[6] : nil) : nil)
             if let sprite { canvas.draw(sprite, palette: palette, x: x - sprite.width / 2, y: y - sprite.height / 2) }
         }
-        drawVictoryPoints(view: view, size: size, left: left, top: top, on: canvas)
+        drawVictoryPoints(view: view, left: left, top: top, on: canvas)
     }
 
     /// The victory points on the overview map (`0x417e70`: the cell overlay draws them only while the camera is 96,000 or more up, `cmp [esp+0x40], 0x17700` at `0x418345`; the overview's eye is 146,000 up). A cell
     /// whose action points are 80...89 (the editor's list: 80 victory point A neutral, 81...84 A of players 1...4, 85 B neutral, 86...89 B of players 1...4) gets `mp.LIB` sprite `points - 63` (`0x41835b`): the
     /// letters A and B, 17 grey, 18 red, 19 white, 20 blue, 21 yellow, then 22...26 the same for B. The user's red A is the target tile of `_C_101` (81).
-    private func drawVictoryPoints(view: OrbitCamera, size: Int, left: Int, top: Int, on canvas: Canvas) {
+    private func drawVictoryPoints(view: OrbitCamera, left: Int, top: Int, on canvas: Canvas) {
+        let v = Self.viewport
         let state = session.state
         guard let (lib, palette) = assets.library("mp") else { return }
         for index in state.cellPoints.indices where (80...89).contains(Int(state.cellPoints[index])) {
@@ -847,7 +849,7 @@ final class BattleScreen {
             guard let sprite else { continue }
             let cell = GridPoint(index % state.width, index / state.width)
             let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
-            guard let p = view.screenPoint(of: world, width: size, height: size, sceneRadius: session.field.radius) else { continue }
+            guard let p = view.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
             canvas.draw(sprite, palette: palette, x: left + Int(p.x.rounded()) - sprite.width / 2, y: top + Int(p.y.rounded()) - sprite.height / 2)
         }
     }

@@ -197,7 +197,7 @@ extension GameState {
             let point = GridPoint(number(command, 0), number(command, 1))
             guard contains(point) else { break }
             openedProps.insert(point)
-            happenings.append(.opened(cell: point, tube: command.name != "OpenFrontDoor"))
+            happenings.append(.opened(cell: point, tube: command.name != "OpenFrontDoor", sound: command.name == "OpenPlantTube" ? "planttube" : "tube"))
         case "OpenDoor":
             // The door sequence itself (`0x442122` calls `0x410a20(x, y, -1, -1)`): it toggles by the lowest bit of the cell's action points, whatever the code is; the scripts set the code (31 to open, 30 to shut) and then the cell's type and height themselves.
             let point = GridPoint(number(command, 0), number(command, 1))

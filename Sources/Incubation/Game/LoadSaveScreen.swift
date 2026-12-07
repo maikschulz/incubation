@@ -15,6 +15,9 @@ final class LoadSaveScreen: MenuScreen {
     var backdrop: [UInt8]?
     private(set) var hoveredSlot: Int?
     private var overExit = false
+    /// The slot whose name is being typed (save mode; the executable's text input, `0x449153`...: `[0x5057f0]` set, the name copied to `0x50580c`) and the text so far.
+    private var editing: Int?
+    private var entry = ""
 
     /// `current` is what a save writes (nil when there is nothing to save, as in a main menu).
     init(assets: GameAssets, mode: Mode, store: SaveStore, current: SaveGame?) {
@@ -41,7 +44,8 @@ final class LoadSaveScreen: MenuScreen {
                     style: TextStyle(main: RGBA8(r: 206, g: 202, b: 206), edge: RGBA8(r: 82, g: 81, b: 82)))
         for slot in 0..<SaveStore.slots {
             let y = Self.firstRow + slot * Self.rowHeight
-            let label = "\(slot)_\(games[slot]?.title ?? texts[1] ?? "-- Empty --")"
+            // While a name is typed the row shows it with the caret `|` appended (`0x449225`, the string at `0x4c4104`).
+            let label = editing == slot ? "\(slot)_\(entry)|" : "\(slot)_\(games[slot]?.title ?? texts[1] ?? "-- Empty --")"
             if slot == hoveredSlot {
                 // The row under the pointer: a dark band with thin lines above and below it, and the text in white.
                 canvas.fill(x: Self.listLeft, y: y - 2, width: Self.listWidth, height: Self.rowHeight, RGBA8(r: 0, g: 0, b: 0))
@@ -82,8 +86,10 @@ final class LoadSaveScreen: MenuScreen {
             if games[slot] != nil { return .custom("load:\(slot)") }
             notice = assets.textModule("f")[1] ?? ""
         case .save:
-            guard let current else { notice = "Nothing to save here."; return .none }
-            if store.save(current, slot: slot) { games = store.all(); notice = "Saved." } else { notice = "The game could not be saved." }
+            // A click on a slot starts the text input for its name (`0x449153`...): the name of a slot that holds a game is offered for editing, an empty slot's is blank ("<slot>_"). There is no default name.
+            guard current != nil else { return .none }
+            editing = slot
+            entry = games[slot]?.title ?? ""
         }
         return .none
     }
@@ -91,5 +97,26 @@ final class LoadSaveScreen: MenuScreen {
     func game(slot: Int) -> SaveGame? { games.indices.contains(slot) ? games[slot] : nil }
     override func buttonID(atX x: Int, y: Int) -> Int? { onExit(x: x, y: y) ? 0 : nil }
 
-    override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
+    /// The text input (`0x4392e0`, `0x4390d0`): characters from 0x20 to 0xff except the underscore (the separator of "<slot>_<name>") are added while the text is at most 128 characters and 180 pixels wide (`[0x505804]`, `[0x505800]`);
+    /// backspace takes the last off; Return saves the game under the name; Escape gives the input up.
+    override func key(_ characters: String, code: UInt16) -> MenuAction {
+        guard let slot = editing else { return code == 53 ? .back : .none }
+        switch code {
+        case 53: editing = nil
+        case 36, 76:
+            if var game = current {
+                game.title = entry
+                if store.save(game, slot: slot) { games = store.all() }
+            }
+            editing = nil
+        case 51: if !entry.isEmpty { entry.removeLast() }
+        default:
+            guard let font = assets.font(0) else { return .none }
+            for scalar in characters.unicodeScalars where scalar.value >= 0x20 && scalar.value <= 0xff && scalar != "_" {
+                let candidate = entry + String(scalar)
+                if candidate.count < 128, Canvas.width(of: candidate, font: font) <= 180 { entry = candidate }
+            }
+        }
+        return .none
+    }
 }

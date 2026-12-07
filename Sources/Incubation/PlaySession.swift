@@ -337,7 +337,9 @@ final class PlaySession {
 
     /// The figures' mesh alone (soldiers, aliens, effects), for drawing something under them.
     var figureMesh: GPUMesh? { figures }
-    var meshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (doorsDraw.map { [$0] } ?? []) + (figures.map { [$0] } ?? []) }
+    var meshes: [GPUMesh] { sceneMeshes + (figures.map { [$0] } ?? []) }
+    /// The level with the things that move (the platforms, the doors) but without the figures: what the overview map shows from above.
+    var sceneMeshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (doorsDraw.map { [$0] } ?? []) }
 
     /// Puts a saved battle back (`GameState.Snapshot`) and redraws: the figures stand where the state has them.
     @discardableResult
