@@ -1110,15 +1110,57 @@ public final class FigureStage {
     /// The script's warning lights (`CreateBGB` type 2): `A_FLIGHT.3DI` turning about the vertical by `step` of 4096 each draw (`0x41e55a`), its flat beam (a glowing polygon, black see-through) sweeping round.
     public var beacons: [GameState.Beacon] = []
 
+    /// The half extents of the tower roof a warning light sits on (`L035EE00`, 4,222 x 3,702 at the height 5,280): in the real game the beam is cut off at the roof's edge (the user's screenshot from above: the pale wedge ends at the
+    /// edge of the dark square). *How the engine cuts it is not known* (the beam hangs 160 over the roof and is added to what lies behind, so nothing in the scene would hide the part beyond); the project clips the wedge to the roof's rectangle.
+    static let beaconRoof = SIMD2<Float>(2111, 1851)
+
     private func appendBeacons(to mesh: inout RenderMesh, now: Double) {
         guard !beacons.isEmpty, let lamp = model("A_FLIGHT.3DI"), !lamp.polygons.isEmpty else { return }
         let draws = Int((now * Self.drawsPerSecond).rounded(.down))
+        let body = Prototype(name: lamp.name, radius: lamp.radius, boundsMin: lamp.boundsMin, boundsMax: lamp.boundsMax, vertices: lamp.vertices, polygons: lamp.polygons.filter { $0.kind != 28 })
+        let beams = lamp.polygons.filter { $0.kind == 28 }
         for beacon in beacons {
             let turn = (draws * beacon.step) % 4096
             let angle = Float(turn) * 2 * .pi / 4096
             let (c, s) = (cos(angle), sin(angle))
             let origin = beacon.position
-            mesh.append(lamp) { v in SIMD3(origin.x + Float(v.x) * c - Float(v.y) * s, origin.y + Float(v.z), origin.z + Float(v.x) * s + Float(v.y) * c) }
+            func place(_ v: SIMD3<Int32>) -> SIMD3<Float> { SIMD3(origin.x + Float(v.x) * c - Float(v.y) * s, origin.y + Float(v.z), origin.z + Float(v.x) * s + Float(v.y) * c) }
+            mesh.append(body) { place($0) }
+            for beam in beams {
+                // Clipped to the roof's rectangle about the light (Sutherland-Hodgman on x and z, the picture's coordinates carried along).
+                var corners: [(position: SIMD3<Float>, uv: SIMD2<Float>)] = beam.vertexIndices.enumerated().map { corner, index in
+                    (place(lamp.vertices[index]), SIMD2(Float(beam.textureCoordinates[corner].u), Float(beam.textureCoordinates[corner].v)) / RenderMesh.textureUnit)
+                }
+                let low = SIMD2(origin.x, origin.z) - Self.beaconRoof, high = SIMD2(origin.x, origin.z) + Self.beaconRoof
+                for edge in 0..<4 {
+                    func inside(_ p: SIMD3<Float>) -> Bool {
+                        switch edge { case 0: p.x >= low.x; case 1: p.x <= high.x; case 2: p.z >= low.y; default: p.z <= high.y }
+                    }
+                    func cut(_ a: (position: SIMD3<Float>, uv: SIMD2<Float>), _ b: (position: SIMD3<Float>, uv: SIMD2<Float>)) -> (position: SIMD3<Float>, uv: SIMD2<Float>) {
+                        let limit: Float, from: Float, to: Float
+                        switch edge { case 0: (limit, from, to) = (low.x, a.position.x, b.position.x); case 1: (limit, from, to) = (high.x, a.position.x, b.position.x)
+                                      case 2: (limit, from, to) = (low.y, a.position.z, b.position.z); default: (limit, from, to) = (high.y, a.position.z, b.position.z) }
+                        let t = (limit - from) / (to - from)
+                        return (a.position + (b.position - a.position) * t, a.uv + (b.uv - a.uv) * t)
+                    }
+                    var out: [(position: SIMD3<Float>, uv: SIMD2<Float>)] = []
+                    for i in corners.indices {
+                        let (a, b) = (corners[i], corners[(i + 1) % corners.count])
+                        if inside(a.position) { out.append(a); if !inside(b.position) { out.append(cut(a, b)) } }
+                        else if inside(b.position) { out.append(cut(a, b)) }
+                    }
+                    corners = out
+                    if corners.isEmpty { break }
+                }
+                guard corners.count >= 3 else { continue }
+                let first = UInt32(mesh.vertices.count)
+                for corner in corners {
+                    var vertex = MeshVertex(position: corner.position, normal: SIMD3(0, 1, 0), color: RenderMesh.color(fromRGB565: 0x7BEF), uv: corner.uv, texture: beam.material)
+                    vertex.clampsEdges = 6
+                    mesh.vertices.append(vertex)
+                }
+                for i in 1..<(corners.count - 1) { mesh.indices += [first, first + UInt32(i), first + UInt32(i + 1)] }
+            }
         }
     }
 

@@ -62,11 +62,11 @@ final class PlaySession {
         stage?.onBlast = { [weak self] in self?.overlayStale = true }
         stage?.onHurt = { [weak self] id, killed in
             guard let self, self.state.units.indices.contains(id) else { return }
-            if killed && !self.state.units[id].isHuman { self.onSound?("alien_scream") }
+            if killed && self.state.units[id].owner == .computer { self.onSound?("alien_scream") }   // an alien's cry; a barrel or case that goes up has its own explosion
         }
         stage?.onImpact = { [weak self] _, target, hit, killed in
             guard let self, self.state.units.indices.contains(target) else { return }
-            if !hit { self.onSound?("ricochet") } else if killed && !self.state.units[target].isHuman { self.onSound?("alien_scream") } else { self.onSound?("damage") }
+            if !hit { self.onSound?("ricochet") } else if killed && self.state.units[target].owner == .computer { self.onSound?("alien_scream") } else { self.onSound?("damage") }
         }
     } }
     private var overlayStale = false
@@ -511,7 +511,7 @@ final class PlaySession {
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
-        case .hurt(let unit, let killed, _): if stage == nil, killed && !state.units[unit].isHuman { onSound?("alien_scream") }
+        case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }
         case .weaponAlert: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
             // With a stage the sounds come from it, when the animation starts and when the shot lands (`onShot`, `onImpact`); without one (no picture) they play at once.
@@ -519,7 +519,7 @@ final class PlaySession {
             let unit = state.units[attacker]
             let weapon = melee && unit.isHuman ? 30 : unit.weaponID
             if let name = state.rules.weaponSounds[weapon] { onSound?(name) }
-            if !hit { onSound?("ricochet") } else if killed && !state.units[target].isHuman { onSound?("alien_scream") } else { onSound?("damage") }
+            if !hit { onSound?("ricochet") } else if killed && state.units[target].owner == .computer { onSound?("alien_scream") } else { onSound?("damage") }
         }
     }
 
