@@ -124,23 +124,20 @@ extension GameState {
         units[id].rested = true
     }
 
-    /// Takes a stimulant: light adds one action point, heavy two and restores fighting strength to 3
-    /// (handbook). The item is used up. Free of action points.
+    /// Takes a stimulant (the order of `0x4725f4`, run by `0x47334f`): the unit carries the stimulant's size in byte `+0x58` (`0x475320`: 1 for the light one, 2 for the heavy one) and the order is offered **only while the unit has action points**
+    /// left (`+0x15` above 0); `0x4785b0` adds the size to them once and marks the byte used (0xff), and the unit's state goes to 3 (`0x473357`: it has acted). **Nothing else:** no write to the fire points follows (the executable was read for it; the
+    /// handbook's "restores fighting strength" for the strong one is not in the code and is not done).
     public mutating func takeStimulant(_ id: Int) throws {
         try humanUnit(id)
-        if let index = units[id].equipment.firstIndex(of: Loadout.Item.heavyStimulant) {
-            units[id].equipment.remove(at: index)
-            units[id].firePoints = max(units[id].firePoints, 3)
-            refreshLimits(of: id, keepingBonus: true)
-            units[id].actionPoints += 2
-            units[id].acted = true
-        } else if let index = units[id].equipment.firstIndex(of: Loadout.Item.lightStimulant) {
-            units[id].equipment.remove(at: index)
-            units[id].actionPoints += 1
-            units[id].acted = true
-        } else {
-            throw ActionFailure.noStimulant
-        }
+        let size: Int
+        let item: Int
+        if units[id].equipment.contains(Loadout.Item.heavyStimulant) { size = 2; item = Loadout.Item.heavyStimulant }
+        else if units[id].equipment.contains(Loadout.Item.lightStimulant) { size = 1; item = Loadout.Item.lightStimulant }
+        else { throw ActionFailure.noStimulant }
+        guard units[id].actionPoints > 0 else { throw ActionFailure.needsActionPoints(1) }
+        if let index = units[id].equipment.firstIndex(of: item) { units[id].equipment.remove(at: index) }
+        units[id].actionPoints += size
+        units[id].acted = true
     }
 
     /// First aid (`0x470890`, run for the heal button; one action point if it healed anyone): the amount is 3 with a large medic kit (`+0x31`) and 1 with a small one (`+0x30`, `0x4753c0`), not "all of them" as the

@@ -132,11 +132,12 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         _ = try game.attack(shooter, target: target, using: &generator)
         #expect(game.units[shooter].heat == 2)
         #expect(game.happenings.last == .weaponAlert(unit: shooter, hot: true), "at the limit the game stops to say the weapon runs hot")
-        // Fired at its limit the weapon may fail (`0x46d1b0`): a roll of 0...40 gives "damaged" or "jammed" on 15 of 41, and then the shot is given up, with the status that the cell overlay marks.
+        // Fired at its limit the weapon may fail (`0x46d1b0`): a roll of 0...39 gives "damaged" or "jammed" on 15 of 40, and then the shot is given up, with the status that the cell overlay marks.
         var jammed = false
         for _ in 0..<200 where !jammed {
             game.units[shooter].actionPoints = 9; game.units[shooter].ammunition = 50
             do { _ = try game.attack(shooter, target: target, using: &generator) } catch GameState.AttackFailure.weaponJammed { jammed = true }
+            catch GameState.AttackFailure.technicalProblems { game.units[shooter].hitPoints = game.units[shooter].maxHitPoints; game.units[shooter].heat = game.heatLimit(of: shooter) ?? 2 }   // roll 30 kills the shooter: stand him up again
         }
         #expect(jammed && [2, 5].contains(game.units[shooter].weaponStatus))
         #expect(game.happenings.contains { if case .malfunction = $0 { true } else { false } }, "the effect sequence of the failing weapon is queued")

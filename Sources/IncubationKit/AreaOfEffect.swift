@@ -52,10 +52,10 @@ extension GameState {
         case 45:
             return [Strike(cell: target, kind: Strike.paralysis)]
         case 13:
-            // Eighteen shells fall within two cells of the target, each at full damage, and the target's own cell takes a seventy.
+            // Eighteen shells fall within two cells of the target (`rand (-2, 5)` twice each: -1 on a fifth of the rolls, 0 on two fifths, 1 and 2 on a fifth, -2 never: the truncation), each at full damage, and the target's own cell takes a seventy.
             var list: [Strike] = []
             for _ in 0..<18 {
-                list.append(Strike(cell: target &+ GridPoint(Int.random(in: -2...2, using: &generator), Int.random(in: -2...2, using: &generator)), kind: Strike.full))
+                list.append(Strike(cell: target &+ GridPoint(EngineRandom.value(-2, 5, using: &generator), EngineRandom.value(-2, 5, using: &generator)), kind: Strike.full))
             }
             list.append(Strike(cell: target, kind: Strike.seventy))
             return list

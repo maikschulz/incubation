@@ -50,7 +50,7 @@ import Testing
         var system = BlobSystem(seed: 11)
         system.enhancedMineImpact(x: 0, z: 0, floor: 0)
         #expect(system.blobs.filter { $0.type == 72 }.count == 150 && system.blobs.filter { $0.type == 75 }.map(\.life).sorted() == [5, 6, 10])
-        #expect(system.blobs.filter { $0.type == 72 }.allSatisfy { (10...15).contains($0.life) && $0.delay <= 4 })
+        #expect(system.blobs.filter { $0.type == 72 }.allSatisfy { (10...24).contains($0.life) && $0.delay <= 3 })
         var largest = 0, children = false
         system.advance(to: 0)
         for tick in 1...60 {
@@ -88,12 +88,13 @@ import Testing
         system.mineBurst(x: 0, z: 0, floor: 0)
         #expect(system.blobs.filter { $0.type == 5 }.count == 15 && system.blobs.filter { $0.type == 20 }.count == 30 && system.blobs.filter { $0.type == 50 }.count == 27)
         let debris = system.blobs.filter { $0.type == 5 }
-        #expect(debris.allSatisfy { $0.velocity.y >= 600 && $0.velocity.y <= 700 && $0.life == 100 })
+        #expect(debris.allSatisfy { $0.velocity.y >= 600 && $0.velocity.y <= 1299 && $0.life == 100 }, "`rand (600, 700)`: 600...1299 (`a + r x b`, `EngineRandom`)")
+        let before = debris.map(\.velocity.y).max() ?? 0
         let sparks = system.blobs.filter { $0.type == 20 }
-        #expect(sparks.allSatisfy { $0.position.y == 2400 && $0.velocity.y >= 160 && $0.velocity.y <= 320 && $0.life == 30 })
+        #expect(sparks.allSatisfy { $0.position.y == 2400 && $0.velocity.y >= 160 && $0.velocity.y <= 448 && $0.life == 30 })
         system.advance(to: 0)
         system.advance(to: BlobSystem.tick * 1.01)
-        #expect(system.blobs.first { $0.type == 5 }?.velocity.y ?? 0 < 610, "gravity of 90 a tick on the debris")
+        #expect((system.blobs.filter { $0.type == 5 }.map(\.velocity.y).max() ?? 0) == before - 90, "gravity of 90 a tick on the debris")
     }
 
     @Test func landingDustIsARingOfTwentyPuffsThatRiseAndFall() {
@@ -138,7 +139,7 @@ import Testing
         var system = BlobSystem(seed: 6)
         system.laserHit2(x: 0, z: 0, height: 800)
         #expect(system.blobs.filter { $0.type == 51 }.count == 1 && system.blobs.filter { $0.type == 34 }.count == 50)
-        #expect(system.blobs.filter { $0.type == 34 }.allSatisfy { (4...15).contains($0.life) && max(abs($0.velocity.x), abs($0.velocity.z)) <= 1601 })
+        #expect(system.blobs.filter { $0.type == 34 }.allSatisfy { (4...18).contains($0.life) && max(abs($0.velocity.x), abs($0.velocity.z)) <= 1601 })
     }
 
     @Test func aSporeExplosionIsTheGreenFireExplosionAndPuffsGrowWithTheRound() {
@@ -147,7 +148,7 @@ import Testing
         #expect(system.blobs.count == 27 && system.blobs.allSatisfy { $0.row == 3 && $0.type == 50 && $0.life == 8 })
         var fire = BlobSystem(seed: 8)
         fire.fireExplosion(x: 0, z: 0, floor: 0)
-        #expect(fire.blobs.allSatisfy { $0.delay == 0 && $0.size >= 5 * 160 && $0.size <= 31 * 160 }, "the size is (5...15 + counter) x 160, not a delay")
+        #expect(fire.blobs.allSatisfy { $0.delay == 0 && $0.size >= 5 * 160 && $0.size <= 35 * 160 }, "the size is (5...19 + counter) x 160 (`rand (5, 15)`), not a delay")
     }
 
     @Test func aBloodSpriteShowsFramesSevenDownToOneAndSlowsByAThirdATick() {
@@ -245,11 +246,11 @@ import Testing
     @Test func theShieldsSparksArcAndFall() {
         var system = BlobSystem(seed: 3)
         system.plasmaSparks(x: 0, z: 0, height: 1600)
-        #expect(system.blobs.count == 40 && system.blobs.allSatisfy { $0.type == 24 && $0.life == 60 && $0.velocity.y >= 200 && $0.velocity.y <= 300 })
+        #expect(system.blobs.count == 40 && system.blobs.allSatisfy { $0.type == 24 && $0.life == 60 && $0.velocity.y >= 200 && $0.velocity.y <= 499 })
         system.tickLength = 1
         system.advance(to: 0)
         system.advance(to: 5)
-        #expect(system.blobs.allSatisfy { $0.velocity.y <= 50 && $0.life == 55 } && system.blobs.contains { $0.velocity.y < 0 }, "gravity of 50 a tick: 5 ticks take 250 off a rising speed of 200 to 300")
+        #expect(system.blobs.allSatisfy { $0.velocity.y <= 249 && $0.life == 55 } && system.blobs.contains { $0.velocity.y < 0 }, "gravity of 50 a tick: 5 ticks take 250 off a rising speed of 200 to 499")
     }
 }
 
@@ -344,7 +345,7 @@ import Testing
         var system = BlobSystem(seed: 4)
         system.fireWheel(x: 32000, z: 32000, floor: 0)
         let puffs = system.blobs.filter { $0.type == 44 }, ring = system.blobs.filter { $0.type == 36 }
-        #expect(puffs.count == 30 && puffs.map(\.delay).sorted() == (0..<30).map { $0 / 2 } && puffs.allSatisfy { $0.life == 16 && $0.velocity.y >= 400 && $0.velocity.y <= 800 })
+        #expect(puffs.count == 30 && puffs.map(\.delay).sorted() == (0..<30).map { $0 / 2 } && puffs.allSatisfy { $0.life == 16 && $0.velocity.y >= 400 && $0.velocity.y <= 1199 })
         #expect(ring.count == 30 && ring.allSatisfy { $0.life == 15 && $0.delay == 10 && abs(simd_length(SIMD2($0.velocity.x, $0.velocity.z)) - 640) < 1 })
         #expect(ring.filter { $0.kind == .model("A_EXPL04.3DI") }.count == 7 && ring[3].kind == .model("A_EXPL04.3DI"), "every fourth piece is the smaller card (the emulated creator)")
         system.advance(to: 0)

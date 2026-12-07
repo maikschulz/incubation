@@ -73,10 +73,10 @@ public struct BlobSystem {
         z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
         return z ^ (z >> 31)
     }
-    /// A whole number in `low...high` (either way round, as the engine's `rand(a, b)` takes them).
+    /// The engine's `rand (a, b)`: `a + r x b`, truncated towards zero (`EngineRandom`): the second number is a width.
     private mutating func random(_ a: Int, _ b: Int) -> Float {
-        let (low, high) = (min(a, b), max(a, b))
-        return Float(low) + Float(next() % UInt64(high - low + 1))
+        let r = Double(next() >> 11) / 9_007_199_254_740_992
+        return Float(Int(Double(a) + r * Double(b)))
     }
 
     // MARK: Effects
@@ -102,7 +102,7 @@ public struct BlobSystem {
         let push = SIMD3((aim.x * 16).rounded(.towardZero), (aim.y * 160).rounded(.towardZero), (aim.z * 16).rounded(.towardZero))
         for _ in 0..<count {
             var px = x, pz = z
-            if spread > 0 { px += random(-spread, spread); pz += random(-spread, spread) }
+            if spread > 0 { px += random(-spread, 2 * spread); pz += random(-spread, 2 * spread) }
             let start = SIMD3(px, floor + height / 2 + random(0, top), pz) + shift
             if cards {
                 blobs.append(Blob(kind: .model("A_BLUT4.3DI"), type: 17, position: start, velocity: SIMD3(random(0, 50), random(100, rise), random(0, 50)) + push, life: 8))
@@ -151,7 +151,7 @@ public struct BlobSystem {
         let (count, top, spread): (Int, Int, Int) = switch mode { case 0: (4, 160, 0); case 1: (15, 2400, 0); default: (35, 6400, 4800) }
         for index in 0..<count {
             var px = x, pz = z
-            if spread > 0 { px += random(-spread, spread); pz += random(-spread, spread) }
+            if spread > 0 { px += random(-spread, 2 * spread); pz += random(-spread, 2 * spread) }
             blobs.append(Blob(kind: .sprite, type: 50, position: SIMD3(px, floor + random(0, top), pz), velocity: .zero, row: 1, size: 10 * 160, life: 8, delay: index))
         }
     }

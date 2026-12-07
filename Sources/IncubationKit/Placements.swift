@@ -211,11 +211,11 @@ extension GameState {
         }
     }
 
-    /// `ParaBombs (x1, y1, x2, y2, ...)` (`0x470790`): 60 tries at a random cell of the rectangle; a cell free of units, mines and shields, of terrain class 0, 1, 6 or 8, gets a mine (`0x42fa70`).
-    public mutating func dropMines<G: RandomNumberGenerator>(x1: Int, y1: Int, x2: Int, y2: Int, using generator: inout G) {
-        let (lowX, highX, lowY, highY) = (min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2))
+    /// `ParaBombs (x, y, w, h, ...)` (`0x470790`, called by `0x442270` with the script's numbers in order): 60 tries at `rand (x, w)` and `rand (y, h)`, i.e. `x + r x w`, `y + r x h`: **an area of w x h cells from (x, y)** (`EngineRandom`; the earlier reading
+    /// took the numbers as two corners); a cell free of units, mines and shields, of terrain class 0, 1, 6 or 8, gets a mine (`0x42fa70`).
+    public mutating func dropMines<G: RandomNumberGenerator>(x: Int, y: Int, w: Int, h: Int, using generator: inout G) {
         for _ in 0..<60 {
-            let cell = GridPoint(Int.random(in: lowX...highX, using: &generator), Int.random(in: lowY...highY, using: &generator))
+            let cell = GridPoint(EngineRandom.value(x, w, using: &generator), EngineRandom.value(y, h, using: &generator))
             guard contains(cell), unit(at: cell) == nil, !mines.contains(where: { $0.cell == cell }), !fields.contains(where: { $0.cell == cell }),
                   [0, 1, 6, 8].contains(Int(terrain[cell.y * width + cell.x])) else { continue }
             mines.append(Mine(cell: cell, side: nil))

@@ -10,7 +10,7 @@ import Foundation
 /// **Once a round, confirmed:** both calls are in `0x47d600 (0)`, the turn change, which also raises the turn counter (`0x43b2a0`, byte `0x509e1d`) and fires the script's turn events (`0x4402a0 (0x42, turn)`: `NextTurn`, `_B` is the counter). The turn loop `0x47dc60` calls it
 /// (with its busy flag `0x5229d0` set) right after the computer's turn has run inside `0x47d600 (1)`, so the update happens between the computer's turn and the player's next one, before the `NextTurn` rules.
 extension GameState {
-    /// A glow on a cell (`0x42fcb0`): kind 2 is the model `GLOW1.3DI`, kind 1 `GLOW2.3DI`; its place within the cell is `rand(-300, 600)` either way (kept so a kind change does not move it far: the executable rolls it again).
+    /// A glow on a cell (`0x42fcb0`): kind 2 is the model `GLOW1.3DI`, kind 1 `GLOW2.3DI`; its place within the cell is `rand (-300, 600)` (-299...299) either way (kept so a kind change does not move it far: the executable rolls it again).
     public struct Glow: Sendable, Equatable, Codable {
         public var cell: GridPoint
         public var kind: Int
@@ -18,11 +18,11 @@ extension GameState {
         public var model: String { kind == 1 ? "GLOW2.3DI" : "GLOW1.3DI" }
     }
 
-    /// `SetGroundFire (x1, y1, z, x2, y2, count)` (`0x442730`): `count` tries at `rand(x1, x2)`, `rand(y1, y2)`; a cell with no glow, of terrain class 0 or 1 and a height of `z` x 160 gets a glow of kind 2. (Units do not matter.)
-    public mutating func setGroundFire<G: RandomNumberGenerator>(x1: Int, y1: Int, z: Int, x2: Int, y2: Int, count: Int, using generator: inout G) {
-        let (lowX, highX, lowY, highY) = (min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2))
+    /// `SetGroundFire (x, y, z, w, h, count)` (`0x442730`): `count` tries at `rand (x, w)`, `rand (y, h)`, i.e. `x + r x w` and `y + r x h`, **an area of w x h cells from (x, y)** (`EngineRandom`: the second number is a width); a cell with no glow,
+    /// of terrain class 0 or 1 and a height of `z` x 160 gets a glow of kind 2. (Units do not matter.) `_C_116`'s (12, 29, 0, 1, 1, 255) is one cell tried 255 times, its (19, 31, 0, 2, 2, 1) a 2 x 2 area tried once.
+    public mutating func setGroundFire<G: RandomNumberGenerator>(x: Int, y: Int, z: Int, w: Int, h: Int, count: Int, using generator: inout G) {
         for _ in 0..<max(count, 0) {
-            let cell = GridPoint(Int.random(in: lowX...highX, using: &generator), Int.random(in: lowY...highY, using: &generator))
+            let cell = GridPoint(EngineRandom.value(x, w, using: &generator), EngineRandom.value(y, h, using: &generator))
             guard contains(cell), !glows.contains(where: { $0.cell == cell }) else { continue }
             let slot = cell.y * width + cell.x
             guard [0, 1].contains(Int(terrain[slot])), (objectHeights.indices.contains(slot) ? objectHeights[slot] : 0) == z * 160 else { continue }
@@ -31,7 +31,7 @@ extension GameState {
     }
 
     private static func glowOffset<G: RandomNumberGenerator>(using generator: inout G) -> SIMD2<Float> {
-        SIMD2(Float.random(in: -300...600, using: &generator), Float.random(in: -300...600, using: &generator))
+        SIMD2(Float(EngineRandom.value(-300, 600, using: &generator)), Float(EngineRandom.value(-300, 600, using: &generator)))
     }
 
     /// The turn start's two calls, `0x470ab0` then `0x42ed60`.

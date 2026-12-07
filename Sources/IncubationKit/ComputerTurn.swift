@@ -151,7 +151,7 @@ extension GameState {
         aiOpenDoor(i)
         attackAll()
         aiOpenDoor(i)
-        if Int.random(in: 0...20, using: &g) > 10 {
+        if EngineRandom.value(0, 20, using: &g) > 10 {   // `0x409d00`: `rand (0, 20)` (the first number is the register `ebx`, 0 in the lines before: not checked) is 0...19
             if !melee { defendIfCanThenEnd() }
             else { aiMove(i, goal: 10, arg: 0, rangeClass: 2, using: &g); _ = attackOnceThenAll(); units[i].actionPoints = 0 }
         } else {

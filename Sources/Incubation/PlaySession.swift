@@ -178,9 +178,9 @@ final class PlaySession {
     }
 
     /// Drops the mines of a `ParaBombs` over the rectangle and a shield on a cell (for headless pictures).
-    func debugMines(x1: Int, y1: Int, x2: Int, y2: Int, shield: GridPoint?) {
+    func debugMines(x: Int, y: Int, w: Int, h: Int, shield: GridPoint?) {
         var generator = SystemRandomNumberGenerator()
-        state.dropMines(x1: x1, y1: y1, x2: x2, y2: y2, using: &generator)
+        state.dropMines(x: x, y: y, w: w, h: h, using: &generator)
         if let shield { state.addShield(at: shield) }
         refresh()
     }

@@ -199,14 +199,14 @@ extension GameState {
         return weapon.heat * (units[id].equipment.contains(Loadout.Item.cooler) ? 2 : 1)
     }
 
-    /// The malfunction roll of `0x46d1b0`: when the unit's heat is at its limit (the Mega Laser's second mode is put there first, `0x46b5df`) a roll of 0...40 (`0x463870 (0, 0x28)`) decides: 0...10 a weapon of the types 0, 2, 3 and 4 is **damaged**
+    /// The malfunction roll of `0x46d1b0`: when the unit's heat is at its limit (the Mega Laser's second mode is put there first, `0x46b5df`) a roll of 0...39 (`0x463870 (0, 0x28)`: `a + r x b`) decides: 0...10 a weapon of the types 0, 2, 3 and 4 is **damaged**
     /// (status 5, "Weapon damaged", `Txtmod_h` 16) and any other **jammed** (status 2, "Weapon jammed", 15); 21...24 damaged; 30 "Technical problems with weapon" (14, which removes the object on the cell: not done); every other roll clears the status.
     /// The shot is then given up (thrown here) while the status is not 0. A unit not at its limit keeps its status, which only the turns count down.
     mutating func rollWeaponMalfunction<G: RandomNumberGenerator>(of id: Int, limit: Int?, using generator: inout G) throws {
         if let limit {
             if units[id].weaponID == 47 { units[id].heat = limit }
             if units[id].heat == limit {
-                let roll = Int.random(in: 0...40, using: &generator)
+                let roll = EngineRandom.value(0, 40, using: &generator)   // `0x463870 (0, 0x28)`: 0...39
                 var status = 0
                 switch roll {
                 case 0...10: status = [0, 2, 3, 4].contains(rules.weapons[units[id].weaponID]?.type ?? 1) ? 5 : 2

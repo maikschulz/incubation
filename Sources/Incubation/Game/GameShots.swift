@@ -731,10 +731,10 @@ enum GameShots {
                 screen.session.debugSkillUp(levels: 1, later: later)
                 screen.advance(now: 100 + later)
             }
-            // battle:<mission>:mines=<x1>,<y1>,<x2>,<y2>[,<shield x>,<shield y>] lays the mines of a `ParaBombs` over the rectangle (and a shield).
+            // battle:<mission>:mines=<x>,<y>,<w>,<h>[,<shield x>,<shield y>] lays the mines of a `ParaBombs` over the w x h area (and a shield).
             for part in parts where part.hasPrefix("mines=") {
                 let n = part.dropFirst(6).split(separator: ",").compactMap { Int($0) }
-                if n.count >= 4 { screen.session.debugMines(x1: n[0], y1: n[1], x2: n[2], y2: n[3], shield: n.count >= 6 ? GridPoint(n[4], n[5]) : nil) }
+                if n.count >= 4 { screen.session.debugMines(x: n[0], y: n[1], w: n[2], h: n[3], shield: n.count >= 6 ? GridPoint(n[4], n[5]) : nil) }
             }
             // battle:<mission>:open=<x>,<y> has the box at that cell opened (its points 0); `look=` aims the camera.
             for part in parts where part.hasPrefix("open=") {

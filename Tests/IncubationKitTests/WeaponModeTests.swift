@@ -56,6 +56,7 @@ struct WeaponModeTests {
         #expect(game.canToggleWeapon(id))
         try game.toggleWeaponMode(id)
         #expect(game.units[id].weaponID == 40 && game.units[id].actionPoints == points && game.units[id].ammunition == 9)
+        game.units[id].hitPoints = 200   // the alien's turn must not kill him, whatever it rolls
         var rng = Seeded(state: 3)
         try game.endTurn(using: &rng)
         #expect(game.units[id].weaponID == 7, "a second mode lasts one turn")
@@ -99,15 +100,22 @@ struct WeaponModeTests {
     @Test func theHighEnergyLasersSecondModeParalysesAndTheMegaLasersTakesOverAndOverheats() throws {
         var game = try field(aliens: [GridPoint(2, 5)], soldierWeapon: 45)
         let id = game.squad[0].id, alien = game.units.firstIndex { !$0.isHuman }!
-        var rng = Seeded(state: 5)
+        // A weapon at its heat limit may fail (`0x46d1b0`): the shots below are tried with successive seeds until one that rolls no failure.
+        func attackWithoutFailure(_ state: inout GameState, _ shooter: Int, _ target: Int) {
+            for seed in 1...400 {
+                var copy = state, rng = Seeded(state: UInt64(seed))
+                if (try? copy.attack(shooter, target: target, using: &rng)) != nil { state = copy; return }
+            }
+            Issue.record("every seed rolled a weapon failure")
+        }
         #expect(game.units[alien].actionPoints > 0)
-        try game.attack(id, target: alien, using: &rng)
+        attackWithoutFailure(&game, id, alien)
         #expect(game.units[alien].actionPoints == 0 && game.units[alien].hitPoints == 20 && !game.units[alien].isHuman == true, "no damage, and held for the turn")
 
         var other = try field(aliens: [GridPoint(2, 5)], soldierWeapon: 47)
         let hunter = other.squad[0].id, prey = other.units.firstIndex { !$0.isHuman }!
         let limit = try #require(other.rules.weapons[47]?.heat)
-        try other.attack(hunter, target: prey, using: &rng)
+        attackWithoutFailure(&other, hunter, prey)
         #expect(other.units[prey].isHuman, "the survivor changes sides")
         #expect(other.units[hunter].heat == limit, "and the weapon is at its heat limit at once")
     }

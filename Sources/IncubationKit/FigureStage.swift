@@ -582,7 +582,7 @@ public final class FigureStage {
     /// The coin of the attack camera (`0x40bfe5`: `rand(0, 10) >= 5.0` chooses the view behind the attacker, otherwise the one behind the target); replaceable for tests.
     /// The soldiers and aliens whose next shot is reaction fire (the happening before it).
     private var reactionShooters: Set<Int> = []
-    public var shotCameraCoin: () -> Bool = { Int.random(in: 0...10) >= 5 }
+    public var shotCameraCoin: () -> Bool = { EngineRandom.value(0, 10) >= 5 }   // `rand (0, 10) >= 5`: 0...9, half and half
     public var onImpact: ((_ attacker: Int, _ target: Int, _ hit: Bool, _ killed: Bool) -> Void)?
     /// The units that are not the player's, so their steps count towards `computerProgress`.
     public var computerUnits: Set<Int> = []

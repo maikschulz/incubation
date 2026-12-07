@@ -224,9 +224,9 @@ extension GameState {
             movePlatform(centre: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), distance: number(command, 3))
 
         case "ParaBombs":
-            // `ParaBombs (x1, y1, x2, y2, frames, camera, ...)` (`0x442270` -> `0x470790`): sixty tries at a random cell of the rectangle, a mine on each free one (the camera's look at the middle and its twenty draws are not played).
+            // `ParaBombs (x, y, w, h, frames, camera, ...)` (`0x442270` -> `0x470790`): sixty tries at a random cell of the w x h area from (x, y), a mine on each free one (the camera's look at the middle and its twenty draws are not played).
             var generator = SystemRandomNumberGenerator()
-            dropMines(x1: number(command, 0), y1: number(command, 1), x2: number(command, 2), y2: number(command, 3), using: &generator)
+            dropMines(x: number(command, 0), y: number(command, 1), w: number(command, 2), h: number(command, 3), using: &generator)
 
         case "LinkChrWithGroup":
             // `LinkChrWithGroup (group, voice)` (`0x440cc0`): byte +0x55 of every living unit of the group (the voice of `Speech`).
@@ -389,9 +389,9 @@ extension GameState {
                 runtime.skipped[command.name, default: 0] += 1
             }
         case "SetGroundFire":
-            // `SetGroundFire (x1, y1, z, x2, y2, count)` (`0x442730`): `count` glows of kind 2 on random free cells of the rectangle at the height z x 160 (`Glows.swift`).
+            // `SetGroundFire (x, y, z, w, h, count)` (`0x442730`): `count` tries at a random cell of the w x h area from (x, y), a glow of kind 2 on each free one at the height z x 160 (`Glows.swift`).
             var generator = SystemRandomNumberGenerator()
-            setGroundFire(x1: number(command, 0), y1: number(command, 1), z: number(command, 2), x2: number(command, 3), y2: number(command, 4), count: number(command, 5), using: &generator)
+            setGroundFire(x: number(command, 0), y: number(command, 1), z: number(command, 2), w: number(command, 3), h: number(command, 4), count: number(command, 5), using: &generator)
         case "CreateCameraPath", "CDTrackProgram",
              "BuildVisibleMap",
              "Bridge":

@@ -376,8 +376,8 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
     @Test func parabombsLayMinesOnFreeCellsAndAlienTreadingOnOneIsBlownUp() throws {
         var state = try game(units: [alien(x: 9, y: 1)])
         var rng = Seeded(state: 11)
-        state.dropMines(x1: 4, y1: 0, x2: 8, y2: 2, using: &rng)
-        #expect(!state.mines.isEmpty && state.mines.count <= 60 && state.mines.allSatisfy { $0.side == nil && (4...8).contains($0.cell.x) && (0...2).contains($0.cell.y) })
+        state.dropMines(x: 4, y: 0, w: 5, h: 2, using: &rng)
+        #expect(!state.mines.isEmpty && state.mines.count <= 60 && state.mines.allSatisfy { $0.side == nil && (4...8).contains($0.cell.x) && (0...1).contains($0.cell.y) }, "an area of 5 x 2 cells from (4, 0)")
         #expect(Set(state.mines.map(\.cell)).count == state.mines.count, "one mine to a cell")
         #expect(!state.mines.contains { state.unit(at: $0.cell) != nil }, "never under a unit")
         // The soldiers' move map refuses a mine cell, the aliens' does not (`0x430ceb`).
@@ -479,8 +479,12 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         heavy.refreshLimits(of: other)
         #expect(heavy.units[other].maxActionPoints == 2)
         try heavy.takeStimulant(other)
-        #expect(heavy.units[other].firePoints == 3 && heavy.units[other].maxActionPoints == 3, "fighting strength restored")
+        #expect(heavy.units[other].firePoints == 1 && heavy.units[other].maxActionPoints == 2, "the executable gives the stimulant no effect on the fire points (`0x4785b0`)")
         #expect(heavy.units[other].actionPoints == 2 + 2)
+        var spent = try game()
+        let tired = spent.squad[2].id
+        spent.units[tired].actionPoints = 0
+        #expect(throws: GameState.ActionFailure.needsActionPoints(1)) { try spent.takeStimulant(tired) }
     }
 
     @Test func medicKitsHealOneOrThreeHitPointsAndTheUnitInFront() throws {
@@ -589,7 +593,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         var rng = Seeded(state: 1)
         let (bratt, shielded, victim) = (state.squad[0].id, state.squad[1].id, state.squad[2].id)
         let cell = GridPoint(2, 0)
-        state.setGroundFire(x1: cell.x, y1: cell.y, z: 0, x2: cell.x, y2: cell.y, count: 5, using: &rng)
+        state.setGroundFire(x: cell.x, y: cell.y, z: 0, w: 1, h: 1, count: 5, using: &rng)   // (x, y, z, w, h, count): one cell, tried five times
         #expect(state.glows.map(\.kind) == [2] && state.glows[0].model == "GLOW1.3DI", "one glow a cell, of kind 2")
         state.units[bratt].position = GridPoint(0, 0)
         try state.endTurn()
