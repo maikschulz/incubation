@@ -270,7 +270,6 @@ extension GameState {
             else if let heatLimit, units[id].heat >= heatLimit { happenings.append(.weaponAlert(unit: id, hot: true)) }
         }
 
-        // The game's own roll is not known; a shot hits when a roll of 1...100 is within the chance.
         let melee = weapon.id != units[id].weaponID
         guard let targetCell = units[targetID].position else { throw AttackFailure.notAvailable }
         let scoreBefore = units[id].skillBase + units[id].experience
