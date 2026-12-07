@@ -103,6 +103,18 @@ public struct MissionScript: Sendable, Equatable {
         })
     }
 
+    /// The unit types the script puts on the map (`InsertUnit`, `InsertUnitWithGroup`, `GroundUnit`, `RoofUnit`, `Spores`...): the picture needs their models before the first one comes.
+    public var createdUnitTypes: Set<Int> {
+        Set(allActions.compactMap { command in
+            switch command.name {
+            case "InsertUnit", "InsertUnitWithGroup": command.number(at: 1)
+            case "GroundUnit", "RoofUnit": command.number(at: 4)
+            case "Spores": command.number(at: 2)
+            default: nil
+            }
+        })
+    }
+
     /// The mission that follows, from `EnterNameOfNextMap ("_C_118");` in `:InitMap;`.
     public var nextMission: String? {
         allActions.first { $0.name == "EnterNameOfNextMap" }?.text(at: 0)

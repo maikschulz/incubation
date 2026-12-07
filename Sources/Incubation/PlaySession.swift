@@ -145,6 +145,9 @@ final class PlaySession {
     /// Debug: gives every alien that many hit points (so that a defender cannot kill it) and prints the event log after the turn.
     func debugToughAliens(_ points: Int) { for index in state.units.indices where state.units[index].owner == .computer && state.units[index].isAlive { state.debugSetHitPoints(points, of: index) } }
     /// Debug: the figures still on the stage whose units are dead.
+    func debugRefresh() { refresh() }
+    var debugModelNames: [String] { state.units.filter { $0.owner == .computer && $0.isAlive }.map { "\($0.id):\(catalogue.modelName(for: $0, rules: state.rules) ?? "nil")" } }
+    var debugUnfigured: [String] { let unseen = state.unseenUnits; return state.units.filter { $0.owner == .computer && $0.isAlive && !unseen.contains($0.id) && !(stage?.figures.keys.contains($0.id) ?? false) }.map { "unit \($0.id) \($0.name) type \($0.typeID) at \(String(describing: $0.position)) pending \(stage?.pendingAppearances.contains($0.id) ?? false)" } }
     var debugStaleFigures: [Int] { (stage?.figures.keys.filter { state.units.indices.contains($0) && !state.units[$0].isAlive } ?? []).sorted() }
     var debugEventLog: [String] { state.eventLog }
     var debugHappenings: [String] { state.happenings.map { "\($0)" } }
@@ -295,9 +298,11 @@ final class PlaySession {
             func load(_ model: CharacterModel, _ name: String, _ category: String, exact: Bool = false) -> CharacterAnimation? {
                 data.loadCharacterAnimation(for: model, named: name, category: category, in: catalogue, exact: exact)
             }
-            for unit in state.units {
-                guard let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] == nil,
-                      let model = try? data.loadCharacterModel(name) else { continue }
+            // The units the script will insert later have no record yet, so their models are asked for by type (a unit inserted in `_C_103` is a Ray'Ther the map does not hold).
+            var names = state.units.compactMap { catalogue.modelName(for: $0, rules: state.rules) }
+            names += state.scriptedUnitTypes.sorted().compactMap { catalogue.alienModelName(forType: $0, rules: state.rules) }
+            for name in names {
+                guard actors[name] == nil, let model = try? data.loadCharacterModel(name) else { continue }
                 let actor = FigureStage.Actor(model: model, standing: load(model, name, "S0"), walking: load(model, name, "M0"),
                                               fighting: load(model, name, "F0"), striking: load(model, name, "F1", exact: true))
                 actors[name] = actor
@@ -512,7 +517,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .defused, .progress: break
+        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }
         case .weaponAlert, .malfunction: break   // the stage plays it when the camera starts to turn

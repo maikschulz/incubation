@@ -39,6 +39,7 @@ extension GameState {
         case lineBlocked
         case noAmmunition
         case weaponJammed
+        case technicalProblems
         case notEnoughActionPoints
 
         public var description: String {
@@ -48,6 +49,7 @@ extension GameState {
             case .lineBlocked: "the line of fire is blocked"
             case .noAmmunition: "no ammunition"
             case .weaponJammed: "the weapon is out of order"
+            case .technicalProblems: "technical problems with the weapon"
             case .notEnoughActionPoints: "not enough action points"
             }
         }
@@ -181,6 +183,7 @@ extension GameState {
         if units[id].isAlive {
             if units[id].ammunition == 0 { happenings.append(.weaponAlert(unit: id, hot: false)) } else if let limit, units[id].heat >= limit { happenings.append(.weaponAlert(unit: id, hot: true)) }
         }
+        settleDeaths(killer: id)
         fire(.attack(x: cell.x, y: cell.y))
         reactionFire(against: id, using: &generator)
         return others.count
@@ -209,9 +212,13 @@ extension GameState {
                 case 0...10: status = [0, 2, 3, 4].contains(rules.weapons[units[id].weaponID]?.type ?? 1) ? 5 : 2
                 case 21...24: status = 5
                 case 30:
-                    // Roll 30 is the only thing in the executable that takes the shield down (`0x46d2d8`...`0x46d3a8`: the cell under the unit, ground object state 3: its prop is freed and the state put to 0xff). Firing itself does not (the earlier reading took it for every shot).
+                    // "Technical problems with weapon" kills the shooter: after the effect sequence `0x46d2d8`...`0x46d3b5` counts the loss (`0x43b8d0`), takes the unit off its cell and sets its hit points to 0 (`0x4779c0`), frees the ground object of state 3
+                    // (an energy field) on the cell, and the attack core gives the shot up because the unit's hit points are 0 (`0x46b62a`).
                     eventLog.append("\(units[id].name): technical problems with weapon"); happenings.append(.malfunction(unit: id, kind: 1))
                     if let cell = units[id].position { fields.removeAll { $0.cell == cell } }
+                    units[id].hitPoints = 0
+                    settleDeaths(scripted: true)
+                    throw AttackFailure.technicalProblems
                 default: break
                 }
                 units[id].weaponStatus = status
@@ -301,6 +308,7 @@ extension GameState {
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         happenings.append(contentsOf: blasts)
         alert()
+        settleDeaths(killer: id)
         if let cell = units[targetID].position ?? Optional(targetCell) { fire(.attack(x: cell.x, y: cell.y)) }
         return result
     }

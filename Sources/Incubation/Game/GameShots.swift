@@ -816,6 +816,19 @@ enum GameShots {
                 defer { print("stale figures of dead units:", screen.session.debugStaleFigures, "dead aliens:", screen.session.state.units.filter { !$0.isAlive && !$0.isHuman && $0.hitPoints == 0 }.count) }
                 for step in 0..<Int(until / 0.05) { screen.advance(now: now); now += 0.05; if step % 2 == 0 { let c = screen.session.debugClips(now: now); if !c.isEmpty { print(String(format: "%5.2f", now - 1000), "clips", c) } } }
             }
+            // battle:<mission>:turns=<n> ends n turns (the soldiers in defence), playing each to its end, and shows the picture after the last.
+            if let turns = parts.first(where: { $0.hasPrefix("turns=") }).flatMap({ Int($0.dropFirst(6)) }) {
+                var now = 1000.0
+                for _ in 0..<turns {
+                    screen.session.debugDefendAll()
+                    screen.session.confirm()
+                    var guardSteps = 0
+                    while screen.session.isAnimating, guardSteps < 2400 { screen.advance(now: now); now += 0.05; guardSteps += 1 }
+                    screen.advance(now: now); now += 0.05
+                    for line in screen.session.debugUnfigured { print("unfigured:", line) }
+                    if !screen.session.debugUnfigured.isEmpty { print("models", screen.session.debugModelNames); screen.session.debugRefresh(); print("after refresh", screen.session.debugUnfigured) }
+                }
+            }
             // battle:<mission>:endturn=<seconds> ends the turn and shows the picture that long after the playback began.
             if let seconds = parts.first(where: { $0.hasPrefix("endturn=") }).flatMap({ Double($0.dropFirst(8)) }) {
                 screen.session.confirm()

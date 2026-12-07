@@ -243,6 +243,8 @@ public struct GameState: Sendable {
     /// where the undo buttons show.
     public var difficulty = 0
     let script: MissionScript?
+    /// The unit types the script will put on the map later.
+    public var scriptedUnitTypes: Set<Int> { script?.createdUnitTypes ?? [] }
     var runtime = ScriptRuntime()
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
     public internal(set) var eventLog: [String] = []
@@ -306,6 +308,8 @@ public struct GameState: Sendable {
         case exploded(unit: Int, cell: GridPoint, model: String)
         /// The script put a unit on the map (`InsertUnit`, `0x479cf0`): the picture shows it when this point of the script's sequence is played (after the door and the tube that were opened before it), not when the state has it.
         case appeared(unit: Int, cell: GridPoint)
+        /// A computer unit the squad could not see stood on `cell` before the move that follows: if the move ends in sight (an alien that walks into a soldier's defence fire) the picture needs to know where the unit came from, as it has no figure for a unit it never drew.
+        case stood(unit: Int, cell: GridPoint)
         /// A mine was shot away (`PlayDestroyMineSequence`, `0x416de0`): the puffs of `0x429d40`.
         case defused(cell: GridPoint)
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).
@@ -407,6 +411,7 @@ public struct GameState: Sendable {
             units.append(combatant)
         }
         self.units = units
+        countedDeaths = Set(units.indices.filter { units[$0].hitPoints <= 0 })   // the map's own leftovers at 0 hit points are not deaths of the mission
         for index in self.units.indices where self.units[index].isHuman {
             refreshLimits(of: index)
             self.units[index].actionPoints = self.units[index].maxActionPoints
@@ -436,6 +441,10 @@ public struct GameState: Sendable {
 
     /// The equipment points the supply boxes have added to the player's pool (spent in the upgrade screens, which are not here).
     public internal(set) var equipmentPoints = 0
+    /// The mission's counters the report shows (`Statistics.swift`).
+    public internal(set) var statistics = MissionStatistics()
+    /// The units whose death the counters have taken in.
+    var countedDeaths: Set<Int> = []
 
 
     /// What changes while a mission is played, for a save taken during the battle: the units, the phase, the turn, the cells' terrain and action points and heights, the script's variables and flags. The map, the rules and the
@@ -453,11 +462,13 @@ public struct GameState: Sendable {
         var mines: [Mine]? = nil
         var fields: [EnergyField]? = nil
         var fires: [Fire]? = nil
+        var statistics: MissionStatistics? = nil
+        var countedDeaths: [Int]? = nil
     }
 
     public var snapshot: Snapshot {
         Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
-                 runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires)
+                 runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires, statistics: statistics, countedDeaths: countedDeaths.sorted())
     }
 
     /// Puts a saved battle back on a state made from the same mission's files; false (and nothing changed) if the snapshot is of another mission or map.
@@ -468,6 +479,7 @@ public struct GameState: Sendable {
         units = snapshot.units; phase = snapshot.phase; side = snapshot.side; turn = snapshot.turn; difficulty = snapshot.difficulty
         runtime = snapshot.runtime; equipmentPoints = snapshot.equipmentPoints
         mines = snapshot.mines ?? []; fields = snapshot.fields ?? []; fires = snapshot.fires ?? []
+        statistics = snapshot.statistics ?? MissionStatistics(); countedDeaths = Set(snapshot.countedDeaths ?? [])
         happenings = []; soundCues = []
         return true
     }

@@ -520,3 +520,60 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.units[target].maxActionPoints <= 3)
     }
 }
+
+@Suite struct StatisticsTests {
+    @Test func theResultIsKillsTimesDifficultyLessTwiceTheLossesPlusTheVerdict() {
+        #expect(MissionStatistics(kills: 10, losses: 0).result(difficulty: 1, bonus: 100) == 120, "the real report: 10 kills, Result 120")
+        #expect(MissionStatistics(kills: 10, losses: 2).result(difficulty: 2, bonus: 100) == 126)
+        #expect(MissionStatistics(kills: 3, losses: 1).result(difficulty: 0, bonus: -100) == -99, "a lost mission")
+    }
+
+    @Test func aKillCountsForTheShooterAndTheCountersTakeTheDeathsInOnce() throws {
+        var state = try game(units: [alien(x: 5, y: 1)])
+        let soldier = state.squad[0].id
+        state.units[0].hitPoints = 0   // the alien (unit 0 of the map) is dead
+        state.settleDeaths(killer: soldier)
+        state.settleDeaths(killer: soldier)
+        #expect(state.statistics == MissionStatistics(kills: 1, losses: 0, fallen: 0))
+        // A soldier killed by the enemy is a loss and a fallen.
+        state.units[state.squad[1].id].hitPoints = 0
+        state.settleDeaths(killer: 0)
+        #expect(state.statistics == MissionStatistics(kills: 1, losses: 1, fallen: 1))
+        #expect(state.report.kills == 1 && state.report.losses == 1 && state.report.fallen == 1 && state.report.decorations == 1)
+    }
+
+    @Test func aWeaponsTechnicalProblemsKillTheShooterAndCountOnlyAsALoss() throws {
+        let state = try game()
+        var found = false
+        for seed in 1...400 {
+            var probe = state
+            let shooter = probe.squad[1].id
+            probe.units[shooter].weaponID = 0
+            guard let limit = probe.heatLimit(of: shooter) else { continue }
+            probe.units[shooter].heat = limit
+            var generator = Seeded(state: UInt64(seed))
+            do { try probe.rollWeaponMalfunction(of: shooter, limit: limit, using: &generator) } catch GameState.AttackFailure.technicalProblems {
+                found = true
+                #expect(!probe.units[shooter].isAlive)
+                #expect(probe.statistics == MissionStatistics(kills: 0, losses: 1, fallen: 0), "the script-style death: a loss only")
+                break
+            } catch {}
+        }
+        #expect(found, "some seed rolls 30")
+    }
+}
+
+@Suite struct ScriptCreatedTypesTests {
+    @Test func theTypesAScriptPutsOnTheMapAreKnownBeforeTheFirstComes() {
+        let script = MissionScript(text: """
+            :NextTurn;
+            >EnvVarGreaterNum (_B,1);
+            InsertUnit (255,50,"",2,0,9,11,2);
+            InsertUnitWithGroup (0,21,"Dr.Reich",0,0,16,37,5);
+            GroundUnit (1,1,2,2,55);
+            <
+            [END]
+            """)
+        #expect(script.createdUnitTypes == [50, 21, 55])
+    }
+}

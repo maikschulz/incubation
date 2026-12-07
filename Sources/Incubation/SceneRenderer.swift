@@ -83,7 +83,7 @@ struct OrbitCamera {
             SIMD4(-simd_dot(right, position), -simd_dot(up, position), -simd_dot(forward, position), 1)))
 
         let near = clip?.near ?? max(distance - sceneRadius * 1.5, sceneRadius * 0.01)
-        let far = clip?.far ?? distance + sceneRadius * 1.5
+        let far = ProcessInfo.processInfo.environment["INCUBATION_FAR"].flatMap { Float($0) } ?? clip?.far ?? distance + sceneRadius * 1.5
         let f = 1 / tan(fieldOfView / 2)
         let projection = float4x4(columns: (
             SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0),
@@ -528,7 +528,9 @@ enum SceneLoader {
         var mesh = RenderMesh()
         var objects = 0, polygons = 0
         var skipped: [String] = []
+        let only = ProcessInfo.processInfo.environment["INCUBATION_SCENEONLY"].map { $0.split(separator: ",").map(String.init) }
         for instance in scene.instances {
+            if let only, !only.contains(where: { instance.prototype.hasSuffix($0) }) { continue }
             guard let prototype = try? library.prototype(named: instance.prototype), !prototype.polygons.isEmpty else {
                 skipped.append(instance.prototype)
                 if ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] != nil, let flat = try? library.prototype(named: instance.prototype) {
@@ -537,6 +539,7 @@ enum SceneLoader {
                 continue
             }
             let scale = ProcessInfo.processInfo.environment["INCUBATION_SCENE_SCALE"].flatMap { Int($0) } ?? Scene3DW.positionScale
+            if ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] == "all" { print("instance", instance.prototype, "at", instance.position &* scale, "min", prototype.boundsMin, "max", prototype.boundsMax, "polys", prototype.polygons.count, "materials", Set(prototype.polygons.map(\.material)).sorted(), "kinds", Set(prototype.polygons.map(\.kind)).sorted(), "colours", Set(prototype.polygons.map(\.color)).sorted()) }
             mesh.append(prototype, at: instance.position &* scale, skippingAbove: ceiling)
             objects += 1
             polygons += prototype.polygons.count

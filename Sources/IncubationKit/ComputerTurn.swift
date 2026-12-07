@@ -301,13 +301,17 @@ extension GameState {
         guard best.cell != start, let traced = map.trace(to: best.cell), traced.blocked == 0 else { return }
 
         let walked = map.walk(pathStoppingAtMine(traced.path), points: units[index].actionPoints)   // a step onto a mine ends the walk (`0x46d8a0`)
+        let unseenBefore = unseenUnits.contains(index)
         var here = start
         for next in walked.cells {
             units[index].facing = Facing(delta: next &- here) ?? units[index].facing
             units[index].position = next
             here = next
         }
-        if !walked.cells.isEmpty { happenings.append(.moved(unit: index, path: walked.cells)) }
+        if !walked.cells.isEmpty {
+            if unseenBefore { happenings.append(.stood(unit: index, cell: start)) }
+            happenings.append(.moved(unit: index, path: walked.cells))
+        }
         units[index].actionPoints = walked.price > units[index].actionPoints ? 0 : units[index].actionPoints - walked.price
         triggerMines(of: index, along: walked.cells, using: &generator)
         reactionFire(against: index, using: &generator)

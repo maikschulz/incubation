@@ -192,7 +192,7 @@ struct ScreenPainter {
         canvas.draw(text: texts[45] ?? "", font: small, x: 322, y: 134, align: .right)
         canvas.draw(text: "\(points)(+\(report.equipmentGained))", font: heading, x: 330, y: 132, style: .bright)
         canvas.draw(text: texts[46] ?? "", font: small, x: 322, y: 150, align: .right)
-        canvas.draw(text: "\(record.commendations)(+\(report.commendations))", font: heading, x: 330, y: 148, style: .bright)
+        canvas.draw(text: "\(record.commendations)(+\(report.decorations))", font: heading, x: 330, y: 148, style: .bright)
         func cell(_ x: Int, _ y: Int, _ w: Int, _ h: Int) {
             canvas.fill(x: x, y: y, width: w, height: h, RGBA8(r: 8, g: 12, b: 10))
             let edge = RGBA8(r: 90, g: 98, b: 94)

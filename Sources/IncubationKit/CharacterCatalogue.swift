@@ -45,15 +45,20 @@ public struct CharacterCatalogue: Sendable {
             for candidate in ["\(family)_\(number(unit.weaponID))", "\(family)_000"] where models.contains(candidate) { return candidate }
             return nil
         case .computer:
-            // The executable's own table (`0x42d070`: a switch on the unit type's number, the byte table at `0x42d788`, the jumps at `0x42d71c`): the types 50...60 are `PC_000`...`PC_010`, 61 (Norc'Yn) `PC_011`, 64 (Ray'Coo) `PC_012`,
-            // 65...68 `PC_020`...`PC_023` (62 and 63 are Norc'Yn's two arms, parts and not units). The key letter is not it (it put the jumping Ray'Coo into the big Norc'Yn's model).
-            if let name = Self.alienModel(forType: unit.typeID), models.contains(name) { return name }
-            guard let key = rules.unitTypes[unit.typeID]?.key.uppercased().unicodeScalars.first, key.value >= 65, key.value <= 90 else { return nil }
-            for candidate in ["PC_\(number(Int(key.value) - 65))", "PC_000"] where models.contains(candidate) { return candidate }
-            return nil
+            return alienModelName(forType: unit.typeID, rules: rules)
         default:
             return nil
         }
+    }
+
+    /// The model of a computer unit of a type (see `modelName(for:rules:)`).
+    public func alienModelName(forType typeID: Int, rules: GameRules) -> String? {
+        // The executable's own table (`0x42d070`: a switch on the unit type's number, the byte table at `0x42d788`, the jumps at `0x42d71c`): the types 50...60 are `PC_000`...`PC_010`, 61 (Norc'Yn) `PC_011`, 64 (Ray'Coo) `PC_012`,
+        // 65...68 `PC_020`...`PC_023` (62 and 63 are Norc'Yn's two arms, parts and not units). The key letter is not it (it put the jumping Ray'Coo into the big Norc'Yn's model).
+        if let name = Self.alienModel(forType: typeID), models.contains(name) { return name }
+        guard let key = rules.unitTypes[typeID]?.key.uppercased().unicodeScalars.first, key.value >= 65, key.value <= 90 else { return nil }
+        for candidate in ["PC_\(number(Int(key.value) - 65))", "PC_000"] where models.contains(candidate) { return candidate }
+        return nil
     }
 
     /// The animations that may play for a model in a category (`S0`, `M0`, `F0`...), best first: the model's

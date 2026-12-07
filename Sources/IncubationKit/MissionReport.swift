@@ -3,8 +3,8 @@ import Foundation
 /// What a mission came to, as the report window after it shows (`Menu_c.lcl`, `Txtmod_d`): kills and losses, the "Result", the equipment points found, and the soldiers
 /// with the most kills ("Best Units").
 ///
-/// *Assumed:* the Result is 12 times the experience of the enemies killed (one real report shows 10 kills and a Result of 120; the 12 is the cost of a skill level in
-/// skill points), and a blast's kills count for the soldier who set it off.
+/// The Kills, Losses and Result are the executable's counters (`MissionStatistics`): Result = kills x (difficulty + 1) - 2 x losses + 100 for a success (one real report shows 10 kills and a Result of 120: difficulty 1, no losses).
+/// *Assumed:* a blast's kills count for the soldier who set it off.
 public struct MissionReport: Sendable, Equatable {
     public struct Soldier: Sendable, Equatable {
         public let name: String
@@ -32,26 +32,40 @@ public struct MissionReport: Sendable, Equatable {
     public let equipmentGained: Int
     /// The commendations the squad earned: the mission script's `SetGameControl (11, n)` (`0x440770` stores it in the global slot 11, which `0x43bb4a` adds to each player's decorations at the end).
     public let commendations: Int
-    public init(soldiers: [Soldier], equipmentGained: Int, commendations: Int = 0) { self.soldiers = soldiers; self.equipmentGained = equipmentGained; self.commendations = commendations }
+    /// The executable's counters for the mission, with the difficulty setting and the verdict's bonus (100 for a success, 200 and 300 for the better ones, -100 for a lost mission); nil for a report made by hand.
+    public let statistics: MissionStatistics?
+    public let difficulty: Int
+    public let bonus: Int
+    public init(soldiers: [Soldier], equipmentGained: Int, commendations: Int = 0, statistics: MissionStatistics? = nil, difficulty: Int = 0, bonus: Int = 100) {
+        self.soldiers = soldiers; self.equipmentGained = equipmentGained; self.commendations = commendations
+        self.statistics = statistics; self.difficulty = difficulty; self.bonus = bonus
+    }
 
-    public var kills: Int { soldiers.reduce(0) { $0 + $1.kills } }
-    public var losses: Int { soldiers.filter { !$0.survived }.count }
+    public var kills: Int { statistics?.kills ?? soldiers.reduce(0) { $0 + $1.kills } }
+    public var losses: Int { statistics?.losses ?? soldiers.filter { !$0.survived }.count }
+    /// The soldiers the enemy killed: each is decorated (`0x43b860` adds one to the player's decorations byte `0x509efc`).
+    public var fallen: Int { statistics?.fallen ?? 0 }
+    /// The decorations the mission adds: the script's commendations and the fallen.
+    public var decorations: Int { commendations + fallen }
     public var experience: Int { soldiers.reduce(0) { $0 + $1.experience } }
-    public var result: Int { experience * Roster.pointsPerSkillLevel }
+    public var result: Int { statistics?.result(difficulty: difficulty, bonus: bonus) ?? experience * Roster.pointsPerSkillLevel }
     /// The soldiers with kills, the most first.
     public var best: [Soldier] { soldiers.filter { $0.kills > 0 }.sorted { $0.kills > $1.kills } }
 }
 
 extension GameState {
     public var report: MissionReport {
-        MissionReport(soldiers: squad.map { soldier in
+        // The script's `SetGameControl (0, n)` sets the verdict (`0x47d924`: 1, 2, 3 are the codes 2, 3, 4 of the success, the outstanding and the glorious one); a lost mission is code 5 (`0x43bb17`: no commendations then).
+        let lost = phase != .finished(.won)   // a mission given up counts as lost
+        return MissionReport(soldiers: squad.map { soldier in
             let joiner = soldier.joinsSquad && soldier.isAlive && soldier.position != nil
                 ? MissionReport.Joiner(typeID: soldier.typeID, name: soldier.name, weapon: soldier.weaponID, equipment: soldier.equipment, skills: soldier.skills,
                                        skillPoints: (soldier.skillBase + soldier.experience) / Roster.pointsPerSkillLevel, experience: soldier.experienceTotal + soldier.experience)
                 : nil
             return MissionReport.Soldier(name: soldier.name, kills: soldier.kills, experience: soldier.experience, survived: soldier.isAlive, fromMap: soldier.fromMap, joiner: joiner)
         },
-                      equipmentGained: equipmentPoints, commendations: scriptGameControl[11] ?? 0)
+                      equipmentGained: equipmentPoints, commendations: lost ? 0 : scriptGameControl[11] ?? 0,
+                      statistics: currentStatistics, difficulty: difficulty, bonus: lost ? -100 : 100 * min(max(scriptGameControl[0] ?? 1, 1), 3))
     }
 }
 
@@ -75,7 +89,7 @@ extension Roster {
         for (slot, soldier) in squad.enumerated() where slot < count { skillPoints[slot] += soldier.experience; experienceList?[slot] += soldier.experience }
         record.kills += report.kills
         record.losses += report.losses
-        record.commendations += report.commendations
+        record.commendations += report.decorations
         record.result += report.result
         for (slot, soldier) in squad.enumerated().reversed() where !soldier.survived && slot < count {
             types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot); experienceList?.remove(at: slot); if commendationList?.indices.contains(slot) == true { commendationList?.remove(at: slot) }

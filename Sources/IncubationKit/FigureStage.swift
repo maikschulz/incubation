@@ -111,6 +111,7 @@ public final class FigureStage {
     public static let fallTime: Double = 0.7
 
     private enum Step {
+        case stood(unit: Int, cell: GridPoint)
         case walk(unit: Int, path: [GridPoint])
         /// The jet pack's flight (`0x411460`).
         case jump(unit: Int, from: GridPoint, to: GridPoint)
@@ -258,6 +259,7 @@ public final class FigureStage {
         walkFocus = nil
         pendingBlasts = [:]
         pendingAppearances = []
+        hiddenOrigins = [:]
     }
 
     // MARK: Queue
@@ -287,6 +289,7 @@ public final class FigureStage {
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
+            case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
             case .appeared(let unit, let cell):
                 pendingAppearances.insert(unit)
                 queue.append(.appear(unit: unit, cell: cell))
@@ -330,7 +333,7 @@ public final class FigureStage {
     }
 
     private func begin(_ step: Step, now: Double) -> Active? {
-        switch step { case .walk, .progress, .appear: break; default: walkFocus = nil }   // the view keeps looking at the walker through the bar's steps, and gives it up for a shot or an effect
+        switch step { case .walk, .progress, .appear, .stood: break; default: walkFocus = nil }   // the view keeps looking at the walker through the bar's steps, and gives it up for a shot or an effect
         switch step {
         case .progress(let done, let total):
             // `0x47da00`: the bar shows the larger of the new count and the one stored before (the stored one is then replaced by the new).
@@ -342,7 +345,16 @@ public final class FigureStage {
             var active = Active(step: step, started: now, last: now)
             active.hold = done >= total ? 0.35 : (changed ? 1.0 / Self.drawsPerSecond : 0)
             return active
+        case .stood(let unit, let cell):
+            hiddenOrigins[unit] = cell
+            return nil
         case .walk(let unit, let path):
+            // A unit the squad never saw has no figure; one that walks into sight (and is shot in defence there) gets it where it started, so the move and the shot are shown.
+            if figures[unit] == nil, let origin = hiddenOrigins.removeValue(forKey: unit), computerUnits.contains(unit), let end = path.last, seenAt?(unit, end) == true, let model = modelNames[unit] {
+                let facing = Facing(delta: (path.first ?? end) &- origin)?.rawValue ?? 0
+                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: Float(facing) * .pi / 4, idlePhase: model.phase)
+            }
+            hiddenOrigins[unit] = nil
             guard let figure = figures[unit], let actor = actors[figure.modelName] else { return nil }
             var active = Active(step: step, started: now, last: now)
             active.waypoints = [SIMD2(figure.x, figure.z)] + path.map { SIMD2(Float($0.x) * Battlefield.cellSize, Float($0.y) * Battlefield.cellSize) }
@@ -401,7 +413,10 @@ public final class FigureStage {
             blobs.advance(to: now)
             blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
             spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
-            return Active(step: step, started: now, last: now)
+            var active = Active(step: step, started: now, last: now)
+            // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`): his animation 5 is the fall (`0x40f76e`); an alien just vanishes.
+            if kind == 1 { if computerUnits.contains(unit) { figures[unit] = nil } else { active.fallStarted = now } }
+            return active
         case .heal(let unit, let amount):
             guard let figure = figures[unit] else { return nil }
             cinematic = Cinematic(unit: unit, hot: false, progress: 0, healAmount: amount)
@@ -606,7 +621,7 @@ public final class FigureStage {
             blobs.advance(to: now)
             doorPoses[cell] = Float(min(Double(draw) / 19, 1))
             return draw < 19
-        case .effect, .barrel, .appear:
+        case .effect, .barrel, .appear, .stood:
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .cameraCircle:
@@ -637,6 +652,7 @@ public final class FigureStage {
         case .alert, .skillUp, .heal, .poison, .malfunction:
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
+            if case .malfunction(let unit, 1) = active.step, let started = active.fallStarted { figures[unit]?.fall = Float(min(1, (now - started) / Self.fallTime)) }
             return progress < 1
         case .jump(let unit, let from, let to):
             guard var figure = figures[unit] else { return false }
@@ -826,12 +842,15 @@ public final class FigureStage {
             if !computerUnits.contains(unit) { onSound?("drop") }
         case .moveWorld:
             worldSlide = nil
-        case .alert, .skillUp, .heal, .poison, .malfunction:
+        case .alert, .skillUp, .heal, .poison:
             cinematic = nil
+        case .malfunction(let unit, let kind):
+            cinematic = nil
+            if kind == 1 { figures[unit] = nil }   // the shooter is dead (`0x4779c0`)
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .progress, .opening, .doorSlide:
+        case .planted, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }
@@ -871,6 +890,8 @@ public final class FigureStage {
     /// The units the script inserted whose moment in the sequence has not come yet.
     /// The units the script inserts whose moment in the sequence has not come: they have no figure yet and must not be drawn as the overlay's stand-in box either.
     public private(set) var pendingAppearances: Set<Int> = []
+    /// Where a computer unit the squad could not see stood before its next walk (`GameState.Happening.stood`).
+    private var hiddenOrigins: [Int: GridPoint] = [:]
     public private(set) var pendingBlasts: [Int: (cell: GridPoint, model: String)] = [:]
     /// Called when a barrel goes up, so the picture can drop its model.
     public var onBlast: (() -> Void)?
