@@ -540,6 +540,8 @@ public final class FigureStage {
             for unit in carried { if let figure = figures[unit] { platformCarried[unit] = SIMD2(figure.x, figure.z) } }
             platformDraw = 0
             let (x, z) = (Float(centre.x) * size, Float(centre.y) * size)
+            // The platform's top is the floor at its landing (its cells got the prop's height there when the command ran).
+            platformSlide = (x, z, floorAt(x + Float(delta.x * distance) * size, z + Float(delta.y * distance) * size))
             cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z), z))
             blobs.advance(to: now)
             onSound?("platform-loop")
@@ -780,6 +782,7 @@ public final class FigureStage {
             for cell in objects { groundObjectLag[cell] = platformLag[origin] }
             for (unit, start) in platformCarried { figures[unit]?.x = start.x + slide.x * travelled; figures[unit]?.z = start.y + slide.y * travelled }
             let (px, pz) = (Float(centre.x) * size + slide.x * travelled, Float(centre.y) * size + slide.y * travelled)
+            if let top = platformSlide?.top { platformSlide = (px, pz, top) }
             blobs.advance(to: now)
             while platformDraw < draw { platformDraw += 1; blobs.platformDust(x: px, z: pz, height: ground(px, pz) + 1600) }
             cameraRequest = CameraRequest(eye: nil, target: SIMD3(px, ground(px, pz), pz))
@@ -1028,6 +1031,7 @@ public final class FigureStage {
         case .platform(let origin, _, _, _, _, let objects):
             // The loop is stopped when the slide ends and `platform2.wav` plays once (`0x412ec1`...).
             platformLag[origin] = nil
+            platformSlide = nil
             for cell in objects { groundObjectLag[cell] = nil }
             platformCarried = [:]
             if !platformEnded { platformEnded = true; onSound?("platform-stop"); onSound?("platform2") }
@@ -1425,7 +1429,14 @@ public final class FigureStage {
 
     /// Every figure posed at `now`: playing clips, otherwise standing.
     /// The height of the floor at renderer (x, z), for maps whose floors are not all level (`Battlefield.groundHeights`).
-    public var ground: (Float, Float) -> Float = { _, _ in 0 }
+    public var floorAt: (Float, Float) -> Float = { _, _ in 0 }
+    /// The floor at (x, z): `floorAt`, except under a sliding platform, which is its own floor. The map's floor between a platform's two stops is the bottom of its shaft (-360,000 in `_C_105`); the soldiers and aliens
+    /// riding it were drawn there, 112 cells down, and showed again only when the slide ended and the cells of the landing got the platform's height.
+    private func ground(_ x: Float, _ z: Float) -> Float {
+        if let slide = platformSlide, abs(x - slide.x) <= 1.5 * Battlefield.cellSize, abs(z - slide.z) <= 1.5 * Battlefield.cellSize { return slide.top }
+        return floorAt(x, z)
+    }
+    private var platformSlide: (x: Float, z: Float, top: Float)?
 
     public func mesh(now: Double) -> RenderMesh {
         var mesh = RenderMesh()

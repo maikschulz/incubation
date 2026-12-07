@@ -413,7 +413,9 @@ public enum Battlefield {
     public static func propScenery(map: LevelMap, objects: ObjectLibrary, ground: (GridPoint) -> Float = { _ in 0 }, ceiling: Float? = nil, excluding movable: Set<GridPoint> = []) -> RenderMesh {
         var mesh = RenderMesh()
         var models: [Int: Prototype?] = [:]
+        let stacked = stackedProps(map)
         for prop in map.props where !crateNumbers.contains(prop.number) && !movable.contains(prop.cell) {
+            if stacked.contains(prop.number << 40 ^ prop.x << 20 ^ prop.y) { continue }
             let model: Prototype?
             if let known = models[prop.number] { model = known } else {
                 model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil ? nil : $0 }
@@ -426,6 +428,14 @@ public enum Battlefield {
             mesh.append(model, skippingAbove: ceiling, mapping: propMapping(prop, ground: floor))
         }
         return mesh
+    }
+
+    /// The keys (number, x, y) of props that the table repeats ten times or more at one spot beside a prop of another model: in `_C_105` the deployment terminal (16, 5) is a `L029EB00` (the model of the two terminals on the docks) under
+    /// 17 to 20 identical copies of the taller `L028EB00`, which hide it; the user says the real game shows the low terminal, the docks' one. The copies are not drawn. *Inferred from that report; why the original shows only one is not known.*
+    static func stackedProps(_ map: LevelMap) -> Set<Int> {
+        var counts: [Int: Int] = [:], models: [Int: Set<Int>] = [:]
+        for prop in map.props { counts[prop.number << 40 ^ prop.x << 20 ^ prop.y, default: 0] += 1; models[prop.x << 20 ^ prop.y, default: []].insert(prop.number) }
+        return Set(counts.filter { $0.value >= 10 && (models[$0.key & ((1 << 40) - 1), default: []].count) > 1 }.keys)
     }
 
     /// Whether a prop stands on an alien entry point (action points 70: the tubes `OpenTube` opens).

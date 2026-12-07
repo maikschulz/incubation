@@ -342,7 +342,7 @@ final class PlaySession {
             if let heights = built.groundHeights {
                 let (width, height) = (built.map.width, built.map.height)
                 // Bilinear between the four nearest cell centres, so a figure climbs a ramp instead of jumping.
-                stage.ground = { [floorBox] x, z in
+                stage.floorAt = { [floorBox] x, z in
                     let heights = floorBox.heights ?? heights
                     let fx = min(max(x / Battlefield.cellSize, 0), Float(width - 1)), fz = min(max(z / Battlefield.cellSize, 0), Float(height - 1))
                     let (i, j) = (Int(fx), Int(fz)), (u, v) = (fx - Float(i), fz - Float(j))

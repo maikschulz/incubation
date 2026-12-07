@@ -356,6 +356,28 @@ struct OriginalBattlefieldTests {
         #expect(lowest >= -1500 && highest <= 1700, "the model's own z (-1,400 ... 1,600) above the prop's z of 0, not 360,000 lower: \(lowest) ... \(highest)")
     }
 
+    /// The user's screenshots: the docks of `_C_105` look like the platforms (hazard rings, pads), not black. All 24 polygons of `L002EB00` carry the colour word 0x0800 (R = 1 of 31), which the tint rule would draw black.
+    @Test func aModelWhoseEveryPolygonIsNearlyBlackIsDrawnUntinted() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_105.lev")
+        let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+        let dock = try objects.prototype(named: "L002EB00.3DI")
+        #expect(dock.polygons.allSatisfy { $0.color == 0x0800 })
+        var mesh = RenderMesh()
+        mesh.append(dock, mapping: { SIMD3(Float($0.x), Float($0.z), Float($0.y)) })
+        #expect(mesh.vertices.allSatisfy { $0.color.max() > 0.4 }, "mid grey, as the platform's")
+    }
+
+    /// The deployment terminal of `_C_105` (a `L029EB00`, like the docks' two) is buried under 17 copies of the taller `L028EB00` at the same spot; the user says the real game shows the low one.
+    @Test func aStackOfTenIdenticalPropsBesideAnotherModelIsNotDrawn() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_105.lev")
+        let stacked = Battlefield.stackedProps(map)
+        #expect(stacked == [28 << 40 ^ 51200 << 20 ^ 16000])
+        let crates = try data.loadLevelMap("Missions/_C_144.lev")
+        #expect(Battlefield.stackedProps(crates).isEmpty, "a stack of ammunition boxes alone stays (and those are drawn as boxes)")
+    }
+
     @Test func theFirstMissionsPipesResolveToTubeWalls() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let map = try data.loadLevelMap("Missions/_C_100.lev")

@@ -270,7 +270,14 @@ enum GameShots {
             for prop in map.props {
                 let model = Battlefield.propModelName(number: prop.number, worldSet: map.worldSet, objects: objects)
                 let prototype = model.flatMap { try? objects.prototype(named: $0) }
-                print("prop letter \(prop.letter) \(prop.number) \(model ?? "-") cell \(prop.cell) z \(prop.z) yaw \(prop.yaw) tilt \(prop.tiltX),\(prop.tiltY) part \(prototype?.part != nil) closed \(prototype?.closedVertices != nil) polys \(prototype?.polygons.count ?? 0)")
+                print("prop xy \(prop.x),\(prop.y) letter \(prop.letter) \(prop.number) \(model ?? "-") cell \(prop.cell) z \(prop.z) yaw \(prop.yaw) tilt \(prop.tiltX),\(prop.tiltY) part \(prototype?.part != nil) closed \(prototype?.closedVertices != nil) polys \(prototype?.polygons.count ?? 0)")
+            }
+            // INCUBATION_DUMPMODEL=<model file> also prints that model's polygons (type, colour word, picture, extent in z, first corners' texture coordinates).
+            if let dump = ProcessInfo.processInfo.environment["INCUBATION_DUMPMODEL"], let model = try? objects.prototype(named: dump) {
+                for (i, polygon) in model.polygons.enumerated() {
+                    let zs = polygon.vertexIndices.map { model.vertices[$0].z }
+                    print("poly \(i) kind \(polygon.kind) color \(String(polygon.color, radix: 16)) material \(polygon.material) n \(polygon.vertexIndices.count) z \(zs.min() ?? 0)...\(zs.max() ?? 0) uv \(polygon.textureCoordinates.prefix(3).map { "(\($0.u),\($0.v))" }.joined())")
+                }
             }
         case "occupants":
             // occupants:<mission> prints the units of the map record against the unit index each cell record holds.

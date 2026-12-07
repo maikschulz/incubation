@@ -79,7 +79,7 @@ Housekeeping
 
 ## Log of the most recent session (2026-12-06/07)
 
-- `_C_105`'s docks (`L002EB00` at (20, 17) and (20, 20)) were drawn at the bottom of the shaft with a floor of -360,000: props now stand at their own absolute height and count as floor over a shaft; platform-slide camera follows the platform. The invented `platform.wav` cue at the Platform command is gone. **Open (user):** the moving platform sounds like a "blare" and the landing thud is quiet in the project (the real game: hiss, loud thud); same files and level as the executable's, cause not found. Outer wall differences in the arrival screenshots not identified beyond the docks.
+- `_C_105`'s docks (`L002EB00` at (20, 17) and (20, 20)) were drawn at the bottom of the shaft with a floor of -360,000: props now stand at their own absolute height and count as floor over a shaft; platform-slide camera follows the platform. The invented `platform.wav` cue at the Platform command is gone. The platform sounds are right now (user). The docks are lit like the platforms (all-near-black models are drawn untinted), the deployment terminal is the docks' low `L029` (a stack of 17+ identical `L028` hid it), and riders no longer vanish during the slide. **Open:** outer-wall differences in the arrival screenshots not identified beyond the docks; the user's report that a defence kill shows only the soldier's hands and weapon was not reproduced (`_C_100`).
 
 - FireWheel's ring is the emulated spiral of thirty velocities; SporeExplosion makes three rounds for weapons 23 and 25 and nine for 26 (both were read already; the emulator run found the two differences).
 
