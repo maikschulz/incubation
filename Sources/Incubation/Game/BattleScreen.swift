@@ -811,12 +811,15 @@ final class BattleScreen {
                 canvas.draw(sprite, palette: palette, x: left + Int(p.x.rounded()) - sprite.width / 2, y: top + Int(p.y.rounded()) - sprite.height / 2)
             }
         }
+        // The icon follows the unit's visibility state (`0x418449`, for a camera 96,000 or more up): a visible unit has its owner's icon (sprite 4 for an alien: the yellow ring), a detected one sprite 6 (the green skull), a hidden one
+        // none. An alien that stands next to a marked one is hidden, so the overview shows one icon for such a pair.
+        let unseen = state.unseenUnits, marked = state.markedUnits(requiringObserver: false)
         for unit in state.units where unit.isAlive {
             guard let cell = unit.position, unit.owner != .equipment else { continue }
             let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
             guard let p = view.screenPoint(of: world, width: size, height: size, sceneRadius: session.field.radius) else { continue }
             let x = left + Int(p.x.rounded()), y = top + Int(p.y.rounded())
-            let sprite: Sprite? = unit.isHuman ? library.sprites[0] : (unit.owner == .computer ? library.sprites[unit.awake ? 4 : 6] : nil)
+            let sprite: Sprite? = unit.isHuman ? library.sprites[0] : (unit.owner == .computer ? (!unseen.contains(unit.id) ? library.sprites[4] : marked.contains(unit.id) ? library.sprites[6] : nil) : nil)
             if let sprite { canvas.draw(sprite, palette: palette, x: x - sprite.width / 2, y: y - sprite.height / 2) }
         }
         drawVictoryPoints(view: view, size: size, left: left, top: top, on: canvas)
@@ -1240,13 +1243,17 @@ final class BattleScreen {
         case GameState.flameWeapon: for cell in state.flameTargets(for: selected) { weaponMarks[cell] = 20 }
         default: break
         }
-        for (cell, cost) in state.reachableCells(for: selected) where cell != unit.position && weaponMarks[cell] == nil {
+        // The picture of the cell under the pointer blinks (`0x418329`: for the cell types 10 and 30-73 the main picture is dropped while bit 0 of the 100 ms counter `[0x523068]` is set, the arrows stay): on for 100 ms, off for 100 ms,
+        // like the deployment spots.
+        let mainShows = Int(CACurrentMediaTime() * 10) & 1 == 0
+        func blinks(_ cell: GridPoint) -> Bool { cell == hoveredCell && facingCell == nil && !mainShows }
+        for (cell, cost) in state.reachableCells(for: selected) where cell != unit.position && weaponMarks[cell] == nil && !blinks(cell) {
             let left = unit.actionPoints - cost
             if left >= 0, let p = markerPoint(cell) { draw("mp1", min(left, 14), at: p) }
         }
-        for (cell, picture) in weaponMarks { if let p = markerPoint(cell) { draw("mp1", picture, at: p) } }
+        for (cell, picture) in weaponMarks where !blinks(cell) { if let p = markerPoint(cell) { draw("mp1", picture, at: p) } }
         // The jet pack's jump cells are red zeros (`mp1` 17).
-        for cell in state.jumpTargets(for: selected) { if let p = markerPoint(cell) { draw("mp1", 17, at: p) } }
+        for cell in state.jumpTargets(for: selected) where !blinks(cell) { if let p = markerPoint(cell) { draw("mp1", 17, at: p) } }
         if let cell = facingCell {
             for handle in facingHandles(around: cell) {
                 let cardinal: Int? = switch handle.facing { case .north: 0; case .south: 1; case .west: 2; case .east: 3; default: nil }
@@ -1270,10 +1277,10 @@ final class BattleScreen {
         // Every living unit of another owner the soldier sees is marked (`0x42ff30`: the aliens, and the barrels and cases of owner 252 as well); the reticle is the chance's picture.
         if let target = state.unit(at: cell), target.owner != state.units[selected].owner, !state.unseenUnits.contains(target.id),
            let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell, lift: 900) {
-            draw("mp", reticle, at: p)
+            if mainShows { draw("mp", reticle, at: p) }
             arrows = true
         } else if state.mineTargets(for: selected).contains(cell), let p = markerPoint(cell, lift: 300) {
-            draw("mp", 47, at: p)   // a mine is a target like a unit (`0x418bfc`), always hit
+            if mainShows { draw("mp", 47, at: p) }   // a mine is a target like a unit (`0x418bfc`), always hit
             arrows = true
         } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell) || state.placementTargets(for: selected).contains(cell)) {
             arrows = true

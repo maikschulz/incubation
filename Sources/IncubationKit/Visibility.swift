@@ -82,9 +82,12 @@ extension GameState {
     ///   it, whether a unit of state 1 stands there, and only when none does makes it state 1). So there is no range: the spikes reach the far end of the room (the user's screenshot of `_C_100` shows them 8 to 10 cells away).
     ///   The one thing that thins them out is the neighbourhood: of aliens standing next to each other (diagonals too) the first one in the unit list gets the spike, the others are skipped.
     /// The loop runs for a soldier, so nothing is marked before the first one stands on the field.
-    public var markedUnits: Set<Int> {
+    public var markedUnits: Set<Int> { markedUnits(requiringObserver: true) }
+
+    /// `markedUnits`; the overview map's icons also want the spikes of the deployment before a soldier stands on the field (`requiringObserver: false`: the spikes of the aliens as the second loop would give them).
+    public func markedUnits(requiringObserver: Bool) -> Set<Int> {
         let eyes = watchers()
-        guard eyes.contains(where: { watcher in phase != .deployment || units.contains { $0.isHuman && $0.position == watcher.cell } }) else { return [] }
+        guard !requiringObserver || eyes.contains(where: { watcher in phase != .deployment || units.contains { $0.isHuman && $0.position == watcher.cell } }) else { return [] }
         let unseen = unseenUnits
         var marked = Set(unseen.filter { id in
             guard let at = units[id].position else { return false }
