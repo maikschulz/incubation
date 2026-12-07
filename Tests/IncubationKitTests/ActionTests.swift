@@ -9,6 +9,11 @@ private let rules = GameRules(script: """
     SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
     SetWeaponInfo ( 1, "Advanced Combat Gun", 1,10, 3, 3, 1, 1,0,0,0, 1, 1, 0, 8, 3, 20, 1, 31);
     SetWeaponInfo ( 2, "Standard Assault Rifle", 1,20, 4, 4, 1, 3,0,0,0, 1, 1, 0, 10, 4, 30, 1, 30);
+    SetWeaponInfo ( 5, "Heavy Machine Gun", 1,20, 3, 4, 0, 5,0,0,0, 3, 1, 1, 9, 3, 40, 0, 0);
+    SetWeaponInfo ( 6, "Rapid Fire Machine Gun", 1,20, 3, 4, 1, 3,0,0,0, 1, 1, 1, 9, 3, 40, 0, 0);
+    SetWeaponInfo (41, "Rapid Fire Machine Gun", 1,20, 3, 4, 0, 3,0,0,0, 2, 1, 1, 9, 3, 40, 0, 0);
+    SetWeaponInfo2 (6, "W_RFM_0", 41, 1, 6, "G");
+    SetWeaponInfo2 (41, "W_RFM_0", 6, 2, 6, "*");
     SetWeaponInfo (10, "High Energy Laser", 1,40, 90, 10, 1, 0,5,3,1, 1, 3, 4, 255, 3, 70, 0, 0);
     SetWeaponInfo (17, "Explosives", 1,1, 100, 40, 1, 0,0,0,0, 1, 3, 0, 255, 255, 0, 0, 0);
     SetWeaponInfo (36, "ParaBomb", 1,1, 100, 100, 1, 0,0,0,0, 1, 2, 0, 255, 0, 0, 0, 0);
@@ -196,9 +201,13 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         one.units[one.squad[0].id].actionPoints = 1
         #expect(throws: GameState.ActionFailure.needsActionPoints(2)) { try one.defend(one.squad[0].id) }
 
+        // The Heavy Machine Gun is a projectile weapon but its record's Def column is even (`0x4753e0`): no defence; the laser's is odd.
+        var heavy = try game()
+        heavy.units[heavy.squad[0].id].weaponID = 5
+        #expect(throws: GameState.ActionFailure.noDefendMode) { try heavy.defend(heavy.squad[0].id) }
         var laser = try game()
         laser.units[laser.squad[0].id].weaponID = 10
-        #expect(throws: GameState.ActionFailure.noDefendMode) { try laser.defend(laser.squad[0].id) }
+        try laser.defend(laser.squad[0].id)
     }
 
     @Test func aDefendingUnitFiresAtAnAlienThatComesIntoRange() throws {
@@ -702,9 +711,29 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         var state = try game()
         let id = state.squad[1].id
         state.units[id].actionPoints = 3
-        #expect(state.isOffered(.defend, to: id) == (state.rules.weapons[state.units[id].weaponID]?.type == 1))
+        #expect(state.isOffered(.defend, to: id) == (state.rules.weapons[state.units[id].weaponID]?.allowsDefence == true))
         state.units[id].actionPoints = 1
         #expect(!state.isOffered(.defend, to: id), "less than two points: the button is gone")
+    }
+
+    @Test func defenceIsTheWeaponRecordsOddDefColumnNotItsType() throws {
+        let rules = try GameData(root: GameData.defaultRoot).loadRules()
+        for id in [0, 1, 2, 3, 4, 6, 10, 14, 16, 29] { #expect(rules.weapons[id]?.allowsDefence == true, "weapon \(id)") }
+        for id in [5, 7, 8, 9, 11, 13, 15, 41, 45] { #expect(rules.weapons[id]?.allowsDefence == false, "weapon \(id)") }
+    }
+
+    @Test func theWeaponModeButtonNeedsTheOtherModesPointsAndAmmunition() throws {
+        var state = try game()
+        let id = state.squad[1].id
+        state.units[id].weaponID = 6                       // Rapid Fire Machine Gun; its second mode (41) asks for 2 rounds
+        state.units[id].actionPoints = 20
+        state.units[id].ammunition = 5
+        #expect(state.rules.weaponModeAmmunition[41] == 2)
+        #expect(state.isOffered(.weaponMode, to: id))
+        state.units[id].ammunition = 1
+        #expect(!state.isOffered(.weaponMode, to: id), "one round is not enough for the second mode")
+        state.units[id].ammunition = 255
+        #expect(state.isOffered(.weaponMode, to: id), "no limit")
     }
 
     @Test func restIsGoneOnceTheUnitHasActed() throws {

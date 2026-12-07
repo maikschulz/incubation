@@ -213,7 +213,7 @@ extension GameState {
     private mutating func aiDefend(_ index: Int) {
         guard let weapon = rules.weapons[units[index].weaponID], weapon.type == 1 || weapon.type == 4 else { return }
         units[index].orders.acted = true
-        guard weapon.type == 1, units[index].actionPoints >= 2, units[index].ammunition > 0, units[index].weaponStatus == 0, !units[index].defending else { return }
+        guard weapon.allowsDefence, units[index].actionPoints >= 2, units[index].ammunition > 0, units[index].weaponStatus == 0, !units[index].defending else { return }
         enterDefence(index)
     }
 

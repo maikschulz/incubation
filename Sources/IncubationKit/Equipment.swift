@@ -95,10 +95,10 @@ extension GameState {
 
     /// Defense mode: the unit needs two action points, ammunition and a projectile weapon and is not in defence already (`0x4753e0`); `0x478500` puts it in the defence state with the next number in its owner's order, and the caller then
     /// takes **all** its action points (`0x473341`, `0x40a744`). From then on it fires once, at no cost in points, at every enemy that moves, jumps or shoots in front of it (`reactionFire`), as long as it has ammunition and its weapon is not hot.
-    /// The handbook lists defense mode for the projectile weapons only (Light and Advanced Combat Gun, rifles, machine guns), which is how weapon type 1 is used here.
+    /// The weapon must allow defence (`Weapon.allowsDefence`: the odd "Def" column, `0x475426`'s `and 1`). The handbook's "projectile weapons only" is close but not the rule: the Heavy Machine Gun does not, the lasers do.
     public mutating func defend(_ id: Int) throws {
         try humanUnit(id)
-        guard let weapon = rules.weapons[units[id].weaponID], weapon.type == 1 else { throw ActionFailure.noDefendMode }
+        guard let weapon = rules.weapons[units[id].weaponID], weapon.allowsDefence else { throw ActionFailure.noDefendMode }
         guard units[id].ammunition > 0, units[id].weaponStatus == 0 else { throw ActionFailure.noAmmunition }   // `0x4753e0`: no status effect either
         guard units[id].actionPoints >= 2 else { throw ActionFailure.needsActionPoints(2) }
         guard !units[id].defending else { return }
