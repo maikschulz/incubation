@@ -3,8 +3,12 @@
 Scripts used to work out formats from the game's own code. They need the user's installed game (the
 folder `INCUBATION_DATA`, default `~/Games/incubation-original/app`); nothing from it is kept here.
 
+    # from the repository root (the venv lives at ./.venv, ignored by git)
     python3 -m venv .venv && .venv/bin/pip install unicorn pefile capstone pillow
+    # then, from tools/reverse:  ../../.venv/bin/python exe.py sym <regex>
 
+* `exe.py` reads `Incubation.exe`: `sym <regex>`, `dis <addr|name> [n]`, `str <regex>`, `xref <addr>`. `calls.py` is a call-graph helper.
+* `creator_emulator.py`, `ray_emulator.py`, `area_emulator.py`, `glide_emulator.py`, `flight_emulator.py`, `projection_emulator.py`, `dir_emulator.py`, `splash_emulator.py` run routines of the executable in Unicorn; their JSON output is the reference for tests in `Tests/IncubationKitTests`.
 * `eng3d_emulator.py` runs functions of `Eng3d.dll` in an x86 emulator (Unicorn). It is the **oracle**: a
   decoder written from the disassembly is correct when its output equals the DLL's, byte for byte.
 * `visn_reference.py` is a readable Python decoder for the `VISN` textures.

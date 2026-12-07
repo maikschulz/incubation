@@ -4,6 +4,8 @@ A native macOS (Apple Silicon) port of *Battle Isle 4: Incubation* (Blue Byte, 1
 written in Swift with Metal. It is a clean-room reimplementation: no original code or
 data is in this repository. The app reads the user's own copy of the game data at runtime.
 
+Working rules, the method for analysing the original and the project state: [CLAUDE.md](CLAUDE.md), [PROGRESS.md](PROGRESS.md).
+
 ## Original data
 
 The GOG installer (`setup_battle_isle_incubation_*.exe`) is an Inno Setup archive.

@@ -7,3 +7,6 @@ original-data/
 *.xcodeproj/xcuserdata/
 .DS_Store
 tools/reverse/.venv/
+__pycache__/
+*.pyc
+.venv/
