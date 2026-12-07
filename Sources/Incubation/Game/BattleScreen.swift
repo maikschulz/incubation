@@ -800,6 +800,15 @@ final class BattleScreen {
         // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 a green skull for an alien that waits, 4 the same in a yellow ring for one that is awake (screenshot of the first mission:
         // its single awake alien, the one at (6, 12), wears the ring).
         guard let (library, palette) = assets.library("map"), library.sprites.count > 6 else { return }
+        // While the squad is placed, the red cells of the deployment are the red dots (the real screen shows three before and after the soldiers stand on them); a soldier on one draws the same dot.
+        if isDeploying {
+            for cell in state.deploymentCells {
+                let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
+                guard let p = view.screenPoint(of: world, width: size, height: size, sceneRadius: session.field.radius) else { continue }
+                let sprite = library.sprites[0]
+                canvas.draw(sprite, palette: palette, x: left + Int(p.x.rounded()) - sprite.width / 2, y: top + Int(p.y.rounded()) - sprite.height / 2)
+            }
+        }
         for unit in state.units where unit.isAlive {
             guard let cell = unit.position, unit.owner != .equipment else { continue }
             let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
