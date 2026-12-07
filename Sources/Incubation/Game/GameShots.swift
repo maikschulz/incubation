@@ -711,7 +711,7 @@ enum GameShots {
                 let until = dt.split(separator: "=").dropFirst().first.flatMap { Double($0) } ?? 20
                 screen.session.debugDefendAll()
                 screen.session.confirm()
-                for line in screen.session.debugHappenings.filter({ $0.contains("shot") || $0.contains("defence") || $0.contains("moved") }).prefix(40) { print(line) }
+                for line in screen.session.debugHappenings.filter({ $0.contains("shot") || $0.contains("defence") || $0.contains("moved") || $0.contains("progress") }).prefix(40) { print(line) }
                 var now = 1000.0
                 for step in 0..<Int(until / 0.05) { screen.advance(now: now); now += 0.05; if step % 2 == 0 { let c = screen.session.debugClips(now: now); if !c.isEmpty { print(String(format: "%5.2f", now - 1000), "clips", c) } } }
             }

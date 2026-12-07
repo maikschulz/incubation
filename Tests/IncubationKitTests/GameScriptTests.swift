@@ -393,6 +393,17 @@ private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, a
         #expect(game.units[0].position == GridPoint(23, 1), "six straight steps toward the soldier at (0, 1): \(String(describing: game.units[0].position))")
     }
 
+    /// The bar counts the units that used points: it begins empty in the first turn too (the records' full movement points are one more than the allowance at difficulty 0) and ends full.
+    @Test func theProgressBarBeginsEmptyAndEndsFull() throws {
+        var game = try started(far, units: [ordered(x: 29, y: 1, order: 0), ordered(x: 29, y: 3, order: 0), ordered(x: 29, y: 5, order: 8)], squad: [0], script: nil)
+        var rng = Seeded(state: 1)
+        try game.endTurn(using: &rng)
+        let progress = game.happenings.compactMap { happening -> (Int, Int)? in if case .progress(let done, let total) = happening { return (done, total) } else { return nil } }
+        #expect(progress.first?.0 == 0, "empty at the start: \(progress)")
+        #expect(progress.last.map { $0.0 == $0.1 } == true, "full at the end: \(progress)")
+        #expect(zip(progress, progress.dropFirst()).allSatisfy { $0.0 <= $1.0 }, "it only advances: \(progress)")
+    }
+
     @Test func aTurnCountdownWaitsThenTakesTheAlertOrder() throws {
         var game = try started(far, units: [ordered(x: 29, y: 1, order: 5, arg: 1, alert: 0)], squad: [0], script: nil)
         var rng = Seeded(state: 1)

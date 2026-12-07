@@ -10,6 +10,9 @@ extension GameState {
     /// sounds and camera of an enemy move (the bouncing alien's jump never happens in the AI, see `docs/data-survey.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false; units[index].defenceOrder = 0 }
+        // The bar counts the units whose points differ from what they began the turn with. The executable compares with the allowance (`0x475160`), which is what every unit begins a turn with; the map's records start the
+        // aliens of the first turn with the type's full number (one more than the allowance at difficulty 0), so against the allowance the bar began full and never moved.
+        progressBaseline = units.map(\.actionPoints)
         reportProgress()   // `0x40996f`: the interface's callback is called once before the first unit
         for pass in 0..<2 {
             for rangeClass in 0...5 {
@@ -39,7 +42,7 @@ extension GameState {
     private mutating func reportProgress() {
         let living = units.indices.filter { units[$0].isAlive && units[$0].owner == .computer }
         guard !living.isEmpty else { return }
-        let done = living.filter { units[$0].actionPoints != movementAllowance(of: $0) }.count
+        let done = living.filter { units[$0].actionPoints != (progressBaseline.indices.contains($0) ? progressBaseline[$0] : movementAllowance(of: $0)) }.count
         happenings.append(.progress(done: done, total: living.count))
     }
 
