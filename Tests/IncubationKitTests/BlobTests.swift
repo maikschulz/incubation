@@ -476,4 +476,17 @@ import Testing
         #expect(pieces.count == 18 && pieces.allSatisfy { $0.kind == .model("A_LASERG.3DI") && $0.life == 9 })
         #expect(Set(pieces.map(\.position.x)) == [28800, 25600, 22400, 19200, 16000, 12800])
     }
+
+    /// A model that is not in `modelNames` has no picture in the shared texture array and is drawn as a plain colour: the ParaBomb's parachute showed up flat red (found by playing the turn headlessly, 2026-12-07).
+    @Test func everyModelTheNewEffectsUseHasItsPicturesLoaded() {
+        var system = BlobSystem(seed: 3)
+        system.paraBomb(x: 0, z: 0, floor: 0, delay: 0)
+        system.barrierBeam(x: 0, z: 0, floor: 0, step: SIMD2(1, 0), count: 2)
+        var seconds = 0.0
+        system.advance(to: 0)
+        while system.landings == 0, seconds < 10 { seconds += BlobSystem.tick; system.advance(to: seconds) }
+        for blob in system.blobs {
+            if case .model(let name) = blob.kind { #expect(BlobSystem.modelNames.contains(name), "\(name)") }
+        }
+    }
 }

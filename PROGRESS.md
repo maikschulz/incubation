@@ -52,8 +52,8 @@ platforms, ParaBombs, GrowingLand), GUI windows (Level Options, save/load, upgra
 
 ## Missing / still to do
 
-Verification gaps (implemented from the binary, never seen running — need a live session or a screenshot from the owner)
-- ParaBombs animation, laser barrier beam, platform slide in `_C_105` ("Enter the power station"): `NextTurn`/`Use` handlers cannot be triggered headlessly.
+Verification gaps
+- ParaBombs (`_C_110`), the laser barrier beam (`_C_166`/`_C_167`) and the platform slide (`_C_105`) now render headlessly (`battle:<m>:use=x,y`, `endturn=`, `turns=`, `animate=`, `blobs`; see CLAUDE.md) and look plausible, but were **not compared with the real game**: timing, camera and the beam's look need screenshots or a recording from the owner.
 - Cell objects attached to a platform's cells (`0x404c00`) are not moved with it.
 
 Known differences from the original
@@ -79,9 +79,10 @@ Rules
 
 Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
-- Build a way to run script handlers headlessly (e.g. a `--script-step "NextTurn"` spec) so the unseen effects above can be rendered and compared.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- Headless script handlers (`use=`, `endturn=`, `turns=`, `animate=`, `blobs` picture options). First use found a real bug: the ParaBomb parachute and its landing debris were drawn flat red (missing texture entry); fixed with a test.
 
 - Camera glide rewritten to match `0x40eee0` (emulator test, 200 cases); highest eye per level; look-around sign; collision test decoded;
   skill-point settings traced; damage/hit roll checked against `a + r×b`.

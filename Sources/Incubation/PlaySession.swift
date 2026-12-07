@@ -72,6 +72,13 @@ final class PlaySession {
     } }
     private var overlayStale = false
     /// For headless checks: the poses the stage gives the doors now.
+    /// Headless pictures: the live effect records by type (`type:count`).
+    var blobSummary: String {
+        var counts: [Int: Int] = [:]
+        for blob in stage?.blobs.blobs ?? [] where blob.life > 0 { counts[blob.type, default: 0] += 1 }
+        return counts.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ")
+    }
+    var platformLagSummary: String { (stage?.platformLag ?? [:]).map { "(\($0.key.x),\($0.key.y))=\($0.value)" }.sorted().joined(separator: " ") }
     var doorPoseSummary: String { (stage?.doorPoses ?? [:]).sorted { ($0.key.y, $0.key.x) < ($1.key.y, $1.key.x) }.map { "(\($0.key.x),\($0.key.y))=\(String(format: "%.2f", $0.value))" }.joined(separator: " ") }
     private let objects: ObjectLibrary?
     private let map: LevelMap
@@ -727,6 +734,19 @@ final class PlaySession {
             speak(selected, .use)
         } catch {
             // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
+        }
+    }
+
+    /// Headless pictures: stands a soldier beside `cell`, facing it, and uses it, so the script's `Use` handler runs as in play (`battle:<m>:use=x,y`).
+    func debugUse(cell: GridPoint) {
+        guard let id = selected ?? state.squad.first(where: { $0.isAlive })?.id else { return }
+        for facing in Facing.allCases where facing.delta.x == 0 || facing.delta.y == 0 {
+            let standing = GridPoint(cell.x - facing.delta.x, cell.y - facing.delta.y)
+            guard state.contains(standing), state.unit(at: standing) == nil else { continue }
+            state.place(id, at: standing, facing: facing)
+            select(unit: id)
+            use()
+            return
         }
     }
 

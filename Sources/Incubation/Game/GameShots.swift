@@ -848,12 +848,42 @@ enum GameShots {
                     if !screen.session.debugUnfigured.isEmpty { print("models", screen.session.debugModelNames); screen.session.debugRefresh(); print("after refresh", screen.session.debugUnfigured) }
                 }
             }
-            // battle:<mission>:endturn=<seconds> ends the turn and shows the picture that long after the playback began.
+            // battle:<mission>:endturn=<seconds> ends the turn and shows the picture that long after the playback began. What the battle's start is still playing (the script's first `NextTurn`: tubes, cameras) is played to its end first, or the order would only skip it.
             if let seconds = parts.first(where: { $0.hasPrefix("endturn=") }).flatMap({ Double($0.dropFirst(8)) }) {
+                var settle = 500.0
+                while screen.session.isAnimating, settle < 500 + 600 { screen.advance(now: settle); settle += 0.04 }
+                screen.finishGlide()
                 screen.session.confirm()
                 var now = 1000.0
                 var step = 0
-                while now < 1000 + seconds { screen.advance(now: now); now += 0.05; step += 1; if parts.contains("poses"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), screen.session.doorPoseSummary) } }
+                if parts.contains("blobs") { print("after confirm: turn", screen.session.state.turn, "phase", screen.session.state.phase, "happenings", screen.session.state.happenings.map { "\($0)".prefix(40) }.prefix(8), "animating", screen.session.isAnimating) }
+                while now < 1000 + seconds { screen.advance(now: now); now += 0.05; step += 1; if parts.contains("blobs"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), "blobs", screen.session.blobSummary) }; if parts.contains("poses"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), screen.session.doorPoseSummary) } }
+            }
+            // battle:<mission>:use=<x>,<y> stands a soldier beside that cell and uses it, which runs the script's `Use` handler (a lever, a terminal, a door).
+            // battle:<mission>:animate=<seconds> then plays the animation that long (0.04 s per draw) and shows the picture there.
+            if let part = parts.first(where: { $0.hasPrefix("use=") }) {
+                let n = part.dropFirst(4).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { screen.session.debugUse(cell: GridPoint(n[0], n[1])) }
+            }
+            var clock = 1000.0
+            // battle:<mission>:turns=<n> ends the turn n times, playing each one's animations (the computer's turn, the script's `NextTurn`) to their end before the next.
+            if let turns = parts.first(where: { $0.hasPrefix("turns=") }).flatMap({ Int($0.dropFirst(6)) }) {
+                for _ in 0..<turns {
+                    let settled = clock
+                    while screen.session.isAnimating, clock - settled < 600 { screen.advance(now: clock); clock += 0.04 }
+                    screen.finishGlide()
+                    screen.session.confirm()
+                    let started = clock
+                    repeat { screen.advance(now: clock); clock += 0.04 } while (screen.session.isAnimating || screen.session.computerProgress != nil) && clock - started < 600
+                    screen.finishGlide()
+                }
+            }
+            if let seconds = parts.first(where: { $0.hasPrefix("animate=") }).flatMap({ Double($0.dropFirst(8)) }) {
+                var now = clock
+                while now < clock + seconds {
+                    screen.advance(now: now); now += 0.04
+                    if parts.contains("blobs") { print(String(format: "%5.2f", now - 1000), "sprite blobs", screen.session.spriteBlobs.count, "lag", screen.session.platformLagSummary) }
+                }
             }
             // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.
             // battle:<mission>:verdict=won|lost shows the screen after the last move.

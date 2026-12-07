@@ -69,8 +69,10 @@ Headless renders, no window (all take the game folder from `--data`/`$INCUBATION
     .build/release/Incubation --game-script "key x;click 320,150;tick 3;shot /tmp/s.png;quit"
     .build/release/Incubation --play Missions/_C_100.lev out.png ; --battlefield, --snapshot, --character, --units, --script, --check-audio
 
-There is no headless way to run mission-script handlers such as `NextTurn` / `Use`, so effects they trigger
-(ParaBombs, barrier beam, platform slide) can only be seen in the live app.
+Script handlers can be run headlessly with extra options on a `battle:` spec: `use=<x>,<y>` (a soldier uses that cell: lever, terminal,
+door), `endturn=<s>` (end the turn, show the picture s seconds in), `turns=<n>` (n whole turns), `animate=<s>` (play on), `blobs`
+(print the live effect records by type). Example: `battle:_C_105:use=16,5:animate=2` (platform slide), `battle:_C_110:endturn=5` (ParaBombs).
+Always look at the picture: the first look at ParaBombs found a missing-texture bug that no unit test caught.
 
 ## How to analyse the original
 
