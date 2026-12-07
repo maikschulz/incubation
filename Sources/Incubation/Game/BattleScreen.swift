@@ -1181,8 +1181,9 @@ final class BattleScreen {
 
     // MARK: Cell markers
 
-    /// Where a point on the floor of `cell` lands on the screen.
-    private func markerPoint(_ cell: GridPoint, lift: Float = 60, dx: Float = 0, dz: Float = 0) -> (x: Int, y: Int)? {
+    /// Where a point on the floor of `cell` lands on the screen. The cell overlay (`0x417fd2`) projects the cell object's position (`+0x10`, `+0x14`, `+0x18`: the middle of the cell at its floor, `0x403960`) and draws every
+    /// sprite at that one point, whatever it is (the hit-point digit, the reticle, the arrows): no lift. (An earlier version raised the reticle 900 and the rest 60 from a screenshot; the target reticle then hung over the alien's head.)
+    private func markerPoint(_ cell: GridPoint, lift: Float = 0, dx: Float = 0, dz: Float = 0) -> (x: Int, y: Int)? {
         let v = Self.viewport
         let size = Battlefield.cellSize
         let world = SIMD3((Float(cell.x) + dx) * size, session.floorHeight(at: cell) + lift, (Float(cell.y) + dz) * size)
@@ -1226,7 +1227,10 @@ final class BattleScreen {
         func draw(_ library: String, _ index: Int, at p: (x: Int, y: Int)) {
             guard let (lib, palette) = assets.library(library), lib.sprites.indices.contains(index), p.x >= v.x, p.x < v.x + v.width, p.y >= v.y, p.y < v.y + v.height else { return }
             let sprite = lib.sprites[index]
-            canvas.draw(sprite, palette: palette, x: p.x - sprite.width / 2, y: p.y - sprite.height / 2)
+            // The overlay puts the sprite's anchor on the point (`0x4187b1`...: x + the window's x - the sprite's `+0x1c`, y + the window's y - its `+0x20`). The anchors of `mp.LIB` are the centre except the reticles' (12, 5) and a few
+            // small ones; the garbage ones of the other libraries (more than the sprite is wide) fall back to the centre.
+            let sane = sprite.anchorX >= 0 && sprite.anchorX < sprite.width && sprite.anchorY >= 0 && sprite.anchorY < sprite.height
+            canvas.draw(sprite, palette: palette, x: p.x - (sane ? Int(sprite.anchorX) : sprite.width / 2), y: p.y - (sane ? Int(sprite.anchorY) : sprite.height / 2))
         }
         // A soldier in defence mode carries the yellow shield (`mp.LIB` 49): the cell overlay (`0x418710`: a unit of the player to move whose state byte +0x41 is 1 gets sprite 0x31) draws it on the unit's cell for
         // every such soldier, selected or not, in place of the green corners; like the other markers it is gone while anything moves and back when it has stopped (the user's report).
@@ -1291,12 +1295,12 @@ final class BattleScreen {
         // 100 ms ticks (`0x418329`), and only on the cell under the pointer; the reticle, the arrows and the corners are other pictures (`mp.LIB`, `[esp+0x10]`, `[esp+0x24]`) and never blink.
         var marked: Set<GridPoint> = []
         for target in state.units where target.isAlive && target.owner != state.units[selected].owner && !state.unseenUnits.contains(target.id) {
-            guard let cell = target.position, let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell, lift: 900) else { continue }
+            guard let cell = target.position, let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell) else { continue }
             draw("mp", reticle, at: p)
             marked.insert(cell)
         }
         for cell in state.mineTargets(for: selected) where !marked.contains(cell) {
-            if let p = markerPoint(cell, lift: 300) { draw("mp", 47, at: p) }
+            if let p = markerPoint(cell) { draw("mp", 47, at: p) }
             marked.insert(cell)
         }
         guard let cell = hoveredCell else { return }

@@ -692,6 +692,13 @@ enum GameShots {
                 }
             }
             if parts.contains(where: { $0.hasPrefix("sel=") }) { screen.focusOnSelection() }
+            // battle:<mission>:pull=<alien>[:by=<dx>,<dy>] puts that alien's record beside the selected soldier (headless pictures of a target mark; the figure is not redrawn there).
+            if let id = parts.first(where: { $0.hasPrefix("pull=") }).flatMap({ Int($0.dropFirst(5)) }), let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
+                let by = parts.first(where: { $0.hasPrefix("by=") }).map { $0.dropFirst(3).split(separator: ",").compactMap { Int($0) } } ?? [2, 1]
+                screen.session.placeForPicture(id, at: GridPoint(at.x + by[0], at.y + by[1]))
+                screen.refreshCamera()
+                screen.finishGlide()
+            }
             // battle:<mission>:aliencells prints where every alien's cell is on the screen.
             if let part = parts.first(where: { $0.hasPrefix("nearcells=") }) {
                 let n = part.dropFirst(10).split(separator: ",").compactMap { Int($0) }

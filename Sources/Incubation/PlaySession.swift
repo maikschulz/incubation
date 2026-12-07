@@ -9,6 +9,8 @@ import simd
 @MainActor
 final class PlaySession {
     private(set) var state: GameState
+    /// Stands a unit on a cell without any rules (headless pictures of a situation: `battle:<mission>:pull=<alien>`).
+    func placeForPicture(_ id: Int, at cell: GridPoint) { state.place(id, at: cell, facing: .west) }
     let field: GPUMesh
     private(set) var overlay: GPUMesh?
     private(set) var selected: Int?
