@@ -335,8 +335,8 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.units.last?.actionPoints == 0, "it is controlled in the turns after")
     }
 
-    @Test func anEnergyFieldIsOneShieldedCellThatGoesWhenItsUnitFires() throws {
-        // `0x42fb90` puts `A_SHILD.3DI` on the aimed cell (state 3); a unit on it takes no damage (`0x46bbf8`) and the shield goes when that unit fires (`0x46d374`). Revitalising and standing still are the manual's.
+    @Test func anEnergyFieldIsOneShieldedCellThatOnlyATechnicalProblemTakesDown() throws {
+        // `0x42fb90` puts `A_SHILD.3DI` on the aimed cell (state 3); a unit on it takes no damage (`0x46bbf8`) and the shield goes only on a weapon's roll 30 (`0x46d374`, inside `0x46d1b0`; firing does not take it down). Revitalising and standing still are the manual's.
         var state = try game(units: [alien(x: 9, y: 1)])
         let shooter = state.squad[0].id, other = state.squad[1].id
         state.units[shooter].weaponID = 43; state.units[shooter].ammunition = 10
@@ -353,6 +353,21 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(result.damage == 0 && state.units[other].hitPoints == hitPoints, "no damage in the field")
         try state.endTurn()
         #expect(state.fields.count == 1, "it does not run out with the turn")
+        // A weapon at its heat limit that rolls 30 takes the shield on its unit's cell down; any other roll leaves it.
+        var found = false
+        for seed in 1...400 {
+            var probe = state
+            probe.units[other].position = cell
+            probe.units[other].weaponID = 0
+            guard let limit = probe.heatLimit(of: other) else { continue }
+            probe.units[other].heat = limit
+            var generator = Seeded(state: UInt64(seed))
+            try? probe.rollWeaponMalfunction(of: other, limit: limit, using: &generator)
+            let technical = probe.eventLog.last?.contains("technical problems") == true
+            #expect(probe.fields.isEmpty == technical)
+            found = found || technical
+        }
+        #expect(found, "some seed rolls 30")
     }
 
     @Test func parabombsLayMinesOnFreeCellsAndAlienTreadingOnOneIsBlownUp() throws {

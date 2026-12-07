@@ -7,12 +7,12 @@ import Foundation
 /// camera)` (`0x470790`) turns the camera to the middle of the rectangle for `frames` draws and makes 60 tries at a random cell of it (`rand(x1, x2)`, `rand(y1, y2)`), laying a mine on each that is free of units and of ground objects.
 /// A unit that ends a step on a mine sets it off (`0x46d8a0`: the object goes, the walk ends) with `ExecuteBomb` (`0x4702c0`): weapon 36's blast (the cell and its eight neighbours) hurts every unit there with **30** damage
 /// through the damage roll (`0x46c960`), none for a unit on a shielded cell. The move map (`0x430ceb`) refuses a mine cell to every unit but the computer's: the player's soldiers cannot walk onto one, the aliens do. A mine cell is a valid
-/// target for a shot (`0x418bfc`, `0x46dd0e`): the shot takes the mine away (`PlayDestroyMineSequence`, `mine.wav`) without a blast. A shield on a cell makes the unit there take no damage (`0x46bbf8`, `0x4703cc`) and goes when that
-/// unit fires (`0x46d374`, in the weapon's explosion animation).
+/// target for a shot (`0x418bfc`, `0x46dd0e`): the shot takes the mine away (`PlayDestroyMineSequence`, `mine.wav`) without a blast. A shield on a cell makes the unit there take no damage (`0x46bbf8`, `0x4703cc`) and goes only when that
+/// unit's weapon at its heat limit rolls 30 ("technical problems", `0x46d374` inside the malfunction roll `0x46d1b0`); an ordinary shot leaves it.
 ///
 /// *From the manual, not from the executable:* what lays a mine from the Mine Thrower (42) and what the spider (46) does were not found; the Mine Thrower's mode B is "exact placement of mines", the Enhanced one's "a small
 /// robotic spider that you control in subsequent turns until detonating it"; the Plasma Gun's mode B "shields them from all manner of attack and revitalizes exhausted units. The units inside the energy field cannot move, but they
-/// can fire their weapons" (the executable's shield is one cell and goes when its unit fires; the revitalizing and the standing still are the manual's).
+/// can fire their weapons" (the executable's shield is one cell and goes only on a roll-30 malfunction of its unit's weapon; the revitalizing and the standing still are the manual's).
 extension GameState {
     /// A mine on a cell. `side` nil: dropped by `ParaBombs`, it goes off under anyone; otherwise laid by that side with the Mine Thrower and it hurts the other side (weapon 37, damage 5, an explosive hit).
     public struct Mine: Sendable, Equatable, Codable {
@@ -20,7 +20,7 @@ extension GameState {
         public var side: Side?
     }
 
-    /// An energy field: **one cell** (`0x42fb90`), the unit on it takes no damage; it goes when that unit fires.
+    /// An energy field: **one cell** (`0x42fb90`), the unit on it takes no damage; it goes when that unit's weapon has technical problems (roll 30).
     public struct EnergyField: Sendable, Equatable, Codable {
         public var cell: GridPoint
         public var side: Side
@@ -34,14 +34,14 @@ extension GameState {
         public var phase: Int
     }
 
-    /// Whether the direction choice marks a direction as blocked (the overlay `0x418b7d`...`0x418c0a`): the neighbour of `cell` toward `facing` (`0x4308c0`) is in the map and its action points are 10...70, or it holds an object, or
+    /// Whether the direction choice marks a direction as blocked (the overlay `0x418b7d`...`0x418c0a`): the neighbour of `cell` toward `facing` (`0x4308c0`) is in the map and its action points are 10...70, or a unit stands on it (the cell record's word +7 is not 0xffff: a unit, not the map's object), or
     /// a mine lies on it (ground object state 2). Such a mark blinks red (`dir.LIB` +12) in the original.
     public func facingBlocked(from cell: GridPoint, toward facing: Facing) -> Bool {
         let near = cell &+ facing.delta
         guard contains(near) else { return false }
         let index = near.y * width + near.x
         if (10...70).contains(Int(cellPoints[index])) { return true }
-        if objectPresent.indices.contains(index), objectPresent[index] { return true }
+        if unit(at: near) != nil { return true }
         return mines.contains { $0.cell == near }
     }
 
@@ -241,7 +241,6 @@ extension GameState {
         units[id].actionPoints -= weapon.actionPoints
         if units[id].ammunition != 255 { units[id].ammunition -= 1 }
         mines.removeAll { $0.cell == cell }
-        fields.removeAll { $0.cell == from }   // firing takes the shooter's own shield down
         eventLog.append("\(units[id].name) destroys a mine")
         happenings.append(.defused(cell: cell))
         fire(.moveUnit(x: from.x, y: from.y, actionPoints: units[id].actionPoints, unit: id))

@@ -150,7 +150,6 @@ extension GameState {
         guard units[id].actionPoints >= weapon.actionPoints else { throw AttackFailure.notEnoughActionPoints }
         let limit = heatLimit(of: id)
         try rollWeaponMalfunction(of: id, limit: limit, using: &generator)
-        fields.removeAll { $0.cell == from }
         units[id].facing = Facing.nearest(to: cell &- from)
         units[id].actionPoints -= weapon.actionPoints
         units[id].acted = true
@@ -209,7 +208,10 @@ extension GameState {
                 switch roll {
                 case 0...10: status = [0, 2, 3, 4].contains(rules.weapons[units[id].weaponID]?.type ?? 1) ? 5 : 2
                 case 21...24: status = 5
-                case 30: eventLog.append("\(units[id].name): technical problems with weapon"); happenings.append(.malfunction(unit: id, kind: 1))
+                case 30:
+                    // Roll 30 is the only thing in the executable that takes the shield down (`0x46d2d8`...`0x46d3a8`: the cell under the unit, ground object state 3: its prop is freed and the state put to 0xff). Firing itself does not (the earlier reading took it for every shot).
+                    eventLog.append("\(units[id].name): technical problems with weapon"); happenings.append(.malfunction(unit: id, kind: 1))
+                    if let cell = units[id].position { fields.removeAll { $0.cell == cell } }
                 default: break
                 }
                 units[id].weaponStatus = status
@@ -228,7 +230,6 @@ extension GameState {
             if shotCover(attacker: id, target: targetID) != 0 { throw AttackFailure.lineBlocked }
             throw AttackFailure.outOfRange
         }
-        if let from = units[id].position { fields.removeAll { $0.cell == from } }   // a unit that fires loses the shield on its cell (`0x46d374`)
         let distance = shotDistance(from: units[id], to: units[targetID]) ?? 0
         guard let weapon = effectiveWeapon(of: units[id], atDistance: distance) else { throw AttackFailure.notAvailable }
         let usesAmmunition = weapon.id == units[id].weaponID   // the close-combat weapon (a bayonet) uses none

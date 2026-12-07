@@ -290,9 +290,12 @@ final class SceneRenderer {
         draw([mesh], camera: camera, into: color, depth: depth, presenting: drawable)
     }
 
+    /// What lies behind the scene: black. The engine's buffer clears (`ENG3DFX.DLL` `0x402000`, `0x402668` through `_E3DCARD_reset_screen`) use the colour 0, and its fog is black (`0x462030`); the earlier dark blue was an invention.
+    static let background = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+
     /// Draws several meshes in one pass; the first sets the clipping range (it is the scene, the rest sit in it).
     @discardableResult
-    func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil, firstDrawn: Int = 0, clear: MTLClearColor = MTLClearColor(red: 0.1, green: 0.12, blue: 0.16, alpha: 1)) -> MTLCommandBuffer? {
+    func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil, firstDrawn: Int = 0, clear: MTLClearColor = SceneRenderer.background) -> MTLCommandBuffer? {
         guard let mesh = meshes.first, let commandBuffer = queue.makeCommandBuffer() else { return nil }
         guard let smooth = multisampledTargets(like: color) else { return nil }
         let pass = MTLRenderPassDescriptor()
@@ -337,7 +340,7 @@ final class SceneRenderer {
         try renderToBytes([mesh], camera: camera, width: width, height: height)
     }
 
-    func renderToBytes(_ meshes: [GPUMesh], camera: OrbitCamera, width: Int, height: Int, firstDrawn: Int = 0, clear: MTLClearColor = MTLClearColor(red: 0.1, green: 0.12, blue: 0.16, alpha: 1)) throws -> [UInt8] {
+    func renderToBytes(_ meshes: [GPUMesh], camera: OrbitCamera, width: Int, height: Int, firstDrawn: Int = 0, clear: MTLClearColor = SceneRenderer.background) throws -> [UInt8] {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: PaletteRenderer.pixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
@@ -528,6 +531,9 @@ enum SceneLoader {
         for instance in scene.instances {
             guard let prototype = try? library.prototype(named: instance.prototype), !prototype.polygons.isEmpty else {
                 skipped.append(instance.prototype)
+                if ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] != nil, let flat = try? library.prototype(named: instance.prototype) {
+                    print("skipped", instance.prototype, "at", instance.position, "vertices", flat.vertices.map { "(\($0.x),\($0.y),\($0.z))" })
+                }
                 continue
             }
             let scale = ProcessInfo.processInfo.environment["INCUBATION_SCENE_SCALE"].flatMap { Int($0) } ?? Scene3DW.positionScale
