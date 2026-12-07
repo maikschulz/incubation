@@ -664,11 +664,28 @@ extension GameState {
     public mutating func use(_ id: Int) throws {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
-        guard let cell = usableCell(for: id) else { throw Failure.nothingToUse }
+        // `ExecuteUse` looks at the cell in front in this order: a unit on it (a barrel, a case or a block is pushed, `0x46d530`), a mine (`0x46db80`), then the cell's own action points.
+        guard let position = units[id].position else { throw Failure.nothingToUse }
+        let front = position &+ units[id].facing.delta
+        let pushes = canPush(from: front, facing: units[id].facing)
+        let mined = mines.contains { $0.cell == front }
+        let usable = usableCell(for: id)
+        guard pushes || mined || usable != nil else { throw Failure.nothingToUse }
         guard units[id].actionPoints >= 1 else { throw AttackFailure.notEnoughActionPoints }
         units[id].actionPoints -= 1
         units[id].acted = true
         var generator = SystemRandomNumberGenerator()
+        if pushes { pushThing(by: id, using: &generator) }
+        if mined {
+            mines.removeAll { $0.cell == front }
+            eventLog.append("\(units[id].name) takes away a mine")
+            happenings.append(.defused(cell: front))
+        }
+        guard let cell = usable else {
+            fire(.use(x: front.x, y: front.y, cellPoints: Int(cellPoints[front.y * width + front.x])))
+            resolveOutcome()
+            return
+        }
         if Int(cellPoints[cell.y * width + cell.x]) == Self.entryPoint {
             // `ExecuteUse` case 16 (`0x46e0bf`): the cell becomes 71, a fire object (`A_FIRE1`, drawn by `Battlefield.overlay`) stands on it, `explosion2.wav` and a fire explosion; the pack is not used up.
             cellPoints[cell.y * width + cell.x] = UInt8(Self.destroyedEntryPoint)

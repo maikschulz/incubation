@@ -324,6 +324,8 @@ public struct GameState: Sendable {
         case appeared(unit: Int, cell: GridPoint)
         /// A computer unit the squad could not see stood on `cell` before the move that follows: if the move ends in sight (an alien that walks into a soldier's defence fire) the picture needs to know where the unit came from, as it has no figure for a unit it never drew.
         case stood(unit: Int, cell: GridPoint)
+        /// The Use button pushed a barrel, a case or a block (`0x46d530`): `unit` rolls from `from` over the cells of `path` (a cell a time, four draws each, `bomber.wav` looping, dust behind it), the soldier `pusher` watching it from his cell; with `fell` the last cell is a hole and it falls out of sight.
+        case pushed(unit: Int, pusher: Int, from: GridPoint, path: [GridPoint], fell: Bool)
         /// A mine was shot away (`PlayDestroyMineSequence`, `0x416de0`): the puffs of `0x429d40`.
         case defused(cell: GridPoint)
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).

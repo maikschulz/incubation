@@ -14,8 +14,8 @@ extension GameState {
     ///   * change weapon (`0x475430`): the weapon has another mode, the unit has the action points the other mode costs (the ammunition the other mode needs, a byte of the weapon record at `+0xf`, is *not* tested here);
     ///   * stimulant (`+0x58` the size of the stimulant it carries, neither none nor used), at least 1 action point;
     ///   * rest (`+0x39` clear: the unit has not acted, and a species other than 3);
-    ///   * use (a species other than 3 and at least 1 action point): the cell in front is one the unit can use (`0x47a530`, `0x47b410`: the doors, levers, boxes and, with an explosion pack, an entry point). The executable
-    ///     offers it also in front of a barrel, a case or a block (`0x47b250`, to push it) and in front of a cell whose record byte `+0x10` is 2 (`0x47b480`): *not modelled*, as the project has no pushing.
+    ///   * use (a species other than 3 and at least 1 action point): the cell in front is one the unit can use (`0x47a530`, `0x47b410`: the doors, levers, boxes and, with an explosion pack, an entry point), or holds a barrel, a case or a block that
+    ///     can be pushed (`0x47b250`, see `Pushing.swift`), or a mine (`0x47b480`: the cell record's byte `+0x10` is 2).
     public func isOffered(_ button: ActionButton, to id: Int) -> Bool {
         guard units.indices.contains(id), units[id].isAlive else { return false }
         let unit = units[id]
@@ -37,7 +37,12 @@ extension GameState {
         case .rest:
             return !unit.acted && species != 3
         case .use:
-            return species != 3 && unit.actionPoints > 0 && usableCell(for: id) != nil
+            guard species != 3, unit.actionPoints > 0 else { return false }
+            if usableCell(for: id) != nil { return true }
+            guard let position = unit.position else { return false }
+            let front = position &+ unit.facing.delta
+            // `0x47b250` (a barrel, a case or a block that can be pushed) and `0x47b480` (a mine in the cell in front).
+            return canPush(from: front, facing: unit.facing) || mines.contains { $0.cell == front }
         }
     }
 }

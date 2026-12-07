@@ -705,6 +705,12 @@ public struct BlobSystem {
         }
     }
 
+    /// What a pushed barrel lets out each draw (`0x42a6e0(x, depth, height)`, run in an emulator): one puff (row 4, type 10, size 10 x 160, life 20) drifting `rand(-48, 96)` sideways in both ways and rising `rand(320, 160)` a tick.
+    public mutating func pushDust(x: Float, z: Float, height: Float) {
+        let sideways = SIMD2(random(-48, 96), random(-48, 96))
+        blobs.append(Blob(kind: .sprite, type: 10, position: SIMD3(x, height, z), velocity: SIMD3(sideways.x, random(320, 160), sideways.y), row: 4, size: 10 * 160, life: 20))
+    }
+
     /// The laser barrier's beam (`0x428990(cell x, cell y, direction, count)`, called by `0x413560` once the cells it crosses are counted; run in an emulator): from the tower's floor less 2,400, three flares (row 5, type 51, size 10 x 160, life 16) stacked 800 apart
     /// half a cell along the beam, and for each of the `count` cells along it, a cell further from the tower each, three beam pieces (`A_LASERG.3DI`, type 1, life 9) stacked the same way. `step` is the cell step of the direction (`0x428bd4`: 0 +depth, 1 -x, 2 -depth, 3 +x).
     public mutating func barrierBeam(x: Float, z: Float, floor: Float, step: SIMD2<Int>, count: Int) {

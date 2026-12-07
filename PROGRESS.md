@@ -66,7 +66,7 @@ Known differences from the original
 - Overview map: only the deployment-phase clicks are ported; the clicks of the playing phase are not.
 
 UI / screens
-- Use button: not offered in front of barrels/cases/blocks (the push, `0x47b250`) nor for `0x47b480`; the weapon change's ammunition test. The project has no barrel pushing.
+- Weapon-change button: the other mode's ammunition test (a byte at `+0xf` of the weapon record) is not ported (its place in the project's weapon fields was not worked out).
 - Recruit row: armour lamps, weapon block and AP badge.
 - Battle panel: armour lamps and the hp colour rule.
 - Sell icons and the undo button.
@@ -83,6 +83,8 @@ Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- Use button: pushing barrels/cases/blocks (up to four cells; mines go off, holes take them) and taking a mine away, from `0x46d530`/`0x47b250`/`0x46db80`; the button is offered for them.
 
 - Action buttons are offered by the selected unit's state (`0x472570`); inserted aliens are drawn from their own first step.
 - Door sound: `door.wav` is looped and cut after the ten draws of the slide (binary). Soldiers' black is no longer keyed (only type-20 polygons are; aliens keep the full key as an assumption). Street fight = `_C_104`: its aliens are melee only.

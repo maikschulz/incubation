@@ -902,7 +902,7 @@ public enum Battlefield {
     }
 
     /// Stands `prototype` on the ground with the middle of its footprint over the cell centre.
-    private static func place(_ prototype: Prototype, atCell center: SIMD2<Float>, ground: Float, in mesh: inout RenderMesh) {
+    public static func place(_ prototype: Prototype, atCell center: SIMD2<Float>, ground: Float, in mesh: inout RenderMesh) {
         // Object space is x right, y forward, z up: stand the lowest z on the ground and put the middle of
         // the x/y footprint over the cell centre. The scene offset's y component points down.
         let middleX = (Int(prototype.boundsMin.x) + Int(prototype.boundsMax.x)) / 2

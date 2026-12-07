@@ -150,6 +150,8 @@ public final class FigureStage {
         case paraBombs(drops: [GameState.BombDrop])
         /// `Platform` (`0x412a00`): the model and the units on it slide `distance` cells, 320 units a draw, the camera on the model, `platform.wav` looping.
         case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int])
+        /// A barrel, case or block pushed (`0x46d530`): four draws a cell (a third of the way each, so the fourth overshoots a third), dust behind it, `bomber.wav` looping; a hole takes it down 320 a draw for 50 draws.
+        case push(unit: Int, pusher: Int, from: GridPoint, path: [GridPoint], fell: Bool)
         /// A laser tower's beam (`0x428990`): the picture runs until the blobs are gone.
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// A shield went up on a cell: the sparks fly until they are gone.
@@ -260,6 +262,8 @@ public final class FigureStage {
     public func skip() {
         if !platformEnded { platformEnded = true; onSound?("platform-stop") }
         if case .doorSlide = active?.step { onSound?("door-stop") }
+        if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
+        pushed = [:]
         queue = []
         active = nil
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
@@ -321,6 +325,13 @@ public final class FigureStage {
             case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
             case .paraBombs(let drops): queue.append(.paraBombs(drops: drops))
+            case .pushed(let unit, let pusher, let from, let path, let fell):
+                if let model = objectModels[unit] {
+                    let size = Battlefield.cellSize
+                    let (x, z) = (Float(from.x) * size, Float(from.y) * size)
+                    pushed[unit] = (model: model, position: SIMD3(x, ground(x, z), z))
+                    queue.append(.push(unit: unit, pusher: pusher, from: from, path: path, fell: fell))
+                }
             case .platform(let origin, let centre, let step, let distance, let carried): queue.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried))
             case .barrierBeam(let tower, let direction, let length): queue.append(.barrierBeam(tower: tower, direction: direction, length: length))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
@@ -505,6 +516,19 @@ public final class FigureStage {
             onSound?("gfire")
             blobs.advance(to: now)
             blobs.glowBurst(x: x, z: z, floor: ground(x, z))
+            return Active(step: step, started: now, last: now)
+        case .push(let unit, let pusher, let from, _, _):
+            // `0x46d530`: the camera looks from the soldier's cell at the thing (`0x40eee0`, both at his eye height over their floors), `bomber.wav` loops (`0x416470`, stopped by `0x416a90`), dust each draw.
+            let size = Battlefield.cellSize
+            let height = traits[pusher]?.height ?? 1600
+            let target = SIMD3(Float(from.x) * size, ground(Float(from.x) * size, Float(from.y) * size) + height, Float(from.y) * size)
+            if let figure = figures[pusher] { cameraRequest = CameraRequest(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: target) }
+            else { cameraRequest = CameraRequest(eye: nil, target: target) }
+            pushDustDraw = 0
+            pushDustStopped = false
+            blobs.advance(to: now)
+            onSound?("push-loop")
+            _ = unit
             return Active(step: step, started: now, last: now)
         case .platform(let origin, let centre, let delta, let distance, let carried):
             // `0x412a00`: the camera glides to look at the platform's model (`0x40eee0` with the eye it had), `platform.wav` loops (`0x417710(handle, 1)`), then each draw moves the model, the units on it and the objects of its cells 320 units, sets the camera on the model
@@ -720,6 +744,31 @@ public final class FigureStage {
         case .sparks, .barrierBeam:
             blobs.advance(to: now)
             return !blobs.isEmpty
+        case .push(let unit, let pusher, let from, let path, let fell):
+            let draws = path.count * 4 + (fell ? 50 : 0)
+            let draw = min(Int(((now - active.started) * Self.drawsPerSecond).rounded(.down)), draws)
+            let size = Battlefield.cellSize
+            func centre(_ cell: GridPoint) -> SIMD2<Float> { SIMD2(Float(cell.x) * size, Float(cell.y) * size) }
+            let rolled = min(draw, path.count * 4)
+            var position = centre(from)
+            var height: Float = 0
+            if rolled > 0 {
+                // Each cell takes four draws of a third of the way (`0x46d824`: the step is the difference over 3); the exact cell is set after the fourth.
+                let cell = (rolled - 1) / 4, inCell = (rolled - 1) % 4
+                let begin = cell == 0 ? centre(from) : centre(path[cell - 1])
+                let end = centre(path[cell])
+                position = begin + (end - begin) * (Float(inCell + 1) / 3)
+            }
+            if fell, draw > path.count * 4 {
+                position = centre(path[path.count - 1])
+                height = -320 * Float(draw - path.count * 4)
+                if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
+            }
+            pushed[unit]?.position = SIMD3(position.x, ground(position.x, position.y) + height, position.y)
+            blobs.advance(to: now)
+            while pushDustDraw < min(draw, path.count * 4) { pushDustDraw += 1; blobs.pushDust(x: position.x, z: position.y, height: ground(position.x, position.y)) }
+            _ = pusher
+            return draw < draws
         case .platform(let origin, let centre, let delta, let distance, _):
             let size = Battlefield.cellSize
             let draws = max(distance * 10, 1)
@@ -943,6 +992,13 @@ public final class FigureStage {
     public private(set) var platformLag: [GridPoint: SIMD2<Float>] = [:]
     private var platformCarried: [Int: SIMD2<Float>] = [:]
     private var platformDraw = 0
+    private var pushDustDraw = 0
+    private var pushDustStopped = true
+    /// The model file of each pushable unit (barrels, cases, blocks), set by the session.
+    public var objectModels: [Int: String] = [:]
+    /// The things being pushed: while one is listed the overlay does not draw it and the stage draws it here (at its first cell until its step runs, then where it rolls).
+    public private(set) var pushed: [Int: (model: String, position: SIMD3<Float>)] = [:]
+    public var pushedUnits: Set<Int> { Set(pushed.keys) }
     private var paraBombLandings = 0, paraBombWatching = false
     /// `0x42b4b0` and `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` of the bombs' loop (the engine's x, depth, height; here x, height, depth): the eye in the map's corner at 3,200 up, looking at the first blob that is alive.
     private func updateParaBombCamera() {
@@ -970,6 +1026,9 @@ public final class FigureStage {
             platformLag[origin] = nil
             platformCarried = [:]
             if !platformEnded { platformEnded = true; onSound?("platform-stop"); onSound?("platform2") }
+        case .push(let unit, _, _, _, _):
+            pushed[unit] = nil
+            if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
         case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
@@ -1382,6 +1441,10 @@ public final class FigureStage {
         }
         blobs.advance(to: now)
         appendBlobModels(to: &mesh)
+        for (_, thing) in pushed {
+            guard let prototype = model(thing.model) else { continue }
+            Battlefield.place(prototype, atCell: SIMD2(thing.position.x, thing.position.z), ground: thing.position.y, in: &mesh)
+        }
         if let shift = worldSlide?.shift, shift != .zero { for i in mesh.vertices.indices { mesh.vertices[i].position += shift } }
         appendHiddenMarkers(to: &mesh, now: now)
         return mesh

@@ -295,6 +295,14 @@ final class PlaySession {
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
+        // The things the Use button pushes (barrels, a case, a block) are drawn by the stage while they roll: their pictures belong in the shared array too.
+        if let objects {
+            var pushables = RenderMesh()
+            for type in GameState.pushableTypes.sorted() {
+                if let file = state.rules.unitTypes[type]?.modelFile, let prototype = try? objects.prototype(named: file), !prototype.polygons.isEmpty { Battlefield.place(prototype, atCell: .zero, ground: 0, in: &pushables) }
+            }
+            pooled.append(pushables)
+        }
         pooled.append(Battlefield.platformMesh(platformProps, map: built.map, shifts: [:], ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
         // Every effect model of the world (`A_*.3DI`: the splatters, the blood, the debris, the hits, the barrels' pieces ...) brings its pictures: a model that was not named below was drawn without its texture.
@@ -401,7 +409,7 @@ final class PlaySession {
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)).union(stage?.pendingAppearances ?? []), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)).union(stage?.pendingAppearances ?? []).union(stage?.pushedUnits ?? []), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells)
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawDoors()
@@ -492,6 +500,9 @@ final class PlaySession {
             return (unit.id, (large: type?.size == 1, species: type?.species ?? 1, height: Float((type?.height ?? 10) * 160)))
         })
         stage.typeIDs = Dictionary(uniqueKeysWithValues: state.units.map { ($0.id, $0.typeID) })
+        stage.objectModels = Dictionary(uniqueKeysWithValues: state.units.compactMap { unit in
+            GameState.pushableTypes.contains(unit.typeID) ? state.rules.unitTypes[unit.typeID].map { (unit.id, $0.modelFile) } : nil
+        })
         stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
         stage.seenAt = { [state] id, cell in state.isSeen(id, at: cell) }
         stage.cameraSees = cameraSees
@@ -532,7 +543,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress, .glowBurst, .transformed: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }
         case .weaponAlert, .malfunction: break   // the stage plays it when the camera starts to turn

@@ -9,6 +9,7 @@ private let rules = GameRules(script: """
     SetCtrlMapInfo (3, 3, 255, 0, "Hole");
     SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 90, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
     SetWeaponInfo (40, "Flame Thrower", 2, 4, 100, 10, 0, 0,3,0,0, 1, 3, 2, 5, 255, 30, 0, 0);
+    SetWeaponInfo (36, "ParaBomb", 1,1, 100, 100, 1, 0,0,0,0, 1, 2, 0, 255, 0, 0, 0, 0);
     SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 3, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (30, "Barrel", "A_BARAL1.3DI", 252, 0, 1, 255, 0, 0, 0, 12, 2, 0, 0, 20, "#");
@@ -302,5 +303,65 @@ struct OriginalVisibilityTests {
         try game.startMission()
         game.ignite(around: GridPoint(5, 1), single: true)
         #expect(game.fires.map(\.cell) == [GridPoint(5, 1)])
+    }
+}
+
+/// The Use button on a barrel, a case or a block (`ExecuteUse` `0x46dc60` -> `0x46d530`, offered by `0x47b250`): the thing rolls on, at most four cells.
+@Suite struct PushingTests {
+    private func started(barrelAt x: Int, classes: [Int: Int] = [:], extra: [LevelMap.Unit] = []) throws -> (game: GameState, barrel: Int, soldier: Int) {
+        var game = GameState(map: field(units: [scenery(30, x: x, y: 1)] + extra, classes: classes), rules: rules, squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        let soldier = game.squad[0].id, barrel = game.units.firstIndex { $0.typeID == 30 }!
+        game.place(soldier, at: GridPoint(x - 1, 1), facing: .east)
+        game.units[soldier].actionPoints = 3
+        return (game, barrel, soldier)
+    }
+
+    @Test func aPushedBarrelRollsFourCellsAndTheUseButtonIsOffered() throws {
+        var (game, barrel, soldier) = try started(barrelAt: 2)
+        #expect(game.isOffered(.use, to: soldier))
+        try game.use(soldier)
+        #expect(game.units[barrel].position == GridPoint(6, 1), "four cells from the cell it stood on")
+        #expect(game.units[soldier].position == GridPoint(1, 1), "the soldier stays")
+        #expect(game.units[soldier].actionPoints == 2, "the use button's one point")
+        #expect(game.happenings.contains { if case .pushed(let unit, _, let from, let path, let fell) = $0 { unit == barrel && from == GridPoint(2, 1) && path.count == 4 && !fell } else { false } })
+    }
+
+    @Test func aWallStopsTheRollAndNothingIsOfferedWhenTheFirstCellIsBlocked() throws {
+        var (game, barrel, soldier) = try started(barrelAt: 2, classes: [1 * 12 + 5: 2])
+        try game.use(soldier)
+        #expect(game.units[barrel].position == GridPoint(4, 1), "the wall at x = 5 ends it")
+        var blocked = try started(barrelAt: 2, classes: [1 * 12 + 3: 2])
+        #expect(!blocked.game.isOffered(.use, to: blocked.soldier), "a wall right behind it: it cannot be pushed")
+        #expect(throws: (any Error).self) { try blocked.game.use(blocked.soldier) }
+    }
+
+    @Test func aMineSetsItOffAndAHoleTakesIt() throws {
+        var (game, barrel, soldier) = try started(barrelAt: 2)
+        game.mines.append(GameState.Mine(cell: GridPoint(4, 1), side: nil))
+        try game.use(soldier)
+        #expect(game.units[barrel].position == GridPoint(4, 1) || !game.units[barrel].isAlive, "it rolls onto the mine and ends there")
+        #expect(game.mines.isEmpty)
+        #expect(game.happenings.contains { if case .blast(let cell) = $0 { cell == GridPoint(4, 1) } else { false } })
+        var pit = try started(barrelAt: 2, classes: [1 * 12 + 4: 3])
+        try pit.game.use(pit.soldier)
+        #expect(!pit.game.units[pit.barrel].isAlive && pit.game.units[pit.barrel].position == nil, "into the hole")
+        #expect(pit.game.happenings.contains { if case .pushed(_, _, _, let path, let fell) = $0 { path.count == 2 && fell } else { false } })
+    }
+
+    @Test func aMineInFrontIsTakenAwayByUse() throws {
+        var game = GameState(map: field(units: []), rules: rules, squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        let soldier = game.squad[0].id
+        game.place(soldier, at: GridPoint(3, 1), facing: .east)
+        game.units[soldier].actionPoints = 3
+        #expect(!game.isOffered(.use, to: soldier))
+        game.mines.append(GameState.Mine(cell: GridPoint(4, 1), side: .computer))
+        #expect(game.isOffered(.use, to: soldier))
+        try game.use(soldier)
+        #expect(game.mines.isEmpty)
+        #expect(game.happenings.contains { if case .defused(let cell) = $0 { cell == GridPoint(4, 1) } else { false } })
     }
 }
