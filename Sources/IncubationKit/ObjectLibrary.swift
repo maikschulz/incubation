@@ -83,11 +83,20 @@ public struct Prototype: Sendable, Equatable {
         let first = all.count
         for corner in corners { all.append(corner &- hinge) }
         var polys = polygons
-        polys[index] = Polygon(planeID: cap.planeID, planeDistance: cap.planeDistance, kind: cap.kind, color: cap.color, material: cap.material, vertexIndices: Array(first..<(first + corners.count)), textureCoordinates: cap.textureCoordinates)
+        polys[index] = Polygon(planeID: cap.planeID, planeDistance: cap.planeDistance, kind: cap.kind, color: 31727, material: cap.material, vertexIndices: Array(first..<(first + corners.count)), textureCoordinates: Self.meshGrate(cap.textureCoordinates))
         var result = Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: all, polygons: polys)
         result.part = Part(firstVertex: first, offset: hinge)
         result.capPolygon = index
         return result
+    }
+
+    /// The picture of the lid: the hatch's own lid polygon points at the green radar disc of the `wall` atlas (30 x 30 pixels at 183...212, 160...190), but the user's screenshots of the real game show a dark round mesh grate on it. The tube
+    /// exit `L052EA00` has the same dark-red-tinted cap polygon (colour word 14336) with the coordinates of that mesh (42...73, 221...251); so the lid takes the mesh's 31 x 30 pixels (the same octagon, moved by -140, +61 pixels). *Inferred from the
+    /// sister model and the screenshots, not from a rule of the executable.*
+    static func meshGrate(_ coordinates: [TextureCoordinate]) -> [TextureCoordinate] {
+        let inRadar = coordinates.allSatisfy { (183...212).contains(Int($0.u) * 256 / 32768) && (160...190).contains(Int($0.v) * 256 / 32768) }
+        guard inRadar else { return coordinates }
+        return coordinates.map { TextureCoordinate(u: UInt16(Int($0.u) - 140 * 128), v: UInt16(Int($0.v) + 61 * 128)) }
     }
 
     /// A door leaf (`0x410a20`, the door sequence: a door prop has two moving parts whose vertical angle words `+0x2a` and `+0x30` the sequence changes by +100 and -100 a draw for 10 draws, 1,000 of 4,096 = 87.9 degrees):

@@ -125,7 +125,7 @@ enum GameShots {
             let p = try library.prototype(named: parts[2])
             print(parts[2], "bounds", p.boundsMin, p.boundsMax)
             for (i, poly) in p.polygons.enumerated() where parts.count < 4 || poly.material == Int32(parts[3])! {
-                print(i, "kind", poly.kind, "material", poly.material, "colour", poly.color, poly.vertexIndices.map { p.vertices[$0] })
+                print(i, "kind", poly.kind, "material", poly.material, "colour", poly.color, poly.vertexIndices.map { p.vertices[$0] }, "uv", poly.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" })
             }
         case "rawobject":
             // rawobject:<world>:<model> prints the object's bytes as s32 words (little endian), 8 to a line, with the byte offset.

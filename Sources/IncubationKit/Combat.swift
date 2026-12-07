@@ -319,7 +319,7 @@ extension GameState {
                 dealt = (0, false)
             }
         } else if paralysing {
-            if units[victim].absorberPoints > 0 { units[victim].absorberPoints -= 1 } else { units[victim].actionPoints = 0 }
+            if units[victim].absorberPoints > 0 { units[victim].absorberPoints -= 1 } else { units[victim].actionPoints = 0; units[victim].paralysed = true }   // `0x46cc80`: state 5, no points
         }
         var killed = false
         if dealt.damage > 0, units[victim].isHuman, units[victim].firePoints > 0, units[victim].firePoints < 255 {

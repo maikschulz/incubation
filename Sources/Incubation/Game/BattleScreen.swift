@@ -1223,6 +1223,8 @@ final class BattleScreen {
         // the pairs 10-15 of the library); on the selected soldier's cell it alternates every 100 ms (`[0x523068]` bit 0): the green corners with the number, then the green cross (52). A soldier in defence has the shield instead of
         // the main picture; his number still shows next to the corners.
         let blink = Int(CACurrentMediaTime() * 10) & 1 == 1
+        // A paralysed soldier (state byte 5) carries the blue ring (`mp.LIB` 54, `0x41872f`) beside his other marks.
+        for unit in state.units where unit.isHuman && unit.isAlive && unit.paralysed { if let position = unit.position, let p = markerPoint(position) { draw("mp", 54, at: p) } }
         for unit in state.units where unit.isHuman && unit.isAlive && unit.actionPoints > 0 && unit.id != session.selected && !defenders.contains(unit.id) {
             if let position = unit.position, let p = markerPoint(position) { draw("mp", min(max(unit.hitPoints, 0), 15), at: p) }
         }

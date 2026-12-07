@@ -133,6 +133,9 @@ public struct GameState: Sendable {
         public var movementBase: Int?
         /// Defense mode: the unit fires at opponents that come into range in front of it during the computer's turn.
         public var defending = false
+        /// Paralysed (the state byte +0x41 = 5, set with the action points at 0 by `0x46cc80` when a paralysing strike lands on a unit without a damage absorber): the blue ring (`mp.LIB` 54) is drawn beside it. The state ends, with the points
+        /// refreshed, when the unit's own side's next turn starts (`0x4781c0` -> `0x4759b0`), so a hit on the opponent's turn is wasted.
+        public internal(set) var paralysed = false
         /// The place in the order the owner's defenders fire in (`0x478500` counts them up as they go into defence, the byte at +0x59; 0 for none): reaction fire (`0x46cca0`) takes the units in this order.
         public internal(set) var defenceOrder = 0
         /// Rested last turn: one more action point this turn.
@@ -592,6 +595,7 @@ public struct GameState: Sendable {
         turn += 1
         fields.removeAll { $0.until < turn }   // a field lasts through the other side's turn
         for index in units.indices where units[index].isAlive {
+            units[index].paralysed = false   // `0x47830d`: the state byte goes back to 0 when the side's turn starts
             recoverFightingStrength(of: index)
             units[index].actionPoints = movementAllowance(of: index) + (units[index].rested && units[index].firePoints >= 2 ? 1 : 0)   // `0x475160`: the rest bonus only past fighting strength 1
             units[index].rested = false

@@ -10,6 +10,11 @@ extension GameState {
     /// sounds and camera of an enemy move (the bouncing alien's jump never happens in the AI, see `docs/data-survey.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false; units[index].defenceOrder = 0 }
+        // A unit of the computer that was paralysed on the soldiers' turn gets its points back as its own turn starts (`0x4759b0` refreshes them, `0x47830d` clears the state): the paralysis only holds for a unit hit on its own turn.
+        for index in units.indices where units[index].owner == .computer && units[index].paralysed {
+            units[index].paralysed = false
+            if units[index].isAlive { units[index].actionPoints = movementAllowance(of: index) }
+        }
         // The bar counts the units whose points differ from what they began the turn with. The executable compares with the allowance (`0x475160`), which is what every unit begins a turn with; the map's records start the
         // aliens of the first turn with the type's full number (one more than the allowance at difficulty 0), so against the allowance the bar began full and never moved.
         progressBaseline = units.map(\.actionPoints)
