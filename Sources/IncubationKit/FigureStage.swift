@@ -238,6 +238,7 @@ public final class FigureStage {
     private var modelNames: [Int: (name: String, banner: Bool, phase: Double)] = [:]
     public func reconcile(_ state: GameState, catalogue: CharacterCatalogue, hiding hidden: Set<Int> = []) {
         let playing = isBusy
+        if !playing { pendingAppearances = []; appearCells = [:] }
         var seen: Set<Int> = []
         // The models of every living unit, the hidden ones too: a jump shows its unit (`0x411460` makes it visible, `0x479370`) whether the squad saw it or not.
         for unit in state.units {
@@ -246,7 +247,7 @@ public final class FigureStage {
         for unit in state.units where unit.isAlive && !hidden.contains(unit.id) {
             guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
             seen.insert(unit.id)
-            if pendingAppearances.contains(unit.id) { continue }   // its moment in the script's sequence has not come: `.appear` makes the figure
+            if playing, pendingAppearances.contains(unit.id) { continue }   // its moment in the script's sequence has not come: `.appear` makes the figure
             if playing, figures[unit.id] != nil { continue }
             figures[unit.id] = Figure(modelName: name, banner: unit.equipment.contains(Loadout.Item.banner),
                                       x: Float(position.x) * Battlefield.cellSize, z: Float(position.y) * Battlefield.cellSize,
@@ -273,13 +274,16 @@ public final class FigureStage {
         walkFocus = nil
         pendingBlasts = [:]
         pendingAppearances = []
+        appearCells = [:]
         hiddenOrigins = [:]
     }
 
     // MARK: Queue
 
     public func enqueue(_ happenings: [GameState.Happening]) {
+        var previous: GameState.Happening?
         for happening in happenings {
+            defer { previous = happening }
             switch happening {
             case .moved(let unit, let path):
                 queue.append(.walk(unit: unit, path: path))
@@ -308,6 +312,8 @@ public final class FigureStage {
             case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
             case .appeared(let unit, let cell):
                 pendingAppearances.insert(unit)
+                // The unit that takes a transformed one's place (a Squee'Coo hit down to five) stands there at once: the change has no step of the new unit's own.
+                if case .transformed(_, let at)? = previous, at == cell { appearsAtOnce.insert(unit) }
                 queue.append(.appear(unit: unit, cell: cell))
             case .exploded(let unit, let cell, let model):
                 pendingBlasts[unit] = (cell, model)
@@ -368,6 +374,7 @@ public final class FigureStage {
             hiddenOrigins[unit] = cell
             return nil
         case .walk(let unit, let path):
+            revealAppeared(unit)
             // A unit the squad never saw has no figure; one that walks into sight (and is shot in defence there) gets it where it started, so the move and the shot are shown.
             if figures[unit] == nil, let origin = hiddenOrigins.removeValue(forKey: unit), computerUnits.contains(unit), let end = path.last, seenAt?(unit, end) == true, let model = modelNames[unit] {
                 let facing = Facing(delta: (path.first ?? end) &- origin)?.rawValue ?? 0
@@ -395,6 +402,7 @@ public final class FigureStage {
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
         case .jump(let unit, let from, _):
+            revealAppeared(unit)
             // An alien the squad does not see is shown for the flight all the same (`0x411460` sets it visible first).
             if figures[unit] == nil, let model = modelNames[unit] {
                 figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(from.x) * Battlefield.cellSize, z: Float(from.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
@@ -402,7 +410,8 @@ public final class FigureStage {
             guard figures[unit] != nil else { return nil }
             onSound?("jump")
             return Active(step: step, started: now, last: now)
-        case .shoot(let attacker, _, _, _, _, _, _):
+        case .shoot(let attacker, let shotAt, _, _, _, _, _):
+            revealAppeared(attacker); revealAppeared(shotAt)
             let numbers = pendingNumbers.isEmpty ? [] : pendingNumbers.removeFirst()
             // The shooter is made visible before it fires (`0x46b643` calls `0x479370 (unit, 0)`), so an alien the squad does not see is shown for its shot; `.stood` told where it is.
             if let origin = hiddenOrigins.removeValue(forKey: attacker), figures[attacker] == nil, computerUnits.contains(attacker), let model = modelNames[attacker] {
@@ -545,11 +554,10 @@ public final class FigureStage {
             figures[unit] = nil
             return nil
         case .appear(let unit, let cell):
-            pendingAppearances.remove(unit)
-            // The unit stands on the map from here on; an alien the squad cannot see is not drawn (the reconcile after the playback decides again).
-            if figures[unit] == nil, let model = modelNames[unit], seenAt?(unit, cell) ?? true {
-                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
-            }
+            // The script's `InsertUnit` makes the unit; it is drawn from its own first step on (a walk, a shot, a jump: `revealAppeared`), not from here: two aliens a script inserts one after the other stood on the ground, gun in hand,
+            // while the first one acted (the user's report of `_C_103`'s second jumper), and the original shows the alien where it starts when its own move begins. Until then it stays pending (not drawn); the reconcile after the playback decides for one that never acts.
+            appearCells[unit] = cell
+            if appearsAtOnce.remove(unit) != nil { revealAppeared(unit) }
             return nil
         case .barrel(let unit, _, _):
             // Normally the shot that killed the barrel already set it off at its impact (`playBlast`); a barrel set off by another's blast goes up here, in its turn.
@@ -1004,6 +1012,18 @@ public final class FigureStage {
     public private(set) var pendingAppearances: Set<Int> = []
     /// Where a computer unit the squad could not see stood before its next walk (`GameState.Happening.stood`).
     private var hiddenOrigins: [Int: GridPoint] = [:]
+    /// Where the script inserted each unit that has not had a step of its own yet (`.appear`).
+    private var appearCells: [Int: GridPoint] = [:]
+    private var appearsAtOnce: Set<Int> = []
+
+    /// The unit's own first step has come: it is drawn where the script put it, if the squad sees it there (an alien it does not see is left to the hidden-origin rules of the steps).
+    private func revealAppeared(_ unit: Int) {
+        pendingAppearances.remove(unit)
+        guard let cell = appearCells.removeValue(forKey: unit) else { return }
+        if figures[unit] == nil, let model = modelNames[unit], seenAt?(unit, cell) ?? true {
+            figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
+        }
+    }
     public private(set) var pendingBlasts: [Int: (cell: GridPoint, model: String)] = [:]
     /// Called when a barrel goes up, so the picture can drop its model.
     public var onBlast: (() -> Void)?

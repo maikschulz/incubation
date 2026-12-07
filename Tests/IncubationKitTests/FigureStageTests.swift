@@ -564,8 +564,9 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
 
 
 @Suite struct AppearanceTests {
-    /// A unit the script inserts is drawn when its place in the sequence is played, not when the state has it; one that is already dead by then (the defenders shot it) is still seen to appear.
-    @Test func anInsertedUnitAppearsInTheOrderOfTheScript() throws {
+    /// A unit the script inserts is drawn from its own first step on, not when the state has it nor when the script's `InsertUnit` is played: the second of two inserted aliens stood on the ground, gun in hand, while the first one acted
+    /// (the user's report of `_C_103`). One that is already dead by then (the defenders shot it) is still seen to act.
+    @Test func anInsertedUnitIsDrawnFromItsOwnFirstStep() throws {
         let game = GameState(map: field(units: [alien(x: 6, y: 1)]), rules: rules, squad: [0])
         let stage = try stage()
         let alienID = game.units.firstIndex { $0.typeID == 50 }!
@@ -574,7 +575,10 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.figures[alienID] == nil, "the state has the alien, the picture waits for its turn")
         stage.cameraIsMoving = { false }
         play(stage)
-        #expect(stage.figures[alienID] != nil, "the step made it")
+        #expect(stage.figures[alienID] == nil, "the insertion alone does not draw it: it has not acted yet")
+        stage.enqueue([.moved(unit: alienID, path: [GridPoint(5, 1)])])
+        play(stage)
+        #expect(stage.figures[alienID] != nil, "its own move made it, where the script put it")
     }
 
     @Test func aKilledInsertedUnitStillGetsItsFigure() throws {
@@ -582,7 +586,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let alienID = game.units.firstIndex { $0.typeID == 50 }!
         game.units[alienID].hitPoints = 0
         let stage = try stage()
-        stage.enqueue([.appeared(unit: alienID, cell: GridPoint(6, 1))])
+        stage.enqueue([.appeared(unit: alienID, cell: GridPoint(6, 1)), .moved(unit: alienID, path: [GridPoint(5, 1)])])
         stage.reconcile(game, catalogue: catalogue)
         play(stage)
         #expect(stage.figures[alienID] != nil, "the model's name was kept although the unit is dead in the final state")

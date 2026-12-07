@@ -887,6 +887,7 @@ enum GameShots {
                     while screen.session.isAnimating, clock - settled < 600 { screen.advance(now: clock); clock += 0.04 }
                     screen.finishGlide()
                     screen.session.confirm()
+                    if parts.contains("happenings") { print("turn", screen.session.state.turn, "happenings:", screen.session.state.happenings.map { "\($0)".prefix(60) }.joined(separator: "\n   ")) }
                     let started = clock
                     repeat { screen.advance(now: clock); clock += 0.04 } while (screen.session.isAnimating || screen.session.computerProgress != nil) && clock - started < 600
                     screen.finishGlide()
