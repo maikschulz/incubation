@@ -409,7 +409,7 @@ final class PlaySession {
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)).union(stage?.pendingAppearances ?? []).union(stage?.pushedUnits ?? []), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells)
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)).union(stage?.pendingAppearances ?? []).union(stage?.pushedUnits ?? []), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells, groundObjectLag: stage?.groundObjectLag ?? [:])
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawDoors()

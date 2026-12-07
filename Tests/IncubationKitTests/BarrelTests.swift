@@ -204,10 +204,27 @@ struct OriginalVisibilityTests {
         game.movePlatform(centre: GridPoint(5, 1), direction: 1, distance: 4)
         #expect(game.platformShifts == [GridPoint(1, 1): GridPoint(0, 0)], "back where it started")
         let slides = game.happenings.compactMap { happening -> (GridPoint, Int, [Int])? in
-            if case .platform(let origin, _, _, let distance, let carried) = happening { return (origin, distance, carried) }
+            if case .platform(let origin, _, _, let distance, let carried, _) = happening { return (origin, distance, carried) }
             return nil
         }
         #expect(slides.count == 2 && slides.allSatisfy { $0.0 == GridPoint(1, 1) && $0.1 == 4 && $0.2 == [soldier] })
+    }
+
+    @Test func theGroundObjectsOfTheCellsGoWithThePlatform() throws {
+        // `0x412ec1`...: each cell's state byte (+0x10: 1 fire, 2 mine, 3 shield), its phase and object slot are copied to the cell it lands on and cleared on the source; the models follow the model (`0x412d9c`).
+        var game = try game()
+        game.mines = [GameState.Mine(cell: GridPoint(0, 1), side: nil), GameState.Mine(cell: GridPoint(7, 7), side: nil)]
+        game.fires = [GameState.Fire(cell: GridPoint(2, 2), phase: 3)]
+        game.fields = [GameState.EnergyField(cell: GridPoint(1, 1), side: .human, phase: 1)]
+        game.movePlatform(centre: GridPoint(1, 1), direction: 3, distance: 4)
+        #expect(game.mines.map(\.cell) == [GridPoint(4, 1), GridPoint(7, 7)], "the one on the block rides, the other stays")
+        #expect(game.fires.map(\.cell) == [GridPoint(6, 2)] && game.fires[0].phase == 3)
+        #expect(game.fields.map(\.cell) == [GridPoint(5, 1)] && game.fields[0].phase == 1)
+        let moved = game.happenings.compactMap { happening -> [GridPoint]? in
+            if case .platform(_, _, _, _, _, let objects) = happening { return objects }
+            return nil
+        }
+        #expect(moved == [[GridPoint(4, 1), GridPoint(5, 1), GridPoint(6, 2)]])
     }
 
     @Test func aSupplyBoxIsUsedUpAndGivesWhatItsCodeSays() throws {

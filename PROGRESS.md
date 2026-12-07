@@ -54,7 +54,6 @@ platforms, ParaBombs, GrowingLand), GUI windows (Level Options, save/load, upgra
 
 Verification gaps
 - ParaBombs (`_C_110`), the laser barrier beam (`_C_166`/`_C_167`) and the platform slide (`_C_105`) now render headlessly (`battle:<m>:use=x,y`, `endturn=`, `turns=`, `animate=`, `blobs`; see CLAUDE.md) and look plausible, but were **not compared with the real game**: timing, camera and the beam's look need screenshots or a recording from the owner.
-- Cell objects attached to a platform's cells (`0x404c00`) are not moved with it.
 
 Known differences from the original
 - **Which polygons the chroma key hits** (`ENG3DFX.DLL`, class from `[0x411064]`): only type 20 is read; the aliens' full key is an assumption from the cut-scene picture.
@@ -82,6 +81,8 @@ Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- Platforms carry the ground objects of their cells (mines, shields, fires), in the rules and in the picture (`0x412d8e`, `0x413011`); the glows stay.
 
 - Weapon-change button now tests the other mode's ammunition (`+0x41`); defence follows the weapon record's odd "Def" column (`0x4753e0`), not weapon type 1: the Heavy Machine Gun cannot defend, the lasers can.
 

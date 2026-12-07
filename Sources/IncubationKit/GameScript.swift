@@ -579,7 +579,20 @@ extension GameState {
             let landing = position &+ shift
             if contains(landing) { units[index].position = landing; carried.append(index) }
         }
-        happenings.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried))
+        // The cell's ground object goes with it: after the slide `0x412ec1`...`0x413087` copies each cell's bytes +0xd (class), +0xe (phase), +0xf (the object's slot) and +0x10 (state: 1 fire, 2 mine, 3 shield) to the cell it lands on and
+        // clears the source (class 4, state 0xff), and the loop at `0x412d8e`, which `0x404c00` serves, moves the objects' models with the platform. *Not moved:* the glows (cell bytes +0x12/+0x13, not copied) and a destroyed entry point's fire (it is the cell's code).
+        var objects: [GridPoint] = []
+        func moved(_ cell: GridPoint) -> GridPoint {
+            guard sources.contains(cell) else { return cell }
+            let landing = cell &+ shift
+            guard contains(landing) else { return cell }
+            objects.append(landing)
+            return landing
+        }
+        for index in mines.indices { mines[index].cell = moved(mines[index].cell) }
+        for index in fields.indices { fields[index].cell = moved(fields[index].cell) }
+        for index in fires.indices { fires[index].cell = moved(fires[index].cell) }
+        happenings.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
     }
 
     // MARK: Units appearing

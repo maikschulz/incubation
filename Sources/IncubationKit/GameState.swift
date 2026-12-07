@@ -312,8 +312,8 @@ public struct GameState: Sendable {
         case planted(unit: Int, cell: GridPoint)
         /// A laser tower fired (`0x413560`, the beam `0x428990`): the beam of flares and pieces along `length` cells from the tower in `direction`; the deaths follow as `hurt`.
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
-        /// A platform slid (`Platform`, `0x412a00`): the model that stood on `origin` at the start now moves `distance` cells by `step` (it was on `centre` before), carrying the units `carried`, at 320 units a draw.
-        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int])
+        /// A platform slid (`Platform`, `0x412a00`): the model that stood on `origin` at the start now moves `distance` cells by `step` (it was on `centre` before), carrying the units `carried` and the ground objects (mines, shields, fires) that now stand on the cells `objects`, at 320 units a draw.
+        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint])
         /// The script's `ParaBombs` (`0x470790`: `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris.
         case paraBombs(drops: [BombDrop])
         /// A ParaBomb's blast (weapon 36, `ExecuteBomb`): the shock wave and the fire explosion.

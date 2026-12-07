@@ -536,9 +536,11 @@ public enum Battlefield {
     /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
     /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
     public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [], unseenUnits unseen: Set<Int> = [], lingeringUnits lingering: Set<Int> = [],
-                               groundHeights: [Float?]? = nil, cellPlates: Bool = true) -> RenderMesh {
+                               groundHeights: [Float?]? = nil, cellPlates: Bool = true, groundObjectLag: [GridPoint: SIMD2<Float>] = [:]) -> RenderMesh {
         var mesh = RenderMesh()
         let size = cellSize
+        /// Where a ground object stands: its cell's middle, less the part of a platform's slide still to come.
+        func objectPlace(_ cell: GridPoint) -> SIMD2<Float> { SIMD2(Float(cell.x) * size, Float(cell.y) * size) + (groundObjectLag[cell] ?? .zero) }
 
         /// The floor under a cell, on maps whose scene has floors at several heights.
         func floor(_ point: GridPoint) -> Float {
@@ -616,7 +618,7 @@ public enum Battlefield {
             guard let prototype = model(name) else { continue }
             for cell in cells {
                 let start = mesh.vertices.count
-                place(prototype, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
+                place(prototype, atCell: objectPlace(cell), ground: floor(cell), in: &mesh)
                 // The shield is an effect model: its picture is drawn on black, which is see-through (mode 2) as for the fire and the alien's marker.
                 if name == "A_SHILD.3DI" { for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 } }
             }
@@ -625,7 +627,7 @@ public enum Battlefield {
         for fire in state.fires {
             guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
             let start = mesh.vertices.count
-            place(prototype, atCell: SIMD2(Float(fire.cell.x) * size, Float(fire.cell.y) * size), ground: floor(fire.cell), in: &mesh)
+            place(prototype, atCell: objectPlace(fire.cell), ground: floor(fire.cell), in: &mesh)
             for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
         }
         // The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1) a little off the cell's middle. *Assumed:* drawn as the other effect models (black see-through).
