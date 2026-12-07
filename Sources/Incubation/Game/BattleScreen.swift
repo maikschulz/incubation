@@ -182,6 +182,8 @@ final class BattleScreen {
     func slotAvailable(_ name: String) -> Bool {
         let state = session.state
         let playing = state.phase != .deployment
+        // The overview map (the executable's view mode 0) shows neither the action buttons nor the unit and weapon panels (the real screenshot of the map mode).
+        if overview, ["defend", "heal", "weapon mode", "stimulant", "rest", "use"].contains(name) { return false }
         switch name {
         case "user view", "unit view", "visible enemy", "magnifier", "save game": return playing
         case "next unit": return playing && state.side == .human && session.computerProgress == nil
@@ -1041,6 +1043,7 @@ final class BattleScreen {
     private func drawPanel(on canvas: Canvas) {
         guard let small = assets.font(0), let large = assets.font(1) else { return }
         let state = session.state
+        guard !overview else { return }
         guard let selected = session.selected, state.units.indices.contains(selected) else {
             if state.phase != .deployment { canvas.draw(text: "Select a unit", font: large, x: 60, y: 396, style: .amber) }
             return
