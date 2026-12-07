@@ -46,7 +46,7 @@ extension GameState {
 
     /// Action points per turn (the original's `0x475160`): the movement points, one more with a Servo System,
     /// one fewer in Heavy Armor, but a unit whose fighting strength has sunk to 0 gets only 1 and at 1 only 2.
-    static func actionPointLimit(base: Int, equipment: [Int], firePoints: Int) -> Int {
+    public static func actionPointLimit(base: Int, equipment: [Int], firePoints: Int) -> Int {
         var points = base
         if equipment.contains(Loadout.Item.servoSystem) { points += 1 }
         if equipment.contains(Loadout.Item.heavyArmour) { points -= 1 }

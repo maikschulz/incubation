@@ -89,4 +89,22 @@ public enum RecruitUnits {
         }
         return Candidate(type: type, nameText: spec.nameText, skills: skills, skillPoints: most, experience: spec.experience, weapon: spec.weapon, equipment: flags.sorted(), cost: price / 10 * 10)
     }
+
+    /// The numbers the row prints for a candidate, as the executable's helpers give them for his record: `0x475240` the hit points (the type's plus a twelfth of the experience, 15 at most), `0x475120` the fire points (a twelfth of the experience, 3 at least;
+    /// 255 for a type whose own is 255), `0x475160` the action points (`GameState.actionPointLimit`), `0x475490` and `0x4754f0` the armour (the type's own, or the worn armour's for the soldiers whose own is 255).
+    public struct Figures: Sendable, Equatable {
+        public let hitPoints: Int, firePoints: Int, actionPoints: Int, frontArmour: Int, rearArmour: Int
+    }
+
+    public static func figures(of candidate: Candidate, rules: GameRules) -> Figures {
+        let type = rules.unitTypes[candidate.type]
+        let twelfth = candidate.experience / Roster.pointsPerSkillLevel
+        let hitPoints = min(15, (type?.hitPoints ?? 0) + twelfth)
+        let fire = type?.firePoints == 255 ? 255 : max(3, twelfth)
+        let worn = GameState.armour(for: candidate.equipment)
+        let front = type.map { $0.frontArmour == 255 ? worn.front : $0.frontArmour } ?? worn.front
+        let rear = type.map { $0.rearArmour == 255 ? worn.rear : $0.rearArmour } ?? worn.rear
+        return Figures(hitPoints: hitPoints, firePoints: fire, actionPoints: GameState.actionPointLimit(base: type?.movementPoints ?? 0, equipment: candidate.equipment, firePoints: fire == 255 ? 3 : fire),
+                       frontArmour: front, rearArmour: rear)
+    }
 }

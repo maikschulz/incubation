@@ -600,6 +600,10 @@ enum GameShots {
                     if let font = assets.font(0) { canvas.draw(text: String(first + k), font: font, x: x + 260, y: y + 4, style: .amber) }
                 }
             }
+        case "libinfo":
+            // libinfo:<name> prints the size of every sprite of Libs/<name>.LIB.
+            let lib = name.split(separator: ":").dropFirst().first.map(String.init) ?? "map"
+            if let (library, _) = assets.library(lib) { for (index, sprite) in library.sprites.enumerated() { print(lib, index, sprite.width, sprite.height) } }
         case "libsheet":
             // libsheet:<name>: every sprite of Libs/<name>.LIB with its number, for finding the one a screen draws.
             let lib = name.split(separator: ":").dropFirst().first.map(String.init) ?? "map"
