@@ -677,11 +677,11 @@ public struct BlobSystem {
         explosion2(x: x, z: z, floor: floor)
     }
 
-    /// `0x423c20` (a glow's burst): fifty `A_EXPL03.3DI` / `A_EXPL04.3DI` pieces (the odd ones the first, `0x4c23d4`), type 31, life 5, from the glow, with sideways speeds `rand(-48, 96)` and a rising speed `rand(320, 1600)`, the model size `i / 6`;
+    /// `0x423c20` (a glow's burst): fifty `A_EXPL03.3DI` / `A_EXPL04.3DI` pieces (the odd ones the first, `0x4c23d4`), type 31, life 5, from the cell object's position (`[prop + 0x10, 0x14, 0x18]`, the floor under the cell, not the glow's offset place), with sideways speeds `rand(-48, 96)` and a rising speed `rand(320, 1600)`, the model size `i / 6`;
     /// the tick (`0x41efa6`) moves them by their speed and **adds** 400 to the rising speed, so they speed up as they climb.
     public mutating func glowBurst(x: Float, z: Float, floor: Float) {
         for index in 0..<50 {
-            blobs.append(Blob(kind: .model(index % 2 == 1 ? "A_EXPL03.3DI" : "A_EXPL04.3DI"), type: 31, position: SIMD3(x, floor + 800, z),
+            blobs.append(Blob(kind: .model(index % 2 == 1 ? "A_EXPL03.3DI" : "A_EXPL04.3DI"), type: 31, position: SIMD3(x, floor, z),
                               velocity: SIMD3(random(-48, 96), random(320, 1600), random(-48, 96)), size: Float(index / 6), life: 5))
         }
     }
