@@ -7,6 +7,10 @@ enum GameShots {
     static func write(screen name: String, to output: String, data: GameData) throws {
         let assets = GameAssets(data: data), painter = ScreenPainter(assets: assets), canvas = Canvas()
         switch name.split(separator: ":").first.map(String.init) ?? name {
+        case "unittypes":
+            // unittypes prints every unit type with its special, species and size (the rules of `Info.lcl`).
+            let rules = try data.loadRules()
+            for (id, t) in rules.unitTypes.sorted(by: { $0.key < $1.key }) { print(id, t.name, "special", t.special, "species", t.species, "size", t.size, "hp", t.hitPoints, "weapon", t.defaultWeapon) }
         case "textwidth":
             // textwidth:<font>:<text> prints the width of a text in a font of the game.
             let parts = name.split(separator: ":", maxSplits: 2).map(String.init)

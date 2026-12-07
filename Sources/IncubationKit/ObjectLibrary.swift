@@ -67,7 +67,7 @@ public struct Prototype: Sendable, Equatable {
     }
     public var part: Part? = nil
     /// For an alien tube's grate (`L045EA00`, `_C_101`'s entry points): the polygons of the lid, which `withCapLid` adds as the moving part. The lid turns up like a tube's (the executable's `OpenTube`, 51 words a draw for 19 draws about
-    /// x) and **disappears when the swing is over**, leaving the open grate (the user's screenshots: closed, half open, open with the smoke).
+    /// x) and **stays where the swing ends** (969 words, 85 degrees: standing against the wall behind the tube; the user's screenshot of the real game, corrected: an earlier version took the lid away at the end of the swing).
     public var lidPolygons: Range<Int>? = nil
 
     /// The same model with a lid of its own as the moving part. The lid is a solid plug (the user's screenshots show a thick piece, not a plate): a frustum that fills the funnel of the ring, its top flush with the rim (the model's highest
@@ -142,11 +142,6 @@ public struct Prototype: Sendable, Equatable {
     /// A model with one moving part and no leaves (a tube's lid): the part's vertices, stored relative to its origin, turned about the x axis through it by `open` of `lidAngle` and set at the part's offset.
     public func lidPose(_ open: Float) -> Prototype {
         guard let part else { return self }
-        if let lidPolygons, open >= 1 {
-            var rest = polygons
-            rest.removeSubrange(lidPolygons)
-            return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: vertices, polygons: rest)
-        }
         let turn = -open * Self.lidAngle
         let (sine, cosine) = (sin(turn), cos(turn))
         var moved = vertices

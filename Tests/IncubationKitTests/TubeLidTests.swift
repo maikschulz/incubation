@@ -17,8 +17,13 @@ struct TubeLidTests {
         let top = closed.polygons[range.lowerBound].vertexIndices.map { closed.vertices[$0].z }
         let bottom = closed.polygons[range.upperBound - 1].vertexIndices.map { closed.vertices[$0].z }
         #expect(top.allSatisfy { $0 == 410 } && bottom.allSatisfy { $0 == 250 }, "the top flush with the rim (400) and the underside on the floor (240), a little above each")
-        #expect(lidded.lidPose(1).polygons.count == model.polygons.count, "when the swing is over the lid is gone")
+        let open = lidded.lidPose(1)
+        #expect(open.polygons.count == lidded.polygons.count, "when the swing is over the lid stays (the user's screenshot of the real game: it stands against the wall behind the tube)")
         let half = lidded.lidPose(0.5)
         #expect(half.vertices[lidded.part!.firstVertex] != closed.vertices[lidded.part!.firstVertex], "the lid has turned")
+        // At the end of the swing (85 degrees) the lid's top has come up on its hinge edge, nearly standing.
+        let hinge = lidded.part!.offset
+        let tops = (lidded.part!.firstVertex..<(lidded.part!.firstVertex + 8)).map { open.vertices[$0] }
+        #expect(tops.map { $0.z }.max()! - hinge.z > 2000, "the open lid stands well above the rim")
     }
 }
