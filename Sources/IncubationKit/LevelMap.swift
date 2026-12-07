@@ -42,6 +42,9 @@ public struct LevelMap: Sendable, Equatable {
     static let cameraHeightOffset = 0x224
     /// What the level struct holds before a file is read (`0x41994a`).
     public static let defaultCameraHeight = 19200
+    /// The game options the level struct carries (`0x4fced0` + offset): the equipment points of the four players (dwords from 0x20a, `0x419b00(player)`), the skill points (0x21a, `0x419b50`) and the technical level (0x21e, `0x419b70`),
+    /// and the game type byte (0x222: 1 campaign, 2 skirmish, 3 multiplayer, 4 test and upgrade maps, 5 arena). Choosing a map in the Level Options window copies them into the game options (`0x44d7de`...).
+    static let equipmentPointsOffset = 0x20a, skillPointsOffset = 0x21a, techLevelOffset = 0x21e
     static let cellsOffset = 0x360
     static let stringBufferSize = 261
     static let cellSize = 23
@@ -173,6 +176,10 @@ public struct LevelMap: Sendable, Equatable {
     public let height: Int
     /// The highest the eye may stand in this level (`[0x4fd0f4]`).
     public let cameraHeight: Int
+    /// The level's own equipment points for each of the four players, its skill points and its technical level (zero in the maps that do not set them).
+    public let equipmentPoints: [Int]
+    public let skillPoints: Int
+    public let techLevel: Int
     /// Row-major: the cell at (x, y) is `cells[y * width + x]`.
     public let cells: [Cell]
     public let units: [Unit]
@@ -218,7 +225,8 @@ public struct LevelMap: Sendable, Equatable {
         "WorldSet/World_\(worldSet)/Worlds/\(levelName.uppercased()).3DW"
     }
 
-    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = [], props: [Prop] = [], cameraHeight: Int = LevelMap.defaultCameraHeight) {
+    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = [], props: [Prop] = [], cameraHeight: Int = LevelMap.defaultCameraHeight,
+         equipmentPoints: [Int] = [0, 0, 0, 0], skillPoints: Int = 0, techLevel: Int = 0) {
         precondition(cells.count == width * height)
         self.id = id
         self.followUpMission = followUpMission
@@ -227,6 +235,9 @@ public struct LevelMap: Sendable, Equatable {
         self.width = width
         self.height = height
         self.cameraHeight = cameraHeight
+        self.equipmentPoints = equipmentPoints
+        self.skillPoints = skillPoints
+        self.techLevel = techLevel
         self.cells = cells
         self.units = units
         self.objectHeights = objectHeights
@@ -312,6 +323,9 @@ public struct LevelMap: Sendable, Equatable {
         self.levelName = string(at: Self.levelNameOffset, limit: Self.stringBufferSize)
         self.worldSet = string(at: Self.worldSetOffset, limit: 4)
         self.cameraHeight = word(Self.cameraHeightOffset)
+        self.equipmentPoints = (0..<4).map { word(Self.equipmentPointsOffset + 4 * $0) }
+        self.skillPoints = word(Self.skillPointsOffset)
+        self.techLevel = word(Self.techLevelOffset)
         self.cells = cells
         self.units = units
         self.objectHeights = Self.heightTable(bytes, cellCount: cellCount, width: width)

@@ -79,6 +79,17 @@ private func makeLevel(
 }
 
 @Suite struct LevelMapTests {
+    @Test func readsTheGameOptionsOfTheLevelStruct() throws {
+        // Equipment points of the four players from 0x20a, skill points at 0x21a, technical level at 0x21e (`0x419b00`, `0x419b50`, `0x419b70`; `_O_001`: 1,000 / 6 / 2).
+        var bytes = [UInt8](try makeLevel(width: 2, height: 2))
+        func put32(_ value: Int, at offset: Int) { for i in 0..<4 { bytes[offset + i] = UInt8((value >> (8 * i)) & 0xFF) } }
+        put32(1000, at: 0x20a); put32(1500, at: 0x20e); put32(6, at: 0x21a); put32(2, at: 0x21e)
+        let map = try LevelMap(data: Data(bytes))
+        #expect(map.equipmentPoints == [1000, 1500, 0, 0])
+        #expect(map.skillPoints == 6)
+        #expect(map.techLevel == 2)
+    }
+
     @Test func readsTheCameraHeightOfTheLevelStruct() throws {
         // `0x4195a0` reads 0x360 bytes into the level struct at `0x4fced0`; the camera's highest eye `[0x4fd0f4]` is the dword at 0x224 (32,000 in most campaign maps).
         #expect(try LevelMap(data: makeLevel(width: 2, height: 2, cameraHeight: 32000)).cameraHeight == 32000)

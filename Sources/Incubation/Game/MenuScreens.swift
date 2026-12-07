@@ -181,9 +181,7 @@ final class LevelOptionsScreen: MenuScreen {
     private let maps: [String]
     private let names: MissionNames
     private var offset = 0
-    private var focusedField: Int?
     private var showingInfo = false
-    private var entry = ""
 
     init(assets: GameAssets, options: InstantAction) {
         self.options = options
@@ -191,6 +189,15 @@ final class LevelOptionsScreen: MenuScreen {
         names = assets.data.loadMissionNames()
         super.init(assets: assets)
         if let index = maps.firstIndex(of: options.map) { offset = max(0, min(index, maps.count - 10)) }
+    }
+
+    /// `0x44d740`, run when a map is chosen and after the mercenary and solitaire buttons: the chosen map's header is read and, for one human player outside the mail game, its equipment points (the first player's), technical level and
+    /// skill points become the options (the level struct holds them: `LevelMap.equipmentPoints`, `techLevel`, `skillPoints`; `0x44d7d4`...`0x44d81b`).
+    private func applyMapValues() {
+        guard !options.map.isEmpty, let level = (try? assets.data.data(for: "Missions/\(options.map).lev")).flatMap({ try? LevelMap(data: $0) }) else { return }
+        options.equipmentPoints = level.equipmentPoints[0]
+        options.techLevel = level.techLevel
+        options.skillPoints = level.skillPoints
     }
 
     private func title(of map: String) -> String { "\(map.dropFirst(1))  \(names.name(of: map))" }
@@ -202,11 +209,13 @@ final class LevelOptionsScreen: MenuScreen {
         let overrides: [Int: String] = [
             2: options.map.isEmpty ? texts[134] ?? "" : "\(texts[126] ?? "") \(title(of: options.map))",
             1000 + 14: options.mercenaryMode ? on : off, 1000 + 16: options.solitaireMode ? on : off, 1000 + 18: options.cooperative ? on : off,
-            3000 + 12: focusedField == 12 ? entry : String(options.equipmentPoints), 3000 + 13: focusedField == 13 ? entry : String(options.skillPoints),
-            3000 + 15: focusedField == 15 ? entry : String(options.techLevel), 3000 + 17: focusedField == 17 ? entry : (options.timeLimit == 0 ? "-" : String(options.timeLimit)),
+            3000 + 12: String(options.equipmentPoints), 3000 + 13: String(options.skillPoints),
+            3000 + 15: String(options.techLevel), 3000 + 17: options.timeLimit == 0 ? "-" : String(options.timeLimit),
         ]
         // The list rows are drawn here (the generic painter leaves them out), then the rest.
-        painter.draw(screen: "Leveloptions", script: "a", texts: "a", on: canvas, overrides: overrides)
+        // With mercenary mode off the skill points and the technical level are not offered: the handler of button 14 (`0x44f0e1`...) removes the fields 13 and 15 and the labels 4 and 7 (`0x43ab30`, `0x43c6e0`).
+        let hidden: Set<Int> = options.mercenaryMode ? [] : [3000 + 13, 3000 + 15, 4000 + 4, 4000 + 7]
+        painter.draw(screen: "Leveloptions", script: "a", texts: "a", on: canvas, overrides: overrides, hiding: hidden)
         for element in assets.script("a")["Leveloptions"] {
             guard case .listbox(let id, let font, _, let style, let x, let y, let width) = element else { continue }
             let index = offset + id
@@ -215,7 +224,6 @@ final class LevelOptionsScreen: MenuScreen {
         }
         drawArrow(on: canvas, sprite: 30, x: 320, y: 120)
         drawArrow(on: canvas, sprite: 32, x: 320, y: 155)
-        if let focusedField, let font = assets.font(0) { _ = (focusedField, font) }
         if showingInfo { drawInfo(on: canvas) }
         drawNotice(on: canvas, y: 420)
     }
@@ -232,19 +240,18 @@ final class LevelOptionsScreen: MenuScreen {
     override func click(x: Int, y: Int) -> MenuAction {
         notice = ""
         if showingInfo { showingInfo = false; return .none }
-        commitEntry()
         if arrowHit(x, y, at: (320, 120)) { offset = max(0, offset - 1); return .none }
         if arrowHit(x, y, at: (320, 155)) { offset = min(max(0, maps.count - 10), offset + 1); return .none }
         for element in assets.script("a")["Leveloptions"] {
             if case .listbox(let id, _, _, _, let lx, let ly, let width) = element, x >= lx, x < lx + width * ScreenPainter.fieldTile, y >= ly, y < ly + 22,
                maps.indices.contains(offset + id) {
                 options.map = maps[offset + id]
+                applyMapValues()
                 return .none
             }
         }
-        if let id = field(in: "Leveloptions", script: "a", x: x, y: y) {
-            focusedField = id
-            entry = ""
+        if let id = field(in: "Leveloptions", script: "a", x: x, y: y), !(options.mercenaryMode == false && (id == 13 || id == 15)) {
+            step(field: id)
             return .none
         }
         switch button(in: "Leveloptions", script: "a", x: x, y: y) {
@@ -253,34 +260,35 @@ final class LevelOptionsScreen: MenuScreen {
             if options.map.isEmpty { notice = assets.textModule("a")[134] ?? "No map selected"; return .none }
             return .ok
         case 22: showingInfo = !options.map.isEmpty
-        case 14: options.mercenaryMode.toggle()
-        case 16: options.solitaireMode.toggle()
+        case 14:
+            options.mercenaryMode.toggle()
+            // `0x44f12a`...: switching it on puts the equipment points on one of 1,000, 2,000 and 3,000; then `0x44d740` takes the map's values again (as it does after the solitaire button).
+            if options.mercenaryMode { options.equipmentPoints = options.equipmentPoints < 1500 ? 1000 : (options.equipmentPoints < 2500 ? 2000 : 3000) }
+            applyMapValues()
+        case 16:
+            options.solitaireMode.toggle()
+            applyMapValues()
         case 18: options.cooperative.toggle()
         default: break
         }
         return .none
     }
 
-    private func commitEntry() {
-        guard let field = focusedField else { return }
-        defer { focusedField = nil; entry = "" }
-        guard let value = Int(entry) else { return }
+    /// The click on a number field steps it round (`0x44ef0e`, `0x44efda`, `0x44f32a`, `0x44f3bf`): there is no typing. **Equipment points** with mercenary mode on go 1,000, 2,000, 3,000 and round (below 1,500 to 2,000, below 2,500 to 3,000,
+    /// else 1,000), with it off up by 100 and from 3,000 back to 0; **skill points** up by 2 and from 12 to 0; the **technical level** up by 1 and from 4 to 0; the **time limit** up by 10 and from 40 to 0.
+    private func step(field: Int) {
         switch field {
-        case 12: options.equipmentPoints = min(max(value, 0), 99999)
-        case 13: options.skillPoints = min(max(value, 0), 999)
-        case 15: options.techLevel = min(max(value, 0), 9)
-        case 17: options.timeLimit = min(max(value, 0), 999)
+        case 12:
+            if options.mercenaryMode { options.equipmentPoints = options.equipmentPoints < 1500 ? 2000 : (options.equipmentPoints < 2500 ? 3000 : 1000) }
+            else { options.equipmentPoints = options.equipmentPoints >= 3000 ? 0 : options.equipmentPoints + 100 }
+        case 13: options.skillPoints = options.skillPoints >= 12 ? 0 : options.skillPoints + 2
+        case 15: options.techLevel = options.techLevel >= 4 ? 0 : options.techLevel + 1
+        case 17: options.timeLimit = options.timeLimit >= 40 ? 0 : options.timeLimit + 10
         default: break
         }
     }
 
-    override func key(_ characters: String, code: UInt16) -> MenuAction {
-        if focusedField == nil { return code == 53 ? .back : .none }
-        if code == 36 { commitEntry(); return .none }
-        if code == 53 { focusedField = nil; entry = ""; return .none }
-        Self.edit(&entry, characters: characters, code: code, limit: 5, digitsOnly: true)
-        return .none
-    }
+    override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
 }
 
 // MARK: Credits

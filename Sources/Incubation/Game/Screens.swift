@@ -56,6 +56,7 @@ struct ScreenPainter {
         for element in script[name] {
             switch element {
             case .text(let id, let font, let text, let x, let y, _, _, let format):
+                if hiding.contains(4000 + id) { continue }
                 guard let face = assets.font(font) else { continue }
                 let string = overrides[id] ?? texts[text] ?? ""
                 // The big title font puts the top of its capitals 17 pixels above the script's y (measured on every screen's title: 9 pixels from the top for y = 26).
