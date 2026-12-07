@@ -91,6 +91,7 @@ final class PlaySession {
     /// The eye and the aim of the camera while a seen alien walks (nil otherwise).
     var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
     var flightFocus: SIMD3<Float>? { stage?.flightFocus }
+    var walkFocus: SIMD3<Float>? { stage?.walkFocus }
     /// The option "Enemy Move" (`Txtmod_h` 54): whether the computer's moves are shown at all.
     var enemyMoves = true { didSet { stage?.enemyMoveShown = enemyMoves } }
     /// Who earned experience with the latest attack, and how many points (nil when it earned none).
@@ -514,7 +515,7 @@ final class PlaySession {
         case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .defused, .progress: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }
-        case .weaponAlert: break   // the stage plays it when the camera starts to turn
+        case .weaponAlert, .malfunction: break   // the stage plays it when the camera starts to turn
         case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
             // With a stage the sounds come from it, when the animation starts and when the shot lands (`onShot`, `onImpact`); without one (no picture) they play at once.
             guard stage == nil else { break }

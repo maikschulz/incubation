@@ -284,6 +284,8 @@ public struct GameState: Sendable {
         case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0, experience: Int = 0, levels: Int = 0)
         /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").
         case weaponAlert(unit: Int, hot: Bool)
+        /// A weapon fired at its heat limit failed (`0x46d1b0` -> the effect sequence `0x40f420`): kind 1 "Technical problems with weapon", 2 "Weapon jammed", 3 "Weapon damaged".
+        case malfunction(unit: Int, kind: Int)
         /// The `shot` that follows is reaction fire (`0x46cca0`, called with the attack's flag 1): only those shots get the cinematic camera (`0x40bd70`'s fifth argument).
         case defenceFire(unit: Int)
         /// `OpenTube`, `OpenPlantTube` or `OpenFrontDoor` swung the model of a cell open (19 draws; a tube also plays `air_current.wav` at the tenth) without changing the cell.

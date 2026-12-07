@@ -596,7 +596,9 @@ final class BattleScreen {
     private func applyEventCamera() {
         let state = session.state
         camera.fieldOfView = BattleView.verticalFieldOfView
-        if let focus = session.flightFocus {
+        // A computer unit that is in sight walks (`0x40ebb0`): in the user view the eye stays and the camera looks at the walker each draw (not in the overview or the free view, `0x4536d0` 0 and 4; the unit view has its own step).
+        let watched = showsEnemyMoves && viewMode == .follow && !overview ? session.walkFocus : nil
+        if let focus = session.flightFocus ?? watched {
             // The jet pack's flight (`0x411460`): the eye stays where it was, the camera looks at the flier.
             if flightEye == nil { flightEye = camera.eye }
             camera.fixed = (flightEye!, focus)
@@ -999,6 +1001,9 @@ final class BattleScreen {
     /// picture (`Txtmod_h` 6 "Weapon runs hot!" or 7 "Out of ammo!").
     private func drawMode3(alert: FigureStage.Cinematic?, on canvas: Canvas) {
         // Only a weapon alert shows its words: the camera circling for a skill level, a heal or the acid also runs while the interface is in mode 3 (the computer's turn) and has `hot` false, which showed "Out of ammo!" for no reason.
+        if let alert, let kind = alert.malfunction, let font = assets.font(1) {
+            canvas.draw(text: assets.textModule("h")[13 + kind] ?? "", font: font, x: 320, y: 70, align: .center, style: .bright)   // `Txtmod_h` 14 "Technical problems with weapon", 15 "Weapon jammed", 16 "Weapon damaged"
+        }
         if let alert, alert.isWeaponAlert, let font = assets.font(1) {
             canvas.draw(text: assets.textModule("h")[alert.hot ? 6 : 7] ?? "", font: font, x: 320, y: 70, align: .center, style: .bright)
         }

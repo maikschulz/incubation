@@ -117,6 +117,8 @@ public final class FigureStage {
         case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int, experience: Int)
         /// The weapon ran out of ammunition or reached its heat limit: the camera circles the soldier while the message shows.
         case alert(unit: Int, hot: Bool)
+        /// The effect sequence of a failing weapon (`0x40f420`): the alert's camera circle with the message of the kind, a fire explosion and a spray of blood on the soldier.
+        case malfunction(unit: Int, kind: Int)
         /// A soldier's skill level went up (`0x410190`): the message and the camera circling him, like an alert's.
         case skillUp(unit: Int, levels: Int)
         /// First aid: the message, the circle of crosses and the camera round the healed soldier (`0x40fd18`).
@@ -160,6 +162,8 @@ public final class FigureStage {
         var fired = false
         /// The walk of an alien that comes into sight is shown from its own eyes (`0x46e41b`).
         var pov = false
+        /// The unit is in sight when it starts: the camera keeps its eye and looks at the walker each draw (`0x40ebb0`: `0x403560 (eye, the unit's position)` unless the view is the overview or the free one).
+        var watch = false
         /// The shot's flying effects have been made; the hit lands at `impactAt` (seconds into the animation).
         var shotMade = false
         var impactAt = 0.2
@@ -251,6 +255,7 @@ public final class FigureStage {
         eventView = nil
         cinematic = nil
         pointOfView = nil
+        walkFocus = nil
         pendingBlasts = [:]
         pendingAppearances = []
     }
@@ -268,6 +273,7 @@ public final class FigureStage {
                 pendingNumbers.append([])
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
+            case .malfunction(let unit, let kind): queue.append(.malfunction(unit: unit, kind: kind))
             case .defenceFire(let unit): reactionShooters.insert(unit)
             case .opened(let cell, let tube):
                 if doorPoses[cell] == nil { doorPoses[cell] = 0 }
@@ -308,6 +314,7 @@ public final class FigureStage {
                 guard !queue.isEmpty else {
                     // The computer's move is over: the bar goes before the player can give orders again.
                     computerProgress = nil; computerBarStored = 0; computerBarShown = -1
+                    walkFocus = nil
                     doorPoses = [:]
                     blobs.advance(to: now)
                     return !blobs.isEmpty
@@ -323,6 +330,7 @@ public final class FigureStage {
     }
 
     private func begin(_ step: Step, now: Double) -> Active? {
+        switch step { case .walk, .progress, .appear: break; default: walkFocus = nil }   // the view keeps looking at the walker through the bar's steps, and gives it up for a shot or an effect
         switch step {
         case .progress(let done, let total):
             // `0x47da00`: the bar shows the larger of the new count and the one stored before (the stored one is then replaced by the new).
@@ -350,6 +358,7 @@ public final class FigureStage {
                     return active
                 }
                 active.pov = !seenStart && seenEnd
+                active.watch = seenStart
             }
             onWalk?(unit)   // a move that is not shown (out of sight) makes no sound
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
@@ -379,6 +388,19 @@ public final class FigureStage {
             cinematic = Cinematic(unit: unit, hot: hot, progress: 0)
             arrowRing(around: unit)
             onSound?("jammed")
+            return Active(step: step, started: now, last: now)
+        case .malfunction(let unit, let kind):
+            guard let figure = figures[unit] else { return nil }
+            var circle = Cinematic(unit: unit, hot: false, progress: 0)
+            circle.malfunction = kind
+            cinematic = circle
+            arrowRing(around: unit)
+            // `0x40f420`: the message of the kind with its sound (`explosion.wav`, `jammed.wav`, `damage.wav`), a fire explosion on the cell (`0x429a80`) and the blood of a hit on the soldier (`0x420d80`, mode 0).
+            onSound?(kind == 1 ? "explosion" : kind == 2 ? "jammed" : "damage")
+            let (x, z) = (figure.x, figure.z)
+            blobs.advance(to: now)
+            blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
+            spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
             return Active(step: step, started: now, last: now)
         case .heal(let unit, let amount):
             guard let figure = figures[unit] else { return nil }
@@ -477,8 +499,10 @@ public final class FigureStage {
         public var healAmount: Int? = nil
         /// Set when the camera circles a soldier standing on poison (`0x40f8f0`): the heal's camera, the message `Txtmod_h` 5.
         public var poisoned = false
+        /// Set when the camera circles a soldier whose weapon failed (kind 1, 2 or 3, the messages `Txtmod_h` 14, 15 and 16).
+        public var malfunction: Int? = nil
         /// Whether this is a weapon alert ("Weapon runs hot!" or "Out of ammo!"), not the camera circling for a skill level, a heal or the acid: only an alert has a message of its own to show in mode 3.
-        public var isWeaponAlert: Bool { skillLevels == nil && healAmount == nil && !poisoned }
+        public var isWeaponAlert: Bool { skillLevels == nil && healAmount == nil && !poisoned && malfunction == nil }
     }
 
     /// The ring of arrows (`0x422d40`) round a unit's cell.
@@ -506,6 +530,8 @@ public final class FigureStage {
     public private(set) var pointOfView: PointOfView?
     /// While a unit flies with the jet pack (`0x411460`) the camera keeps the eye it had and looks at the unit (`SetCamera(saved eye, unit position)` each draw; the saved camera comes back after the landing): the unit's place (its floor point plus the lift).
     public private(set) var flightFocus: SIMD3<Float>?
+    /// While a computer unit that is in sight at the start of its move walks (and until the next step that is not part of the move), the camera keeps its eye and looks at the walker's head (`0x40ebb0`).
+    public private(set) var walkFocus: SIMD3<Float>?
 
     /// The progress of the computer's move (`0x47da00`): how many of the steps of units that are not the player's are done and how many there are. The panel shows it as a bar of 22 cells,
     /// 1 + 21 * done / total of them lit (`vp.LIB` 0 lit, 1 dark), with the sound `progress.wav` each time the count changes.
@@ -608,7 +634,7 @@ public final class FigureStage {
             // The loop is stopped when the slide ends and `platform2.wav` plays once for the 30 draws that follow (`0x40f381`...).
             if draw >= frames, !platformEnded { platformEnded = true; onSound?("platform-stop"); onSound?("platform2") }
             return draw < frames + 30
-        case .alert, .skillUp, .heal, .poison:
+        case .alert, .skillUp, .heal, .poison, .malfunction:
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
@@ -653,6 +679,7 @@ public final class FigureStage {
                 if active.legTime >= Self.walkSecondsPerCell - 1e-9 { active.leg += 1; active.legTime = 0 }
             }
             figures[unit] = figure
+            if active.watch { walkFocus = SIMD3(figure.x, ground(figure.x, figure.z) + (traits[unit]?.height ?? 1600), figure.z) }
             if active.pov, let height = eyeHeights[unit] {
                 let goal = active.waypoints[min(active.leg + 1, active.waypoints.count - 1)]
                 pointOfView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: SIMD3(goal.x, ground(goal.x, goal.y) + height - 160, goal.y))
@@ -799,7 +826,7 @@ public final class FigureStage {
             if !computerUnits.contains(unit) { onSound?("drop") }
         case .moveWorld:
             worldSlide = nil
-        case .alert, .skillUp, .heal, .poison:
+        case .alert, .skillUp, .heal, .poison, .malfunction:
             cinematic = nil
         case .found:
             eventMessage = nil

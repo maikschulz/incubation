@@ -139,6 +139,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             do { _ = try game.attack(shooter, target: target, using: &generator) } catch GameState.AttackFailure.weaponJammed { jammed = true }
         }
         #expect(jammed && [2, 5].contains(game.units[shooter].weaponStatus))
+        #expect(game.happenings.contains { if case .malfunction = $0 { true } else { false } }, "the effect sequence of the failing weapon is queued")
         game.units[shooter].heat = 0   // cooled below the limit: no new roll, and the status holds the weapon back
         game.units[shooter].actionPoints = 9
         #expect(throws: GameState.AttackFailure.weaponJammed) { _ = try game.attack(shooter, target: target, using: &generator) }

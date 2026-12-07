@@ -209,11 +209,11 @@ extension GameState {
                 switch roll {
                 case 0...10: status = [0, 2, 3, 4].contains(rules.weapons[units[id].weaponID]?.type ?? 1) ? 5 : 2
                 case 21...24: status = 5
-                case 30: eventLog.append("\(units[id].name): technical problems with weapon")
+                case 30: eventLog.append("\(units[id].name): technical problems with weapon"); happenings.append(.malfunction(unit: id, kind: 1))
                 default: break
                 }
                 units[id].weaponStatus = status
-                if status != 0 { eventLog.append("\(units[id].name): " + (status == 5 ? "weapon damaged" : "weapon jammed")) }
+                if status != 0 { eventLog.append("\(units[id].name): " + (status == 5 ? "weapon damaged" : "weapon jammed")); happenings.append(.malfunction(unit: id, kind: status == 5 ? 3 : 2)) }
             }
         }
         guard units[id].weaponStatus == 0 else { throw AttackFailure.weaponJammed }
