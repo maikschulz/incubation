@@ -136,6 +136,13 @@ final class PlaySession {
 
     /// The poison skulls, message and camera for the selected soldier, `later` seconds into it (for headless pictures).
     /// Sets the selected soldier's fire points (for headless pictures of the panel's panic words).
+    /// Debug: puts every soldier in defence, ends the turn and describes what the turn's happenings were.
+    func debugDefendAll() {
+        for unit in state.units where unit.isHuman && unit.position != nil { selected = unit.id; defend() }
+        selected = nil
+    }
+    var debugHappenings: [String] { state.happenings.map { "\($0)" } }
+    func debugClips(now: Double) -> String { (stage?.figures ?? [:]).filter { $0.value.clip != nil }.sorted { $0.key < $1.key }.map { "\($0.key) frame \($0.value.clip!.frame(at: now)) of \($0.value.clip!.animation.duration) yaw \($0.value.yaw)" }.joined(separator: "; ") }
     func debugFirePoints(_ points: Int) { if let selected { state.setFirePoints(points, of: selected) } }
 
     func debugPoison(later: Double) {
@@ -307,7 +314,9 @@ final class PlaySession {
             stage.blobFloor = built.groundHeights?.compactMap { $0 }.min() ?? 0
             self.stage = stage
         }
-        self.field = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
+        var scenery = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
+        scenery.culls = true
+        self.field = scenery
         // The first soldier still to be placed (a map's own soldier, like the lone one of `_C_101`, already stands where he is: selecting him first made the first click move *him* onto the red cell).
         selected = state.squad.first { $0.position == nil }?.id ?? state.squad.first?.id
         refresh()

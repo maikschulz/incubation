@@ -706,6 +706,15 @@ enum GameShots {
                 screen.camera.target = SIMD3(look[0] * Battlefield.cellSize, 0, look[1] * Battlefield.cellSize)
                 if look.count > 2 { screen.camera.distance = look[2] }
             }
+            // battle:<mission>:defendtest ends the turn with every soldier in defence and prints the turn's happenings and, every 0.1 s, the figures that play a clip.
+            if let dt = parts.first(where: { $0.hasPrefix("defendtest") }) {
+                let until = dt.split(separator: "=").dropFirst().first.flatMap { Double($0) } ?? 20
+                screen.session.debugDefendAll()
+                screen.session.confirm()
+                for line in screen.session.debugHappenings.filter({ $0.contains("shot") || $0.contains("defence") || $0.contains("moved") }).prefix(40) { print(line) }
+                var now = 1000.0
+                for step in 0..<Int(until / 0.05) { screen.advance(now: now); now += 0.05; if step % 2 == 0 { let c = screen.session.debugClips(now: now); if !c.isEmpty { print(String(format: "%5.2f", now - 1000), "clips", c) } } }
+            }
             // battle:<mission>:endturn=<seconds> ends the turn and shows the picture that long after the playback began.
             if let seconds = parts.first(where: { $0.hasPrefix("endturn=") }).flatMap({ Double($0.dropFirst(8)) }) {
                 screen.session.confirm()

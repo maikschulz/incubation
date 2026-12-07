@@ -12,6 +12,8 @@ struct GPUMesh {
     let radius: Float
     /// The world's pictures as one array texture (slice = index in `texture.dir`), if any were loaded.
     let textures: MTLTexture?
+    /// Whether the faces seen from behind are left out. The level's own scenery is drawn so (the engine draws one-sided polygons): a camera behind or inside a wall otherwise sees its back as a flat grey sheet over half the picture.
+    var culls = false
 }
 
 /// An orbit camera around a target, in the renderer's left-handed, y-up world (z is forward at yaw 0).
@@ -318,6 +320,7 @@ final class SceneRenderer {
         encoder.setFragmentSamplerState(clampedSampler, index: 1)
         // `firstDrawn` skips the leading meshes: they only give the clipping range (the figures' mask is rendered without the scene).
         for part in meshes.dropFirst(firstDrawn) {
+            encoder.setCullMode(part.culls ? .back : .none)
             encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
             encoder.setFragmentTexture(part.textures ?? emptyTextures, index: 0)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: part.indices, indexBufferOffset: 0)
