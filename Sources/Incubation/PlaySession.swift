@@ -83,6 +83,8 @@ final class PlaySession {
             + doorProps.map { "prop door \($0.prop.cell) \($0.prototype.name) leaves \($0.prototype.leaves.count)" }
     }
     private let doorProps: [(prop: LevelMap.Prop, prototype: Prototype)]
+    /// The platform models (the scenery leaves them out): drawn where `Platform` commands have moved them.
+    private let platformProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue
     private var stage: FigureStage?
@@ -256,10 +258,11 @@ final class PlaySession {
     var plateCells = true { didSet { if plateCells != oldValue { refresh() } } }
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, skillPoints: [Int]? = nil) throws {
-        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true)
+        let script = try? data.loadMissionScript(forMap: mapPath)
+        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true, movable: script?.platformCentres ?? [])
         worldSet = built.map.worldSet
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints, script: try? data.loadMissionScript(forMap: mapPath))
+        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints, script: script)
         self.renderer = renderer
         self.objects = objects
         self.state = state
@@ -275,6 +278,7 @@ final class PlaySession {
             return (30...33).contains(Int(built.map.cells[cell.index].actionPoints)) || workable.contains(point)
         }
         self.doorProps = Battlefield.propDoors(map: built.map, objects: objects)
+        self.platformProps = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.platformCentres ?? [])
         let catalogue = try data.loadCharacterCatalogue()
         self.catalogue = catalogue
 
@@ -284,6 +288,7 @@ final class PlaySession {
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
+        pooled.append(Battlefield.platformMesh(platformProps, map: built.map, shifts: [:], ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
         // Every effect model of the world (`A_*.3DI`: the splatters, the blood, the debris, the hits, the barrels' pieces ...) brings its pictures: a model that was not named below was drawn without its texture.
         if let objects { var seen = Set<String>(); for name in (objects.names.filter { $0.hasPrefix("A_") && $0.hasSuffix(".3DI") } + (["A_BLIB.3DI", "A_MK_0A.3DI", "A_MK_1A.3DI", "A_MK_2A.3DI", "A_MK_3A.3DI", "A_MK_4A.3DI", "A_MK_0B.3DI", "A_MK_1B.3DI", "A_MK_2B.3DI", "A_MK_3B.3DI", "A_MK_4B.3DI", "A_MINE.3DI", "A_SHILD.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_FLIGHT.3DI"] + BlobSystem.modelNames)).filter { seen.insert($0).inserted } { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
@@ -413,6 +418,7 @@ final class PlaySession {
             if state.openedProps.contains(cell) { return -(poses[cell] ?? 1) }
             return poses[cell] ?? stateOpen(cell)
         }))
+        mesh.append(Battlefield.platformMesh(platformProps, map: map, shifts: state.platformShifts, lag: stage?.platformLag ?? [:], ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
         updateRayDoors(stateOpen: stateOpen, lidCells: lidCells)
     }
@@ -454,7 +460,7 @@ final class PlaySession {
         let moving = stage.advance(now: now)
         if overlayStale { overlayStale = false; refresh() }   // a barrel went up: its model leaves the picture
         if moving {
-            if !stage.doorPoses.isEmpty { redrawDoors() }
+            if !stage.doorPoses.isEmpty || !stage.platformLag.isEmpty { redrawDoors() }
             redrawFigures(now: now)
             return true
         }
@@ -519,7 +525,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress, .glowBurst, .transformed: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }
         case .weaponAlert, .malfunction: break   // the stage plays it when the camera starts to turn

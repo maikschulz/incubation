@@ -695,6 +695,16 @@ public struct BlobSystem {
         }
     }
 
+    /// What a sliding platform lets out each draw (`0x4234c0(x, y, z)`, run in an emulator): four puffs (row 4, type 10, size 10 x 160, life 12) at its four corners (4,800 either way from its middle), 1,600 above its floor, drifting `rand(-48, 96)`
+    /// sideways and rising `320 + rand(0, 48)` a tick.
+    public mutating func platformDust(x: Float, z: Float, height: Float) {
+        for (dx, dz) in [(-4800, -4800), (-4800, 4800), (4800, 4800), (4800, -4800)] as [(Float, Float)] {
+            let rise = 320 + random(0, 48)
+            let sideways = SIMD2(random(-48, 96), random(-48, 96))
+            blobs.append(Blob(kind: .sprite, type: 10, position: SIMD3(x + dx, height, z + dz), velocity: SIMD3(sideways.x, rise, sideways.y), row: 4, size: 10 * 160, life: 12))
+        }
+    }
+
     /// The laser barrier's beam (`0x428990(cell x, cell y, direction, count)`, called by `0x413560` once the cells it crosses are counted; run in an emulator): from the tower's floor less 2,400, three flares (row 5, type 51, size 10 x 160, life 16) stacked 800 apart
     /// half a cell along the beam, and for each of the `count` cells along it, a cell further from the tower each, three beam pieces (`A_LASERG.3DI`, type 1, life 9) stacked the same way. `step` is the cell step of the direction (`0x428bd4`: 0 +depth, 1 -x, 2 -depth, 3 +x).
     public mutating func barrierBeam(x: Float, z: Float, floor: Float, step: SIMD2<Int>, count: Int) {

@@ -148,6 +148,8 @@ public final class FigureStage {
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// `ParaBombs` (`0x4160f0`): the bombs fall while the camera watches the first one from the map's corner; the step lasts until every effect is gone.
         case paraBombs(drops: [GameState.BombDrop])
+        /// `Platform` (`0x412a00`): the model and the units on it slide `distance` cells, 320 units a draw, the camera on the model, `platform.wav` looping.
+        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int])
         /// A laser tower's beam (`0x428990`): the picture runs until the blobs are gone.
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// A shield went up on a cell: the sparks fly until they are gone.
@@ -312,6 +314,7 @@ public final class FigureStage {
             case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
             case .paraBombs(let drops): queue.append(.paraBombs(drops: drops))
+            case .platform(let origin, let centre, let step, let distance, let carried): queue.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried))
             case .barrierBeam(let tower, let direction, let length): queue.append(.barrierBeam(tower: tower, direction: direction, length: length))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
@@ -491,6 +494,20 @@ public final class FigureStage {
             onSound?("gfire")
             blobs.advance(to: now)
             blobs.glowBurst(x: x, z: z, floor: ground(x, z))
+            return Active(step: step, started: now, last: now)
+        case .platform(let origin, let centre, let delta, let distance, let carried):
+            // `0x412a00`: the camera glides to look at the platform's model (`0x40eee0` with the eye it had), `platform.wav` loops (`0x417710(handle, 1)`), then each draw moves the model, the units on it and the objects of its cells 320 units, sets the camera on the model
+            // (`0x403560`) and lets the dust out (`0x4234c0`).
+            let size = Battlefield.cellSize
+            platformLag[origin] = SIMD2(-Float(delta.x * distance) * size, -Float(delta.y * distance) * size)
+            platformCarried = [:]
+            for unit in carried { if let figure = figures[unit] { platformCarried[unit] = SIMD2(figure.x, figure.z) } }
+            platformDraw = 0
+            let (x, z) = (Float(centre.x) * size, Float(centre.y) * size)
+            cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z), z))
+            blobs.advance(to: now)
+            onSound?("platform-loop")
+            platformEnded = false
             return Active(step: step, started: now, last: now)
         case .barrierBeam(let tower, let direction, let length):
             let size = Battlefield.cellSize
@@ -692,6 +709,19 @@ public final class FigureStage {
         case .sparks, .barrierBeam:
             blobs.advance(to: now)
             return !blobs.isEmpty
+        case .platform(let origin, let centre, let delta, let distance, _):
+            let size = Battlefield.cellSize
+            let draws = max(distance * 10, 1)
+            let draw = min(Int(((now - active.started) * Self.drawsPerSecond).rounded(.down)), draws)
+            let travelled = Float(draw) / Float(draws)
+            let slide = SIMD2(Float(delta.x * distance), Float(delta.y * distance)) * size
+            platformLag[origin] = -slide * (1 - travelled)
+            for (unit, start) in platformCarried { figures[unit]?.x = start.x + slide.x * travelled; figures[unit]?.z = start.y + slide.y * travelled }
+            let (px, pz) = (Float(centre.x) * size + slide.x * travelled, Float(centre.y) * size + slide.y * travelled)
+            blobs.advance(to: now)
+            while platformDraw < draw { platformDraw += 1; blobs.platformDust(x: px, z: pz, height: ground(px, pz) + 1600) }
+            cameraRequest = CameraRequest(eye: nil, target: SIMD3(px, ground(px, pz), pz))
+            return draw < draws
         case .paraBombs:
             blobs.advance(to: now)
             if blobs.landings > paraBombLandings { paraBombLandings = blobs.landings; paraBombWatching = false; onSound?("crush") }
@@ -898,6 +928,10 @@ public final class FigureStage {
         cameraRequest = CameraRequest(eye: eye, target: SIMD3(to.x, toBase + attackerHeight, to.z))
     }
 
+    /// The part of a platform's slide still to come, in world units (the model is drawn at its final place plus this), by the cell the model started on; the figures that ride it and their starting places.
+    public private(set) var platformLag: [GridPoint: SIMD2<Float>] = [:]
+    private var platformCarried: [Int: SIMD2<Float>] = [:]
+    private var platformDraw = 0
     private var paraBombLandings = 0, paraBombWatching = false
     /// `0x42b4b0` and `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` of the bombs' loop (the engine's x, depth, height; here x, height, depth): the eye in the map's corner at 3,200 up, looking at the first blob that is alive.
     private func updateParaBombCamera() {
@@ -920,6 +954,11 @@ public final class FigureStage {
         case .found, .paraBombs:
             eventMessage = nil
             eventView = nil
+        case .platform(let origin, _, _, _, _):
+            // The loop is stopped when the slide ends and `platform2.wav` plays once (`0x412ec1`...).
+            platformLag[origin] = nil
+            platformCarried = [:]
+            if !platformEnded { platformEnded = true; onSound?("platform-stop"); onSound?("platform2") }
         case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):

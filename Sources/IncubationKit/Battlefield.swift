@@ -410,10 +410,10 @@ public enum Battlefield {
     /// The scenery the map's own prop table lists (up to 150 records, `LevelMap.Prop`): what stands on the floor, exactly where and how turned the designer put it. In the worlds E and F these props are the whole battlefield
     /// (12-cell floors, walls, a long beam, buildings far off; the cells there only carry collision data). The crates and ammunition boxes (`overlay` draws them with their lids) and the models with moving parts (doors, hatches:
     /// `propDoors`) are left out. `ground` is the floor under a cell, `ceiling` drops the polygons whose middle is above it (roofs, as for the level scenes).
-    public static func propScenery(map: LevelMap, objects: ObjectLibrary, ground: (GridPoint) -> Float = { _ in 0 }, ceiling: Float? = nil) -> RenderMesh {
+    public static func propScenery(map: LevelMap, objects: ObjectLibrary, ground: (GridPoint) -> Float = { _ in 0 }, ceiling: Float? = nil, excluding movable: Set<GridPoint> = []) -> RenderMesh {
         var mesh = RenderMesh()
         var models: [Int: Prototype?] = [:]
-        for prop in map.props where !crateNumbers.contains(prop.number) {
+        for prop in map.props where !crateNumbers.contains(prop.number) && !movable.contains(prop.cell) {
             let model: Prototype?
             if let known = models[prop.number] { model = known } else {
                 model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil ? nil : $0 }
@@ -445,6 +445,29 @@ public enum Battlefield {
             if isEntryPoint(prop, in: map), let lidded = prototype.withCapLid() { return (prop, lidded) }
             return nil
         }
+    }
+
+    /// The platform models: the props that stand on a centre of the script's `Platform` commands (the static scenery leaves them out; `platformMesh` draws them where they have got to).
+    public static func platformProps(map: LevelMap, objects: ObjectLibrary?, centres: Set<GridPoint>) -> [(prop: LevelMap.Prop, prototype: Prototype)] {
+        guard let objects, !centres.isEmpty else { return [] }
+        return map.props.compactMap { prop in
+            guard centres.contains(prop.cell), !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
+                  let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty, prototype.closedVertices == nil, prototype.part == nil else { return nil }
+            return (prop, prototype)
+        }
+    }
+
+    /// The platform models at their places: moved by the cells in `shifts` (keyed by the cell a model started on) and by `lag` world units besides (the part of a slide still to come).
+    public static func platformMesh(_ platforms: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, shifts: [GridPoint: GridPoint], lag: [GridPoint: SIMD2<Float>] = [:], ground: (GridPoint) -> Float = { _ in 0 }) -> RenderMesh {
+        var mesh = RenderMesh()
+        for (prop, prototype) in platforms {
+            let shift = shifts[prop.cell] ?? .zero, extra = lag[prop.cell] ?? .zero
+            let cell = prop.cell
+            let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
+            let moved = LevelMap.Prop(letter: prop.letter, number: prop.number, x: prop.x + shift.x * 3200 + Int(extra.x.rounded()), y: prop.y + shift.y * 3200 + Int(extra.y.rounded()), z: prop.z, yaw: prop.yaw)
+            mesh.append(prototype, mapping: propMapping(moved, ground: floor))
+        }
+        return mesh
     }
 
     /// The pieces of land `GrowingLand` has grown (`GameState.growths`): each model (a slab 3,200 across, centred on its own origin) on the floor of its cell's centre.

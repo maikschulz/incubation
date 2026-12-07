@@ -562,6 +562,10 @@ extension GameState {
         default: return
         }
         let shift = GridPoint(step.x * distance, step.y * distance)
+        // The model that stands on this centre (the one the script's first command for it named) moves with it (`0x406f20` finds the prop within 5,000 of the centre's cell object, `0x412bf7`).
+        let origin = platformShifts.first { $0.key &+ $0.value == centre }?.key ?? centre
+        platformShifts[origin] = (platformShifts[origin] ?? .zero) &+ shift
+        var carried: [Int] = []
         let sources = (-1...1).flatMap { dy in (-1...1).map { dx in centre &+ GridPoint(dx, dy) } }.filter(contains)
         let classes = sources.map { terrain[$0.y * width + $0.x] }
         for source in sources { terrain[source.y * width + source.x] = 4 }
@@ -573,8 +577,9 @@ extension GameState {
         for index in units.indices where units[index].isAlive {
             guard let position = units[index].position, sources.contains(position) else { continue }
             let landing = position &+ shift
-            if contains(landing) { units[index].position = landing }
+            if contains(landing) { units[index].position = landing; carried.append(index) }
         }
+        happenings.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried))
     }
 
     // MARK: Units appearing

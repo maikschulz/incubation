@@ -103,6 +103,14 @@ public struct MissionScript: Sendable, Equatable {
         })
     }
 
+    /// The centres the script's `Platform (x, y, direction, n)` commands name (literal numbers): the first ones are where the platform models stand at the start.
+    public var platformCentres: Set<GridPoint> {
+        Set(allActions.compactMap { command in
+            guard command.name == "Platform", let x = command.number(at: 0), let y = command.number(at: 1) else { return nil }
+            return GridPoint(x, y)
+        })
+    }
+
     /// The unit types the script puts on the map (`InsertUnit`, `InsertUnitWithGroup`, `GroundUnit`, `RoofUnit`, `Spores`...): the picture needs their models before the first one comes.
     public var createdUnitTypes: Set<Int> {
         Set(allActions.compactMap { command in

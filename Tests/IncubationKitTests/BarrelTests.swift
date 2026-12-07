@@ -194,6 +194,21 @@ struct OriginalVisibilityTests {
         #expect(game.terrain[0] == 1 && game.units[soldier].position == GridPoint(0, 0), "and back again (west is direction 1)")
     }
 
+    /// The model that stood on the first centre moves with it: its shift is kept under the cell it started on, a later command names the place it is on now, and each slide is a happening with the units it carries.
+    @Test func aPlatformsModelFollowsItsSlides() throws {
+        var game = try game()
+        let soldier = game.squad[0].id
+        game.movePlatform(centre: GridPoint(1, 1), direction: 3, distance: 4)
+        #expect(game.platformShifts == [GridPoint(1, 1): GridPoint(4, 0)])
+        game.movePlatform(centre: GridPoint(5, 1), direction: 1, distance: 4)
+        #expect(game.platformShifts == [GridPoint(1, 1): GridPoint(0, 0)], "back where it started")
+        let slides = game.happenings.compactMap { happening -> (GridPoint, Int, [Int])? in
+            if case .platform(let origin, _, _, let distance, let carried) = happening { return (origin, distance, carried) }
+            return nil
+        }
+        #expect(slides.count == 2 && slides.allSatisfy { $0.0 == GridPoint(1, 1) && $0.1 == 4 && $0.2 == [soldier] })
+    }
+
     @Test func aSupplyBoxIsUsedUpAndGivesWhatItsCodeSays() throws {
         var game = try game()
         let soldier = game.squad[0].id

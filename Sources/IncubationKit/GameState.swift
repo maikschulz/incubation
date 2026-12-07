@@ -312,6 +312,8 @@ public struct GameState: Sendable {
         case planted(unit: Int, cell: GridPoint)
         /// A laser tower fired (`0x413560`, the beam `0x428990`): the beam of flares and pieces along `length` cells from the tower in `direction`; the deaths follow as `hurt`.
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
+        /// A platform slid (`Platform`, `0x412a00`): the model that stood on `origin` at the start now moves `distance` cells by `step` (it was on `centre` before), carrying the units `carried`, at 320 units a draw.
+        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int])
         /// The script's `ParaBombs` (`0x470790`: `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris.
         case paraBombs(drops: [BombDrop])
         /// A ParaBomb's blast (weapon 36, `ExecuteBomb`): the shock wave and the fire explosion.
@@ -484,11 +486,17 @@ public struct GameState: Sendable {
         var glows: [Glow]? = nil
         var statistics: MissionStatistics? = nil
         var countedDeaths: [Int]? = nil
+        var platformShifts: [GridPoint: GridPoint]? = nil
     }
 
+    /// Where each platform model has got to: the cell it stood on at the start (a `Platform` centre of the script) to the cells it has moved.
+    public internal(set) var platformShifts: [GridPoint: GridPoint] = [:]
+
     public var snapshot: Snapshot {
-        Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
+        var made = Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
                  runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires, glows: glows, statistics: statistics, countedDeaths: countedDeaths.sorted())
+        made.platformShifts = platformShifts.isEmpty ? nil : platformShifts
+        return made
     }
 
     /// Puts a saved battle back on a state made from the same mission's files; false (and nothing changed) if the snapshot is of another mission or map.
@@ -499,6 +507,7 @@ public struct GameState: Sendable {
         units = snapshot.units; phase = snapshot.phase; side = snapshot.side; turn = snapshot.turn; difficulty = snapshot.difficulty
         runtime = snapshot.runtime; equipmentPoints = snapshot.equipmentPoints
         mines = snapshot.mines ?? []; fields = snapshot.fields ?? []; fires = snapshot.fires ?? []; glows = snapshot.glows ?? []
+        platformShifts = snapshot.platformShifts ?? [:]
         statistics = snapshot.statistics ?? MissionStatistics(); countedDeaths = Set(snapshot.countedDeaths ?? [])
         happenings = []; soundCues = []
         return true
