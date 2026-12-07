@@ -388,7 +388,11 @@ extension GameState {
             } else {
                 runtime.skipped[command.name, default: 0] += 1
             }
-        case "CreateCameraPath", "CDTrackProgram", "SetGroundFire",
+        case "SetGroundFire":
+            // `SetGroundFire (x1, y1, z, x2, y2, count)` (`0x442730`): `count` glows of kind 2 on random free cells of the rectangle at the height z x 160 (`Glows.swift`).
+            var generator = SystemRandomNumberGenerator()
+            setGroundFire(x1: number(command, 0), y1: number(command, 1), z: number(command, 2), x2: number(command, 3), y2: number(command, 4), count: number(command, 5), using: &generator)
+        case "CreateCameraPath", "CDTrackProgram",
              "BuildVisibleMap",
              "Bridge":
             if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }

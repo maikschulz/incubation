@@ -8,7 +8,7 @@ import Foundation
 /// A unit that ends a step on a mine sets it off (`0x46d8a0`: the object goes, the walk ends) with `ExecuteBomb` (`0x4702c0`): weapon 36's blast (the cell and its eight neighbours) hurts every unit there with **30** damage
 /// through the damage roll (`0x46c960`), none for a unit on a shielded cell. The move map (`0x430ceb`) refuses a mine cell to every unit but the computer's: the player's soldiers cannot walk onto one, the aliens do. A mine cell is a valid
 /// target for a shot (`0x418bfc`, `0x46dd0e`): the shot takes the mine away (`PlayDestroyMineSequence`, `mine.wav`) without a blast. A shield on a cell makes the unit there take no damage (`0x46bbf8`, `0x4703cc`) and goes only when that
-/// unit's weapon at its heat limit rolls 30 ("technical problems", `0x46d374` inside the malfunction roll `0x46d1b0`); an ordinary shot leaves it.
+/// unit's weapon at its heat limit rolls 30 ("technical problems", `0x46d374` inside the malfunction roll `0x46d1b0`) or wears off with the turns (two turn starts, `0x42ed60`, `Glows.swift`); an ordinary shot leaves it.
 ///
 /// *From the manual, not from the executable:* what lays a mine from the Mine Thrower (42) and what the spider (46) does were not found; the Mine Thrower's mode B is "exact placement of mines", the Enhanced one's "a small
 /// robotic spider that you control in subsequent turns until detonating it"; the Plasma Gun's mode B "shields them from all manner of attack and revitalizes exhausted units. The units inside the energy field cannot move, but they
@@ -20,12 +20,21 @@ extension GameState {
         public var side: Side?
     }
 
-    /// An energy field: **one cell** (`0x42fb90`), the unit on it takes no damage; it goes when that unit's weapon has technical problems (roll 30).
+    /// An energy field: **one cell** (`0x42fb90`), the unit on it takes no damage; it goes when that unit's weapon has technical problems (roll 30) and wears off with the turns: it is made with phase 2 (`0x42fb90`) and the turn start's
+    /// `0x42ed60` (see `Glows.swift`) takes the field down when its phase is 1 and counts it down otherwise.
     public struct EnergyField: Sendable, Equatable, Codable {
         public var cell: GridPoint
         public var side: Side
-        public var until: Int = Int.max
+        public var phase: Int = 2
         public static let radius = 0
+
+        public init(cell: GridPoint, side: Side, phase: Int = 2) { self.cell = cell; self.side = side; self.phase = phase }
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            cell = try values.decode(GridPoint.self, forKey: .cell)
+            side = try values.decode(Side.self, forKey: .side)
+            phase = try values.decodeIfPresent(Int.self, forKey: .phase) ?? 2   // saves from before the fields wore off
+        }
     }
 
     /// A cell on fire (ground object state 1, `0x42f840`): `phase` 4 is the centre of a flame thrower's mark (the model `A_FIRE1`), 3 its ring (`A_FIRE2`).
@@ -148,7 +157,7 @@ extension GameState {
     }
 
     /// `0x42f840` for the nine cells round a flame thrower's aim (called from the impact table `0x40d962`...: phase 4 for the aim, 3 for the others): a cell that is in the map, of terrain class 0, 1, 6 or 8 and within 1600 of
-    /// the aim's height gets a fire, unless it is shielded; a mine there is replaced by the fire (the old object is deleted first, `0x42f8f0`). *No code that puts a fire out was found:* a fire burns for the rest of the mission.
+    /// the aim's height gets a fire, unless it is shielded; a mine there is replaced by the fire (the old object is deleted first, `0x42f8f0`). The fire wears off with the turns (`0x42ed60`, see `Glows.swift`: phase 4 at the aim, 3 round it, one less at every turn start, gone at 1).
     mutating func ignite(around aim: GridPoint, single: Bool = false) {
         let level = objectHeights.count == width * height_ ? objectHeights[aim.y * width + aim.x] : 0
         for dy in -1...1 {

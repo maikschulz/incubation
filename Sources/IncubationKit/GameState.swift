@@ -261,6 +261,8 @@ public struct GameState: Sendable {
     /// (`0x42a4c0`): 102 or -102 a tick, a round in two seconds at 20 ticks a second. `position` is the script's numbers times 16 (x, height, y).
     public struct Beacon: Sendable, Equatable { public var position: SIMD3<Float>; public var step: Int }
     public internal(set) var fields: [EnergyField] = []
+    /// The glows `SetGroundFire` scattered (`Glows.swift`).
+    public internal(set) var glows: [Glow] = []
     /// Names of sound files (`Waves/<name>.wav`) the rules want heard, in order; the UI drains them. The names are the ones the
     /// executable loads for the matching sequences (`door.wav`, `tube.wav`, `platform.wav`, `lever.wav`...).
     public internal(set) var soundCues: [String] = []
@@ -326,6 +328,8 @@ public struct GameState: Sendable {
         /// The computer's progress bar (`0x47da00`, called back by `AISystemControl` `0x409940`): `done` of the player's `total` living units have used some of their points (`0x477fb0`: the points differ from the allowance). Made at the start of the
         /// computer's turn, each time a unit's points run out in a sweep and for each unit the closing loop ends; the bar shows 1 + 21 * done / total of its 22 cells.
         case progress(done: Int, total: Int)
+        /// A glow burst (`0x4157b0`, at a turn start): the sparks and `gfire.wav` on `cell`, the camera to it (to the first of the `victims`, units caught in the burst, unless `first`), then each victim's death (the `hurt` that follows).
+        case glowBurst(cell: GridPoint, victims: [Int], first: Bool)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).
@@ -462,13 +466,14 @@ public struct GameState: Sendable {
         var mines: [Mine]? = nil
         var fields: [EnergyField]? = nil
         var fires: [Fire]? = nil
+        var glows: [Glow]? = nil
         var statistics: MissionStatistics? = nil
         var countedDeaths: [Int]? = nil
     }
 
     public var snapshot: Snapshot {
         Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
-                 runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires, statistics: statistics, countedDeaths: countedDeaths.sorted())
+                 runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires, glows: glows, statistics: statistics, countedDeaths: countedDeaths.sorted())
     }
 
     /// Puts a saved battle back on a state made from the same mission's files; false (and nothing changed) if the snapshot is of another mission or map.
@@ -478,7 +483,7 @@ public struct GameState: Sendable {
         terrain = snapshot.terrain; cellPoints = snapshot.cellPoints; objectHeights = snapshot.objectHeights
         units = snapshot.units; phase = snapshot.phase; side = snapshot.side; turn = snapshot.turn; difficulty = snapshot.difficulty
         runtime = snapshot.runtime; equipmentPoints = snapshot.equipmentPoints
-        mines = snapshot.mines ?? []; fields = snapshot.fields ?? []; fires = snapshot.fires ?? []
+        mines = snapshot.mines ?? []; fields = snapshot.fields ?? []; fires = snapshot.fires ?? []; glows = snapshot.glows ?? []
         statistics = snapshot.statistics ?? MissionStatistics(); countedDeaths = Set(snapshot.countedDeaths ?? [])
         happenings = []; soundCues = []
         return true
@@ -609,7 +614,7 @@ public struct GameState: Sendable {
         guard phase == .playing else { return }
 
         turn += 1
-        fields.removeAll { $0.until < turn }   // a field lasts through the other side's turn
+        advanceGround(using: &generator)   // `0x470ab0`, `0x42ed60`: the glows burst, the fires and the shields wear off
         for index in units.indices where units[index].isAlive {
             units[index].paralysed = false   // `0x47830d`: the state byte goes back to 0 when the side's turn starts
             if units[index].isHuman { units[index].weaponStatus = Self.nextWeaponStatus(units[index].weaponStatus) }

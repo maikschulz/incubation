@@ -605,6 +605,13 @@ public enum Battlefield {
             place(prototype, atCell: SIMD2(Float(fire.cell.x) * size, Float(fire.cell.y) * size), ground: floor(fire.cell), in: &mesh)
             for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
         }
+        // The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1) a little off the cell's middle. *Assumed:* drawn as the other effect models (black see-through).
+        for glow in state.glows {
+            guard let prototype = model(glow.model) else { continue }
+            let start = mesh.vertices.count
+            place(prototype, atCell: SIMD2(Float(glow.cell.x) * size, Float(glow.cell.y) * size) + glow.offset, ground: floor(glow.cell), in: &mesh)
+            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+        }
         for unit in state.units where (unit.isAlive || lingering.contains(unit.id)) && !drawnElsewhere.contains(unit.id) {
             guard let position = unit.position else { continue }
             let c = SIMD2(Float(position.x) * size, Float(position.y) * size)

@@ -312,6 +312,58 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(abs((request.target?.x ?? 0) - t.x) < 1 && abs((request.target?.z ?? 0) - t.z) < 1)
     }
 
+    /// The attack makes its shooter visible first (`0x46b643`: `0x479370 (unit, 0)`): an alien the squad does not see is shown for its shot, and the camera goes to it, whatever the squad sees.
+    @Test func anAlienTheSquadDoesNotSeeIsShownForItsShot() throws {
+        let game = try started(units: [alien(x: 9, y: 0)])
+        let stage = try stage()
+        let alienID = game.units.firstIndex { !$0.isHuman }!, target = game.squad[2].id
+        stage.reconcile(game, catalogue: catalogue, hiding: [alienID])
+        #expect(stage.figures[alienID] == nil)
+        stage.computerUnits = [alienID]
+        stage.seenAt = { _, _ in false }
+        stage.cameraSees = { _, _ in false }
+        stage.enqueue([.stood(unit: alienID, cell: game.units[alienID].position!), .shot(attacker: alienID, target: target, hit: false, killed: false, melee: false)])
+        var now = 0.0, shown = false
+        while stage.advance(now: now) && now < 10 { shown = shown || stage.figures[alienID] != nil; now += 1.0 / 60 }
+        #expect(shown, "the alien has a figure while it fires")
+        #expect(stage.cameraRequest != nil, "and the camera goes to it though the squad cannot see it")
+    }
+
+    /// A shot at a cell with no unit by an alien within three cells (`0x40c3e1`...`0x40c3ef`): the unit-view camera goes behind the attacker, 9 half-cells back and 5 up.
+    @Test func anAliensShotAtAnEmptyCellSendsTheCameraBehindIt() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let alienID = game.units.firstIndex { !$0.isHuman }!
+        stage.computerUnits = [alienID]
+        stage.cameraSees = { _, _ in false }
+        let cell = GridPoint(2, 0)
+        stage.enqueue([.shot(attacker: alienID, target: GameState.cellTarget(cell), hit: true, killed: false, melee: false)])
+        var now = 0.0
+        while stage.advance(now: now) && now < 10 { now += 1.0 / 60 }
+        let request = try #require(stage.cameraRequest)
+        let a = try #require(stage.figures[alienID])
+        let eye = try #require(request.eye)
+        let behind = hypot(eye.x - a.x, eye.z - a.z)
+        #expect(behind > 9 * 1600 - 1 && behind < 9 * 1600 + 3200 * 2 + 1, "about nine half-cells (plus 3,200 on an axis) behind the attacker")
+        #expect(request.target.map { abs($0.x - a.x) < 1 } ?? false, "looking at the attacker")
+    }
+
+    /// A glow's burst (`0x4157b0`): `gfire.wav`, the camera glides to the glow when nobody is caught, the sparks fly until they are gone.
+    @Test func aGlowBurstPlaysItsSoundAndSparksAndSendsTheCameraToTheGlow() throws {
+        let game = try started(units: [alien(x: 9, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        var sounds: [String] = []
+        stage.onSound = { sounds.append($0) }
+        stage.enqueue([.glowBurst(cell: GridPoint(5, 1), victims: [], first: false)])
+        let took = play(stage)
+        #expect(sounds == ["gfire"])
+        let request = try #require(stage.cameraRequest)
+        #expect(request.eye == nil && request.target.map { abs($0.x - 5 * Battlefield.cellSize) < 1 && abs($0.z - Battlefield.cellSize) < 1 } == true)
+        #expect(took > 0.1 && took < 3, "the fifty sparks live five ticks, the rising speed grows by 400 a tick")
+    }
+
     /// A door slide takes 10 draws (`0x410d01`): its pose goes from shut to open through the steps, and the stage forgets it when the queue is played.
     @Test func aDoorSlidesOpenOverTenDrawsAndThePoseIsForgottenAtTheEnd() throws {
         let game = try started()

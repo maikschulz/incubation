@@ -132,6 +132,8 @@ public final class FigureStage {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
         case planted(unit: Int, cell: GridPoint)
+        /// A glow burst at a turn start (`0x4157b0`): the sparks and `gfire.wav` on the cell, the camera to the first victim or the glow.
+        case glowBurst(cell: GridPoint, victims: [Int], first: Bool)
         /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
         case effect(cell: GridPoint, kind: Int)
         case barrel(unit: Int, cell: GridPoint, model: String)
@@ -288,6 +290,7 @@ public final class FigureStage {
             case .moveWorld(let eye, let target, let frames, let step): queue.append(.moveWorld(eye: eye, target: target, frames: frames, step: step))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
+            case .glowBurst(let cell, let victims, let first): queue.append(.glowBurst(cell: cell, victims: victims, first: first))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
             case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
             case .appeared(let unit, let cell):
@@ -385,6 +388,12 @@ public final class FigureStage {
             return Active(step: step, started: now, last: now)
         case .shoot(let attacker, _, _, _, _, _, _):
             let numbers = pendingNumbers.isEmpty ? [] : pendingNumbers.removeFirst()
+            // The shooter is made visible before it fires (`0x46b643` calls `0x479370 (unit, 0)`), so an alien the squad does not see is shown for its shot; `.stood` told where it is.
+            if let origin = hiddenOrigins.removeValue(forKey: attacker), figures[attacker] == nil, computerUnits.contains(attacker), let model = modelNames[attacker] {
+                var figure = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
+                if case .shoot(_, let target, _, _, _, _, _) = step, let goal = figures[target] ?? cellFigure(target) { figure.yaw = Self.heading(from: figure, to: goal) }
+                figures[attacker] = figure
+            }
             guard figures[attacker] != nil else { return nil }
             var active = Active(step: step, started: now, last: now)
             active.numbers = numbers
@@ -456,6 +465,17 @@ public final class FigureStage {
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
             blobs.advance(to: now)
             blobs.mineBurst(x: x, z: z, floor: ground(x, z))
+            return Active(step: step, started: now, last: now)
+        case .glowBurst(let cell, let victims, let first):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
+            // The camera (`0x415b0c`...`0x415b55`): with victims, and not for the turn start's first burst, the unit-view camera 9 half-cells behind and 7 up from the first of them (`0x4529d0 (x, y, 9, 7, 1, 1)`); otherwise a glide to the glow
+            // (the eye kept: the executable's own eye for it, `0x453510` for the first burst, was not read).
+            if !first, let victim = victims.first, let figure = figures[victim] { unitViewCamera(of: figure, unit: victim, back: 9, up: 7) }
+            else { cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z) + 1600, z)) }
+            onSound?("gfire")
+            blobs.advance(to: now)
+            blobs.glowBurst(x: x, z: z, floor: ground(x, z))
             return Active(step: step, started: now, last: now)
         case .sparks(let cell):
             let size = Battlefield.cellSize
@@ -637,8 +657,8 @@ public final class FigureStage {
         case .sparks:
             blobs.advance(to: now)
             return !blobs.isEmpty
-        case .planted:
-            // `0x416cf0` draws frames while the blob system still holds a blob (`0x42b4a0`).
+        case .planted, .glowBurst:
+            // `0x416cf0` (and `0x415b5d`) draws frames while the blob system still holds a blob (`0x42b4a0`).
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .moveWorld(let eye, let target, let frames, let slide):
@@ -763,28 +783,31 @@ public final class FigureStage {
         }
     }
 
+    /// `0x4529d0` with kind 1: the eye behind the unit along its facing, the focus 1,600 above the floor under it.
+    private func unitViewCamera(of f: Figure, unit: Int, back: Float, up: Float) {
+        let facing = Facing(rawValue: ((Int((f.yaw / (.pi / 4)).rounded()) % 8) + 8) % 8) ?? .north
+        let (dx, dz) = (Float(facing.delta.x), Float(facing.delta.y))
+        let base = ground(f.x, f.z)
+        let axis: Float = dx == 0 || dz == 0 ? 3200 : 0
+        let height = traits[unit]?.height ?? 1600
+        cameraRequest = CameraRequest(eye: SIMD3(f.x - dx * (back * 1600 + axis), base + height + up * 1600, f.z - dz * (back * 1600 + axis)), target: SIMD3(f.x, base + 1600, f.z))
+    }
+
     /// An alien's ordinary shot (`0x40c27d`...`0x40c4f8`, read), when the attacker is a computer unit: with both units in the camera's sight and the free camera off nothing moves; when attacker and target stand on one cell, the unit-view camera (`0x4529d0`) goes behind the attacker
     /// (5 half-cells back, 2 up); within 3 cells and 4,800 of height it goes behind the attacker if the target's cell is empty (9 back, 5 up) and behind the target otherwise (5 back, 3 up); farther away or higher the eye goes behind the attacker along the line to the target,
     /// 3,200 (5,600 for a large unit) back and 1,600 above his height, looking at the target (`0x46d400`, then the same glide `0x40eee0`). "In the camera's sight" is the executable's own test (`cameraSees`, set by the screen): see there.
     private func startAlienShotCamera(attacker: Int, target: Int) {
-        guard let a = figures[attacker], let t = figures[target] else { return }
+        // The shooter is made visible first (`0x46b643`: `0x479370 (unit, 0)`), seen by the squad or not, so there is no "unseen" exception here; `.shoot` has given it a figure.
+        guard let a = figures[attacker], let t = figures[target] ?? cellFigure(target) else { return }
+        let emptyCell = GameState.cell(ofTarget: target) != nil   // `0x40c3e1`: no unit id on the target's cell
         let size = Battlefield.cellSize
         func cell(_ f: Figure) -> GridPoint { GridPoint(Int((f.x / size).rounded()), Int((f.z / size).rounded())) }
-        if let seenAt, !seenAt(attacker, cell(a)) { return }   // an alien the squad cannot see is not shown
         let (aBase, tBase) = (ground(a.x, a.z), ground(t.x, t.z))
         let unitHeight = traits[attacker]?.height ?? 1600
         let sees = cameraSees ?? { _, _ in true }
         let (seesA, seesT) = (sees(SIMD3(a.x, aBase, a.z), true), sees(SIMD3(t.x, tBase, t.z), false))
         let (ca, ct) = (cell(a), cell(t))
-        /// `0x4529d0` with kind 1: the eye behind the unit along its facing, the focus 1,600 above the floor under it.
-        func behind(_ f: Figure, unit: Int, back: Float, up: Float) {
-            let facing = Facing(rawValue: ((Int((f.yaw / (.pi / 4)).rounded()) % 8) + 8) % 8) ?? .north
-            let (dx, dz) = (Float(facing.delta.x), Float(facing.delta.y))
-            let base = ground(f.x, f.z)
-            let axis: Float = dx == 0 || dz == 0 ? 3200 : 0
-            let height = traits[unit]?.height ?? 1600
-            cameraRequest = CameraRequest(eye: SIMD3(f.x - dx * (back * 1600 + axis), base + height + up * 1600, f.z - dz * (back * 1600 + axis)), target: SIMD3(f.x, base + 1600, f.z))
-        }
+        func behind(_ f: Figure, unit: Int, back: Float, up: Float) { unitViewCamera(of: f, unit: unit, back: back, up: up) }
         if ca == ct {
             if seesA { behind(a, unit: attacker, back: 5, up: 2) }
             return
@@ -792,7 +815,8 @@ public final class FigureStage {
         if seesA && seesT && !(cameraIsFree?() ?? false) { return }
         let distance = Int((Float((ca.x - ct.x) * (ca.x - ct.x) + (ca.y - ct.y) * (ca.y - ct.y))).squareRoot())
         if distance <= 3, abs(aBase - tBase) <= 4800 {
-            behind(t, unit: target, back: 5, up: 3)   // the target's cell holds a unit: the camera goes behind him
+            if emptyCell { behind(a, unit: attacker, back: 9, up: 5) }   // the target's cell is empty (`0x40c3ed`: 9, 5 at the attacker's cell)
+            else { behind(t, unit: target, back: 5, up: 3) }               // it holds a unit: the camera goes behind him
             return
         }
         let (dx, dz, dy) = (t.x - a.x, t.z - a.z, tBase - aBase)
@@ -822,7 +846,6 @@ public final class FigureStage {
         guard let a = figures[attacker], let t = figures[target] else { return }
         let size = Battlefield.cellSize
         func cell(_ f: Figure) -> GridPoint { GridPoint(Int((f.x / size).rounded()), Int((f.z / size).rounded())) }
-        if computerUnits.contains(attacker), let seenAt, !seenAt(attacker, cell(a)) { return }   // an alien the squad cannot see is not shown
         let aBase = ground(a.x, a.z), tBase = ground(t.x, t.z)
         let attackerHeight = traits[attacker]?.height ?? 1600
         let behindAttacker = shotCameraCoin()
@@ -850,7 +873,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .stood, .progress, .opening, .doorSlide:
+        case .planted, .glowBurst, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

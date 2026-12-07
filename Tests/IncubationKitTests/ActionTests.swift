@@ -352,7 +352,10 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         let result = state.hit(other, by: 0, weapon: GameRules.Weapon(id: 20, name: "x", rangeMin: 1, rangeMax: 1, accuracy: 100, damage: 10, defenseModifier: 0, requirement: Skills(), actionPoints: 1, type: 3, techLevel: 0, ammunition: 255, heat: 255, cost: 0, special: 0, parameter: 0), damage: 10, paralysing: false, using: &rng)
         #expect(result.damage == 0 && state.units[other].hitPoints == hitPoints, "no damage in the field")
         try state.endTurn()
-        #expect(state.fields.count == 1, "it does not run out with the turn")
+        #expect(state.fields.count == 1 && state.fields[0].phase == 1, "made with phase 2, one turn start counts it down (`0x42ed60`)")
+        var later = state
+        try later.endTurn()
+        #expect(later.fields.isEmpty, "the second turn start takes it down")
         // A weapon at its heat limit that rolls 30 takes the shield on its unit's cell down; any other roll leaves it.
         var found = false
         for seed in 1...400 {
@@ -575,5 +578,40 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
             [END]
             """)
         #expect(script.createdUnitTypes == [50, 21, 55])
+    }
+}
+
+/// The ground's turn-start update (`0x470ab0`, `0x42ed60`, `0x4157b0`; `Glows.swift`).
+@Suite struct GroundUpdateTests {
+    @Test func aGlowTurnsRedAtTheNextTurnStartAndBurstsAtTheOneAfter() throws {
+        // Bratt stands on (0, 0), the soldiers on (1, 0) and (2, 0): the glow on (2, 0) reaches the cells (1, 0) and (2, 0) but not Bratt's; the shield on (1, 0) keeps its soldier safe.
+        var state = try game()
+        var rng = Seeded(state: 1)
+        let (bratt, shielded, victim) = (state.squad[0].id, state.squad[1].id, state.squad[2].id)
+        let cell = GridPoint(2, 0)
+        state.setGroundFire(x1: cell.x, y1: cell.y, z: 0, x2: cell.x, y2: cell.y, count: 5, using: &rng)
+        #expect(state.glows.map(\.kind) == [2] && state.glows[0].model == "GLOW1.3DI", "one glow a cell, of kind 2")
+        state.units[bratt].position = GridPoint(0, 0)
+        try state.endTurn()
+        #expect(state.glows.map(\.kind) == [1] && state.glows[0].model == "GLOW2.3DI", "GLOW2 after the first turn start")
+        #expect(state.squad.allSatisfy { $0.isAlive })
+        state.addShield(at: GridPoint(1, 0))   // the field of a Plasma Gun; it also has a turn start left
+        try state.endTurn()
+        #expect(state.glows.isEmpty, "burst at the second")
+        #expect(!state.units[victim].isAlive && state.units[shielded].isAlive && state.units[bratt].isAlive, "the unit on the glow's cell dies, the shielded one and the one outside do not")
+        #expect(state.statistics.losses == 0 && state.statistics.fallen == 0, "no counter is called by the burst")
+        #expect(state.happenings.contains { if case .glowBurst(cell, let victims, true) = $0 { return victims == [victim] }; return false })
+    }
+
+    @Test func aFireBurnsDownAndAShieldWearsOff() throws {
+        var state = try game()
+        state.ignite(around: GridPoint(10, 1))
+        #expect(state.fires.count == 6 && state.fires.filter { $0.phase == 4 }.count == 1, "the map has two rows: three columns of two cells")
+        try state.endTurn(); try state.endTurn()
+        #expect(state.fires.count == 6 && state.fires.allSatisfy { $0.phase <= 2 })
+        try state.endTurn()
+        #expect(state.fires.count == 1 && state.fires[0].phase == 1, "the ring (phase 3) is gone after three turn starts, the centre has one more")
+        try state.endTurn()
+        #expect(state.fires.isEmpty)
     }
 }

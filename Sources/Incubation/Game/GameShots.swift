@@ -826,6 +826,8 @@ enum GameShots {
                     while screen.session.isAnimating, guardSteps < 2400 { screen.advance(now: now); now += 0.05; guardSteps += 1 }
                     screen.advance(now: now); now += 0.05
                     for line in screen.session.debugUnfigured { print("unfigured:", line) }
+                    let state = screen.session.state
+                    print("turn", state.turn, "glows", state.glows.map { "\($0.cell.x),\($0.cell.y):\($0.kind)" }.joined(separator: " "), "fires", state.fires.count, "fields", state.fields.count)
                     if !screen.session.debugUnfigured.isEmpty { print("models", screen.session.debugModelNames); screen.session.debugRefresh(); print("after refresh", screen.session.debugUnfigured) }
                 }
             }

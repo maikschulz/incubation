@@ -677,6 +677,15 @@ public struct BlobSystem {
         explosion2(x: x, z: z, floor: floor)
     }
 
+    /// `0x423c20` (a glow's burst): fifty `A_EXPL03.3DI` / `A_EXPL04.3DI` pieces (the odd ones the first, `0x4c23d4`), type 31, life 5, from the glow, with sideways speeds `rand(-48, 96)` and a rising speed `rand(320, 1600)`, the model size `i / 6`;
+    /// the tick (`0x41efa6`) moves them by their speed and **adds** 400 to the rising speed, so they speed up as they climb.
+    public mutating func glowBurst(x: Float, z: Float, floor: Float) {
+        for index in 0..<50 {
+            blobs.append(Blob(kind: .model(index % 2 == 1 ? "A_EXPL03.3DI" : "A_EXPL04.3DI"), type: 31, position: SIMD3(x, floor + 800, z),
+                              velocity: SIMD3(random(-48, 96), random(320, 1600), random(-48, 96)), size: Float(index / 6), life: 5))
+        }
+    }
+
     /// `0x4294e0` (the Plasma Gun's second mode, after the shield is put up): forty `A_FUNKE.3DI` sparks (a model blob, type 24, life 60) from the cell, with a rising speed `rand(200, 300)` and sideways speeds `rand(-300, 600)`
     /// (the double rand `0x4638e0` takes the two either way round); the tick (`0x420260`) moves them by their speed and takes 50 off the rising speed, so they arc and fall.
     public mutating func plasmaSparks(x: Float, z: Float, height: Float) {
@@ -773,6 +782,9 @@ public struct BlobSystem {
             case 24:
                 blob.position += blob.velocity
                 blob.velocity.y -= 50
+            case 31:
+                blob.position += blob.velocity
+                blob.velocity.y += 400
             case 51:
                 blob.frame = 7 - blob.life / 2
             case 34:

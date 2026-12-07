@@ -1,0 +1,74 @@
+import Foundation
+
+/// The ground's turn-start update (read in `0x470ab0`, `0x42ed60`, `0x4157b0`, `0x42fcb0`, `0x442730`): the *glows* the script's `SetGroundFire` scatters, the fires and the shields that wear off.
+///
+/// **From the executable.** At the beginning of every turn (`0x47d600` with 0, called by the turn loop `0x47dc60`; the same pair of calls is in the start-up `0x454c2a`) the game first runs `0x470ab0`, then `0x42ed60`:
+/// * `0x470ab0` walks the cells in the order of the map's list; each cell whose glow marker (+0x13) is 4 and whose glow kind (+0x12) is **1** (the model `GLOW2.3DI`) loses the glow and **bursts** (`0x4157b0`, see `burst`).
+/// * `0x42ed60` walks them again: a glow of kind **2** (`GLOW1.3DI`, what `SetGroundFire` makes, `0x442730`) is replaced by one of kind 1 on the same cell (`0x42fcb0 (x, y, 1)`); a cell with a **fire** (ground object state 1) whose phase (+0xe) is 1 or
+///   less loses it, any other has it made again one phase lower (`0x42f840`); a cell with a **shield** (state 3, phase 2 when `0x42fb90` makes it) loses it at phase 1 and counts down otherwise.
+/// So a glow bursts at the second turn start after the script made it ("a red glow that explodes after two moves", the user's old report), a flame thrower's fire (phase 4 at the aim, 3 round it) burns for 4 (3) turn starts and a shield stands for 2.
+/// *Assumed:* that this pair runs once for every round (at the start of the player's turn); the call sites were read, not how often the loop reaches them.
+extension GameState {
+    /// A glow on a cell (`0x42fcb0`): kind 2 is the model `GLOW1.3DI`, kind 1 `GLOW2.3DI`; its place within the cell is `rand(-300, 600)` either way (kept so a kind change does not move it far: the executable rolls it again).
+    public struct Glow: Sendable, Equatable, Codable {
+        public var cell: GridPoint
+        public var kind: Int
+        public var offset: SIMD2<Float>
+        public var model: String { kind == 1 ? "GLOW2.3DI" : "GLOW1.3DI" }
+    }
+
+    /// `SetGroundFire (x1, y1, z, x2, y2, count)` (`0x442730`): `count` tries at `rand(x1, x2)`, `rand(y1, y2)`; a cell with no glow, of terrain class 0 or 1 and a height of `z` x 160 gets a glow of kind 2. (Units do not matter.)
+    public mutating func setGroundFire<G: RandomNumberGenerator>(x1: Int, y1: Int, z: Int, x2: Int, y2: Int, count: Int, using generator: inout G) {
+        let (lowX, highX, lowY, highY) = (min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2))
+        for _ in 0..<max(count, 0) {
+            let cell = GridPoint(Int.random(in: lowX...highX, using: &generator), Int.random(in: lowY...highY, using: &generator))
+            guard contains(cell), !glows.contains(where: { $0.cell == cell }) else { continue }
+            let slot = cell.y * width + cell.x
+            guard [0, 1].contains(Int(terrain[slot])), (objectHeights.indices.contains(slot) ? objectHeights[slot] : 0) == z * 160 else { continue }
+            glows.append(Glow(cell: cell, kind: 2, offset: Self.glowOffset(using: &generator)))
+        }
+    }
+
+    private static func glowOffset<G: RandomNumberGenerator>(using generator: inout G) -> SIMD2<Float> {
+        SIMD2(Float.random(in: -300...600, using: &generator), Float.random(in: -300...600, using: &generator))
+    }
+
+    /// The turn start's two calls, `0x470ab0` then `0x42ed60`.
+    mutating func advanceGround<G: RandomNumberGenerator>(using generator: inout G) {
+        var first = true
+        for glow in glows.filter({ $0.kind == 1 }).sorted(by: { $0.cell.y * width + $0.cell.x < $1.cell.y * width + $1.cell.x }) {
+            glows.removeAll { $0.cell == glow.cell }
+            burst(at: glow.cell, first: first)
+            first = false
+        }
+        for index in glows.indices where glows[index].kind == 2 {
+            glows[index].kind = 1
+            glows[index].offset = Self.glowOffset(using: &generator)
+        }
+        fires = fires.compactMap { $0.phase <= 1 ? nil : Fire(cell: $0.cell, phase: $0.phase - 1) }
+        fields = fields.compactMap { field in
+            guard field.phase > 1 else { return nil }
+            var older = field
+            older.phase -= 1
+            return older
+        }
+    }
+
+    /// A glow's burst (`0x4157b0`): the units on the cell and its eight neighbours (the neighbours in the executable's direction order, the cell last; a cell with a shield is left out) **die** (`0x405320 (model, 5)`, blood, then `0x4779c0` takes
+    /// them off the map), whatever side they are on; the fire's sparks (`0x423c20`) and `gfire.wav` play. No kill or loss is counted (the routine does not call the counters). `first` is the executable's flag for the first burst of a
+    /// turn start (its camera is made by `0x453510`, which was not read).
+    private mutating func burst(at cell: GridPoint, first: Bool) {
+        let ring = Facing.engineOrder.map { cell &+ $0.delta } + [cell]
+        let shielded = Set(fields.map(\.cell))
+        var victims: [Int] = []
+        for near in ring where contains(near) && !shielded.contains(near) {
+            if let index = units.firstIndex(where: { $0.isAlive && $0.position == near }) { victims.append(index) }
+        }
+        happenings.append(.glowBurst(cell: cell, victims: victims, first: first))
+        for index in victims {
+            units[index].hitPoints = 0
+            countedDeaths.insert(index)
+            happenings.append(.hurt(unit: index, killed: true, weapon: -1))
+        }
+    }
+}
