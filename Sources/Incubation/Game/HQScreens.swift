@@ -180,8 +180,8 @@ final class ItemListScreen: MenuScreen {
             let carried = roster.types.indices.contains(slot) && (weapons ? roster.weapon(of: slot, rules: rules) == id : roster.loadouts[slot].equipment.contains(id))
             canvas.draw(text: carried ? "* \(name) *" : name, font: small, x: column.name, y: y + 3, style: affordable && !carried ? .bright : .red)
             canvas.fill(x: column.name, y: y + 16, width: 177, height: 1, RGBA8(r: 120, g: 20, b: 20))
-            canvas.draw(text: "Cost \(cost)", font: small, x: column.name, y: y + 20, style: .normal)
-            canvas.draw(text: "Skills \(skills)", font: small, x: column.name + 60, y: y + 20, style: .normal)
+            canvas.draw(text: "\(assets.textModule("b")[92] ?? "") \(cost)", font: small, x: column.name, y: y + 20, style: .normal)
+            canvas.draw(text: "\(assets.textModule("b")[91] ?? "") \(skills)", font: small, x: column.name + 60, y: y + 20, style: .normal)
         }
         drawArrow(on: canvas, sprite: 30, x: 580, y: 76)
         drawArrow(on: canvas, sprite: 32, x: 580, y: 110)
@@ -267,8 +267,8 @@ final class UnitMenuScreen: MenuScreen {
                     canvas.draw(inventory.sprites[place.sprite], palette: palette, x: 300 + 19 * place.across, y: y + 8 + 15 * place.down, anchored: true)
                 }
             }
-            canvas.draw(text: "Skills \(roster.skillPoints[slot])", font: small, x: Self.left, y: y + 17, style: .normal)
-            canvas.draw(text: "Exp \(roster.experience(of: slot))", font: small, x: Self.left + 60, y: y + 17, style: .normal)
+            canvas.draw(text: "\(assets.textModule("b")[91] ?? "") \(roster.skillPoints[slot])", font: small, x: Self.left, y: y + 17, style: .normal)
+            canvas.draw(text: "\(assets.textModule("b")[93] ?? "") \(roster.experience(of: slot))", font: small, x: Self.left + 60, y: y + 17, style: .normal)
         }
     }
 

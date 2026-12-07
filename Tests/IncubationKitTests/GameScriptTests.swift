@@ -706,10 +706,10 @@ struct MissionOneZeroOneDoorTests {
         game.units[soldier].facing = .east
         game.units[soldier].actionPoints = 5
         #expect(game.usableCell(for: soldier) == GridPoint(12, 12))
-        let before = game.units.count
+        let before = game.units.filter(\.isAlive).count
         try game.use(soldier)
         #expect(game.cellPoints[0] == 101, "the script stored its progress in cell (0, 0): \(game.cellPoints[0])")
-        #expect(game.units.count > before, "the first alien was inserted: \(before) -> \(game.units.count); unknown: \(game.unknownScriptCommands)")
+        #expect(game.units.filter(\.isAlive).count > before, "the first alien was inserted: \(before) -> \(game.units.count); unknown: \(game.unknownScriptCommands)")
     }
 
     /// The plain doors of `_C_101` ((6, 10), (7, 11); no script line for them): Use opens a closed door and shuts an open one (`0x410a20`), as the executable's `ExecuteUse` does for the codes 30...33.

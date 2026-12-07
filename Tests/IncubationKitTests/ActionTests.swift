@@ -623,8 +623,8 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
 }
 
 @Suite struct SqueeCooTests {
-    private func squee(x: Int, y: Int) -> LevelMap.Unit {
-        LevelMap.Unit(name: "Squee'Coo", index: 0, typeID: 57, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 7, firePoints: 255,
+    private func squee(x: Int, y: Int, hitPoints: Int = 7) -> LevelMap.Unit {
+        LevelMap.Unit(name: "Squee'Coo", index: 0, typeID: 57, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: hitPoints, firePoints: 255,
                       frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
     }
 
@@ -644,8 +644,8 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
             if result.defenderKilled { continue }   // a lucky roll killed it outright (7 hit points)
             let hurt = 7 - result.damage
             if hurt > 5 { #expect(state.units[old].isAlive && state.units[old].typeID == 57, "still above five: unchanged"); continue }
-            #expect(!state.units[old].isAlive && state.units[old].position == nil, "taken off the map")
-            let new = try #require(state.units.last)
+            #expect(state.happenings.contains { if case .transformed(old, GridPoint(4, 1)) = $0 { true } else { false } }, "taken off the map")
+            let new = state.units[old]   // the lowest free record is its own: nothing lower is dead (`0x477830`)
             #expect(new.typeID == 54 && new.owner == .computer && new.position == GridPoint(4, 1) && new.group == 7 && new.hitPoints == 4)
             #expect(state.happenings.contains { if case .transformed(old, GridPoint(4, 1)) = $0 { true } else { false } })
             #expect(state.statistics.kills == 0 && state.statistics.losses == 0, "no kill is counted for the shot that did not kill")
@@ -659,10 +659,35 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         let shooter = state.squad[0].id, old = state.units.firstIndex { $0.typeID == 57 }!
         state.units[old].hitPoints = 5
         state.transformSpecials(survivors: [old], attacker: shooter)
-        #expect(state.units[old].isAlive == ([1, 2, 4].contains(state.rules.weapons[state.units[shooter].weaponID]?.type ?? 0) ? false : true))
+        #expect(state.units[old].typeID == ([1, 2, 4].contains(state.rules.weapons[state.units[shooter].weaponID]?.type ?? 0) ? 54 : 57))
         var other = state
         other.units[old].hitPoints = 6
         other.transformSpecials(survivors: [old], attacker: shooter)
         #expect(other.units[old].hitPoints == 6, "above five: unchanged")
+    }
+
+    /// The creator fills **the lowest record whose hit points are 0** (`0x477830`): a dead alien's record before the Squee'Coo's own, which then stays free for the next one made. Record 199 is never handed out, and a fallen soldier's record is kept.
+    @Test func theCreatorTakesTheLowestFreeRecord() throws {
+        var state = try game(units: [squee(x: 9, y: 9, hitPoints: 0), squee(x: 4, y: 1)])
+        let squeeCoo = try #require(state.units.firstIndex { $0.typeID == 57 && $0.isAlive })
+        let deadRecord = try #require(state.units.firstIndex { !$0.isAlive && !$0.isHuman })
+        #expect(deadRecord < squeeCoo)
+        let shooter = state.squad[0].id
+        state.units[squeeCoo].hitPoints = 5
+        let count = state.units.count
+        state.transformSpecials(survivors: [squeeCoo], attacker: shooter)
+        #expect(state.units.count == count, "no record is added")
+        #expect(state.units[deadRecord].typeID == 54 && state.units[deadRecord].isAlive && state.units[deadRecord].position == GridPoint(4, 1))
+        #expect(!state.units[squeeCoo].isAlive, "its own record is free now")
+        #expect(!state.countedDeaths.contains(deadRecord), "the record's old death is not the new unit's")
+        let second = state.insertUnit(player: 255, typeID: 54, name: "", at: GridPoint(6, 1), facing: .north, group: 0)
+        #expect(second == squeeCoo, "the next one takes the next free record")
+        let third = state.insertUnit(player: 255, typeID: 54, name: "", at: GridPoint(7, 1), facing: .north, group: 0)
+        #expect(third == count, "none free: after the last")
+        var fallen = state
+        let soldier = fallen.squad[0].id
+        fallen.units[soldier].hitPoints = 0
+        fallen.units[squeeCoo].hitPoints = 0; fallen.units[deadRecord].hitPoints = 0
+        #expect(fallen.freeRecord() == min(squeeCoo, deadRecord), "a fallen soldier's record is not reused")
     }
 }

@@ -129,12 +129,13 @@ extension GameState {
             eventLog.append("\(units[id].name) lays a mine")
         case Self.spiderWeapon:
             let spider = rules.unitTypes[Self.spiderTypeID]
-            var combatant = Combatant(id: units.count, name: spider?.name ?? "Spider", typeID: Self.spiderTypeID, owner: units[id].owner, position: cell, facing: units[id].facing,
+            guard let slot = freeRecord() else { break }
+            var combatant = Combatant(id: slot, name: spider?.name ?? "Spider", typeID: Self.spiderTypeID, owner: units[id].owner, position: cell, facing: units[id].facing,
                                       maxActionPoints: spider?.movementPoints ?? 10, actionPoints: 0, hitPoints: spider?.hitPoints ?? 1, maxHitPoints: spider?.hitPoints ?? 1,
                                       weaponID: spider?.defaultWeapon ?? 17, ammunition: 255, frontArmour: 0, rearArmour: 0, firePoints: 255, equipment: [])
             combatant.movementBase = spider?.movementPoints ?? 10
             combatant.awake = true
-            units.append(combatant)
+            store(combatant)
             eventLog.append("\(units[id].name) launches a spider")
         default:
             fields.append(EnergyField(cell: cell, side: side))

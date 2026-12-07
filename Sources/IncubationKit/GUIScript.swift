@@ -14,7 +14,7 @@ public struct TextModule: Sendable, Equatable {
             let digits = afterPrefix.prefix { $0.isNumber }
             guard let id = Int(digits) else { continue }
             let rest = afterPrefix.dropFirst(digits.count)
-            guard let separator = rest.first, separator == "," || separator == ":" else { continue }
+            guard let separator = rest.first, separator == "," || separator == ":" || separator == ";" else { continue }   // `%:091;"Skills";;` of `Txtmod_b` has a semicolon
             let body = rest.dropFirst()
             guard body.first == "\"", let end = body.dropFirst().firstIndex(of: "\"") else { continue }
             if strings[id] == nil { strings[id] = String(body[body.index(after: body.startIndex)..<end]) }

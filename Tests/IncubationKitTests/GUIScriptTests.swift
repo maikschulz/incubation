@@ -10,8 +10,9 @@ import Testing
             %:007,"Exit Game";;	* Ver035
             %:011,"----";; %:011;"";;		* ignore it
             %:012:"colon form";;
+            %:091;"Skills";;		*	Skillpoint . listboxentry
             """)
-        #expect(module[0] == "Please Wait..." && module[7] == "Exit Game" && module[11] == "----" && module[12] == "colon form")
+        #expect(module[0] == "Please Wait..." && module[7] == "Exit Game" && module[11] == "----" && module[12] == "colon form" && module[91] == "Skills", "`Txtmod_b` 91...93 are written with a semicolon")
         #expect(module[99] == nil)
     }
 

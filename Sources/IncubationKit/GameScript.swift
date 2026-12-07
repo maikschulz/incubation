@@ -579,15 +579,37 @@ extension GameState {
         guard let spot else { return nil }
         let weapon = rules.weapons[type.defaultWeapon]
         let armour = { (value: Int) in value == 255 ? 0 : value }
-        var combatant = Combatant(id: units.count, name: name.isEmpty ? type.name : name, typeID: typeID, owner: owner(ofPlayer: player),
+        guard let slot = freeRecord() else { return nil }
+        var combatant = Combatant(id: slot, name: name.isEmpty ? type.name : name, typeID: typeID, owner: owner(ofPlayer: player),
                                   position: spot, facing: facing, maxActionPoints: type.movementPoints, actionPoints: type.movementPoints,
                                   hitPoints: type.hitPoints, maxHitPoints: type.hitPoints, weaponID: type.defaultWeapon,
                                   ammunition: weapon?.ammunition ?? 0, frontArmour: armour(type.frontArmour), rearArmour: armour(type.rearArmour),
                                   firePoints: type.firePoints == 255 ? 255 : 3, equipment: [])
         combatant.group = group
-        units.append(combatant)
+        store(combatant)
         happenings.append(.appeared(unit: combatant.id, cell: spot))
         return combatant.id
+    }
+
+    /// The record the unit creator fills (`0x477830`, called by `0x479cf0` with the slot -1): **the lowest of the 200 records whose hit points are 0** (stride 0x5b, `[record + 0x16]`), a map's dead leftovers and the units killed or taken off the map
+    /// during the mission alike. The scan stops at the first free one; record 199 is never handed out (`cmp ebx, 0xc7`: the creator fails with -1 there).
+    /// *Project difference:* a fallen soldier's record is kept (the mission report lists the squad by record, which the executable's does differently), so only computer records are reused.
+    func freeRecord() -> Int? {
+        let free = units.indices.first { !units[$0].isAlive && !units[$0].isHuman } ?? units.count
+        return free < Self.recordCount - 1 ? free : nil
+    }
+
+    /// The most records the executable has (`0x5229c4`, 200 of 91 bytes).
+    static let recordCount = 200
+
+    /// Puts a freshly made unit on its record: over a free one (the old unit no longer counts as a death of the mission, `countedDeaths`), or after the last.
+    mutating func store(_ combatant: Combatant) {
+        if units.indices.contains(combatant.id) {
+            units[combatant.id] = combatant
+            countedDeaths.remove(combatant.id)
+        } else {
+            units.append(combatant)
+        }
     }
 
     // MARK: Using objects
