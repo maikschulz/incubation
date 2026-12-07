@@ -859,6 +859,11 @@ enum GameShots {
             // battle:<mission>:verdict=won|lost shows the screen after the last move.
             if let v = parts.first(where: { $0.hasPrefix("verdict=") }) { screen.verdict = v.hasSuffix("won") }
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
+            // battle:<mission>:clickxy=<x>,<y> presses the left button at a screen position (after the camera options; use with `overview`).
+            for part in parts where part.hasPrefix("clickxy=") {
+                let n = part.dropFirst(8).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { screen.click(x: n[0], y: n[1], now: 0); screen.hover(x: n[0], y: n[1]) }
+            }
             if parts.contains("hover"), let spot = screen.session.state.deploymentCells.last, let p = screen.spotPosition(spot) { screen.hover(x: p.x, y: p.y) }
             screen.finishGlide()
             screen.draw(on: canvas, now: 0)

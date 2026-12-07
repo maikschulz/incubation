@@ -398,6 +398,8 @@ final class BattleScreen {
             return
         }
         if magnifier, inViewport(x, y) { if let cell = cell(atX: x, y: y) { showInfo(at: cell) }; return }
+        // The overview map takes the deployment's clicks too (the click picks the cell through whatever camera is set, `0x473680`): a soldier is put on a red cell, or taken back off it, from the map.
+        if overview, !isDeploying { return }
         guard let cell = cell(atX: x, y: y) else { if inViewport(x, y) { session.click(cell: nil); focusOnSelection() }; return }
         // A second mode that acts on a cell (a mine, the spider, the energy field) is placed with the click itself.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman,
@@ -453,7 +455,7 @@ final class BattleScreen {
         guard inViewport(x, y) else { return nil }
         let v = Self.viewport
         let ndc = SIMD2(Float(x - v.x) / Float(v.width) * 2 - 1, 1 - Float(y - v.y) / Float(v.height) * 2)
-        return session.pickCell(camera: camera, ndc: ndc, aspect: Float(v.width) / Float(v.height)).flatMap { session.state.contains($0) ? $0 : nil }
+        return session.pickCell(camera: overview ? overviewCamera : camera, ndc: ndc, aspect: Float(v.width) / Float(v.height)).flatMap { session.state.contains($0) ? $0 : nil }
     }
 
     /// A Cmd+key, the Mac's Ctrl: the executable's key code of it (`ControlKey`) goes through the same switch (`0x41c0fc`). Returns whether the key was used.
@@ -752,6 +754,11 @@ final class BattleScreen {
         hoveredButton = buttons.first { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height && slotAvailable($0.name) }?.name
         hoveredCell = session.state.phase == .playing && !overview && facingCell == nil ? cell(atX: x, y: y) : nil
         if facingCell != nil { updateFacing(x: x, y: y) }
+        if overview, isDeploying {
+            // The cell under the pointer in the overview (the overlay's arrows and the blink are the same as in the normal view).
+            hoveredSpot = cell(atX: x, y: y).flatMap { session.state.deploymentCells.contains($0) ? $0 : nil }
+            return
+        }
         guard isDeploying, !overview else { hoveredSpot = nil; return }
         hoveredSpot = freeSpots.first { spot in
             guard let p = spotPosition(spot) else { return false }
@@ -797,9 +804,9 @@ final class BattleScreen {
         canvas.draw(text: assets.textModule("h")[left ? 123 : 133] ?? "", font: font, x: 320, y: 63, align: .center, style: .bright)
     }
 
-    /// The overview picture: the field from straight above in a square of 224 pixels (as in the real game), then the markers.
-    private func drawOverview(on canvas: Canvas) {
-        let state = session.state, v = Self.viewport, left = v.x, top = v.y
+    /// The overview map's camera (`0x4532a0`), also what a click in the overview is picked with.
+    private var overviewCamera: OrbitCamera {
+        let state = session.state
         var view = OrbitCamera()
         // The executable's overview camera (`0x4532a0`): the eye 146,000 (`0x23a50`) straight above the middle of the eye's limits ((800 + (size - 1) x 3,200) / 2 on both axes), looking down, through the battle lens of focal length 400
         // (`0x403460`: the surface's width x 10 / 13): a cell of 3,200 is 400 x 3,200 / 146,000 = 8.77 pixels, so the 224-pixel square shows 25.5 cells, the map with a margin of its surroundings. (Before, the square held exactly the map: 11.2 pixels
@@ -809,6 +816,13 @@ final class BattleScreen {
         view.pitch = .pi / 2 - 0.001
         view.fieldOfView = BattleView.verticalFieldOfView
         view.distance = 146000
+        return view
+    }
+
+    /// The overview picture: the whole picture window as the level seen from above, then the markers.
+    private func drawOverview(on canvas: Canvas, now: Double) {
+        let state = session.state, v = Self.viewport, left = v.x, top = v.y
+        let view = overviewCamera
         // The whole picture window is the scene seen from there (user's screenshot of `_C_105`: the level fills the window, with its surroundings; the earlier 224-pixel square was fitted to one screenshot of the 20 x 20 map `_C_100`).
         if let bytes = try? renderer.renderToBytes(session.meshes, camera: view, width: v.width, height: v.height) { canvas.draw(bgra: bytes, width: v.width, height: v.height, x: left, y: top) }
         // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 the green alien emblem for a detected alien (state 1), 4 the same emblem in a yellow ring for one in sight (state 0; the first mission's
@@ -820,7 +834,13 @@ final class BattleScreen {
                 let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
                 guard let p = view.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
                 let sprite = library.sprites[0]
-                canvas.draw(sprite, palette: palette, x: left + Int(p.x.rounded()) - sprite.width / 2, y: top + Int(p.y.rounded()) - sprite.height / 2)
+                // The cell under the pointer blinks (`0x418329`) inside the four converging arrows (`mp.LIB` 48) as in the normal view.
+                let hovered = cell == hoveredSpot
+                if !hovered || Int(now * 10) % 2 == 0 { canvas.draw(sprite, palette: palette, x: left + Int(p.x.rounded()) - sprite.width / 2, y: top + Int(p.y.rounded()) - sprite.height / 2) }
+                if hovered, let (arrowLibrary, arrowPalette) = assets.library("mp"), arrowLibrary.sprites.count > 48 {
+                    let arrows = arrowLibrary.sprites[48]
+                    canvas.draw(arrows, palette: arrowPalette, x: left + Int(p.x.rounded()) - arrows.width / 2, y: top + Int(p.y.rounded()) - arrows.height / 2)
+                }
             }
         }
         // The icon follows the unit's visibility state (`0x418449`, for a camera 96,000 or more up): a visible unit has its owner's icon (sprite 4 for an alien: the yellow ring), a detected one sprite 6 (the green skull), a hidden one
@@ -864,7 +884,7 @@ final class BattleScreen {
         if let won = verdict { drawVerdict(won: won, on: canvas); return }
         if overview {
             canvas.fill(x: v.x, y: v.y, width: v.width, height: v.height, RGBA8(r: 0, g: 0, b: 0))
-            drawOverview(on: canvas)
+            drawOverview(on: canvas, now: now)
         } else if let bytes = try? renderer.renderToBytes(session.meshes, camera: camera, width: v.width, height: v.height) {
             // The placement spots are 2D pictures that go under the soldiers standing on them: where the figures cover the picture is found by drawing them alone against a key colour (magenta).
             figureMask = nil
