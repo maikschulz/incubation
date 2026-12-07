@@ -76,9 +76,9 @@ final class GameSounds {
         speechVoice = try? audio.playSound(at: url, volume: speechScale) ?? nil
     }
 
-    /// Plays a briefing's voice (`Briefing/MB100AIF.WAV`), if there is one.
+    /// Plays a briefing's voice (`Briefing/MB100AIF.WAV`), if there is one. Which file: `BriefingVoice` (the executable numbers them by the campaign place, not by the mission).
     func playBriefing(mission: String) {
-        guard let number = mission.split(separator: "_").last, let audio else { return }
+        guard let number = BriefingVoice.number(mission: mission), let audio else { return }
         let candidates = ["Briefing/MB\(number)AIF.WAV", "Briefing/MB\(number)aif.wav", "Briefing/Mb\(number)aif.wav"]
         for path in candidates { if let url = try? data.url(for: path) { _ = try? audio.playSound(at: url); return } }
     }

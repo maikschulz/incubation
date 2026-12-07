@@ -60,7 +60,6 @@ Known differences from the original
 - **Overview map, platforms (`_C_105`):** the blocks are visible now (they were drawn 112 cells too low, see the survey's last section); the real overview additionally shows a second stack of two pad-ringed blocks at x = 20, rows 17-22 that the project does not have; not explained.
 - **Door sound:** the owner reports the door-opening sound is not right ("not the same as a grate opening"). Only the plant-tube case was
   corrected. Needs the exact door and map; the binary shows no door that plays the grate sound.
-- Save window stays open after saving; whether the exe closes it is unread.
 - Overview map: only the deployment-phase clicks are ported; the clicks of the playing phase are not.
 
 UI / screens
@@ -80,6 +79,8 @@ Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- Briefing voices are numbered by the campaign place, not the mission (`0x456e4a`): `_C_105` plays `MB104`, `_C_106` `MB105`, `_C_107` `MB106`, `_C_104` `MB107` (`BriefingVoice`). Return in the save window saves and closes it (user).
 
 - Platforms were drawn, and their units and camera placed, at the bottom of their shaft (the floor under their cells), 112 cells too low; now at the prop's absolute `z`, and each platform is its own floor (`updatePlatformFloors`).
 

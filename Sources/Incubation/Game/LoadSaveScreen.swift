@@ -98,15 +98,16 @@ final class LoadSaveScreen: MenuScreen {
     override func buttonID(atX x: Int, y: Int) -> Int? { onExit(x: x, y: y) ? 0 : nil }
 
     /// The text input (`0x4392e0`, `0x4390d0`): characters from 0x20 to 0xff except the underscore (the separator of "<slot>_<name>") are added while the text is at most 128 characters and 180 pixels wide (`[0x505804]`, `[0x505800]`);
-    /// backspace takes the last off; Return saves the game under the name; Escape gives the input up.
+    /// backspace takes the last off; Return saves the game under the name and closes the window; Escape gives the input up.
     override func key(_ characters: String, code: UInt16) -> MenuAction {
         guard let slot = editing else { return code == 53 ? .back : .none }
         switch code {
         case 53: editing = nil
         case 36, 76:
+            // Return confirms the name and the window closes at once, with no click on Exit (user: the real game does); a save that failed leaves it open.
             if var game = current {
                 game.title = entry
-                if store.save(game, slot: slot) { games = store.all() }
+                if store.save(game, slot: slot) { games = store.all(); editing = nil; return .back }
             }
             editing = nil
         case 51: if !entry.isEmpty { entry.removeLast() }
