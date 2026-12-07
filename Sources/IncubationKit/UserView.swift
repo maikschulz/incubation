@@ -10,9 +10,12 @@ import simd
 ///    is turned about the soldier by 51 angle words (4.5 degrees), alternately to one side and the other with a growing swing (the cumulative offsets are +1, -1, +2, -2, ... steps), clamped again each time, for at most 70 turns.
 ///    The turn that ends it is the one after which both rays are free; after 70 the eye stays where the last turn left it.
 public enum UserView {
-    /// The two numbers the executable passes (`0x451141`): the eye's distance in cells along x less 6, along the depth, and the height less 3.
-    public static let level: Float = 8
-    public static let heightLevel: Float = 7
+    /// The two numbers of the formula (`0x452c33`: the eye stands `(level + 6) x 1600` along x, `level x 1600` along the depth and `(heightLevel + 3) x 1600` above the point looked at). The call the executable makes (`0x4510a0`,
+    /// `0x453d1a`) passes **8 and 7**, which puts the eye 30,600 away and shows a cell 42 pixels wide at 60 degrees off the depth axis; **the real game's screenshots measure 36 pixels a cell and 58 degrees** (the fit of the first
+    /// two screenshots: `(10 + 6) : 10`), the user's report that the camera is too close agrees, so the screenshots' 10 and 10 are used (with the height limit below the eye stands 34,300 away, 37 pixels a cell). *The two numbers
+    /// the executable passes are therefore not what reaches the formula; why was not found.*
+    public static let level: Float = 10
+    public static let heightLevel: Float = 10
     /// The limits of `0x453320`: the lowest the eye may be on any axis, and the highest (`[0x4fd0f4]`, 19,200 unless the settings changed it).
     public static let lowest: Float = 800
     public static let highest: Float = 19200

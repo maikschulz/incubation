@@ -45,6 +45,23 @@ import Testing
         #expect(sprites.allSatisfy { $0.position.y >= 50 + 600 }, "every sprite starts at least one 600 step above the cell")
     }
 
+    /// `0x429180` and `0x429c30`, the Mine Thrower Enhanced's impact: 150 rods and three clouds that break into four, never more records than the executable has.
+    @Test func theEnhancedMinesImpactIsRodsAndBreakingClouds() {
+        var system = BlobSystem(seed: 11)
+        system.enhancedMineImpact(x: 0, z: 0, floor: 0)
+        #expect(system.blobs.filter { $0.type == 72 }.count == 150 && system.blobs.filter { $0.type == 75 }.map(\.life).sorted() == [5, 6, 10])
+        #expect(system.blobs.filter { $0.type == 72 }.allSatisfy { (10...15).contains($0.life) && $0.delay <= 4 })
+        var largest = 0, children = false
+        system.advance(to: 0)
+        for tick in 1...60 {
+            system.advance(to: Double(tick) * BlobSystem.tick)
+            largest = max(largest, system.blobs.count)
+            if system.blobs.contains(where: { $0.type == 75 && $0.size < 30 * 160 && $0.size > 0 && $0.life > 0 }) { children = true }
+        }
+        #expect(children, "a cloud breaks into smaller ones")
+        #expect(largest <= BlobSystem.recordLimit)
+    }
+
     /// `0x4216d0` and `0x421c50`: the death chunks (12 x 5 + 5) and the Ray'Ther splat (2 chunks, 2 flashes, 4 x 5 pieces).
     @Test func theDeathChunksAndTheSplatHaveTheExecutablesCounts() {
         var chunks = BlobSystem(seed: 3)

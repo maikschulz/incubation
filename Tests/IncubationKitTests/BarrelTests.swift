@@ -266,4 +266,30 @@ struct OriginalVisibilityTests {
         game.units[soldier].weaponID = 0
         #expect(game.flameTargets(for: soldier).isEmpty, "only the flame thrower's second mode marks")
     }
+
+    /// A shot at a marked cell with no unit on it: the points and the ammunition are spent, the nine cells burn, and the shot's target in the happenings is the cell.
+    @Test func theSecondModeFiresAtAnEmptyMarkedCell() throws {
+        var game = GameState(map: field(units: []), rules: rules, squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        let soldier = game.squad[0].id
+        game.units[soldier].position = GridPoint(3, 1)
+        game.units[soldier].weaponID = GameState.flameWeapon
+        game.units[soldier].ammunition = 5
+        game.units[soldier].actionPoints = 10
+        var generator = SystemRandomNumberGenerator()
+        try game.attack(soldier, atCell: GridPoint(5, 1), using: &generator)
+        #expect(game.units[soldier].ammunition == 4 && game.units[soldier].actionPoints < 10)
+        #expect(game.fires.count == 9, "the nine cells round the aim")
+        #expect(game.happenings.contains { if case .shot(_, let target, _, _, _, _, _, _) = $0 { GameState.cell(ofTarget: target) == GridPoint(5, 1) } else { false } })
+        #expect(throws: (any Error).self) { try game.attack(soldier, atCell: GridPoint(11, 2), using: &generator) }   // out of range
+    }
+
+    @Test func theFirstModeLeavesOneFireOnTheTargetsCell() throws {
+        var game = GameState(map: field(units: []), rules: rules, squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        game.ignite(around: GridPoint(5, 1), single: true)
+        #expect(game.fires.map(\.cell) == [GridPoint(5, 1)])
+    }
 }

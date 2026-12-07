@@ -666,7 +666,7 @@ public final class FigureStage {
             // First turn to the target; then the fight animation, whose BREAK frame is the hit; then wait for a
             // killed target to finish falling.
             if active.fightStarted == nil {
-                let aim = Self.heading(from: shooter, to: figures[target])
+                let aim = Self.heading(from: shooter, to: figures[target] ?? cellFigure(target))
                 shooter.yaw = Self.turn(shooter.yaw, toward: aim, by: Self.turnRate * dt)
                 if abs(Self.difference(shooter.yaw, aim)) < 0.01 {
                     active.fightStarted = now
@@ -692,7 +692,7 @@ public final class FigureStage {
             if let at = active.shotSoundAt, elapsed >= at { active.shotSoundAt = nil; onShot?(attacker, weapon, melee) }
             if !active.shotMade, elapsed >= active.hitAt {
                 active.shotMade = true
-                let travel = Double(fireEffects(from: shooter, at: figures[target], target: target, weapon: weapon, melee: melee, now: now)) * BlobSystem.tick
+                let travel = Double(fireEffects(from: shooter, at: figures[target] ?? cellFigure(target), target: target, weapon: weapon, melee: melee, now: now)) * BlobSystem.tick
                 active.impactAt = active.hitAt + travel
             }
             if active.shotMade, !active.fired, elapsed >= active.impactAt {
@@ -763,6 +763,12 @@ public final class FigureStage {
     /// three dimensions) gives the eye its place: the eye stands `2,400` (a small unit, `5,600` a large one: the size byte `+0x4c` -> `0x51c09b` of **the attacker** in the first view, of **the target** in the second) behind
     /// the one it is behind along that line, at his base height plus the attacker's height times `(1 - the line's vertical part)`, and looks at the other one's base height plus the attacker's height (both views use the
     /// attacker's height, `0x47ad70` of the unit kept at `[esp+0x24]`). Then `0x40eee0` makes the camera glide there (the script camera of `MoveCamera`) and the executable **leaves it there**: nothing puts the old camera back.
+    /// A shot at a cell with no unit (`GameState.cellTarget`): a figure-less stand-in at the cell for the turn and the flame's flight.
+    private func cellFigure(_ target: Int) -> Figure? {
+        guard let cell = GameState.cell(ofTarget: target) else { return nil }
+        return Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0)
+    }
+
     private func startShotCamera(attacker: Int, target: Int, now: Double) {
         // Reaction fire gets the cinematic camera: the attack function's fifth argument is 1 for the two reaction-fire calls (`0x46cdfe`, `0x46d080`) and 0 for a soldier's own shot (`0x473197`) and an alien's (`0x40a56f`); with 0 the cinematic block is skipped
         // (`0x40bfaf`). Then a soldier's shot moves no camera at all (`0x40c285`), and an alien's goes on to the unit-view camera (`startAlienShotCamera`).
@@ -864,6 +870,7 @@ public final class FigureStage {
         blobs.advance(to: now)
         // The Mine Thrower's shell bursts in a fire explosion where it lands (the impact switch, `0x40e5d4`).
         if weapon == 8 { blobs.mineBurst(x: x, z: z, floor: floor) }
+        if weapon == 13 { blobs.enhancedMineImpact(x: x, z: z, floor: floor) }
         if weapon == 23 || weapon == 25 || weapon == 26 { blobs.sporeExplosion(x: x, z: z, floor: floor) }
         if weapon == 14 { blobs.laserHit2(x: x, z: z, height: floor + trait.height) }
         if weapon == 44 { blobs.fireWheel(x: x, z: z, floor: floor) }
@@ -1049,9 +1056,9 @@ public final class FigureStage {
                     let r = SIMD3(b.x * cz - b.y * sz, b.x * sz + b.y * cz, b.z)
                     return centre + SIMD3(r.x, r.z, r.y)
                 }
-            } else if blob.type == 15 || (blob.type == 1 && name != "A_PLSMA1.3DI") || blob.type == 26 || blob.type == 27 || blob.type == 19 || blob.type == 61 {
+            } else if blob.type == 15 || blob.type == 72 || (blob.type == 1 && name != "A_PLSMA1.3DI") || blob.type == 26 || blob.type == 27 || blob.type == 19 || blob.type == 61 {
                 // a tracer rod lies along its flight, a beam piece along its axis (the model's long axis is y)
-                let along = blob.type == 1 ? simd_normalize(blob.axis) : simd_normalize(blob.velocity)
+                let along = blob.type == 1 ? simd_normalize(blob.axis) : simd_normalize(blob.velocity + SIMD3(0, 0.001, 0))
                 let across = simd_normalize(simd_cross(SIMD3(0, 1, 0), along)), above = simd_cross(along, across)
                 mesh.append(prototype) { v in centre + across * Float(v.x) + along * Float(v.y) + above * Float(v.z) }
             } else {
@@ -1060,7 +1067,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if blob.type == 3 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
+            if blob.type == 3 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
             _ = start

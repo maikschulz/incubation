@@ -399,9 +399,17 @@ final class BattleScreen {
             session.click(cell: cell)
             return
         }
-        // A press on a cell the selected soldier can walk to starts the choice of the direction he will face there; the move happens when the button is released.
-        if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
-           session.state.reachableCells(for: selected)[cell] != nil {
+        // The flame thrower's second mode marks the cells it reaches (`flameTargets`) in the place of the move numbers: a press on one is the shot, with or without a unit on it.
+        if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.units[selected].weaponID == GameState.flameWeapon,
+           session.state.unit(at: cell) == nil, session.state.flameTargets(for: selected).contains(cell) {
+            session.click(cell: cell)
+            focusOnSelection()
+            return
+        }
+        // A press on a cell the selected soldier can walk to starts the choice of the direction he will face there; the move happens when the button is released. His own cell is one of them (the move map gives it the type 10 too,
+        // `0x430afa`, and the press tests the type before it asks for a unit, `0x471668`): choosing a direction there turns him on the spot, which costs nothing (the walk has no step, `0x472d40`).
+        if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman,
+           session.state.unit(at: cell) == nil && session.state.reachableCells(for: selected)[cell] != nil || session.state.units[selected].position == cell {
             facingCell = cell; facingChoice = nil; facingCancels = false
             updateFacing(x: x, y: y)
             return

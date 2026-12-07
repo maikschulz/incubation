@@ -46,6 +46,8 @@ public struct BlobSystem {
     /// The height under which a blob is gone (`0x41e531`: the record's height below 0 ends it). The executable's heights are the scene's own, 0 for the ground of an ordinary map; a map whose floors lie below 0 (the halls of
     /// `_C_118`) would end every effect on them at once, so the stage sets this to the lowest floor of the map (never above 0).
     public var floorLevel: Float = 0
+    /// The number of effect records the executable has (`0x420950` takes a free one of 450 and gives up when none is left).
+    public static let recordLimit = 450
     public private(set) var blobs: [Blob] = []
     public private(set) var creators: [Creator] = []
     /// The length of a tick in seconds: the battle's 20 a second, or the main map's 25 (`0x454596` limits the menu's frame to 25 a second).
@@ -117,6 +119,28 @@ public struct BlobSystem {
     /// late) at the unit's cell, which rises 600 a tick and throws sprites of row 1 (type 60, life 8) every tick (`0x4200c7`).
     public mutating func fountain(x: Float, z: Float, floor: Float) {
         blobs.append(Blob(kind: .sprite, type: 59, position: SIMD3(x, floor, z), velocity: .zero, row: 1, size: 0, life: 20, delay: Int(random(5, 20))))
+    }
+
+    /// The impact of the Mine Thrower Enhanced (weapon 13, the impact switch's case `0x40d63a`: `0x429180(x, y, 150, 0)` then `0x429c30(x, y, 0)`).
+    ///
+    /// * **The rods** (`0x429180`): 150 pieces of `A_LINE6.3DI` (a glowing rod, type 72, life `rand(10, 15)`, a delay of `rand(0, 4)` ticks) leave the cell object's point. Each takes a direction towards a point `rand(-160, 320)` along both axes and 640
+    ///   above the cell (`0x46d400`: the longer horizontal part 1, the height part over the horizontal distance) and the speeds `rand(480, 320)` along the two horizontal parts and `160` times the height part; the model lies along its flight.
+    ///   Type 72's tick (`0x41f3ab`): it moves by its velocity and loses 144 of its rising speed.
+    /// * **The clouds** (`0x429c30`): three sprites of row 0 and type 75 (life 10, 6, 5; rising 640, 480, 320 a tick; 30, 25, 20 x 160 across). Type 75 (`0x41e9f8`): moves, loses 32 of its rising speed, shows the next picture each tick; when its life
+    ///   ends it **breaks into four** of two thirds its size (integer: `size - size / 3`; life `rand(3, 10)`, speeds `rand(-320, 640)` sideways and `rand(-160, 320)` more than its own rising speed) until the size is 2 or less; the pool of 450 records
+    ///   (`0x420950` fails when it is full) limits it.
+    public mutating func enhancedMineImpact(x: Float, z: Float, floor: Float) {
+        for _ in 0..<150 {
+            let target = SIMD3(x + random(-160, 320), floor + 640, z + random(-160, 320))
+            let dx = target.x - x, dz = target.z - z
+            let longest = max(abs(dx), abs(dz), 1), distance = max((dx * dx + dz * dz).squareRoot(), 1)
+            let direction = SIMD3(dx / longest, (target.y - floor) / distance, dz / longest)
+            let velocity = SIMD3((random(480, 320) * direction.x).rounded(.towardZero), (160 * direction.y).rounded(.towardZero), (random(480, 320) * direction.z).rounded(.towardZero))
+            blobs.append(Blob(kind: .model("A_LINE6.3DI"), type: 72, position: SIMD3(x, floor, z), velocity: velocity, life: Int(random(10, 15)), delay: Int(random(0, 4))))
+        }
+        for (life, rise, size) in [(10, 640, 30), (6, 480, 25), (5, 320, 20)] as [(Int, Int, Int)] {
+            blobs.append(Blob(kind: .sprite, type: 75, position: SIMD3(x, floor, z), velocity: SIMD3(0, Float(rise), 0), row: 0, size: Float(size) * 160, life: life))
+        }
     }
 
     /// `Blob_CreateFlyingDebris` (`0x421360`, which takes the shooter and the target and a mode): flashes (row 1, type 50, size 10 x 160) that stand still where they are made, each one tick later than the one before
@@ -710,6 +734,24 @@ public struct BlobSystem {
                 blob.frame = 7 - blob.life
                 blob.position += blob.velocity
                 blob.velocity -= SIMD3(blob.velocity.x / 3, blob.velocity.y / 3, blob.velocity.z / 3)
+            case 72:
+                // `0x41f3ab`: moves by its velocity, loses 144 of its rising speed; the picture lays the rod along the flight.
+                blob.position += blob.velocity
+                blob.velocity.y -= 144
+            case 75:
+                // `0x41e9f8`.
+                blob.position += blob.velocity
+                blob.velocity.y -= 32
+                blob.frame += 1
+                if blob.life == 0 {
+                    let units = Int(blob.size / 160)
+                    if units > 2 {
+                        let child = Float(units - units / 3)
+                        for _ in 0..<4 where blobs.count + spawned.count < Self.recordLimit {
+                            spawned.append(Blob(kind: .sprite, type: 75, position: blob.position, velocity: SIMD3(random(-320, 640), blob.velocity.y + random(-160, 320), random(-320, 640)), row: 0, size: child * 160, life: Int(random(3, 10))))
+                        }
+                    }
+                }
             case 59:
                 // `0x4200c7`: up 600 a tick; a sprite of row 1 and type 60 (life 8) with sideways speeds -100...200, 5...10 x 160 across and 5...10 ticks late at the high graphics detail (`0x461e80() == 3`, the one taken),
                 // and always one with speeds -1000...2000, 5...20 x 160 across, 5...20 ticks late.

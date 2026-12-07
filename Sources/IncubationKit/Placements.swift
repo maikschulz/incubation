@@ -149,16 +149,17 @@ extension GameState {
 
     /// `0x42f840` for the nine cells round a flame thrower's aim (called from the impact table `0x40d962`...: phase 4 for the aim, 3 for the others): a cell that is in the map, of terrain class 0, 1, 6 or 8 and within 1600 of
     /// the aim's height gets a fire, unless it is shielded; a mine there is replaced by the fire (the old object is deleted first, `0x42f8f0`). *No code that puts a fire out was found:* a fire burns for the rest of the mission.
-    mutating func ignite(around aim: GridPoint) {
+    mutating func ignite(around aim: GridPoint, single: Bool = false) {
         let level = objectHeights.count == width * height_ ? objectHeights[aim.y * width + aim.x] : 0
         for dy in -1...1 {
             for dx in -1...1 {
+                if single, dx != 0 || dy != 0 { continue }
                 let cell = aim &+ GridPoint(dx, dy)
                 guard contains(cell), [0, 1, 6, 8].contains(Int(terrain[cell.y * width + cell.x])), !fields.contains(where: { $0.cell == cell }) else { continue }
                 if objectHeights.count == width * height_, abs(objectHeights[cell.y * width + cell.x] - level) >= 1600 { continue }
                 mines.removeAll { $0.cell == cell }
                 fires.removeAll { $0.cell == cell }
-                fires.append(Fire(cell: cell, phase: dx == 0 && dy == 0 ? 4 : 3))
+                fires.append(Fire(cell: cell, phase: dx == 0 && dy == 0 && !single ? 4 : 3))
             }
         }
     }

@@ -139,6 +139,58 @@ extension GameState {
         return result
     }
 
+    /// Fires the Flame Thrower's second mode (weapon 40) at a marked cell (`flameTargets`) that holds no unit: the marks are the cells the weapon reaches whatever stands there, and a shot at one is the same attack with no aimed target, every unit
+    /// on the cells it reaches taking its own roll (`0x46b458`). Its fires follow (`ignite`). The shot's target in the happenings is the cell, coded by `Self.cellTarget`.
+    @discardableResult
+    public mutating func attack<G: RandomNumberGenerator>(_ id: Int, atCell cell: GridPoint, using generator: inout G) throws -> Int {
+        guard phase == .playing else { throw Failure.wrongPhase }
+        guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        guard flameTargets(for: id).contains(cell), let weapon = rules.weapons[units[id].weaponID], let from = units[id].position else { throw AttackFailure.notAvailable }
+        guard units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
+        guard units[id].actionPoints >= weapon.actionPoints else { throw AttackFailure.notEnoughActionPoints }
+        let limit = heatLimit(of: id)
+        guard limit == nil || units[id].heat < limit! else { throw AttackFailure.weaponTooHot }
+        fields.removeAll { $0.cell == from }
+        units[id].facing = Facing.nearest(to: cell &- from)
+        units[id].actionPoints -= weapon.actionPoints
+        units[id].acted = true
+        if units[id].ammunition != 255 { units[id].ammunition -= 1 }
+        if let limit, units[id].heat < limit { units[id].heat += 1 }
+        let scoreBefore = units[id].skillBase + units[id].experience
+        var experience = 0, others: [(unit: Int, killed: Bool)] = [], numbers: [(cell: GridPoint, kind: DamageNumber)] = [], blasts: [Happening] = []
+        for strike in strikes(weapon: weapon.id, attacker: id, target: cell, using: &generator) {
+            guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id else { continue }
+            let chance = areaHitChance(attacker: id, victim: victim, weapon: weapon)
+            guard strike.kind >= Strike.field || Int.random(in: 0...99, using: &generator) <= chance + 10 else { numbers.append((strike.cell, .missed)); continue }
+            let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: strike.damage(of: weapon.damage), paralysing: strike.kind == Strike.paralysis, using: &generator)
+            if !killed { numbers.append((strike.cell, dealt > 0 ? .points(dealt) : strike.kind == Strike.paralysis ? .paralyzed : .nothing)) }
+            if killed { experience += credit(kill: victim, to: id) }
+            others.append((victim, killed))
+            if killed {
+                let before = happenings.count
+                detonate(victim, credit: id, using: &generator)
+                blasts.append(contentsOf: happenings[before...])
+                happenings.removeSubrange(before...)
+            }
+        }
+        ignite(around: cell)
+        let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
+        happenings.append(.shot(attacker: id, target: Self.cellTarget(cell), hit: true, killed: false, melee: false, weapon: weapon.id, experience: experience, levels: levels))
+        for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
+        for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
+        happenings.append(contentsOf: blasts)
+        if units[id].isAlive {
+            if units[id].ammunition == 0 { happenings.append(.weaponAlert(unit: id, hot: false)) } else if let limit, units[id].heat >= limit { happenings.append(.weaponAlert(unit: id, hot: true)) }
+        }
+        fire(.attack(x: cell.x, y: cell.y))
+        reactionFire(against: id, using: &generator)
+        return others.count
+    }
+
+    /// The target number a shot at a cell without a unit carries in the happenings (negative: `-(1 + y x 1000 + x)`), and back.
+    public static func cellTarget(_ cell: GridPoint) -> Int { -(1 + cell.y * 1000 + cell.x) }
+    public static func cell(ofTarget target: Int) -> GridPoint? { target < 0 ? GridPoint((-target - 1) % 1000, (-target - 1) / 1000) : nil }
+
     /// The weapon's heat limit (`0x475340`: the table's byte, doubled by a Cooler, 255 for none); nil for none.
     func heatLimit(of id: Int) -> Int? {
         guard let weapon = rules.weapons[units[id].weaponID], weapon.heat != 255 else { return nil }
@@ -216,7 +268,8 @@ extension GameState {
                 happenings.removeSubrange(before...)
             }
         }
-        if weapon.id == 7 || weapon.id == 40 { ignite(around: targetCell) }   // the Flame Thrower's mark leaves fires on the cells (`0x42f840`)
+        // The Flame Thrower leaves fires where it lands (`0x42f840`, the impact switch `0x40d4df`): weapon 7 one on the target's cell, weapon 40 nine (the target's and its eight neighbours).
+        if weapon.id == 7 { ignite(around: targetCell, single: true) } else if weapon.id == 40 { ignite(around: targetCell) }
         let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
         if reaction { happenings.append(.defenceFire(unit: id)) }
         happenings.append(.shot(attacker: id, target: targetID, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))

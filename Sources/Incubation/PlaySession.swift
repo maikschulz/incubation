@@ -266,7 +266,7 @@ final class PlaySession {
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
-        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         // A barrel that is destroyed flies apart as its own model (`0x429700`), so its pictures belong in the shared array too.
         if let objects {
             for model in Set(state.units.compactMap { unit -> String? in
@@ -593,6 +593,18 @@ final class PlaySession {
         defer { play(from: mark); refresh(); if orderMade { cameraRefreshRequested = true; noteOrderMade() } }
         guard let cell, state.contains(cell) else { selected = nil; return }
 
+        // The order on the selected soldier's own cell (the move map's origin is a cell of type 10 like the others): he turns to the chosen direction and no points are spent.
+        if state.phase == .playing, state.side == .human, let selected, state.units[selected].isHuman, state.units[selected].position == cell, let facing {
+            try? state.turn(selected, to: facing)
+            orderMade = true
+            return
+        }
+        // While the squad is placed, a click on a soldier standing on a red cell takes him back off the map and selects him, so that the next click puts him on another cell.
+        if state.phase == .deployment, let unit = state.unit(at: cell), unit.isHuman, state.deploymentCells.contains(cell), state.squad.contains(where: { $0.id == unit.id }) {
+            try? state.unplace(unit.id)
+            selected = unit.id
+            return
+        }
         if let unit = state.unit(at: cell), unit.isHuman {
             // A soldier with no action points left is not selected at all (`0x4714b0`).
             if state.phase == .playing, unit.actionPoints == 0 { return }
@@ -625,6 +637,10 @@ final class PlaySession {
                 } else if state.placementTargets(for: selected).contains(cell) {
                     var generator = SystemRandomNumberGenerator()
                     try state.place(selected, at: cell, using: &generator)
+                } else if state.units[selected].weaponID == GameState.flameWeapon, state.unit(at: cell)?.id == nil, state.flameTargets(for: selected).contains(cell) {
+                    // The flame thrower's second mode at a marked cell with no unit on it.
+                    var generator = SystemRandomNumberGenerator()
+                    try state.attack(selected, atCell: cell, using: &generator)
                 } else if let target = state.unit(at: cell) {
                     guard !state.unseenUnits.contains(target.id) else { message = "you cannot see anything there"; return }
                     var generator = SystemRandomNumberGenerator()
