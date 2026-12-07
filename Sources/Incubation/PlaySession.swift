@@ -406,8 +406,9 @@ final class PlaySession {
     /// Units with a character model are drawn as that character; the rest (scenery, models that did not
     /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
     /// A platform is its own floor: the scenery has none where the shaft is (the map's floor there is the bottom of the shaft, -360,000 in `_C_105`), so the cells a platform covers (its 3 x 3 block, the cell it stands on now and
-    /// the eight round it) get the height of its top, the prop's `z` (absolute, as `Battlefield.platformMesh` draws it); the cells it left are the shaft again. *Estimate:* the top face is at the model's z 0, which is where its rim and
-    /// its hazard frame are, and the rule for the cells' heights in the executable (`0x404c40`'s records, +0x18) was not read.
+    /// the eight round it) get the height of its top, the prop's `z` (absolute, as `Battlefield.platformMesh` draws it). **Checked against the level files:** the cells a platform covers at the start are walkable (class 1) and their
+    /// object word (the cell's height) is the same number: 0 in `_C_105`, 11,200 in `_C_165` (prop z 11,200; one edge cell 11,359). The executable's slide copies the cell bytes +0xd...+0x10 but not that word (`0x413011`), so the
+    /// cells' own heights stay where they were, as `GameState.movePlatform` leaves `objectHeights`; only the picture's floor follows the platform.
     private func updatePlatformFloors() {
         guard !platformProps.isEmpty, var heights = baseGroundHeights, platformFloorsFor != state.platformShifts else { return }
         platformFloorsFor = state.platformShifts

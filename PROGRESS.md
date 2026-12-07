@@ -79,6 +79,8 @@ Housekeeping
 
 ## Log of the most recent session (2026-12-06/07)
 
+- `_C_105`'s docks (`L002EB00` at (20, 17) and (20, 20)) were drawn at the bottom of the shaft with a floor of -360,000: props now stand at their own absolute height and count as floor over a shaft; platform-slide camera follows the platform. The invented `platform.wav` cue at the Platform command is gone. **Open (user):** the moving platform sounds like a "blare" and the landing thud is quiet in the project (the real game: hiss, loud thud); same files and level as the executable's, cause not found. Outer wall differences in the arrival screenshots not identified beyond the docks.
+
 - FireWheel's ring is the emulated spiral of thirty velocities; SporeExplosion makes three rounds for weapons 23 and 25 and nine for 26 (both were read already; the emulator run found the two differences).
 
 - Briefing voices are numbered by the campaign place, not the mission (`0x456e4a`): `_C_105` plays `MB104`, `_C_106` `MB105`, `_C_107` `MB106`, `_C_104` `MB107` (`BriefingVoice`). Return in the save window saves and closes it (user).

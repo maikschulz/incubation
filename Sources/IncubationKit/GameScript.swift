@@ -220,7 +220,8 @@ extension GameState {
             let point = GridPoint(number(command, 1), number(command, 2))
             set(target, contains(point) && objectHeights.indices.contains(point.y * width + point.x) ? objectHeights[point.y * width + point.x] / 160 : 0)
         case "Platform":
-            soundCues.append("platform")
+            // No cue here: `0x412a00` plays `platform.wav` looped for the slide and `platform2.wav` once at its end, and nothing else (the stage does both). A cue at the command (`platform.wav` once, as an earlier version had) is not in
+            // the executable and laid a second copy of the hiss over the loop.
             movePlatform(centre: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), distance: number(command, 3))
 
         case "ParaBombs":

@@ -693,6 +693,11 @@ enum GameShots {
                 }
             }
             if parts.contains(where: { $0.hasPrefix("sel=") }) { screen.focusOnSelection() }
+            // battle:<mission>:look=<x>,<y> points the camera at a cell's middle at height 0 (with dist= and pitch= to look at one thing).
+            if let look = parts.first(where: { $0.hasPrefix("look=") }).map({ $0.dropFirst(5).split(separator: ",").compactMap { Float($0) } }), look.count == 2 {
+                screen.camera.target = SIMD3(look[0] * Battlefield.cellSize, 0, look[1] * Battlefield.cellSize)
+                screen.cancelGlides()
+            }
             // battle:<mission>:pull=<alien>[:by=<dx>,<dy>] puts that alien's record beside the selected soldier (headless pictures of a target mark; the figure is not redrawn there).
             if let id = parts.first(where: { $0.hasPrefix("pull=") }).flatMap({ Int($0.dropFirst(5)) }), let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
                 let by = parts.first(where: { $0.hasPrefix("by=") }).map { $0.dropFirst(3).split(separator: ",").compactMap { Int($0) } } ?? [2, 1]

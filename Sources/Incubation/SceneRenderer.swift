@@ -579,15 +579,24 @@ extension SceneLoader {
         let propGround: RenderMesh? = fromProps && scene == nil && heightCoded ? objects.map { Battlefield.propScenery(map: map, objects: $0, ceiling: battlefieldCeiling, excluding: movable) } : nil
         // With the scene as ground, things stand on the scene's floor, not on the schematic block of their cell's class.
         let groundSource = scene?.mesh ?? propGround
-        let heights: [Float?] = groundSource.map { Battlefield.groundHeights(of: $0, map: map, minimumArea: Float(ProcessInfo.processInfo.environment["INCUBATION_MINAREA"] ?? "") ?? Battlefield.floorMinimumArea).map { $0 ?? 0 } }
+        var heights: [Float?] = groundSource.map { Battlefield.groundHeights(of: $0, map: map, minimumArea: Float(ProcessInfo.processInfo.environment["INCUBATION_MINAREA"] ?? "") ?? Battlefield.floorMinimumArea).map { $0 ?? 0 } }
             ?? Battlefield.cellTops(map: map, catalogue: catalogue).map { Optional($0) }
+        // The props' own height is absolute (`LevelMap.Prop.z`; the executable adds no floor to it), so a prop that stands over a shaft the scene has no floor in (the docks of `_C_105`: `L002EB00` at (20, 17) and (20, 20), whose top is
+        // flush with the deck and 360,000 above the shaft's bottom) is the floor there: where a prop's surface is more than 20,000 above the scene's, the cell's floor is the prop's. Everything else keeps the scene's floor.
+        var scenery: RenderMesh?
+        if fromProps, scene != nil || propGround != nil, let objects, propGround == nil {
+            let props = Battlefield.propScenery(map: map, objects: objects, ground: { _ in 0 }, ceiling: battlefieldCeiling, excluding: movable)
+            let propFloors = Battlefield.groundHeights(of: props, map: map, minimumArea: Battlefield.floorMinimumArea / 4)   // a dock's top is eight triangles of 6.4 million each
+            for index in heights.indices { if let top = propFloors[index], (heights[index] ?? 0) < top - 20000 { heights[index] = top } }
+            scenery = props
+        }
         if ProcessInfo.processInfo.environment["INCUBATION_HEIGHTS"] != nil, let heights = heights as [Float?]? {
             for y in stride(from: map.height - 1, through: 0, by: -1) { print((0..<map.width).map { String(format: "%4.0f", (heights[y * map.width + $0] ?? -1) / 100) }.joined(separator: " ")) }
         }
         var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil && propGround == nil, includeUnits: !staticOnly, includeDoors: !staticOnly,
                                      groundHeights: heights, sceneryFromProps: fromProps)
         if fromProps, let objects {
-            built.mesh.append(propGround ?? Battlefield.propScenery(map: map, objects: objects, ground: { heights[$0.y * map.width + $0.x] ?? 0 }, ceiling: battlefieldCeiling, excluding: movable))
+            built.mesh.append(propGround ?? scenery ?? Battlefield.propScenery(map: map, objects: objects, ground: { _ in 0 }, ceiling: battlefieldCeiling, excluding: movable))
         }
         if let scene { built.mesh.append(scene.mesh) }
         built.statistics.groundFromScene = scene != nil || propGround != nil
