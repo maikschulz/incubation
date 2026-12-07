@@ -583,6 +583,7 @@ extension GameState {
                                   firePoints: type.firePoints == 255 ? 255 : 3, equipment: [])
         combatant.group = group
         units.append(combatant)
+        happenings.append(.appeared(unit: combatant.id, cell: spot))
         return combatant.id
     }
 

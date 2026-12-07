@@ -132,6 +132,7 @@ public final class FigureStage {
         /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
         case effect(cell: GridPoint, kind: Int)
         case barrel(unit: Int, cell: GridPoint, model: String)
+        case appear(unit: Int, cell: GridPoint)
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
         case opening(cell: GridPoint, tube: Bool)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
@@ -221,12 +222,13 @@ public final class FigureStage {
         let playing = isBusy
         var seen: Set<Int> = []
         // The models of every living unit, the hidden ones too: a jump shows its unit (`0x411460` makes it visible, `0x479370`) whether the squad saw it or not.
-        for unit in state.units where unit.isAlive {
+        for unit in state.units {
             if let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil { modelNames[unit.id] = (name, unit.equipment.contains(Loadout.Item.banner), Self.idlePhase(of: unit.id)) }
         }
         for unit in state.units where unit.isAlive && !hidden.contains(unit.id) {
             guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
             seen.insert(unit.id)
+            if pendingAppearances.contains(unit.id) { continue }   // its moment in the script's sequence has not come: `.appear` makes the figure
             if playing, figures[unit.id] != nil { continue }
             figures[unit.id] = Figure(modelName: name, banner: unit.equipment.contains(Loadout.Item.banner),
                                       x: Float(position.x) * Battlefield.cellSize, z: Float(position.y) * Battlefield.cellSize,
@@ -250,6 +252,7 @@ public final class FigureStage {
         cinematic = nil
         pointOfView = nil
         pendingBlasts = [:]
+        pendingAppearances = []
     }
 
     // MARK: Queue
@@ -278,6 +281,9 @@ public final class FigureStage {
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
+            case .appeared(let unit, let cell):
+                pendingAppearances.insert(unit)
+                queue.append(.appear(unit: unit, cell: cell))
             case .exploded(let unit, let cell, let model):
                 pendingBlasts[unit] = (cell, model)
                 queue.append(.barrel(unit: unit, cell: cell, model: model))
@@ -427,6 +433,13 @@ public final class FigureStage {
             if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: ground(x, z)); blobs.shockWave(x: x, z: z, floor: ground(x, z), mode: 2) }
             else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)) }
             return Active(step: step, started: now, last: now)
+        case .appear(let unit, let cell):
+            pendingAppearances.remove(unit)
+            // The unit stands on the map from here on; an alien the squad cannot see is not drawn (the reconcile after the playback decides again).
+            if figures[unit] == nil, let model = modelNames[unit], seenAt?(unit, cell) ?? true {
+                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
+            }
+            return nil
         case .barrel(let unit, _, _):
             // Normally the shot that killed the barrel already set it off at its impact (`playBlast`); a barrel set off by another's blast goes up here, in its turn.
             guard pendingBlasts[unit] != nil else { return nil }
@@ -567,7 +580,7 @@ public final class FigureStage {
             blobs.advance(to: now)
             doorPoses[cell] = Float(min(Double(draw) / 19, 1))
             return draw < 19
-        case .effect, .barrel:
+        case .effect, .barrel, .appear:
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .cameraCircle:
@@ -785,7 +798,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .sparks, .camera, .cameraCircle, .effect, .barrel, .progress, .opening, .doorSlide:
+        case .planted, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }
@@ -822,6 +835,8 @@ public final class FigureStage {
     /// A hit: blood for the living (`BloodFlood` mode 1: 15 sprites on the spot), a ring of flashes for machines (`FlyingDebris` mode 0). A kill adds what the dispatcher at `0x40dc50` picks for
     /// a bullet (kind 1): a large unit bleeds in all directions (`BloodFlood` mode 2, 35 sprites within 4800), a machine bursts (`FlyingDebris` mode 2), a small one leaves the pieces of `0x420b80`.
     /// The barrels shot or blasted but not yet gone up: they stay in the picture until their moment (the unit's id: the cell and the model it throws).
+    /// The units the script inserted whose moment in the sequence has not come yet.
+    private var pendingAppearances: Set<Int> = []
     public private(set) var pendingBlasts: [Int: (cell: GridPoint, model: String)] = [:]
     /// Called when a barrel goes up, so the picture can drop its model.
     public var onBlast: (() -> Void)?

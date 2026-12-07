@@ -283,6 +283,8 @@ public struct GameState: Sendable {
         case blast(cell: GridPoint)
         /// A barrel (special 12) blew up on `cell` (the kill dispatcher, `0x40db08`...`0x40dc50`: `0x429700` throws the barrel's own model `model` up, spinning, for 10 draws, `0x429a80` makes the fire explosion, and the explosion sound plays).
         case exploded(unit: Int, cell: GridPoint, model: String)
+        /// The script put a unit on the map (`InsertUnit`, `0x479cf0`): the picture shows it when this point of the script's sequence is played (after the door and the tube that were opened before it), not when the state has it.
+        case appeared(unit: Int, cell: GridPoint)
         /// A mine was shot away (`PlayDestroyMineSequence`, `0x416de0`): the puffs of `0x429d40`.
         case defused(cell: GridPoint)
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).

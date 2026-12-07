@@ -469,3 +469,30 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(!C(unit: 0, hot: false, progress: 0, poisoned: true).isWeaponAlert)
     }
 }
+
+
+@Suite struct AppearanceTests {
+    /// A unit the script inserts is drawn when its place in the sequence is played, not when the state has it; one that is already dead by then (the defenders shot it) is still seen to appear.
+    @Test func anInsertedUnitAppearsInTheOrderOfTheScript() throws {
+        let game = GameState(map: field(units: [alien(x: 6, y: 1)]), rules: rules, squad: [0])
+        let stage = try stage()
+        let alienID = game.units.firstIndex { $0.typeID == 50 }!
+        stage.enqueue([.camera(eye: SIMD3(0, 3000, 0), target: .zero), .appeared(unit: alienID, cell: GridPoint(6, 1))])
+        stage.reconcile(game, catalogue: catalogue)
+        #expect(stage.figures[alienID] == nil, "the state has the alien, the picture waits for its turn")
+        stage.cameraIsMoving = { false }
+        play(stage)
+        #expect(stage.figures[alienID] != nil, "the step made it")
+    }
+
+    @Test func aKilledInsertedUnitStillGetsItsFigure() throws {
+        var game = GameState(map: field(units: [alien(x: 6, y: 1)]), rules: rules, squad: [0])
+        let alienID = game.units.firstIndex { $0.typeID == 50 }!
+        game.units[alienID].hitPoints = 0
+        let stage = try stage()
+        stage.enqueue([.appeared(unit: alienID, cell: GridPoint(6, 1))])
+        stage.reconcile(game, catalogue: catalogue)
+        play(stage)
+        #expect(stage.figures[alienID] != nil, "the model's name was kept although the unit is dead in the final state")
+    }
+}
