@@ -38,6 +38,10 @@ public struct LevelMap: Sendable, Equatable {
     static let worldSetOffset = 0x349
     static let heightOffset = 0x357
     static let widthOffset = 0x35B
+    /// The highest the camera's eye may stand (a u32 at 0x224; the game's level struct at `0x4fced0`, read as 0x360 bytes by `0x4195a0`: `[0x4fd0f4]`, set by the map designer's "camera height (meter)" field as meters x 1,600). 19,200 to 64,000 in the shipped maps.
+    static let cameraHeightOffset = 0x224
+    /// What the level struct holds before a file is read (`0x41994a`).
+    public static let defaultCameraHeight = 19200
     static let cellsOffset = 0x360
     static let stringBufferSize = 261
     static let cellSize = 23
@@ -167,6 +171,8 @@ public struct LevelMap: Sendable, Equatable {
     public let worldSet: String
     public let width: Int
     public let height: Int
+    /// The highest the eye may stand in this level (`[0x4fd0f4]`).
+    public let cameraHeight: Int
     /// Row-major: the cell at (x, y) is `cells[y * width + x]`.
     public let cells: [Cell]
     public let units: [Unit]
@@ -212,7 +218,7 @@ public struct LevelMap: Sendable, Equatable {
         "WorldSet/World_\(worldSet)/Worlds/\(levelName.uppercased()).3DW"
     }
 
-    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = [], props: [Prop] = []) {
+    init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = [], props: [Prop] = [], cameraHeight: Int = LevelMap.defaultCameraHeight) {
         precondition(cells.count == width * height)
         self.id = id
         self.followUpMission = followUpMission
@@ -220,6 +226,7 @@ public struct LevelMap: Sendable, Equatable {
         self.worldSet = worldSet
         self.width = width
         self.height = height
+        self.cameraHeight = cameraHeight
         self.cells = cells
         self.units = units
         self.objectHeights = objectHeights
@@ -304,6 +311,7 @@ public struct LevelMap: Sendable, Equatable {
         self.followUpMission = followUp.isEmpty ? nil : followUp
         self.levelName = string(at: Self.levelNameOffset, limit: Self.stringBufferSize)
         self.worldSet = string(at: Self.worldSetOffset, limit: 4)
+        self.cameraHeight = word(Self.cameraHeightOffset)
         self.cells = cells
         self.units = units
         self.objectHeights = Self.heightTable(bytes, cellCount: cellCount, width: width)

@@ -664,15 +664,15 @@ enum GameShots {
                     let target = SIMD3(aim.x, floor + 1600, aim.z)
                     for direction in 0..<4 {
                         corners += 1
-                        let plain = UserView.clamp(aim + UserView.offset(direction: direction), width: state.width, height: state.height)
+                        let plain = UserView.clamp(aim + UserView.offset(direction: direction), width: state.width, height: state.height, highest: state.cameraHeight)
                         let wasBlocked = !(screen.session.scene.isClear(from: plain, to: target) && screen.session.scene.isClear(from: plain, to: target + SIMD3(0, 2400, 0)))
-                        let eye = UserView.eye(aim: aim, floor: floor, direction: direction, width: state.width, height: state.height, scene: screen.session.scene)
+                        let eye = UserView.eye(aim: aim, floor: floor, direction: direction, width: state.width, height: state.height, highest: state.cameraHeight, scene: screen.session.scene)
                         let clear = screen.session.scene.isClear(from: eye, to: target) && screen.session.scene.isClear(from: eye, to: target + SIMD3(0, 2400, 0))
                         if wasBlocked { blocked += 1; if clear { freed += 1 }; print("  unit \(unit.id) cell \(cell) dir \(direction): aim \(aim) corner \(plain) eye \(eye) clear \(clear)")
                             let d = target - plain, length = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
                             if let t = screen.session.scene.nearestHit(from: plain, direction: d / length, within: length) { print("    first hit at \(plain + d / length * t) of \(length)") }
                         }
-                        if eye != UserView.clamp(aim + UserView.offset(direction: direction), width: state.width, height: state.height) { turned += 1 }
+                        if eye != UserView.clamp(aim + UserView.offset(direction: direction), width: state.width, height: state.height, highest: state.cameraHeight) { turned += 1 }
                     }
                 }
                 print("camcheck \(mission): \(corners) corners, \(blocked) walled off, \(freed) freed by the wall test, \(turned) moved, \(String(format: "%.2f", Date().timeIntervalSince(started))) s")

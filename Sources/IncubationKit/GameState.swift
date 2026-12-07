@@ -205,6 +205,8 @@ public struct GameState: Sendable {
 
     public let width: Int
     public let height: Int
+    /// The highest the camera's eye may stand (`[0x4fd0f4]`, from the level file).
+    public let cameraHeight: Float
     public let rules: GameRules
     public let missionID: String
     public let deploymentCells: [GridPoint]
@@ -357,6 +359,7 @@ public struct GameState: Sendable {
     public init(map: LevelMap, rules: GameRules, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, skillPoints: [Int]? = nil, script: MissionScript? = nil) {
         self.width = map.width
         self.height = map.height
+        self.cameraHeight = Float(map.cameraHeight)
         self.rules = rules
         self.missionID = map.id
         self.deploymentCells = map.deploymentCells

@@ -34,7 +34,8 @@ private func makeLevel(
     objectWord: (Int) -> UInt32 = { _ in 0 },
     actionPoints: (Int) -> UInt8 = { _ in 0 },
     units: [TestUnit] = [],
-    corruptCell: Int? = nil
+    corruptCell: Int? = nil,
+    cameraHeight: Int = 0
 ) -> Data {
     var bytes = [UInt8](repeating: 0, count: LevelMap.cellsOffset)
     func put(_ text: String, at offset: Int) { for (i, c) in text.utf8.enumerated() { bytes[offset + i] = c } }
@@ -46,6 +47,7 @@ private func makeLevel(
     put(worldSet, at: LevelMap.worldSetOffset)
     put32(height, at: LevelMap.heightOffset)
     put32(width, at: LevelMap.widthOffset)
+    put32(cameraHeight, at: LevelMap.cameraHeightOffset)
 
     for index in 0..<(width * height) {
         var cell = [UInt8](repeating: 0xCD, count: LevelMap.cellSize)
@@ -77,6 +79,12 @@ private func makeLevel(
 }
 
 @Suite struct LevelMapTests {
+    @Test func readsTheCameraHeightOfTheLevelStruct() throws {
+        // `0x4195a0` reads 0x360 bytes into the level struct at `0x4fced0`; the camera's highest eye `[0x4fd0f4]` is the dword at 0x224 (32,000 in most campaign maps).
+        #expect(try LevelMap(data: makeLevel(width: 2, height: 2, cameraHeight: 32000)).cameraHeight == 32000)
+        #expect(try LevelMap(data: makeLevel(width: 2, height: 2, cameraHeight: 48000)).cameraHeight == 48000)
+    }
+
     @Test func readsHeaderStringsAndDimensions() throws {
         let map = try LevelMap(data: makeLevel(width: 4, height: 3, id: "_C_104", followUp: "_C_105", levelName: "Level05b", worldSet: "E00"))
 

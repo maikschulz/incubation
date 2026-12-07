@@ -4,7 +4,7 @@ import simd
 /// Where the user view (camera mode 2, `0x4529d0` called with 8 and 7 by `0x4510a0`) puts its eye for a soldier, as the executable computes it, wall avoidance included.
 ///
 /// 1. The eye stands `(8 + 6) x 1600` along x and `8 x 1600` along the depth from the point looked at, on the corner the view direction names, and `(7 + 3) x 1600` above it (`0x452c33`...).
-/// 2. It is clamped to the map: x and depth to 800...(size - 1) x 3200, the height to 800...19,200 (`0x453420`).
+/// 2. It is clamped to the map: x and depth to 800...(size - 1) x 3200, the height to 800...the level's camera height (`0x453420`; 19,200 to 64,000 in the shipped maps, from the level file: `LevelMap.cameraHeight`).
 /// 3. If the clamp left it nearer than 9,600 to the soldier along x, or along the depth, the height changes by `|dx| - 12,800` (`0x452db9`...`0x452de7`): squeezed against the border, the camera comes down.
 /// 4. **The wall test** (`0x453510`): two rays are cast from the eye, one to the point 1,600 above the soldier's cell floor and one to 2,400 above that (`0x403e90`, the scene walk `0x453490`). While either meets the scene the eye
 ///    is turned about the soldier by 51 angle words (4.5 degrees), alternately to one side and the other with a growing swing (the cumulative offsets are +1, -1, +2, -2, ... steps), clamped again each time, for at most 70 turns.
@@ -15,7 +15,7 @@ public enum UserView {
     /// third corner) puts the cost markers of the cells round the soldier within a few pixels of this project's at 8 and 7, so the executable's numbers are right and used.
     public static let level: Float = 8
     public static let heightLevel: Float = 7
-    /// The limits of `0x453320`: the lowest the eye may be on any axis, and the highest (`[0x4fd0f4]`, 19,200 unless the settings changed it).
+    /// The limits of `0x453320`: the lowest the eye may be on any axis, and the highest (`[0x4fd0f4]`, read from the level file: `GameState.cameraHeight`; 19,200 is what the struct holds before a file is read).
     public static let lowest: Float = 800
     public static let highest: Float = 19200
     /// The ray's targets (`0x452e0e`, `0x4535d8`): 1,600 above the floor of the soldier's cell, and 2,400 higher for the second.
@@ -30,22 +30,22 @@ public enum UserView {
     }
 
     /// The executable's clamp of the eye (`0x453420`).
-    public static func clamp(_ eye: SIMD3<Float>, width: Int, height: Int) -> SIMD3<Float> {
+    public static func clamp(_ eye: SIMD3<Float>, width: Int, height: Int, highest: Float = UserView.highest) -> SIMD3<Float> {
         let size = Battlefield.cellSize
         return SIMD3(min(max(eye.x, lowest), max(lowest, Float(width - 1) * size)), min(max(eye.y, lowest), highest), min(max(eye.z, lowest), max(lowest, Float(height - 1) * size)))
     }
 
     /// The eye for a soldier whose point looked at is `aim` (his base plus his body height), standing on a floor `floor` high, in a map of `width` x `height` cells.
-    public static func eye(aim: SIMD3<Float>, floor: Float, direction: Int, width: Int, height: Int, scene: RayScene) -> SIMD3<Float> {
-        var eye = clamp(aim + offset(direction: direction), width: width, height: height)
+    public static func eye(aim: SIMD3<Float>, floor: Float, direction: Int, width: Int, height: Int, highest: Float = UserView.highest, scene: RayScene) -> SIMD3<Float> {
+        var eye = clamp(aim + offset(direction: direction), width: width, height: height, highest: highest)
         let dx = abs(eye.x - aim.x), dz = abs(eye.z - aim.z)
         if dx < 9600 || dz < 9600 { eye.y += dx - 12800 }
 
-        return turnedClear(eye: eye, about: SIMD3(aim.x, floor + rayHeight, aim.z), width: width, height: height, scene: scene)
+        return turnedClear(eye: eye, about: SIMD3(aim.x, floor + rayHeight, aim.z), width: width, height: height, highest: highest, scene: scene)
     }
 
     /// The wall test `0x453510 (&eye, target)` on its own (the user view calls it, and so does a glow's first burst `0x4157b0`): the eye is turned about `target` until the rays to it and to 2,400 above it are free.
-    public static func turnedClear(eye start: SIMD3<Float>, about target: SIMD3<Float>, width: Int, height: Int, scene: RayScene) -> SIMD3<Float> {
+    public static func turnedClear(eye start: SIMD3<Float>, about target: SIMD3<Float>, width: Int, height: Int, highest: Float = UserView.highest, scene: RayScene) -> SIMD3<Float> {
         var eye = start
         let higher = target + SIMD3(0, secondRayRise, 0)
         var sign: Float = 1
@@ -57,7 +57,7 @@ public enum UserView {
             let from = eye - target
             let radius = (from.x * from.x + from.z * from.z).squareRoot()
             let yaw = atan2(from.x, -from.z) - angle
-            eye = clamp(target + SIMD3(radius * sin(yaw), from.y, -radius * cos(yaw)), width: width, height: height)
+            eye = clamp(target + SIMD3(radius * sin(yaw), from.y, -radius * cos(yaw)), width: width, height: height, highest: highest)
             sign = -sign
             if turns >= attempts { break }
         }

@@ -125,7 +125,7 @@ final class BattleScreen {
     func followEye() -> (eye: SIMD3<Float>, aim: SIMD3<Float>)? {
         guard let goal = followGoal() else { return nil }
         let state = session.state
-        return (UserView.eye(aim: goal.aim, floor: goal.floor, direction: viewDirection, width: state.width, height: state.height, scene: session.scene), goal.aim)
+        return (UserView.eye(aim: goal.aim, floor: goal.floor, direction: viewDirection, width: state.width, height: state.height, highest: state.cameraHeight, scene: session.scene), goal.aim)
     }
 
     /// The camera goes to an eye and a point looked at by the executable's glide (`0x40eee0`), or at once when the eye has more than 32,000 to go in height (the third coordinate).
@@ -312,11 +312,10 @@ final class BattleScreen {
     /// button** moves it, by the pointer's movement in pixels and only while nothing moves (`0x406c10`), and the mode decides:
     ///  * **free view** (mode 4): the focus moves 300 units a pixel in the direction of the drag (x by dx, depth by -dy), kept in 800...(size - 1) x 3,200 and not turned;
     ///  * **user view** (mode 2): the eye and the focus move together 80 units a pixel along the picture's own directions, the eye kept inside the same limits; with the **left button also held** the vertical movement
-    ///    moves the eye's height (64 units a pixel, between 4,800 below the focus and 19,200) and the horizontal one turns the view about the eye (3 / 4096 of a turn a pixel);
+    ///    moves the eye's height (64 units a pixel, between 4,800 below the focus and the level's camera height, `0x452733`) and the horizontal one turns the view about the eye (3 / 4096 of a turn a pixel);
     ///  * **unit view** (mode 1): the soldier looks about: 5 / 4096 of a turn a pixel sideways and 10 units a pixel up or down at the aim.
     /// There is no wheel, no zoom and no pitch key in the executable (the mouse messages it takes are 0x201...0x206 and the keys of the battle are the arrows left and right, which step the view direction).
     static let cameraMinimum: Float = 800
-    static let eyeHeightMaximum: Float = 19200
 
     /// The mouse wheel is not in the executable; here it is the user view's eye height, a step as 20 pixels of the left-and-right drag.
     func scroll(_ amount: Float) {
@@ -334,7 +333,7 @@ final class BattleScreen {
     /// The user view's eye height moves by `-dy * 64` (`0x452710`): the focus stays, the eye's distance from it along the ground too.
     private func moveEyeHeight(by dy: Float) {
         let focusY = camera.target.y
-        let lowest = focusY - 4800, highest = Self.eyeHeightMaximum
+        let lowest = focusY - 4800, highest = session.state.cameraHeight
         let wanted = camera.eye.y - dy * 64
         let height = wanted > lowest ? min(wanted, highest) : lowest
         let ground = camera.distance * cos(camera.pitch)
@@ -560,7 +559,7 @@ final class BattleScreen {
         if let lift = request.liftEye {
             // A glow's burst (`0x4157b0`): the eye as the camera has it, at least `lift` high; the first burst's turned about the glow's cell until it is in sight (`0x453510`).
             eyeGoal.y = max(eyeGoal.y, lift)
-            if request.wallTest { eyeGoal = UserView.turnedClear(eye: eyeGoal, about: targetGoal, width: session.state.width, height: session.state.height, scene: session.scene) }
+            if request.wallTest { eyeGoal = UserView.turnedClear(eye: eyeGoal, about: targetGoal, width: session.state.width, height: session.state.height, highest: session.state.cameraHeight, scene: session.scene) }
         }
         camera.fixed = nil
         glideCamera(eye: eyeGoal, aim: targetGoal)
