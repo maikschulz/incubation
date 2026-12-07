@@ -417,6 +417,19 @@ enum GameShots {
                 }
             }
             print("  same", same, "differ", differ, "word only", wordOnly, "table only", tableOnly, sample)
+        case "losprobe":
+            // losprobe:<mission>:<soldier x>,<y>:<alien x>,<y> asks the squad's line of sight between two cells and lists the cells the line passes with their heights.
+            let parts = name.split(separator: ":").map(String.init)
+            let id = parts[1]
+            let map = try data.loadLevelMap("Missions/\(id).lev")
+            var state = GameState(map: map, rules: try data.loadRules(), script: try? data.loadMissionScript(forMap: "Missions/\(id).lev"))
+            for (index, soldier) in state.squad.enumerated() where index < state.deploymentCells.count { try? state.place(soldier.id, at: state.deploymentCells[index]) }
+            try? state.startMission()
+            let a = parts[2].split(separator: ",").compactMap { Int($0) }, b = parts[3].split(separator: ",").compactMap { Int($0) }
+            if let soldier = state.units.first(where: { $0.isHuman && $0.position != nil })?.id, let alien = state.units.first(where: { !$0.isHuman && $0.position != nil && $0.isAlive })?.id {
+                state.debugMove(soldier, to: GridPoint(a[0], a[1])); state.debugMove(alien, to: GridPoint(b[0], b[1]))
+                print(state.debugLine(soldier, alien))
+            }
         case "seqinfo":
             for folder in ["Seq_1", "Seq_3", "Seq_4", "Seq_5", "Dialog_02", "Dialog_03", "Dialog_07", "Dialog_09", "Dialog_14", "Dialog_15", "Dialog_16", "Extro"] {
                 if let scene = try? data.loadCutScene(folder) { for (i, shot) in scene.shots.enumerated() { for event in shot.animation.events where event.name.contains("Switch") || event.name.contains("Sound") || event.name.contains("Fade") || !event.name.hasPrefix("Focus") { print("  ", folder, "shot", i + 1, "frame", event.frame, "of", Int(shot.duration), event.name.replacingOccurrences(of: "\r\n", with: " | ")) } }
@@ -757,8 +770,10 @@ enum GameShots {
             if let dt = parts.first(where: { $0.hasPrefix("defendtest") }) {
                 let until = dt.split(separator: "=").dropFirst().first.flatMap { Double($0) } ?? 20
                 screen.session.debugDefendAll()
+                if let tough = parts.first(where: { $0.hasPrefix("tough=") }).flatMap({ Int($0.dropFirst(6)) }) { screen.session.debugToughAliens(tough) }
                 screen.session.confirm()
-                for line in screen.session.debugHappenings.filter({ $0.contains("shot") || $0.contains("defence") || $0.contains("moved") || $0.contains("progress") }).prefix(40) { print(line) }
+                for line in screen.session.debugEventLog { print("log:", line) }
+                for line in screen.session.debugHappenings.filter({ $0.contains("shot") || $0.contains("defence") || $0.contains("moved") || $0.contains("progress") }).prefix(60) { print(line) }
                 var now = 1000.0
                 for step in 0..<Int(until / 0.05) { screen.advance(now: now); now += 0.05; if step % 2 == 0 { let c = screen.session.debugClips(now: now); if !c.isEmpty { print(String(format: "%5.2f", now - 1000), "clips", c) } } }
             }

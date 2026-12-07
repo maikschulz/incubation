@@ -217,6 +217,15 @@ public struct GameState: Sendable {
     /// The action points the computer's units began its turn with (the progress bar's reference).
     var progressBaseline: [Int] = []
     /// The object word of a cell (diagnostics).
+    public mutating func debugMove(_ unit: Int, to cell: GridPoint) { if units.indices.contains(unit) { units[unit].position = cell } }
+    public func debugLine(_ soldier: Int, _ alien: Int) -> String {
+        guard let from = units[soldier].position, let to = units[alien].position else { return "" }
+        var text = "soldier top \(topHeight(of: units[soldier])) alien top \(topHeight(of: units[alien])) floors \(floorHeight(at: from)) \(floorHeight(at: to))\n"
+        text += "canSee \(canSee(soldier, alien)) unseen \(unseenUnits.contains(alien)) cover \(shotCover(attacker: soldier, target: alien)) preview \(attackPreview(attacker: soldier, target: alien).map { "\($0.hitChance)%" } ?? "none")"
+        for c in debugCellsBetween(from, to) { text += "\n  passes \(c.x) \(c.y) height \(obstacleHeight(at: c))" }
+        return text
+    }
+    public mutating func debugSetHitPoints(_ points: Int, of unit: Int) { if units.indices.contains(unit) { units[unit].hitPoints = points } }
     public func debugObjectWord(at cell: GridPoint) -> Int { objectHeights.indices.contains(cell.y * width + cell.x) ? objectHeights[cell.y * width + cell.x] : -1 }
     /// Which cells held a scenery object when the map was made (the runtime record's word +7 is not 0xffff); empty without a map.
     var objectPresent: [Bool] = []

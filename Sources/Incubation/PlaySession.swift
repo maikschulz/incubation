@@ -141,6 +141,9 @@ final class PlaySession {
         for unit in state.units where unit.isHuman && unit.position != nil { selected = unit.id; defend() }
         selected = nil
     }
+    /// Debug: gives every alien that many hit points (so that a defender cannot kill it) and prints the event log after the turn.
+    func debugToughAliens(_ points: Int) { for index in state.units.indices where state.units[index].owner == .computer && state.units[index].isAlive { state.debugSetHitPoints(points, of: index) } }
+    var debugEventLog: [String] { state.eventLog }
     var debugHappenings: [String] { state.happenings.map { "\($0)" } }
     func debugClips(now: Double) -> String { (stage?.figures ?? [:]).filter { $0.value.clip != nil }.sorted { $0.key < $1.key }.map { "\($0.key) frame \($0.value.clip!.frame(at: now)) of \($0.value.clip!.animation.duration) yaw \($0.value.yaw)" }.joined(separator: "; ") }
     func debugFirePoints(_ points: Int) { if let selected { state.setFirePoints(points, of: selected) } }
