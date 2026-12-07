@@ -1068,7 +1068,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if blob.type == 3 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
+            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
             _ = start

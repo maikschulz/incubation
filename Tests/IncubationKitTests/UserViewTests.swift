@@ -12,28 +12,28 @@ import simd
     }
 
     @Test func theCornersAreTheExecutablesOffsets() {
-        #expect(UserView.offset(direction: 0) == SIMD3(25600, 20800, 16000))
-        #expect(UserView.offset(direction: 1) == SIMD3(25600, 20800, -16000))
-        #expect(UserView.offset(direction: 2) == SIMD3(-25600, 20800, -16000))
-        #expect(UserView.offset(direction: 3) == SIMD3(-25600, 20800, 16000))
+        #expect(UserView.offset(direction: 0) == SIMD3(22400, 16000, 12800))
+        #expect(UserView.offset(direction: 1) == SIMD3(22400, 16000, -12800))
+        #expect(UserView.offset(direction: 2) == SIMD3(-22400, 16000, -12800))
+        #expect(UserView.offset(direction: 3) == SIMD3(-22400, 16000, 12800))
     }
 
     @Test func aFreeLineKeepsTheCorner() {
         let aim = SIMD3<Float>(64000, 1600, 64000)
         let eye = UserView.eye(aim: aim, floor: 0, direction: 0, width: 40, height: 40, scene: RayScene())
         #expect(eye == UserView.clamp(aim + UserView.offset(direction: 0), width: 40, height: 40), "the corner, held under the highest eye")
-        #expect(eye.y == 19200)
+        #expect(eye.y == 17600, "1,600 + (7 + 3) x 1600, under the highest eye")
     }
 
     @Test func theEyeIsClampedToTheMapAndComesDownAgainstTheBorder() {
         // At x = 50,000 of a 20-cell map (limit 60,800) the eye would stand at 72,400 and is held to 60,800: 10,800 away, not under 9,600, so the height stays.
         let held = UserView.eye(aim: SIMD3(50000, 1600, 30000), floor: 0, direction: 0, width: 20, height: 20, scene: RayScene())
         #expect(held.x == 60800)
-        #expect(held.y == 19200)
+        #expect(held.y == 17600)
         // At 56,000 the clamp leaves 4,800: under 9,600, so the height changes by |dx| - 12,800.
         let near = UserView.eye(aim: SIMD3(56000, 1600, 30000), floor: 0, direction: 0, width: 20, height: 20, scene: RayScene())
         #expect(near.x == 60800)
-        #expect(near.y == 19200 + 4800 - 12800)
+        #expect(near.y == 17600 + 4800 - 12800)
     }
 
     @Test func aWallBetweenTheEyeAndTheSoldierTurnsTheEye() {

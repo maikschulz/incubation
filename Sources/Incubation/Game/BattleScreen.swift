@@ -1261,14 +1261,22 @@ final class BattleScreen {
             return
         }
         guard let cell = hoveredCell else { return }
+        // The yellow arrows (`mp.LIB` 48) of the cell under the pointer (`0x4182da`...`0x418334`): always for a cell of the types 10 (a move number) and 30-73 (the target reticles, the weapons' marks, the corners, the placement
+        // fields); for any other cell only when a unit stands on it (word +7 of the record is not 0xffff) whose visibility byte (+0x4f, `0x477ae0`) is 0. So pointing at another soldier, or at the selected one, puts the arrows at
+        // his base too.
+        var arrows = false
         // Every living unit of another owner the soldier sees is marked (`0x42ff30`: the aliens, and the barrels and cases of owner 252 as well); the reticle is the chance's picture.
         if let target = state.unit(at: cell), target.owner != state.units[selected].owner, !state.unseenUnits.contains(target.id),
            let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell, lift: 900) {
             draw("mp", reticle, at: p)
+            arrows = true
         } else if state.mineTargets(for: selected).contains(cell), let p = markerPoint(cell, lift: 300) {
             draw("mp", 47, at: p)   // a mine is a target like a unit (`0x418bfc`), always hit
-        } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell) || state.placementTargets(for: selected).contains(cell)), let p = markerPoint(cell) {
-            draw("mp", 48, at: p)
+            arrows = true
+        } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell) || state.placementTargets(for: selected).contains(cell)) {
+            arrows = true
         }
+        if !arrows, let unit = state.unit(at: cell), unit.isAlive, !state.unseenUnits.contains(unit.id) { arrows = true }
+        if arrows, let p = markerPoint(cell) { draw("mp", 48, at: p) }
     }
 }
