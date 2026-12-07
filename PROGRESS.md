@@ -66,6 +66,7 @@ Known differences from the original
 - Overview map: only the deployment-phase clicks are ported; the clicks of the playing phase are not.
 
 UI / screens
+- Use button: not offered in front of barrels/cases/blocks (the push, `0x47b250`) nor for `0x47b480`; the weapon change's ammunition test. The project has no barrel pushing.
 - Recruit row: armour lamps, weapon block and AP badge.
 - Battle panel: armour lamps and the hp colour rule.
 - Sell icons and the undo button.
@@ -83,6 +84,7 @@ Housekeeping
 
 ## Log of the most recent session (2026-12-06/07)
 
+- Action buttons are offered by the selected unit's state (`0x472570`); inserted aliens are drawn from their own first step.
 - Door sound: `door.wav` is looped and cut after the ten draws of the slide (binary). Soldiers' black is no longer keyed (only type-20 polygons are; aliens keep the full key as an assumption). Street fight = `_C_104`: its aliens are melee only.
 
 - Headless script handlers (`use=`, `endturn=`, `turns=`, `animate=`, `blobs` picture options). First use found a real bug: the ParaBomb parachute and its landing debris were drawn flat red (missing texture entry); fixed with a test.

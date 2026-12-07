@@ -695,3 +695,65 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(fallen.report.soldiers.filter { !$0.survived }.count == 1)
     }
 }
+
+/// The unit panel's action buttons are offered by the selected unit's state (`0x472570`): the user's report that the defence button stays when fewer than 2 action points are left.
+@Suite struct ActionButtonTests {
+    @Test func defenceNeedsTwoActionPointsAndAWeaponForIt() throws {
+        var state = try game()
+        let id = state.squad[1].id
+        state.units[id].actionPoints = 3
+        #expect(state.isOffered(.defend, to: id) == (state.rules.weapons[state.units[id].weaponID]?.type == 1))
+        state.units[id].actionPoints = 1
+        #expect(!state.isOffered(.defend, to: id), "less than two points: the button is gone")
+    }
+
+    @Test func restIsGoneOnceTheUnitHasActed() throws {
+        var state = try game()
+        let id = state.squad[1].id
+        #expect(state.isOffered(.rest, to: id))
+        state.units[id].acted = true
+        #expect(!state.isOffered(.rest, to: id))
+    }
+
+    @Test func firstAidNeedsAKitAndSomeoneHurt() throws {
+        var state = try game()
+        let id = state.squad[1].id
+        state.units[id].equipment = [Loadout.Item.smallMedicKit]
+        state.units[id].actionPoints = 3
+        #expect(!state.isOffered(.heal, to: id), "nobody is hurt")
+        state.units[id].hitPoints = max(state.units[id].maxHitPoints - 1, 0)
+        #expect(state.isOffered(.heal, to: id))
+        state.units[id].actionPoints = 0
+        #expect(!state.isOffered(.heal, to: id), "no action point left")
+        state.units[id].actionPoints = 3
+        state.units[id].equipment = []
+        #expect(!state.isOffered(.heal, to: id), "no kit")
+    }
+
+    @Test func aStimulantNeedsOneActionPointAndTheItem() throws {
+        var state = try game()
+        let id = state.squad[1].id
+        state.units[id].equipment = [Loadout.Item.lightStimulant]
+        state.units[id].actionPoints = 1
+        #expect(state.isOffered(.stimulant, to: id))
+        state.units[id].actionPoints = 0
+        #expect(!state.isOffered(.stimulant, to: id))
+        state.units[id].actionPoints = 2
+        state.units[id].equipment = []
+        #expect(!state.isOffered(.stimulant, to: id))
+    }
+
+    @Test func useIsOfferedOnlyInFrontOfSomethingToUse() throws {
+        var state = try game()
+        let id = state.squad[state.squad.count - 1].id
+        state.units[id].actionPoints = 3
+        let position = try #require(state.units[id].position)
+        state.place(id, at: position, facing: .east)
+        #expect(!state.isOffered(.use, to: id) || state.usableCell(for: id) != nil)
+        let front = position &+ Facing.east.delta
+        state.setCellPoints(front, to: 31)
+        #expect(state.isOffered(.use, to: id), "a closed door in front")
+        state.units[id].actionPoints = 0
+        #expect(!state.isOffered(.use, to: id))
+    }
+}

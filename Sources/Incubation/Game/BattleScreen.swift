@@ -191,6 +191,9 @@ final class BattleScreen {
         let playing = state.phase != .deployment
         // The overview map (the executable's view mode 0) shows neither the action buttons nor the unit and weapon panels (the real screenshot of the map mode).
         if overview, ["defend", "heal", "weapon mode", "stimulant", "rest", "use"].contains(name) { return false }
+        // The unit panel's six action buttons are offered by the selected unit's state (`0x472570`): the others leave the plate's empty mold.
+        let actions: [String: ActionButton] = ["defend": .defend, "heal": .heal, "weapon mode": .weaponMode, "stimulant": .stimulant, "rest": .rest, "use": .use]
+        if let action = actions[name] { return session.selected.map { state.isOffered(action, to: $0) } ?? false }
         switch name {
         case "user view", "unit view", "visible enemy", "magnifier", "save game": return playing
         case "next unit": return playing && state.side == .human && session.computerProgress == nil
