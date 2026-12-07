@@ -901,7 +901,7 @@ earlier green was wrong; all text colours are grey and white), pictures with the
 
 * **Briefing text** (measured on the real briefing and tips pages): a line is 12.3 pixels, a heading 13.5; any run of blank lines counts as one blank line, 10 pixels between a text and the next heading
   and a full line otherwise. The text column ends 70 pixels left of the first picture (mission page) or 94 pixels left of the big top picture (tips page). Pictures have a dim one-pixel frame two pixels
-  outside them; captions sit 5 pixels under the picture and are up to 164 wide. The voice (`Briefing/MB<nnn>AIF.WAV`) plays with the mission page. *Unexplained:* the real tips page stops after "...to
+  outside them; captions sit 5 pixels under the picture (*one line, centred on it, never broken: `0x439610`; the 164-pixel width noted earlier was a guess*). The voice (`Briefing/MB<nnn>AIF.WAV`) plays with the mission page. *Unexplained:* the real tips page stops after "...to
   the heat" (the file continues "diagrams."); we show the whole line.
 * **Titles.** The big font (`font_2`) puts the top of its capitals 17 pixels above the script's y, so every window title (y = 26) has its capitals from row 9 to row 25. The small fonts do not
   behave like this (their baseline is y + 10).

@@ -7,6 +7,10 @@ enum GameShots {
     static func write(screen name: String, to output: String, data: GameData) throws {
         let assets = GameAssets(data: data), painter = ScreenPainter(assets: assets), canvas = Canvas()
         switch name.split(separator: ":").first.map(String.init) ?? name {
+        case "textwidth":
+            // textwidth:<font>:<text> prints the width of a text in a font of the game.
+            let parts = name.split(separator: ":", maxSplits: 2).map(String.init)
+            if parts.count > 2, let font = assets.font(Int(parts[1]) ?? 0) { print(parts[2], "->", Canvas.width(of: parts[2], font: font)) }
         case "protoinfo":
             let library = try data.loadObjectLibrary(worldSet: "A00")
             for name in ["A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_BLUT5.3DI", "A_BLUT6.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_HIT2.3DI", "A_LINE5.3DI", "A_CASE.3DI", "A_LINE1.3DI", "A_LINE2.3DI", "A_LINE3.3DI", "A_LINE4.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_LIGHT.3DI", "A_FLIGHT.3DI", "A_SHILD.3DI", "A_PANEL.3DI", "A_MK_0A.3DI", "A_MK_0B.3DI", "A_MK_1A.3DI", "A_MK_1B.3DI", "A_MK_4A.3DI", "A_BOX.3DI", "A_BLIP.3DI", "A_BLIB.3DI", "A_ARROW.3DI", "A_SKULL.3DI", "A_SHILD.3DI", "A_LASERG.3DI", "A_BLASER.3DI", "A_PLSMA1.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI", "A_FIRE1.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI"] {

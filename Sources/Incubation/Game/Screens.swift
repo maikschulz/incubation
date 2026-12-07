@@ -160,7 +160,9 @@ struct ScreenPainter {
                 canvas.fill(x: x0, y: y0, width: w, height: 1, frame); canvas.fill(x: x0, y: y0 + h - 1, width: w, height: 1, frame)
                 canvas.fill(x: x0, y: y0, width: 1, height: h, frame); canvas.fill(x: x0 + w - 1, y: y0, width: 1, height: h, frame)
             }
-            canvas.draw(paragraph: picture.caption, font: body, x: centre - 82, y: bottom + 5, width: 164, lineHeight: 13, style: .normal, align: .center)
+            // A caption is one line, centred on the picture (`0x456b9a`...`0x456bf2`: `0x439610` adds the glyph widths of the text and, with its alignment argument 1, starts half of that to the left of the picture's centre; it never breaks a line).
+            // A long caption is simply wider than its picture ("Corporal Bratt must survive the mission."). The earlier break at 164 pixels was a guess from the tips page's slots.
+            canvas.draw(text: picture.caption, font: body, x: centre, y: bottom + 5, align: .center, style: .normal)
         }
     }
 
