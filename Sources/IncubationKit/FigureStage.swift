@@ -146,6 +146,8 @@ public final class FigureStage {
         case doorSlide(cell: GridPoint, opening: Bool)
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         case cameraCircle(center: SIMD3<Float>, height: Float)
+        /// `ParaBombs` (`0x4160f0`): the bombs fall while the camera watches the first one from the map's corner; the step lasts until every effect is gone.
+        case paraBombs(drops: [GameState.BombDrop])
         /// A shield went up on a cell: the sparks fly until they are gone.
         case sparks(cell: GridPoint)
         /// A unit beside the aim takes a blast: the hit's effects and, for a kill, the fall.
@@ -307,6 +309,7 @@ public final class FigureStage {
                 queue.append(.barrel(unit: unit, cell: cell, model: model))
             case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
+            case .paraBombs(let drops): queue.append(.paraBombs(drops: drops))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
             case .hurt(let unit, let killed, let weapon): queue.append(.hurt(unit: unit, killed: killed, weapon: weapon))
@@ -485,6 +488,17 @@ public final class FigureStage {
             onSound?("gfire")
             blobs.advance(to: now)
             blobs.glowBurst(x: x, z: z, floor: ground(x, z))
+            return Active(step: step, started: now, last: now)
+        case .paraBombs(let drops):
+            // `0x415e90` loads `bomber.wav`; the bombs are made (`0x42b070`), then the camera loop: `0x42b4b0` gives the first live blob's place and `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` looks at it from the corner of the map, a draw at a time until
+            // the first bomb lands (`[0x4fe63c]`); after that the picture is drawn until no blob is left, a landing playing `crush.wav` (three voices in turn).
+            let size = Battlefield.cellSize
+            blobs.advance(to: now)
+            onSound?("bomber")
+            for drop in drops { let (x, z) = (Float(drop.cell.x) * size, Float(drop.cell.y) * size); blobs.paraBomb(x: x, z: z, floor: ground(x, z), delay: drop.delay) }
+            paraBombLandings = blobs.landings
+            paraBombWatching = true
+            updateParaBombCamera()
             return Active(step: step, started: now, last: now)
         case .sparks(let cell):
             let size = Battlefield.cellSize
@@ -668,6 +682,11 @@ public final class FigureStage {
             return now - active.started < 0.1 || cameraIsMoving()
         case .sparks:
             blobs.advance(to: now)
+            return !blobs.isEmpty
+        case .paraBombs:
+            blobs.advance(to: now)
+            if blobs.landings > paraBombLandings { paraBombLandings = blobs.landings; paraBombWatching = false; onSound?("crush") }
+            if paraBombWatching { updateParaBombCamera() }
             return !blobs.isEmpty
         case .planted, .glowBurst:
             // `0x416cf0` (and `0x415b5d`) draws frames while the blob system still holds a blob (`0x42b4a0`).
@@ -870,6 +889,13 @@ public final class FigureStage {
         cameraRequest = CameraRequest(eye: eye, target: SIMD3(to.x, toBase + attackerHeight, to.z))
     }
 
+    private var paraBombLandings = 0, paraBombWatching = false
+    /// `0x42b4b0` and `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` of the bombs' loop (the engine's x, depth, height; here x, height, depth): the eye in the map's corner at 3,200 up, looking at the first blob that is alive.
+    private func updateParaBombCamera() {
+        guard let first = blobs.blobs.first else { return }
+        eventView = PointOfView(eye: SIMD3(0, 3200, 0), target: SIMD3(first.position.x, min(first.position.y, 8000), first.position.z))
+    }
+
     private func finish(_ active: Active) {
         switch active.step {
         case .jump(let unit, _, _):
@@ -882,7 +908,7 @@ public final class FigureStage {
         case .malfunction(let unit, let kind):
             cinematic = nil
             if kind == 1 { figures[unit] = nil }   // the shooter is dead (`0x4779c0`)
-        case .found:
+        case .found, .paraBombs:
             eventMessage = nil
             eventView = nil
         case .planted, .glowBurst, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:

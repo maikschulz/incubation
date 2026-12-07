@@ -446,4 +446,23 @@ import Testing
         system.advance(to: BlobSystem.tick * 1.01)
         #expect(system.blobs.filter { $0.type == 23 }.count == 10)
     }
+
+    /// `Blob_CreateParaBomb` (`0x42b070`, run in an emulator): a type 25 model over the cell at 48,000 falling 800 a tick, its life the ticks to stand 12,800 over the floor (44 on level ground).
+    @Test func aParaBombFallsAndThrowsDebrisWhereItLands() {
+        var system = BlobSystem(seed: 5)
+        system.paraBomb(x: 16000, z: 19200, floor: 0, delay: 40)
+        let bomb = system.blobs[0]
+        #expect(bomb.type == 25 && bomb.kind == .model("A_PARAB1.3DI") && bomb.position == SIMD3(16000, 48000, 19200) && bomb.velocity == SIMD3(0, -800, 0) && bomb.life == 44 && bomb.delay == 40)
+        var high = BlobSystem(seed: 5)
+        high.paraBomb(x: 0, z: 0, floor: 12800, delay: 0)
+        #expect(high.blobs[0].life == 28, "(35,200 - 12,800) / 800")
+        // Run it: no landing until the life is used up; then twenty pieces of debris (type 39, life 50) leave the floor under it.
+        system.advance(to: 0)
+        var seconds = 0.0
+        while system.landings == 0, seconds < 10 { seconds += BlobSystem.tick; system.advance(to: seconds) }
+        #expect(system.landings == 1)
+        #expect(seconds >= Double(40 + 44) * BlobSystem.tick - 0.001, "the delay, then the fall")
+        let pieces = system.blobs.filter { $0.type == 39 }
+        #expect(pieces.count == 20 && pieces.allSatisfy { $0.life == 50 && $0.kind == .model("A_DEBRIS.3DI") && abs($0.position.y) < 1 && $0.velocity.y >= 40 && $0.velocity.y < 1440 })
+    }
 }

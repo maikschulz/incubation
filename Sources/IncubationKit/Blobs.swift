@@ -695,6 +695,30 @@ public struct BlobSystem {
         }
     }
 
+    /// `Blob_CreateParaBomb` (`0x42b070(x, y, delay)`, run in an emulator, `creator_emulator.py`): one `A_PARAB1.3DI` (type 25) over the cell at **48,000**, falling 800 a tick, tilted 64 units and turned `rand(0, 4096)`; its life is the ticks the fall takes
+    /// to stand 12,800 over the cell's floor (`(35,200 - floor) / 800`: 44 on level ground, computed as `0x42b0d3`...`0x42b0f7` does); it starts `delay` ticks late (the script's loop gives each bomb `rand(0, 200)`).
+    public mutating func paraBomb(x: Float, z: Float, floor: Float, delay: Int) {
+        let product = Int64(35200 - Int(floor)) * -1_374_389_535
+        let life = abs(Int((product >> 32) / 256))
+        var bomb = Blob(kind: .model("A_PARAB1.3DI"), type: 25, position: SIMD3(x, 48000, z), velocity: SIMD3(0, -800, 0), life: life, delay: delay)
+        bomb.spin = random(0, 4096) * 2 * .pi / 4096
+        blobs.append(bomb)
+    }
+
+    /// `0x42b300(x, y, z)`, the bomb's landing (its tick, `0x41e725`, calls it with the height less 12,800 when the life ends): twenty `A_DEBRIS.3DI` pieces (type 39, life 50), each `rand(0, 6)` ticks late, thrown sideways `rand(-600, 1200)`
+    /// in both directions and up `rand(40, 1400)` (the same three numbers are also the piece's first angle words); the tick (`0x41fe6c`) moves a piece, turns it, and takes 100 off its rising speed.
+    private mutating func paraBombLanding(at position: SIMD3<Float>, into spawned: inout [Blob]) {
+        for _ in 0..<20 where blobs.count + spawned.count < Self.recordLimit {
+            let (a, b, c) = (random(-600, 1200), random(-600, 1200), random(40, 1400))
+            var piece = Blob(kind: .model("A_DEBRIS.3DI"), type: 39, position: position, velocity: SIMD3(a, c, b), life: 50, delay: Int(random(0, 6)))
+            piece.spin = a * 2 * .pi / 4096
+            spawned.append(piece)
+        }
+    }
+
+    /// How many bombs have landed so far (the executable's flag `[0x4fe63c]`, which the script's camera loop reads).
+    public private(set) var landings = 0
+
     // MARK: Time
 
     /// Runs the ticks that have passed up to `seconds` (the clock the caller uses throughout).
@@ -732,7 +756,9 @@ public struct BlobSystem {
         }
     }
 
+    private var ticks = 0
     private mutating func step(floor: Float) {
+        ticks += 1
         runCreators()
         var kept: [Blob] = []
         var spawned: [Blob] = []
@@ -741,6 +767,19 @@ public struct BlobSystem {
             if blob.life == 0 || blob.position.y < floorLevel { continue }
             blob.life -= 1
             switch blob.type {
+            case 25:
+                // `0x41e725`: moves by its velocity and swings its heading 85 units one way and the other on alternate ticks (`add word [+0x28], +-0x55`); when the life ends it has landed: the flag is set and the debris flies from the floor under it.
+                blob.position += blob.velocity
+                blob.spin += (ticks & 1 == 1 ? 85 : -85) * 2 * .pi / 4096
+                if blob.life == 0 {
+                    landings += 1
+                    paraBombLanding(at: SIMD3(blob.position.x, blob.position.y - 12800, blob.position.z), into: &spawned)
+                }
+            case 39:
+                // `0x41fe6c`: moves, turns, and loses 100 of its rising speed.
+                blob.position += blob.velocity
+                blob.spin += 128 * 2 * .pi / 4096
+                blob.velocity.y -= 100
             case 60:
                 blob.frame = 7 - blob.life
                 blob.position += blob.velocity

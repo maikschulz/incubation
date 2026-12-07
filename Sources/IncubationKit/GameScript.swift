@@ -226,6 +226,17 @@ extension GameState {
         case "ParaBombs":
             // `ParaBombs (x, y, w, h, frames, camera, ...)` (`0x442270` -> `0x470790`): sixty tries at a random cell of the w x h area from (x, y), a mine on each free one (the camera's look at the middle and its twenty draws are not played).
             var generator = SystemRandomNumberGenerator()
+            // `0x4160f0`: first the bombs fall (`number(command, 4)` of them: up to five tries each for a cell free of units, mines, fires and shields, `rand (x, w)`, `rand (y, h)`, and a delay `rand (0, 200)`), the camera watching, then the mines are laid.
+            var drops: [BombDrop] = []
+            for _ in 0..<max(0, number(command, 4)) {
+                for _ in 0..<5 {
+                    let cell = GridPoint(EngineRandom.value(number(command, 0), number(command, 2), using: &generator), EngineRandom.value(number(command, 1), number(command, 3), using: &generator))
+                    guard contains(cell), unit(at: cell) == nil, !mines.contains(where: { $0.cell == cell }), !fields.contains(where: { $0.cell == cell }) else { continue }
+                    drops.append(BombDrop(cell: cell, delay: EngineRandom.value(0, 200, using: &generator)))
+                    break
+                }
+            }
+            if !drops.isEmpty { happenings.append(.paraBombs(drops: drops)) }
             dropMines(x: number(command, 0), y: number(command, 1), w: number(command, 2), h: number(command, 3), using: &generator)
 
         case "LinkChrWithGroup":

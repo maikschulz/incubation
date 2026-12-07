@@ -279,6 +279,9 @@ public struct GameState: Sendable {
         case points(Int)
     }
 
+    /// A falling bomb of `ParaBombs`: the cell it lands on and the ticks it waits before it starts (`rand(0, 200)`).
+    public struct BombDrop: Sendable, Equatable { public var cell: GridPoint; public var delay: Int }
+
     public enum Happening: Sendable, Equatable {
         /// A unit walked along `path`: the cells it entered, in order, ending at its destination.
         case moved(unit: Int, path: [GridPoint])
@@ -306,6 +309,8 @@ public struct GameState: Sendable {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
         case planted(unit: Int, cell: GridPoint)
+        /// The script's `ParaBombs` (`0x470790`: `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris.
+        case paraBombs(drops: [BombDrop])
         /// A ParaBomb's blast (weapon 36, `ExecuteBomb`): the shock wave and the fire explosion.
         case blast(cell: GridPoint)
         /// A barrel (special 12) blew up on `cell` (the kill dispatcher, `0x40db08`...`0x40dc50`: `0x429700` throws the barrel's own model `model` up, spinning, for 10 draws, `0x429a80` makes the fire explosion, and the explosion sound plays).
