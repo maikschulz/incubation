@@ -1130,9 +1130,8 @@ public final class FigureStage {
         for cell in hiddenMarkers {
             let (cx, cz) = (Float(cell.x) * size, Float(cell.y) * size)
             let base = ground(cx, cz)
-            let start = mesh.vertices.count
+            // Every polygon of `A_BLIB` is type 28, so the mesh already marks it glowing (mode 6, added to what lies behind); the earlier "opaque with the black key" mode 2 was overwriting that here.
             mesh.append(blip) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z), cz + Float(v.x) * s + Float(v.y) * c) }
-            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
         }
     }
 

@@ -168,6 +168,12 @@ enum GameShots {
             // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
             let parts = name.split(separator: ":").map(String.init)
             if parts.count >= 4, let first = Int(parts[2]), let last = Int(parts[3]) { let texts = assets.textModule(parts[1]); for i in first...last { print(i, texts[i] ?? "-") } }
+        case "occupants":
+            // occupants:<mission> prints the units of the map record against the unit index each cell record holds.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_100").lev")
+            for (index, unit) in map.units.enumerated() { print("unit", index, unit.owner, "at", unit.x, unit.y, "hp", unit.hitPoints, "cell says", map.cell(x: unit.x, y: unit.y).unitIndex.map(String.init) ?? "none") }
+            for y in 0..<map.height { for x in 0..<map.width { if let u = map.cell(x: x, y: y).unitIndex { print("cell", x, y, "holds unit", u) } } }
         case "cellpoints":
             // cellpoints:<mission>[:x,y] prints the action-point byte of the cells round (x, y) (default the map's corner).
             let parts = name.split(separator: ":").map(String.init)
@@ -518,7 +524,7 @@ enum GameShots {
             if parts.contains("unitlist") {
                 for unit in screen.session.state.units where unit.owner == .computer || unit.owner == .equipment {
                     let type = screen.session.state.rules.unitTypes[unit.typeID]
-                    print("unit \(unit.id) type \(unit.typeID) \(type?.name ?? "?") key \(type?.key ?? "?") special \(type?.special ?? -1) size \(type?.size ?? -1) height \(type?.height ?? -1) at \(String(describing: unit.position))")
+                    print("unit \(unit.id) type \(unit.typeID) \(type?.name ?? "?") key \(type?.key ?? "?") special \(type?.special ?? -1) size \(type?.size ?? -1) height \(type?.height ?? -1) at \(String(describing: unit.position)) order \(unit.orders.order)/\(unit.orders.arg) alert \(unit.orders.alertOrder)/\(unit.orders.alertArg) group \(unit.group) awake \(unit.awake) hp \(unit.hitPoints) facing \(unit.facing) object \(unit.position.map { screen.session.state.debugObjectWord(at: $0) } ?? -9) terrain \(unit.position.map { Int(screen.session.state.terrain[$0.y * screen.session.state.width + $0.x]) } ?? -9) points \(unit.position.map { Int(screen.session.state.cellPoints[$0.y * screen.session.state.width + $0.x]) } ?? -9)")
                 }
             }
             if parts.contains("doorlist") { for line in screen.session.doorList { print(line) } }
@@ -669,6 +675,13 @@ enum GameShots {
                 screen.viewMode = .free
                 screen.camera.target = SIMD3(look[0] * Battlefield.cellSize, 0, look[1] * Battlefield.cellSize)
                 if look.count > 2 { screen.camera.distance = look[2] }
+            }
+            // battle:<mission>:endturn=<seconds> ends the turn and shows the picture that long after the playback began.
+            if let seconds = parts.first(where: { $0.hasPrefix("endturn=") }).flatMap({ Double($0.dropFirst(8)) }) {
+                screen.session.confirm()
+                var now = 1000.0
+                var step = 0
+                while now < 1000 + seconds { screen.advance(now: now); now += 0.05; step += 1; if parts.contains("poses"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), screen.session.doorPoseSummary) } }
             }
             // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.
             // battle:<mission>:verdict=won|lost shows the screen after the last move.

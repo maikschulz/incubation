@@ -214,6 +214,8 @@ public struct GameState: Sendable {
     /// The height table of the map (`LevelMap.objectHeights`), empty when it has none.
     /// The height of the obstacle in each cell (the cell's object word; `SetHeight` changes it). Empty when the map has no table.
     var objectHeights: [Int]
+    /// The object word of a cell (diagnostics).
+    public func debugObjectWord(at cell: GridPoint) -> Int { objectHeights.indices.contains(cell.y * width + cell.x) ? objectHeights[cell.y * width + cell.x] : -1 }
     /// Which cells held a scenery object when the map was made (the runtime record's word +7 is not 0xffff); empty without a map.
     var objectPresent: [Bool] = []
     public internal(set) var units: [Combatant]

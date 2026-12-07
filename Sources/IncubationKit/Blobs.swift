@@ -48,6 +48,8 @@ public struct BlobSystem {
     public var floorLevel: Float = 0
     /// The number of effect records the executable has (`0x420950` takes a free one of 450 and gives up when none is left).
     public static let recordLimit = 450
+    /// Every model a blob can be (all the `.model(...)` names below): their pictures must be in the shared texture array, or the piece is drawn as a plain grey one (the aliens' body pieces `A_50A`...`A_56C`, the cases, the debris, the sparks were missing).
+    public static let modelNames: [String] = ["A_50A.3DI", "A_50B.3DI", "A_50C.3DI", "A_51A.3DI", "A_51B.3DI", "A_51C.3DI", "A_56A.3DI", "A_56B.3DI", "A_56C.3DI", "A_ARROW.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_CASE.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_DEBRIS.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_EXPL05.3DI", "A_FUNKE.3DI", "A_LASER.3DI", "A_LASERG.3DI", "A_LINE2.3DI", "A_LINE5.3DI", "A_LINE6.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_SKULL.3DI", "A_SPARK.3DI", "A_SPLAT5.3DI"]
     public private(set) var blobs: [Blob] = []
     public private(set) var creators: [Creator] = []
     /// The length of a tick in seconds: the battle's 20 a second, or the main map's 25 (`0x454596` limits the menu's frame to 25 a second).

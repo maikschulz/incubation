@@ -70,6 +70,8 @@ final class PlaySession {
         }
     } }
     private var overlayStale = false
+    /// For headless checks: the poses the stage gives the doors now.
+    var doorPoseSummary: String { (stage?.doorPoses ?? [:]).sorted { ($0.key.y, $0.key.x) < ($1.key.y, $1.key.x) }.map { "(\($0.key.x),\($0.key.y))=\(String(format: "%.2f", $0.value))" }.joined(separator: " ") }
     private let objects: ObjectLibrary?
     private let map: LevelMap
     private let groundHeights: [Float?]?
@@ -266,7 +268,7 @@ final class PlaySession {
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: built.groundHeights))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
-        if let objects { for name in ["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI"] { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        if let objects { var seen = Set<String>(); for name in (["A_BLIB.3DI", "A_MINE.3DI", "A_SHILD.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_FLIGHT.3DI"] + BlobSystem.modelNames).filter { seen.insert($0).inserted } { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         // A barrel that is destroyed flies apart as its own model (`0x429700`), so its pictures belong in the shared array too.
         if let objects {
             for model in Set(state.units.compactMap { unit -> String? in
@@ -625,7 +627,8 @@ final class PlaySession {
                 let target = chosen ?? state.squad.first { $0.position == nil }?.id
                 guard let target else { return }
                 try state.place(target, at: cell)
-                selected = state.squad.first { $0.position == nil }?.id ?? target
+                // The real deployment screen with nobody left to place shows no soldier at all (empty unit panel and buttons, "No Units To Deploy!"): the selection is the next soldier to place, or none.
+                selected = state.squad.first { $0.position == nil }?.id
             case .finished:
                 return
             case .playing:
@@ -786,7 +789,9 @@ final class PlaySession {
         do {
             let logged = state.eventLog.count
             switch state.phase {
-            case .deployment: try state.startMission()
+            case .deployment:
+                try state.startMission()
+                if selected == nil { selected = state.squad.first { $0.isAlive }?.id }   // the battle begins with a soldier selected
             case .playing: try state.endTurn()
             case .finished: break
             }

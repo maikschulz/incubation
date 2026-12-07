@@ -225,9 +225,10 @@ final class BattleScreen {
         side(0, 6, "undo mission", 35) { $0.session.undoMission() ? () : $0.tell("Nothing to undo yet.") }
         side(0, 8, "give up", 16) { $0.onGiveUp?() }
         side(1, 0, "overview map", 20, { $0.toggleOverview() }, on: { $0.overview })
-        side(1, 1, "free view", 24, { $0.enterFreeView() }, on: { $0.viewMode == .free })
-        side(1, 2, "user view", 26, { $0.enterFollowView() }, on: { $0.viewMode == .follow })
-        side(1, 3, "unit view", 28, { $0.viewMode = .firstPerson }, on: { $0.viewMode == .firstPerson })
+        // The camera modes are exclusive with the overview map (the executable's mode 0, `0x453410`; the real screenshot of the overview lights only its own button).
+        side(1, 1, "free view", 24, { $0.enterFreeView() }, on: { $0.viewMode == .free && !$0.overview })
+        side(1, 2, "user view", 26, { $0.enterFollowView() }, on: { $0.viewMode == .follow && !$0.overview })
+        side(1, 3, "unit view", 28, { $0.viewMode = .firstPerson }, on: { $0.viewMode == .firstPerson && !$0.overview })
         side(1, 4, "next unit", 10) { $0.session.nextUnit() }
         side(1, 5, "visible enemy", 22) { $0.jumpToVisibleEnemy() }
         side(1, 6, "magnifier", 18, { $0.toggleMagnifier() }, on: { $0.magnifier })
@@ -785,11 +786,14 @@ final class BattleScreen {
     private func drawOverview(on canvas: Canvas) {
         let state = session.state, size = 224, left = 208, top = 91
         var view = OrbitCamera()
-        let extent = Float(max(state.width, state.height)) * Battlefield.cellSize
-        view.target = SIMD3(Float(state.width - 1) * Battlefield.cellSize / 2, 0, Float(state.height - 1) * Battlefield.cellSize / 2)
+        // The executable's overview camera (`0x4532a0`): the eye 146,000 (`0x23a50`) straight above the middle of the eye's limits ((800 + (size - 1) x 3,200) / 2 on both axes), looking down, through the battle lens of focal length 400
+        // (`0x403460`: the surface's width x 10 / 13): a cell of 3,200 is 400 x 3,200 / 146,000 = 8.77 pixels, so the 224-pixel square shows 25.5 cells, the map with a margin of its surroundings. (Before, the square held exactly the map: 11.2 pixels
+        // a cell, and every marker stood too far from the middle by a factor 1.28 against the real screenshot.)
+        let shown = Float(size) * 146000 / 400
+        view.target = SIMD3((Float(state.width - 1) * Battlefield.cellSize + 800) / 2, 0, (Float(state.height - 1) * Battlefield.cellSize + 800) / 2)
         view.yaw = 0
         view.pitch = .pi / 2 - 0.001
-        view.distance = extent / 2 / tan(view.fieldOfView / 2) * 1.0
+        view.distance = shown / 2 / tan(view.fieldOfView / 2)
         if let bytes = try? renderer.renderToBytes([session.field], camera: view, width: size, height: size) { canvas.draw(bgra: bytes, width: size, height: size, x: left, y: top) }
         // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 a green skull for an alien that waits, 4 the same in a yellow ring for one that is awake (screenshot of the first mission:
         // its single awake alien, the one at (6, 12), wears the ring).
@@ -1121,7 +1125,8 @@ final class BattleScreen {
             }
         }
         let state = session.state
-        let origin = session.selected.flatMap { state.units.indices.contains($0) ? state.units[$0].position : nil } ?? GridPoint(state.width / 2, state.height / 2)
+        // The compass is relative to the selected soldier: with none selected (the deployment with nobody left to place) it shows nothing, and in the map mode (the overview) it shows no aliens (the real screenshots).
+        guard let origin = session.selected.flatMap({ state.units.indices.contains($0) ? state.units[$0].position : nil }) else { return }
         let unseen = state.unseenUnits
         for unit in state.units where unit.isAlive && unit.owner != .equipment {
             guard let cell = unit.position else { continue }
@@ -1132,6 +1137,8 @@ final class BattleScreen {
             if unit.isHuman {
                 let color = unit.id == session.selected ? RGBA8(r: 255, g: 255, b: 255) : RGBA8(r: 255, g: 235, b: 60)
                 for (ox, oy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] { canvas.setPixel(x: p.0 + ox, y: p.1 + oy, color) }
+            } else if overview {
+                continue
             } else if unit.owner == .computer, !unseen.contains(unit.id) {
                 // an alien a soldier can see: a red dot
                 for (ox, oy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] { canvas.setPixel(x: p.0 + ox, y: p.1 + oy, RGBA8(r: 235, g: 30, b: 30)) }
