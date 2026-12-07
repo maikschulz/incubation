@@ -420,6 +420,7 @@ public enum Battlefield {
                 models[prop.number] = model
             }
             guard let model else { continue }
+            if isEntryPoint(prop, in: map), model.withCapLid() != nil { continue }   // an alien tube's grate is drawn with its lid by `propDoors`
             let cell = prop.cell
             let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
             mesh.append(model, skippingAbove: ceiling, mapping: propMapping(prop, ground: floor))
@@ -427,13 +428,22 @@ public enum Battlefield {
         return mesh
     }
 
+    /// Whether a prop stands on an alien entry point (action points 70: the tubes `OpenTube` opens).
+    static func isEntryPoint(_ prop: LevelMap.Prop, in map: LevelMap) -> Bool {
+        let cell = prop.cell
+        return (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) && map.cell(x: cell.x, y: cell.y).actionPoints == 70
+    }
+
     /// The props whose model has moving parts (doors, hatches), with the model: the play view draws them shut or open (`propDoorMesh`).
     public static func propDoors(map: LevelMap, objects: ObjectLibrary?) -> [(prop: LevelMap.Prop, prototype: Prototype)] {
         guard let objects else { return [] }
         return map.props.compactMap { prop in
             guard !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
-                  let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil || prototype.part != nil, !prototype.polygons.isEmpty else { return nil }
-            return (prop, prototype)
+                  let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty else { return nil }
+            if prototype.closedVertices != nil || prototype.part != nil { return (prop, prototype) }
+            // An alien tube whose model has no moving part (`_C_101`'s grates) opens by its lid: the grate's flat plate.
+            if isEntryPoint(prop, in: map), let lidded = prototype.withCapLid() { return (prop, lidded) }
+            return nil
         }
     }
 

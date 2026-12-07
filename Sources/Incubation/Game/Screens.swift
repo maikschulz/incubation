@@ -60,8 +60,8 @@ struct ScreenPainter {
                 let string = overrides[id] ?? texts[text] ?? ""
                 // The big title font puts the top of its capitals 17 pixels above the script's y (measured on every screen's title: 9 pixels from the top for y = 26).
                 // The glyph blit puts a sprite's hotspot at the y it is given (`0x4399c0`: `y` less the sprite's hotspot offset), so a script's y is the baseline here, 10 above where `draw(text:)` puts it for a plain y (the version line of the
-                // main menu, font 3, stood 10 too low); the big title font was measured at 13 above (the main menu's title, centred at y 50, one more below the others: the user's screenshot).
-                let lift = font == 2 ? (name == "MainMenu" && letter == "a" ? 12 : 13) : (font == 3 ? 10 : 0)
+                // main menu, font 3, stood 10 too low); the big title font was measured at 13 above (the main menu's and the main map's titles one more below the others: the user's screenshots).
+                let lift = font == 2 ? ((name == "MainMenu" && letter == "a") || (name == "MainMap" && letter == "b") ? 12 : 13) : (font == 3 ? 10 : 0)
                 canvas.draw(text: string, font: face, x: x, y: y - lift, align: format == 1 ? .center : (format == 2 ? .right : .left), style: font == 2 ? .bright : .normal)
             case .button(let id, let font, let text, _, let x, let y, let width):
                 if hiding.contains(id) { continue }

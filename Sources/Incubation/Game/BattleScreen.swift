@@ -1214,9 +1214,20 @@ final class BattleScreen {
         // every such soldier, selected or not, in place of the green corners; like the other markers it is gone while anything moves and back when it has stopped (the user's report).
         let defenders = Set(state.units.filter { $0.isHuman && $0.isAlive && $0.defending }.map(\.id))
         for id in defenders { if let position = state.units[id].position, let p = markerPoint(position) { draw("mp", 49, at: p) } }
+        // The hit points at the soldier's base (`0x41867a`...: for a unit of the player to move that has action points left, the cell overlay's sprite is `mp.LIB` sprite number = the unit's hit points, 15 at most (the small digits 0-9 and
+        // the pairs 10-15 of the library); on the selected soldier's cell it alternates every 100 ms (`[0x523068]` bit 0): the green corners with the number, then the green cross (52). A soldier in defence has the shield instead of
+        // the main picture; his number still shows next to the corners.
+        let blink = Int(CACurrentMediaTime() * 10) & 1 == 1
+        for unit in state.units where unit.isHuman && unit.isAlive && unit.actionPoints > 0 && unit.id != session.selected && !defenders.contains(unit.id) {
+            if let position = unit.position, let p = markerPoint(position) { draw("mp", min(max(unit.hitPoints, 0), 15), at: p) }
+        }
         guard let selected = session.selected, state.units.indices.contains(selected), state.units[selected].isHuman else { return }
         let unit = state.units[selected]
-        if !defenders.contains(selected), let position = unit.position, let p = markerPoint(position) { draw("mp", 51, at: p) }
+        if let position = unit.position, let p = markerPoint(position) {
+            let number = unit.actionPoints > 0 && blink
+            if !defenders.contains(selected) { draw("mp", unit.actionPoints > 0 && !blink ? 52 : 51, at: p) }
+            if number { draw("mp", min(max(unit.hitPoints, 0), 15), at: p) }
+        }
         // The marks of the weapon in hand (`0x42ff30` sets the cell record's type, the overlay draws it in the place of the move number): the mine and the spider (weapons 42 and 46) mark the free cells they can be put on with the
         // swirl (type 36, `mp1` 21), the energy field (weapon 43) the units it can be raised on with the star (type 37, `mp1` 19). The flame thrower's second mode, weapon 40, marks the cells it reaches with the flame (type 35,
         // `mp1` 20; `flameTargets`: the terrain classes 0, 1, 6, 8 and the reach test `0x46a4e0`). These are not marks of the fires, mines and fields that lie on the ground: those are drawn by their own models.

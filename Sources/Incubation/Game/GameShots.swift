@@ -207,6 +207,19 @@ enum GameShots {
             // guiscript:<script letter>:<screen> prints a window script's elements.
             let parts = name.split(separator: ":").map(String.init)
             for element in assets.script(parts[1])[parts[2]] { print(element) }
+        case "texcrop":
+            // texcrop:<world>:<index>[:x:y:w:h] draws a picture of a world's texture library (by its number in the directory), enlarged 4 times, with its name.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadTextureLibrary(worldSet: parts[1])
+            let index = Int(parts[2]) ?? 0
+            let texture = try library.texture(named: library.names[index])
+            print(library.names[index], texture.width, "x", texture.height)
+            let rgba = texture.rgba8()
+            let (cx, cy, cw, ch) = parts.count >= 7 ? (Int(parts[3]) ?? 0, Int(parts[4]) ?? 0, Int(parts[5]) ?? texture.width, Int(parts[6]) ?? texture.height) : (0, 0, texture.width, texture.height)
+            for y in 0..<(ch * 4) { for x in 0..<(cw * 4) {
+                let i = ((cy + y / 4) * texture.width + cx + x / 4) * 4
+                canvas.setPixel(x: x, y: y, RGBA8(r: rgba[i], g: rgba[i + 1], b: rgba[i + 2]))
+            } }
         case "props":
             // props:<mission> lists the map's props with their model and whether it has a moving part.
             let parts = name.split(separator: ":").map(String.init)

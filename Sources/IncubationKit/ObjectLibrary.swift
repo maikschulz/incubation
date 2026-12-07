@@ -66,6 +66,29 @@ public struct Prototype: Sendable, Equatable {
         public var offset: SIMD3<Int32>
     }
     public var part: Part? = nil
+    /// For an alien tube's grate (`L045EA00`, `_C_101`'s entry points): the index of the polygon that is the lid, copied by `withCapLid` as the moving part. The lid turns up like a tube's (the executable's `OpenTube`, 51 words a draw for 19 draws about
+    /// x) and **disappears when the swing is over**, leaving the open grate (the user's screenshots: closed, half open, open with the smoke).
+    public var capPolygon: Int? = nil
+
+    /// The same model with its lid as a moving part: the flat polygon of eight or more corners (the grate's mesh plate) is copied to vertices of its own, stored relative to the edge it hinges on (the far edge, so that the positive swing lifts it).
+    /// *Which edge the real lid hinges on is not known* (the screenshot of the half-open grate shows it standing on one side). Nil when the model has no such polygon or already moves.
+    public func withCapLid() -> Prototype? {
+        guard part == nil, leaves.isEmpty, closedVertices == nil,
+              let index = polygons.indices.last(where: { polygons[$0].vertexIndices.count >= 8 && Set(polygons[$0].vertexIndices.map { vertices[$0].z }).count == 1 }) else { return nil }
+        let cap = polygons[index]
+        let corners = cap.vertexIndices.map { vertices[$0] }
+        guard let farthest = corners.map(\.y).max() else { return nil }
+        let hinge = SIMD3<Int32>(0, farthest, corners[0].z)
+        var all = vertices
+        let first = all.count
+        for corner in corners { all.append(corner &- hinge) }
+        var polys = polygons
+        polys[index] = Polygon(planeID: cap.planeID, planeDistance: cap.planeDistance, kind: cap.kind, color: cap.color, material: cap.material, vertexIndices: Array(first..<(first + corners.count)), textureCoordinates: cap.textureCoordinates)
+        var result = Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: all, polygons: polys)
+        result.part = Part(firstVertex: first, offset: hinge)
+        result.capPolygon = index
+        return result
+    }
 
     /// A door leaf (`0x410a20`, the door sequence: a door prop has two moving parts whose vertical angle words `+0x2a` and `+0x30` the sequence changes by +100 and -100 a draw for 10 draws, 1,000 of 4,096 = 87.9 degrees):
     /// the vertices of one leaf and the hinge it turns about (the part record's offset). The leaf's vertices are stored relative to the hinge; `vertices` here are the open pose and `closedVertices` the shut one, both with the hinge added.
@@ -85,6 +108,11 @@ public struct Prototype: Sendable, Equatable {
     /// A model with one moving part and no leaves (a tube's lid): the part's vertices, stored relative to its origin, turned about the x axis through it by `open` of `lidAngle` and set at the part's offset.
     public func lidPose(_ open: Float) -> Prototype {
         guard let part else { return self }
+        if let capPolygon, open >= 1 {
+            var rest = polygons
+            rest.remove(at: capPolygon)
+            return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: vertices, polygons: rest)
+        }
         let turn = -open * Self.lidAngle
         let (sine, cosine) = (sin(turn), cos(turn))
         var moved = vertices
