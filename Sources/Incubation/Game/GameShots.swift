@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import IncubationKit
 
 /// Headless pictures of the game's screens (`--screen`), for checking them without a window.
@@ -279,6 +280,56 @@ enum GameShots {
                     print("poly \(i) kind \(polygon.kind) color \(String(polygon.color, radix: 16)) material \(polygon.material) n \(polygon.vertexIndices.count) z \(zs.min() ?? 0)...\(zs.max() ?? 0) uv \(polygon.textureCoordinates.prefix(3).map { "(\($0.u),\($0.v))" }.joined())")
                 }
             }
+        case "sceneuv":
+            // sceneuv:<mission> prints each scene polygon's picture, its texture-coordinate range and its extent (to look at how pictures are placed on the walls).
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_105").lev")
+            let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+            let scene = try data.loadScene(map.scenePath)
+            for instance in scene.instances {
+                guard let model = try? objects.prototype(named: instance.prototype) else { continue }
+                for (i, q) in model.polygons.enumerated() {
+                    let us = q.textureCoordinates.map { Int($0.u) }, vs = q.textureCoordinates.map { Int($0.v) }
+                    let vx = q.vertexIndices.map { model.vertices[$0] }
+                    let ext = { (f: (SIMD3<Int32>) -> Int32) in "\(vx.map(f).min() ?? 0)...\(vx.map(f).max() ?? 0)" }
+                    print("\(instance.name) \(instance.prototype) poly \(i) kind \(q.kind) mat \(q.material) n \(q.vertexIndices.count) u \(us.min() ?? 0)...\(us.max() ?? 0) v \(vs.min() ?? 0)...\(vs.max() ?? 0) x \(ext { $0.x }) y \(ext { $0.y }) z \(ext { $0.z })")
+                }
+            }
+        case "planecheck":
+            // planecheck:<mission> compares the engine's plane test data (plane index sign, distance) with the polygons' own points and winding, for the scene's simple objects.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_105").lev")
+            let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+            let scene = try data.loadScene(map.scenePath)
+            var stats: [String: Int] = [:]
+            for instance in scene.instances {
+                guard let bytes = objects.rawBytes(named: instance.prototype), let model = try? objects.prototype(named: instance.prototype), bytes.count > 0x60 else { continue }
+                func u16(_ o: Int) -> Int { Int(bytes[o]) | Int(bytes[o + 1]) << 8 }
+                let count = u16(0x52), planesAt = 0x54 + 12 * count
+                guard planesAt + 2 < bytes.count, model.vertices.count == count else { continue }
+                let k = u16(planesAt)
+                guard k < 4000, planesAt + 2 + 6 * k <= bytes.count else { continue }
+                func s16(_ o: Int) -> Float { Float(Int16(bitPattern: UInt16(u16(o)))) / 16384 }
+                for q in model.polygons {
+                    if q.planeID == 0 { stats["plane0"] = (stats["plane0"] ?? 0) + 1; continue }
+                    let idx = abs(q.planeID) - 1
+                    guard idx >= 0, idx < k else { stats["badindex", default: 0] += 1; continue }
+                    let o = planesAt + 2 + 6 * idx
+                    let n = SIMD3<Float>(s16(o), s16(o + 2), s16(o + 4))
+                    let v = model.vertices[q.vertexIndices[0]]
+                    let nv = n.x * Float(v.x) + n.y * Float(v.y) + n.z * Float(v.z)
+                    let sign: Float = q.planeID < 0 ? -1 : 1
+                    let d = Float(q.planeDistance)
+                    stats[abs(sign * nv - d) < 200 ? "d=s*n.v" : (abs(sign * nv + d) < 200 ? "d=-s*n.v" : "other"), default: 0] += 1
+                    // winding normal
+                    let pts = q.vertexIndices.map { model.vertices[$0] }
+                    var nw = SIMD3<Float>(repeating: 0)
+                    for i in 0..<pts.count { let a = pts[i], b = pts[(i + 1) % pts.count]; nw += SIMD3(Float(a.y - b.y) * Float(a.z + b.z), Float(a.z - b.z) * Float(a.x + b.x), Float(a.x - b.x) * Float(a.y + b.y)) }
+                    let dot = simd_dot(simd_normalize(nw), sign * n)
+                    stats[dot > 0.5 ? "winding agrees with s*n" : (dot < -0.5 ? "winding opposite s*n" : "winding unrelated"), default: 0] += 1
+                }
+            }
+            for (key, value) in stats.sorted(by: { $0.key < $1.key }) { print(key, value) }
         case "occupants":
             // occupants:<mission> prints the units of the map record against the unit index each cell record holds.
             let parts = name.split(separator: ":").map(String.init)

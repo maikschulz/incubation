@@ -189,8 +189,8 @@ final class BattleScreen {
     func slotAvailable(_ name: String) -> Bool {
         let state = session.state
         let playing = state.phase != .deployment
-        // The overview map (the executable's view mode 0) shows neither the action buttons nor the unit and weapon panels (the real screenshot of the map mode).
-        if overview, ["defend", "heal", "weapon mode", "stimulant", "rest", "use"].contains(name) { return false }
+        // The overview map (the executable's view mode 0) keeps the unit panel and the action buttons of the selected soldier (the user's screenshots of the deployment in the overview: the soldier's model, name and weapon at the bottom); the earlier note that it shows
+        // neither came from a screenshot with nobody to deploy (nothing selected, so nothing to show).
         // The unit panel's six action buttons are offered by the selected unit's state (`0x472570`): the others leave the plate's empty mold.
         let actions: [String: ActionButton] = ["defend": .defend, "heal": .heal, "weapon mode": .weaponMode, "stimulant": .stimulant, "rest": .rest, "use": .use]
         if let action = actions[name] { return session.selected.map { state.isOffered(action, to: $0) } ?? false }
@@ -1098,7 +1098,6 @@ final class BattleScreen {
     private func drawPanel(on canvas: Canvas) {
         guard let small = assets.font(0), let large = assets.font(1) else { return }
         let state = session.state
-        guard !overview else { return }
         guard let selected = session.selected, state.units.indices.contains(selected) else {
             return
         }
