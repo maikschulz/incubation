@@ -458,14 +458,14 @@ public enum Battlefield {
     }
 
     /// The platform models at their places: moved by the cells in `shifts` (keyed by the cell a model started on) and by `lag` world units besides (the part of a slide still to come).
-    public static func platformMesh(_ platforms: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, shifts: [GridPoint: GridPoint], lag: [GridPoint: SIMD2<Float>] = [:], ground: (GridPoint) -> Float = { _ in 0 }) -> RenderMesh {
+    /// **The prop's height is absolute** (`prop.z`, 0, 6,400 or 11,200 in the shipped maps), not above the floor under its cell: that floor is the bottom of the shaft the platform runs in (-360,000 in `_C_105`), and a model
+    /// put on it was drawn 112 cells down, a few pixels wide in the overview (the user's screenshot shows two clear blocks).
+    public static func platformMesh(_ platforms: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, shifts: [GridPoint: GridPoint], lag: [GridPoint: SIMD2<Float>] = [:]) -> RenderMesh {
         var mesh = RenderMesh()
         for (prop, prototype) in platforms {
             let shift = shifts[prop.cell] ?? .zero, extra = lag[prop.cell] ?? .zero
-            let cell = prop.cell
-            let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
             let moved = LevelMap.Prop(letter: prop.letter, number: prop.number, x: prop.x + shift.x * 3200 + Int(extra.x.rounded()), y: prop.y + shift.y * 3200 + Int(extra.y.rounded()), z: prop.z, yaw: prop.yaw)
-            mesh.append(prototype, mapping: propMapping(moved, ground: floor))
+            mesh.append(prototype, mapping: propMapping(moved, ground: 0))
         }
         return mesh
     }

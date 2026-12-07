@@ -57,8 +57,7 @@ Verification gaps
 
 Known differences from the original
 - **Which polygons the chroma key hits** (`ENG3DFX.DLL`, class from `[0x411064]`): only type 20 is read; the aliens' full key is an assumption from the cut-scene picture.
-- **Overview map, platforms:** the original shows two black hazard-framed 3×3 blocks in the centre of `_C_105`; the project's are dark and
-  hard to see. Lighting/texture difference suspected, cause not found. Scale, extent and brightness match.
+- **Overview map, platforms (`_C_105`):** the blocks are visible now (they were drawn 112 cells too low, see the survey's last section); the real overview additionally shows a second stack of two pad-ringed blocks at x = 20, rows 17-22 that the project does not have; not explained.
 - **Door sound:** the owner reports the door-opening sound is not right ("not the same as a grate opening"). Only the plant-tube case was
   corrected. Needs the exact door and map; the binary shows no door that plays the grate sound.
 - Save window stays open after saving; whether the exe closes it is unread.
@@ -81,6 +80,8 @@ Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- Platforms were drawn, and their units and camera placed, at the bottom of their shaft (the floor under their cells), 112 cells too low; now at the prop's absolute `z`, and each platform is its own floor (`updatePlatformFloors`).
 
 - Platforms carry the ground objects of their cells (mines, shields, fires), in the rules and in the picture (`0x412d8e`, `0x413011`); the glows stay.
 

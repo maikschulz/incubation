@@ -82,7 +82,12 @@ final class PlaySession {
     var doorPoseSummary: String { (stage?.doorPoses ?? [:]).sorted { ($0.key.y, $0.key.x) < ($1.key.y, $1.key.x) }.map { "(\($0.key.x),\($0.key.y))=\(String(format: "%.2f", $0.value))" }.joined(separator: " ") }
     private let objects: ObjectLibrary?
     private let map: LevelMap
-    private let groundHeights: [Float?]?
+    /// The floor under each cell: the scenery's (`baseGroundHeights`) with the platforms' tops where they stand now.
+    private final class FloorBox { var heights: [Float?]? }
+    private let floorBox = FloorBox()
+    private var groundHeights: [Float?]? { get { floorBox.heights } set { floorBox.heights = newValue } }
+    private var baseGroundHeights: [Float?]?
+    private var platformFloorsFor: [GridPoint: GridPoint]?
     private let doorCells: [(index: Int, prototype: Prototype)]
     /// For headless checks: the doors of the map, by cell, with their model's name and number of hinged leaves.
     var doorList: [String] {
@@ -274,7 +279,8 @@ final class PlaySession {
         self.objects = objects
         self.state = state
         self.map = built.map
-        self.groundHeights = built.groundHeights
+        self.floorBox.heights = built.groundHeights
+        self.baseGroundHeights = built.groundHeights
         // A door model stands where something can work it: a cell whose action points are a door's (30...33, the Use button) or one the script opens by name. The other door-numbered cells of the cell table (`_C_101`: (10, 5), (19, 5), (10, 15),
         // (19, 15) and the border cells (0, 11)...(0, 13), all with 0 action points and named by no command) are not doors anyone can use, and showed as strays.
         let workable = (try? data.loadMissionScript(forMap: mapPath))?.openTargets ?? []
@@ -303,7 +309,7 @@ final class PlaySession {
             }
             pooled.append(pushables)
         }
-        pooled.append(Battlefield.platformMesh(platformProps, map: built.map, shifts: [:], ground: { built.groundHeights?[$0.y * built.map.width + $0.x] ?? 0 }))
+        pooled.append(Battlefield.platformMesh(platformProps, map: built.map, shifts: [:]))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
         // Every effect model of the world (`A_*.3DI`: the splatters, the blood, the debris, the hits, the barrels' pieces ...) brings its pictures: a model that was not named below was drawn without its texture.
         if let objects { var seen = Set<String>(); for name in (objects.names.filter { $0.hasPrefix("A_") && $0.hasSuffix(".3DI") } + (["A_BLIB.3DI", "A_MK_0A.3DI", "A_MK_1A.3DI", "A_MK_2A.3DI", "A_MK_3A.3DI", "A_MK_4A.3DI", "A_MK_0B.3DI", "A_MK_1B.3DI", "A_MK_2B.3DI", "A_MK_3B.3DI", "A_MK_4B.3DI", "A_MINE.3DI", "A_SHILD.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_FLIGHT.3DI"] + BlobSystem.modelNames)).filter { seen.insert($0).inserted } { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
@@ -336,7 +342,8 @@ final class PlaySession {
             if let heights = built.groundHeights {
                 let (width, height) = (built.map.width, built.map.height)
                 // Bilinear between the four nearest cell centres, so a figure climbs a ramp instead of jumping.
-                stage.ground = { x, z in
+                stage.ground = { [floorBox] x, z in
+                    let heights = floorBox.heights ?? heights
                     let fx = min(max(x / Battlefield.cellSize, 0), Float(width - 1)), fz = min(max(z / Battlefield.cellSize, 0), Float(height - 1))
                     let (i, j) = (Int(fx), Int(fz)), (u, v) = (fx - Float(i), fz - Float(j))
                     func h(_ a: Int, _ b: Int) -> Float { heights[min(b, height - 1) * width + min(a, width - 1)] ?? 0 }
@@ -359,7 +366,7 @@ final class PlaySession {
     var figureMesh: GPUMesh? { figures }
     var meshes: [GPUMesh] { sceneMeshes + (figures.map { [$0] } ?? []) }
     /// The level with the things that move (the platforms, the doors) but without the figures: what the overview map shows from above.
-    var sceneMeshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (doorsDraw.map { [$0] } ?? []) }
+    var sceneMeshes: [GPUMesh] { [field] + (overlay.map { [$0] } ?? []) + (doorsDraw.map { [$0] } ?? []) + (platformsDraw.map { [$0] } ?? []) }
 
     /// Puts a saved battle back (`GameState.Snapshot`) and redraws: the figures stand where the state has them.
     @discardableResult
@@ -398,7 +405,24 @@ final class PlaySession {
 
     /// Units with a character model are drawn as that character; the rest (scenery, models that did not
     /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
+    /// A platform is its own floor: the scenery has none where the shaft is (the map's floor there is the bottom of the shaft, -360,000 in `_C_105`), so the cells a platform covers (its 3 x 3 block, the cell it stands on now and
+    /// the eight round it) get the height of its top, the prop's `z` (absolute, as `Battlefield.platformMesh` draws it); the cells it left are the shaft again. *Estimate:* the top face is at the model's z 0, which is where its rim and
+    /// its hazard frame are, and the rule for the cells' heights in the executable (`0x404c40`'s records, +0x18) was not read.
+    private func updatePlatformFloors() {
+        guard !platformProps.isEmpty, var heights = baseGroundHeights, platformFloorsFor != state.platformShifts else { return }
+        platformFloorsFor = state.platformShifts
+        for (prop, _) in platformProps {
+            let centre = prop.cell &+ (state.platformShifts[prop.cell] ?? .zero)
+            for dy in -1...1 { for dx in -1...1 {
+                let cell = centre &+ GridPoint(dx, dy)
+                if state.contains(cell) { heights[cell.y * state.width + cell.x] = Float(prop.z) }
+            } }
+        }
+        groundHeights = heights
+    }
+
     private func refresh() {
+        updatePlatformFloors()
         var drawn: Set<Int> = []
         // Aliens none of the soldiers sees are not drawn; the ones near enough are marked on the floor.
         let unseen = state.unseenUnits, marked = state.markedUnits
@@ -433,11 +457,15 @@ final class PlaySession {
             if state.openedProps.contains(cell) { return -(poses[cell] ?? 1) }
             return poses[cell] ?? stateOpen(cell)
         }))
-        mesh.append(Battlefield.platformMesh(platformProps, map: map, shifts: state.platformShifts, lag: stage?.platformLag ?? [:], ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
+        let platforms = Battlefield.platformMesh(platformProps, map: map, shifts: state.platformShifts, lag: stage?.platformLag ?? [:])
+        platformsDraw = platforms.vertices.isEmpty ? nil : try? renderer.upload(platforms, sharing: field.textures)
+        platformsDraw?.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
         updateRayDoors(stateOpen: stateOpen, lidCells: lidCells)
     }
     private var doorsDraw: GPUMesh?
+    /// The platform models, one-sided like the scenery they were cut from.
+    private var platformsDraw: GPUMesh?
 
     /// The doors that are shut in the state go into the ray scene (the camera's sight ray, `0x403e90`, meets a closed door), the open ones do not; rebuilt only when the set changes.
     private func updateRayDoors(stateOpen: (GridPoint) -> Float, lidCells: Set<GridPoint>) {

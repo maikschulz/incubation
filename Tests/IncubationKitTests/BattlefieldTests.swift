@@ -343,6 +343,19 @@ extension BattlefieldTests {
 struct OriginalBattlefieldTests {
     /// Ground truth from the game's screens for "Secure the halls": on both sides of the deployment cells
     /// the game draws a pipe closed by an octagonal cap at each end. Those cells hold 15, 12, 12, 15.
+    /// The platforms' heights are absolute: the floor under a platform's cell is the bottom of its shaft (-360,000 in `_C_105`), and a model put on it was drawn 112 cells down (a few pixels wide in the overview).
+    @Test func aPlatformIsDrawnAtItsPropsOwnHeightNotAtTheBottomOfItsShaft() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_105.lev")
+        let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+        let script = try data.loadMissionScript(forMap: "Missions/_C_105.lev")
+        let platforms = Battlefield.platformProps(map: map, objects: objects, centres: script.platformCentres)
+        #expect(platforms.count == 3, "the three platforms a, b and c")
+        let mesh = Battlefield.platformMesh(platforms, map: map, shifts: [:])
+        let lowest = mesh.vertices.map { $0.position.y }.min() ?? 0, highest = mesh.vertices.map { $0.position.y }.max() ?? 0
+        #expect(lowest >= -1500 && highest <= 1700, "the model's own z (-1,400 ... 1,600) above the prop's z of 0, not 360,000 lower: \(lowest) ... \(highest)")
+    }
+
     @Test func theFirstMissionsPipesResolveToTubeWalls() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let map = try data.loadLevelMap("Missions/_C_100.lev")
