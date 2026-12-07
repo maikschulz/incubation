@@ -84,4 +84,8 @@ public enum BattleView {
     public static let window = (x: 60, y: 34, width: 520, height: 340)
     public static var focalLength: Float { Float(window.width) * 10 / 13 }
     public static var verticalFieldOfView: Float { 2 * atan(Float(window.height) / 2 / focalLength) }
+    /// The lens while a seen alien's move is shown through its eyes (`0x46e41b`...`0x46e461`, `0x46e813`...`0x46e8af`): the executable sets the divisor `[0x4fa500]` to 4 (`0x4034e0`), which makes the focal length the window's
+    /// width over 4 instead of its width x 10 / 13 (`0x403460`): 130 for 520 pixels, a vertical field of view of 105 degrees, and resets it to 0 once the glide or the step has been drawn.
+    public static var walkFocalLength: Float { Float(window.width) / 4 }
+    public static var walkFieldOfView: Float { 2 * atan(Float(window.height) / 2 / walkFocalLength) }
 }

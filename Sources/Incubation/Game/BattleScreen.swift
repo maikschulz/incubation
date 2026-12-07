@@ -595,6 +595,7 @@ final class BattleScreen {
 
     private func applyEventCamera() {
         let state = session.state
+        camera.fieldOfView = BattleView.verticalFieldOfView
         if let focus = session.flightFocus {
             // The jet pack's flight (`0x411460`): the eye stays where it was, the camera looks at the flier.
             if flightEye == nil { flightEye = camera.eye }
@@ -623,6 +624,7 @@ final class BattleScreen {
         } else if showsEnemyMoves, let view = session.pointOfView {
             camera.fixed = (view.eye, view.target)
             camera.clip = (100, 400000)
+            camera.fieldOfView = BattleView.walkFieldOfView   // the wide lens of a shown alien move (`0x4034e0 (4)`)
         } else if viewMode == .firstPerson, let selected = session.selected, state.units.indices.contains(selected), let cell = state.units[selected].position {
             // The unit view (`0x452e90`): the soldier's own eyes. The eye stands 800 ahead of him in the way he faces (per axis: a diagonal facing goes 800 along both), 640 above his body height, and looks 1600 further
             // on and 320 lower.
