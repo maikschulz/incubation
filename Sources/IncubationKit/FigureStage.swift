@@ -419,12 +419,15 @@ public final class FigureStage {
             circle.malfunction = kind
             cinematic = circle
             arrowRing(around: unit)
-            // `0x40f420`: the message of the kind with its sound (`explosion.wav`, `jammed.wav`, `damage.wav`), a fire explosion on the cell (`0x429a80`) and the blood of a hit on the soldier (`0x420d80`, mode 0).
+            // `0x40f420` (read again): every kind has the message with its sound (`explosion.wav`, `jammed.wav`, `damage.wav`) and the camera's circle with the ring of arrows; **only kind 1** ("technical problems", the branch `0x40f6a6`) goes on to
+            // the fire explosion on the cell (`0x429a80 (x, y, 4)`), the blood of a hit on the soldier (`0x420d80`, mode 0) and his death animation (`0x405320 (model, 5)`). A jammed or damaged weapon (kinds 2 and 3) shows only the message.
             onSound?(kind == 1 ? "explosion" : kind == 2 ? "jammed" : "damage")
             let (x, z) = (figure.x, figure.z)
             blobs.advance(to: now)
-            blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
-            spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
+            if kind == 1 {
+                blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
+                spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
+            }
             var active = Active(step: step, started: now, last: now)
             // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`): his animation 5 is the fall (`0x40f76e`); an alien just vanishes.
             if kind == 1 { if computerUnits.contains(unit) { figures[unit] = nil } else { active.fallStarted = now } }

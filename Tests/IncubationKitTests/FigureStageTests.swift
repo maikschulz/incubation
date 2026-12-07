@@ -365,6 +365,20 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(took > 0.1 && took < 3, "the fifty sparks live five ticks, the rising speed grows by 400 a tick")
     }
 
+    /// The weapon failure's effect sequence (`0x40f420`): only "technical problems" (kind 1) goes on to the fire explosion and the blood and the soldier's fall; a jammed or damaged weapon (kinds 2, 3) shows the message and the circle only.
+    @Test func onlyTechnicalProblemsBlowUpAndKillTheSoldier() throws {
+        for kind in 1...3 {
+            let game = try started(units: [alien(x: 9, y: 0)])
+            let stage = try stage()
+            stage.reconcile(game, catalogue: catalogue)
+            let soldier = game.squad[2].id
+            stage.enqueue([.malfunction(unit: soldier, kind: kind)])
+            _ = stage.advance(now: 0)
+            _ = stage.advance(now: 0.05)
+            #expect(stage.blobs.blobs.contains { $0.type == 50 } == (kind == 1), "the fire explosion's puffs (type 50) come only with kind 1 (kind \(kind))")
+        }
+    }
+
     /// A door slide takes 10 draws (`0x410d01`): its pose goes from shut to open through the steps, and the stage forgets it when the queue is played.
     @Test func aDoorSlidesOpenOverTenDrawsAndThePoseIsForgottenAtTheEnd() throws {
         let game = try started()
