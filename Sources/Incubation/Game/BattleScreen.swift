@@ -1286,22 +1286,25 @@ final class BattleScreen {
             if let p = markerPoint(cell, lift: 300) { draw("dir", facingCancels ? 11 : 5, at: p) }
             return
         }
+        // The target marks (`0x42ff30`, run when the soldier is selected and after every order: it writes the cell types 30...34 on the cell of **every** unit of another owner he can hit, the barrels and cases too, and a mine's cell
+        // is a target like a unit): the overlay draws the reticle (`mp.LIB` 43...47) of each, all the time and **steady**. Only the picture in `edi` (`mp1`: the move number, the weapon's mark, the red zero) is dropped on the odd
+        // 100 ms ticks (`0x418329`), and only on the cell under the pointer; the reticle, the arrows and the corners are other pictures (`mp.LIB`, `[esp+0x10]`, `[esp+0x24]`) and never blink.
+        var marked: Set<GridPoint> = []
+        for target in state.units where target.isAlive && target.owner != state.units[selected].owner && !state.unseenUnits.contains(target.id) {
+            guard let cell = target.position, let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell, lift: 900) else { continue }
+            draw("mp", reticle, at: p)
+            marked.insert(cell)
+        }
+        for cell in state.mineTargets(for: selected) where !marked.contains(cell) {
+            if let p = markerPoint(cell, lift: 300) { draw("mp", 47, at: p) }
+            marked.insert(cell)
+        }
         guard let cell = hoveredCell else { return }
         // The yellow arrows (`mp.LIB` 48) of the cell under the pointer (`0x4182da`...`0x418334`): always for a cell of the types 10 (a move number) and 30-73 (the target reticles, the weapons' marks, the corners, the placement
         // fields); for any other cell only when a unit stands on it (word +7 of the record is not 0xffff) whose visibility byte (+0x4f, `0x477ae0`) is 0. So pointing at another soldier, or at the selected one, puts the arrows at
         // his base too.
-        var arrows = false
-        // Every living unit of another owner the soldier sees is marked (`0x42ff30`: the aliens, and the barrels and cases of owner 252 as well); the reticle is the chance's picture.
-        if let target = state.unit(at: cell), target.owner != state.units[selected].owner, !state.unseenUnits.contains(target.id),
-           let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell, lift: 900) {
-            if mainShows { draw("mp", reticle, at: p) }
-            arrows = true
-        } else if state.mineTargets(for: selected).contains(cell), let p = markerPoint(cell, lift: 300) {
-            if mainShows { draw("mp", 47, at: p) }   // a mine is a target like a unit (`0x418bfc`), always hit
-            arrows = true
-        } else if (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell) || state.placementTargets(for: selected).contains(cell)) {
-            arrows = true
-        }
+        var arrows = marked.contains(cell)
+        if !arrows, (state.reachableCells(for: selected)[cell] != nil || state.jumpTargets(for: selected).contains(cell) || state.placementTargets(for: selected).contains(cell)) { arrows = true }
         if !arrows, let unit = state.unit(at: cell), unit.isAlive, !state.unseenUnits.contains(unit.id) { arrows = true }
         if arrows, let p = markerPoint(cell) { draw("mp", 48, at: p) }
     }

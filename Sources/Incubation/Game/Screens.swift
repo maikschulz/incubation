@@ -214,8 +214,8 @@ struct ScreenPainter {
         block(246, title: texts[31] ?? "", kills: record.kills, losses: record.losses, result: record.result)
         rule(300)
         canvas.draw(text: texts[43] ?? "", font: small, x: 320, y: 312, align: .center, style: .bright)
-        for (row, soldier) in report.best.prefix(5).enumerated() {
-            canvas.draw(text: "\"\(soldier.name)\" - \(soldier.kills)", font: small, x: 320, y: 328 + row * 13, align: .center, style: .normal)
+        for (row, soldier) in report.best.enumerated() {   // three at most, 12 pixels apart (`0x45ebf7`...`0x45ed0b`: `ebx += 0xc`, three records)
+            canvas.draw(text: "\"\(soldier.name)\" - \(soldier.kills)", font: small, x: 320, y: 327 + row * 12, align: .center, style: .normal)
         }
     }
 

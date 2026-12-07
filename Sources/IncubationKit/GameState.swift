@@ -451,6 +451,8 @@ public struct GameState: Sendable {
     public internal(set) var statistics = MissionStatistics()
     /// The units whose death the counters have taken in.
     var countedDeaths: Set<Int> = []
+    /// Fallen squad soldiers whose record the unit creator reused (`store`), by record number: the report still lists them (as fallen) in their place.
+    var overwrittenSoldiers: [Int: Combatant] = [:]
 
 
     /// What changes while a mission is played, for a save taken during the battle: the units, the phase, the turn, the cells' terrain and action points and heights, the script's variables and flags. The map, the rules and the

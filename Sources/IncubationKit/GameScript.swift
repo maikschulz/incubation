@@ -592,10 +592,10 @@ extension GameState {
     }
 
     /// The record the unit creator fills (`0x477830`, called by `0x479cf0` with the slot -1): **the lowest of the 200 records whose hit points are 0** (stride 0x5b, `[record + 0x16]`), a map's dead leftovers and the units killed or taken off the map
-    /// during the mission alike. The scan stops at the first free one; record 199 is never handed out (`cmp ebx, 0xc7`: the creator fails with -1 there).
-    /// *Project difference:* a fallen soldier's record is kept (the mission report lists the squad by record, which the executable's does differently), so only computer records are reused.
+    /// during the mission alike, a fallen soldier's too: the executable keeps nothing of him (the report's "Losses" is a counter, its "Best Units" list `0x47b1e0` skips every record without hit points, and the survivors are put back in the pool at the
+    /// mission's end by `0x478e50`). The scan stops at the first free one; record 199 is never handed out (`cmp ebx, 0xc7`: the creator fails with -1 there).
     func freeRecord() -> Int? {
-        let free = units.indices.first { !units[$0].isAlive && !units[$0].isHuman } ?? units.count
+        let free = units.indices.first { !units[$0].isAlive } ?? units.count
         return free < Self.recordCount - 1 ? free : nil
     }
 
@@ -603,8 +603,10 @@ extension GameState {
     static let recordCount = 200
 
     /// Puts a freshly made unit on its record: over a free one (the old unit no longer counts as a death of the mission, `countedDeaths`), or after the last.
+    /// *Project bookkeeping:* a fallen squad soldier's record is kept in `overwrittenSoldiers`, because `Roster.finish` matches the report's soldiers with the roster's slots by order; the executable has no such list (its pool is separate).
     mutating func store(_ combatant: Combatant) {
         if units.indices.contains(combatant.id) {
+            if units[combatant.id].isHuman { overwrittenSoldiers[combatant.id] = units[combatant.id] }
             units[combatant.id] = combatant
             countedDeaths.remove(combatant.id)
         } else {

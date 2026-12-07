@@ -666,7 +666,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(other.units[old].hitPoints == 6, "above five: unchanged")
     }
 
-    /// The creator fills **the lowest record whose hit points are 0** (`0x477830`): a dead alien's record before the Squee'Coo's own, which then stays free for the next one made. Record 199 is never handed out, and a fallen soldier's record is kept.
+    /// The creator fills **the lowest record whose hit points are 0** (`0x477830`): a dead alien's record before the Squee'Coo's own, which then stays free for the next one made. Record 199 is never handed out.
     @Test func theCreatorTakesTheLowestFreeRecord() throws {
         var state = try game(units: [squee(x: 9, y: 9, hitPoints: 0), squee(x: 4, y: 1)])
         let squeeCoo = try #require(state.units.firstIndex { $0.typeID == 57 && $0.isAlive })
@@ -686,8 +686,12 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(third == count, "none free: after the last")
         var fallen = state
         let soldier = fallen.squad[0].id
-        fallen.units[soldier].hitPoints = 0
-        fallen.units[squeeCoo].hitPoints = 0; fallen.units[deadRecord].hitPoints = 0
-        #expect(fallen.freeRecord() == min(squeeCoo, deadRecord), "a fallen soldier's record is not reused")
+        fallen.units[soldier].hitPoints = 0; fallen.units[soldier].position = nil
+        for index in fallen.units.indices where index != soldier { fallen.units[index].hitPoints = max(fallen.units[index].hitPoints, 1) }
+        #expect(fallen.freeRecord() == soldier, "a fallen soldier's record is free like any other (`0x477830` looks at the hit points only)")
+        let before = fallen.report.soldiers.count
+        _ = fallen.insertUnit(player: 255, typeID: 54, name: "", at: GridPoint(8, 1), facing: .north, group: 0)
+        #expect(!fallen.units[soldier].isHuman && fallen.report.soldiers.count == before, "the report still lists him, as fallen, in his place")
+        #expect(fallen.report.soldiers.filter { !$0.survived }.count == 1)
     }
 }

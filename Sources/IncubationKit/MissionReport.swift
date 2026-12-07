@@ -49,15 +49,24 @@ public struct MissionReport: Sendable, Equatable {
     public var decorations: Int { commendations + fallen }
     public var experience: Int { soldiers.reduce(0) { $0 + $1.experience } }
     public var result: Int { statistics?.result(difficulty: difficulty, bonus: bonus) ?? experience * Roster.pointsPerSkillLevel }
-    /// The soldiers with kills, the most first.
-    public var best: [Soldier] { soldiers.filter { $0.kills > 0 }.sorted { $0.kills > $1.kills } }
+    /// The "Best Units" (`0x45eb90`, with `0x47b1e0` choosing): up to **three** units, the most kills first, a tie going to the lower record (`0x47b1e0` replaces its choice only by a strictly higher number), each with at least one kill
+    /// and **hit points left**: the list reads the live records only, so a fallen soldier is not in it.
+    public var best: [Soldier] {
+        let alive = soldiers.enumerated().filter { $0.element.survived && $0.element.kills > 0 }
+        return Array(alive.sorted { ($0.element.kills, -$0.offset) > ($1.element.kills, -$1.offset) }.prefix(3).map(\.element))
+    }
 }
 
 extension GameState {
     public var report: MissionReport {
         // The script's `SetGameControl (0, n)` sets the verdict (`0x47d924`: 1, 2, 3 are the codes 2, 3, 4 of the success, the outstanding and the glorious one); a lost mission is code 5 (`0x43bb17`: no commendations then).
         let lost = phase != .finished(.won)   // a mission given up counts as lost
-        return MissionReport(soldiers: squad.map { soldier in
+        // A fallen soldier's record that the creator reused still stands in its place (`overwrittenSoldiers`).
+        let listed = units.indices.compactMap { index -> Combatant? in
+            if units[index].isHuman { return units[index] }
+            return overwrittenSoldiers[index]
+        }
+        return MissionReport(soldiers: listed.map { soldier in
             let joiner = soldier.joinsSquad && soldier.isAlive && soldier.position != nil
                 ? MissionReport.Joiner(typeID: soldier.typeID, name: soldier.name, weapon: soldier.weaponID, equipment: soldier.equipment, skills: soldier.skills,
                                        skillPoints: (soldier.skillBase + soldier.experience) / Roster.pointsPerSkillLevel, experience: soldier.experienceTotal + soldier.experience)
