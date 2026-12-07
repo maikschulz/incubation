@@ -799,8 +799,8 @@ final class BattleScreen {
         view.pitch = .pi / 2 - 0.001
         view.distance = shown / 2 / tan(view.fieldOfView / 2)
         if let bytes = try? renderer.renderToBytes([session.field], camera: view, width: size, height: size) { canvas.draw(bgra: bytes, width: size, height: size, x: left, y: top) }
-        // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 a green skull for an alien that waits, 4 the same in a yellow ring for one that is awake (screenshot of the first mission:
-        // its single awake alien, the one at (6, 12), wears the ring).
+        // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 the green alien emblem for a detected alien (state 1), 4 the same emblem in a yellow ring for one in sight (state 0; the first mission's
+        // single alien in sight is the awake one at (6, 12)).
         guard let (library, palette) = assets.library("map"), library.sprites.count > 6 else { return }
         // While the squad is placed, the red cells of the deployment are the red dots (the real screen shows three before and after the soldiers stand on them); a soldier on one draws the same dot.
         if isDeploying {
