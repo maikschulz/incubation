@@ -7,9 +7,9 @@ import Foundation
 /// * a unit is visible when some soldier has a clear line to it. There is no sight range: the line is the only limit. It
 ///   is the executable's ray (`LineOfSight.swift`), traced in 3D between the two units' tops along two lines sampled
 ///   0.4 and 0.6 of a cell sideways, and is blocked when it passes a cell whose height (the cell's object word) is above it, which makes the cover value 255;
-/// * otherwise a soldier with the Scan Module (equipment 0) detects it within 5 cells, and one with the Long Range Scan
-///   (equipment 1) within 7, and sees it outright within 5 (the distance is the Euclidean one, truncated);
-/// * everything else stays hidden.
+/// * otherwise a soldier with the Scan Module (equipment 0) detects it within 5 cells, and one with the Long Range
+///   Scan (equipment 1) within 7, and sees it outright within 5 (the distance is the Euclidean one, truncated);
+/// * every other alien is marked as detected as well, at any distance, unless a detected one stands next to it (`markedUnits`).
 ///
 /// A computer unit that waits (order 5, 6 or 8) wakes, with its whole group, when it becomes visible by line of sight.
 extension GameState {
@@ -76,16 +76,32 @@ extension GameState {
         }.map(\.id))
     }
 
-    /// The unseen aliens a scanner picks up: they are marked on the floor, the rest are not shown.
+    /// The unseen aliens that are marked on the floor with the green spike (state 1, *detected*; the rest stay hidden, state 3). Two rules of `0x4794b0`:
+    /// * a soldier with a scanner marks the aliens within its range (5 for the Scan Module, 7 for the Long Range Scan; the loop over the units);
+    /// * **then every alien that is still hidden is marked too, wherever it is** (the loop at `0x47976f`...`0x479884`, run after each soldier's scan: for each computer unit of state 3 it asks `0x479410` of the eight cells round
+    ///   it, whether a unit of state 1 stands there, and only when none does makes it state 1). So there is no range: the spikes reach the far end of the room (the user's screenshot of `_C_100` shows them 8 to 10 cells away).
+    ///   The one thing that thins them out is the neighbourhood: of aliens standing next to each other (diagonals too) the first one in the unit list gets the spike, the others are skipped.
+    /// The loop runs for a soldier, so nothing is marked before the first one stands on the field.
     public var markedUnits: Set<Int> {
         let eyes = watchers()
-        return Set(unseenUnits.filter { id in
+        guard eyes.contains(where: { watcher in phase != .deployment || units.contains { $0.isHuman && $0.position == watcher.cell } }) else { return [] }
+        let unseen = unseenUnits
+        var marked = Set(unseen.filter { id in
             guard let at = units[id].position else { return false }
             return eyes.contains { watcher in
                 guard let range = watcher.scan else { return false }
                 return Self.truncatedDistance(watcher.cell, at) <= range
             }
         })
+        for id in unseen.sorted() where !marked.contains(id) {
+            guard let at = units[id].position else { continue }
+            let crowded = marked.contains { other in
+                guard let near = units[other].position else { return false }
+                return near != at && abs(near.x - at.x) <= 1 && abs(near.y - at.y) <= 1
+            }
+            if !crowded { marked.insert(id) }
+        }
+        return marked
     }
 
     /// Whether the squad would see a unit of the computer standing on `cell` (the executable asks this of the cell it leaves and the cell it enters, `0x4794b0`): a clear line from a soldier, or a Long Range Scan within 5 cells.

@@ -736,7 +736,8 @@ struct MissionOneZeroOneDoorTests {
 
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
 struct MissionOneZeroZeroScannerTests {
-    /// `_C_100` has no soldiers of its own: the campaign's squad deploys with what the roster says. A soldier who has bought the Scan Module marks the aliens within 5 cells; one without marks none (`0x4794b0`).
+    /// `_C_100` has no soldiers of its own: the campaign's squad deploys with what the roster says. Every hidden alien gets a spike wherever it is (the second loop of `0x4794b0`), except that of two aliens standing next to each other
+    /// only the first does; a soldier who has bought the Scan Module marks the aliens within 5 cells on top of that, so the pair at (12, 12) and (13, 13) both get one.
     @Test func aBoughtScanModuleMarksTheNearAliens() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let path = "Missions/_C_100.lev"
@@ -749,8 +750,8 @@ struct MissionOneZeroZeroScannerTests {
             try game.startMission()
             return game.markedUnits.count
         }
-        #expect(try marked([Loadout.Item.scanModule]) > 0, "the aliens at (12, 12) and (13, 13) are within 5 cells of the cells (11, 9)...")
-        #expect(try marked([]) == 0, "no scanner, no markers")
+        #expect(try marked([Loadout.Item.scanModule]) == 9, "all nine hidden aliens, the pair at (12, 12) and (13, 13) within 5 cells of (11, 9) both")
+        #expect(try marked([]) == 8, "without a scanner the pair shows one spike")
     }
 }
 
@@ -765,7 +766,7 @@ struct CampaignSquadTests {
         #expect(game.squad.count == 3 && game.squad.allSatisfy { $0.position == nil }, "three soldiers wait to be placed, none stands on the map")
     }
 
-    /// Bratt starts the campaign with a scanner (the user's report: hidden aliens show once he is deployed), so the deployment of `_C_100` marks the aliens near him, and without one nobody is marked.
+    /// Bratt starts the campaign with a scanner (the user's report: hidden aliens show once he is deployed), so the deployment of `_C_100` marks the hidden aliens once he stands on the field.
     @Test func brattsScanModuleMarksAliensOnceHeIsDeployed() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules()
@@ -774,10 +775,10 @@ struct CampaignSquadTests {
         #expect(try GameState(map: data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts).markedUnits.isEmpty, "nobody is placed: nothing is marked")
         var game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts)
         try game.place(game.squad[0].id, at: game.deploymentCells[0])
-        #expect(!game.markedUnits.isEmpty, "Bratt on the field marks the aliens near him")
+        #expect(game.markedUnits.count == 9, "Bratt on the field marks the hidden aliens")
         var plain = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts.map { Loadout(weapon: $0.weapon, equipment: []) })
         try plain.place(plain.squad[0].id, at: plain.deploymentCells[0])
-        #expect(plain.markedUnits.isEmpty, "without the module nobody is marked")
+        #expect(plain.markedUnits.count == 8, "without the module the hidden aliens are marked as well, a pair next to each other by one spike")
     }
 }
 

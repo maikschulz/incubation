@@ -116,21 +116,17 @@ private func field(units: [LevelMap.Unit], classes: [Int: Int] = [:]) -> LevelMa
         #expect(far.unseenUnits.isEmpty, "there is no sight range, only the line")
         let walled = try started(map(wallAt: 6))
         #expect(walled.unseenUnits == [walled.units.firstIndex { $0.typeID == 50 }!])
-        #expect(walled.markedUnits.isEmpty, "without a scanner nothing is marked")
+        #expect(walled.markedUnits == walled.unseenUnits, "hidden, it gets a spike without any scanner")
     }
 
-    @Test func aScannerMarksAnUnseenAlienWithinItsRange() throws {
-        var longRange = try started(map(wallAt: 6), equipment: [Loadout.Item.longRangeScan])
-        let ray = longRange.units.firstIndex { $0.typeID == 50 }!
-        longRange.units[ray].position = GridPoint(9, 1)
-        #expect(longRange.unseenUnits == [ray] && longRange.markedUnits == [ray], "six cells away behind the wall: within 7")
-        longRange.units[longRange.squad[0].id].position = GridPoint(1, 1)
-        #expect(longRange.unseenUnits == [ray] && longRange.markedUnits.isEmpty, "eight cells away: not shown at all")
-        var module = try started(map(wallAt: 6), equipment: [Loadout.Item.scanModule])
-        module.units[ray].position = GridPoint(9, 1)
-        #expect(module.markedUnits.isEmpty, "the Scan Module reaches 5 cells")
-        module.units[ray].position = GridPoint(8, 1)
-        #expect(module.markedUnits == [ray], "5 cells")
+    @Test func everyHiddenAlienIsMarkedHoweverFar() throws {
+        var game = try started(map(wallAt: 6))
+        let ray = game.units.firstIndex { $0.typeID == 50 }!
+        game.units[ray].position = GridPoint(9, 1)
+        #expect(game.unseenUnits == [ray] && game.markedUnits == [ray])
+        game.units[game.squad[0].id].position = GridPoint(0, 1)
+        game.units[ray].position = GridPoint(11, 1)
+        #expect(game.markedUnits == [ray], "eleven cells away, no scanner: the second loop of `0x4794b0` marks it all the same")
     }
 
     @Test func beforeTheSquadIsPlacedNothingIsMarked() throws {

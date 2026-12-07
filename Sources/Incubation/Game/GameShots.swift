@@ -631,6 +631,21 @@ enum GameShots {
                 }
             }
             if parts.contains(where: { $0.hasPrefix("sel=") }) { screen.focusOnSelection() }
+            // battle:<mission>:aliencells prints where every alien's cell is on the screen.
+            if let part = parts.first(where: { $0.hasPrefix("nearcells=") }) {
+                let n = part.dropFirst(10).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 {
+                    for y in 0..<screen.session.state.height { for x in 0..<screen.session.state.width {
+                        if let p = screen.spotPosition(GridPoint(x, y)), abs(p.x - n[0]) <= 14, abs(p.y - n[1]) <= 14 { print("cell", x, y, "at", p.x, p.y) }
+                    } }
+                }
+            }
+            if parts.contains("aliencells") {
+                for unit in screen.session.state.units where !unit.isHuman && unit.position != nil {
+                    let c = unit.position!
+                    print("alien", unit.id, "cell", c.x, c.y, "screen", screen.spotPosition(c).map { "\($0.x),\($0.y)" } ?? "-", "unseen", screen.session.state.unseenUnits.contains(unit.id), "marked", screen.session.state.markedUnits.contains(unit.id))
+                }
+            }
             // battle:<mission>:at=<x>,<y> aims the orbit camera at a cell.
             for part in parts where part.hasPrefix("at=") {
                 let n = part.dropFirst(3).split(separator: ",").compactMap { Int($0) }
