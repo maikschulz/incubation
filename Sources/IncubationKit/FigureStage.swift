@@ -842,7 +842,8 @@ public final class FigureStage {
     /// a bullet (kind 1): a large unit bleeds in all directions (`BloodFlood` mode 2, 35 sprites within 4800), a machine bursts (`FlyingDebris` mode 2), a small one leaves the pieces of `0x420b80`.
     /// The barrels shot or blasted but not yet gone up: they stay in the picture until their moment (the unit's id: the cell and the model it throws).
     /// The units the script inserted whose moment in the sequence has not come yet.
-    private var pendingAppearances: Set<Int> = []
+    /// The units the script inserts whose moment in the sequence has not come: they have no figure yet and must not be drawn as the overlay's stand-in box either.
+    public private(set) var pendingAppearances: Set<Int> = []
     public private(set) var pendingBlasts: [Int: (cell: GridPoint, model: String)] = [:]
     /// Called when a barrel goes up, so the picture can drop its model.
     public var onBlast: (() -> Void)?

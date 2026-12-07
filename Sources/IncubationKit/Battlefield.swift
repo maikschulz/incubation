@@ -540,6 +540,14 @@ public enum Battlefield {
             let opened = boxCells.contains(cell) && state.cellPoints[cell.y * state.width + cell.x] == 0
             Self.append(crates[prop.number]!, at: SIMD2(Float(prop.x), Float(prop.y)), ground: floor(cell) + Float(prop.z - lowest), turn: -Float(prop.yaw) * 2 * .pi / 4096, opened: opened, to: &mesh)
         }
+        // The victory points: `0x431e30` (the cell loop of the map's set-up) puts the model `A_MK_<n>A` (action points 80...84, n = points - 80: neutral and the players 1...4) or `A_MK_<n>B` (85...89) on every cell whose action points are 80...89,
+        // at the position of the cell's own object: a flat tile 3,200 across with the letter (white for neutral, red for the first player, ...). The red A of the missions' target cell (81) is this.
+        for index in state.cellPoints.indices where (80...89).contains(Int(state.cellPoints[index])) {
+            let n = Int(state.cellPoints[index]) - 80
+            guard let marker = model("A_MK_\(n % 5)\(n < 5 ? "A" : "B").3DI") else { continue }
+            let cell = GridPoint(index % state.width, index / state.width)
+            place(marker, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
+        }
         // An entry point an explosion pack destroyed (cell code 71) burns for the rest of the mission. `0x42f840`, called with kind 6 from `ExecuteUse` case 16 (`0x46e0bf`), copies the name `A_FIRE1.3DI` (kinds 0-1 take
         // `A_FIRE3`, 2-3 `A_FIRE2`, the rest `A_FIRE1`), creates a scene object (`0x4069c0`, in a table of 80 records of 66 bytes) at the position of the cell's own object record (x, y, height) moved by a random -300...300 along x and y,
         // and notes the fire in the cell (+0x0e the kind, +0x0f the object, +0x10 a one). The per-frame loop (`0x407179`) only turns objects of kinds 1-5, so the fire stands still: 8 crossed flame strips and a glow on the floor,

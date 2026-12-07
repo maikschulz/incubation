@@ -168,6 +168,36 @@ enum GameShots {
             // txtmod:<letter>:<first>:<last> prints entries of a text module (Txtmod_<letter>.lcl).
             let parts = name.split(separator: ":").map(String.init)
             if parts.count >= 4, let first = Int(parts[2]), let last = Int(parts[3]) { let texts = assets.textModule(parts[1]); for i in first...last { print(i, texts[i] ?? "-") } }
+        case "rawmodel":
+            // rawmodel:<world>:<model> prints the length of a model file and its last 160 bytes as signed 32-bit words.
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadObjectLibrary(worldSet: parts[1])
+            if let bytes = library.rawBytes(named: parts[2]) {
+                print(parts[2], "bytes", bytes.count)
+                try? Data(bytes).write(to: URL(fileURLWithPath: "/tmp/" + parts[2]))
+                var words: [Int32] = []
+                var at = max(0, bytes.count - 160)
+                while at + 4 <= bytes.count { words.append(Int32(bitPattern: UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24)); at += 4 }
+                print(words)
+            }
+        case "victorycells":
+            // victorycells prints, for every mission, the cells whose action points are 80...89 (the victory points A and B).
+            for file in try FileManager.default.contentsOfDirectory(atPath: data.root.appendingPathComponent("Missions").path).sorted() where file.hasSuffix(".lev") {
+                guard let map = try? data.loadLevelMap("Missions/\(file)") else { continue }
+                var found: [String] = []
+                for y in 0..<map.height { for x in 0..<map.width { let p = map.cell(x: x, y: y).actionPoints; if (80...89).contains(Int(p)) { found.append("(\(x),\(y))=\(p)") } } }
+                if !found.isEmpty { print(file, found.joined(separator: " ")) }
+            }
+        case "props":
+            // props:<mission> lists the map's props with their model and whether it has a moving part.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_101").lev")
+            let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+            for prop in map.props {
+                let model = Battlefield.propModelName(number: prop.number, worldSet: map.worldSet, objects: objects)
+                let prototype = model.flatMap { try? objects.prototype(named: $0) }
+                print("prop \(prop.number) \(model ?? "-") cell \(prop.cell) z \(prop.z) yaw \(prop.yaw) tilt \(prop.tiltX),\(prop.tiltY) part \(prototype?.part != nil) closed \(prototype?.closedVertices != nil) polys \(prototype?.polygons.count ?? 0)")
+            }
         case "occupants":
             // occupants:<mission> prints the units of the map record against the unit index each cell record holds.
             let parts = name.split(separator: ":").map(String.init)
