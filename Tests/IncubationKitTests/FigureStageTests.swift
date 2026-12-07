@@ -379,6 +379,20 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         }
     }
 
+    /// A Squee'Coo hit down to five (`0x46f210`): its figure goes at once and the Squee'Ther that follows appears on the cell.
+    @Test func aTransformedUnitsFigureGivesWayToTheNewOne() throws {
+        let game = try started(units: [alien(x: 8, y: 0), alien(x: 9, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue, hiding: [])
+        let aliens = game.units.indices.filter { !game.units[$0].isHuman }
+        let (old, new) = (aliens[0], aliens[1])
+        stage.reconcile(game, catalogue: catalogue, hiding: [new])
+        #expect(stage.figures[old] != nil && stage.figures[new] == nil)
+        stage.enqueue([.transformed(unit: old, cell: GridPoint(8, 0)), .appeared(unit: new, cell: GridPoint(8, 0))])
+        play(stage)
+        #expect(stage.figures[old] == nil && stage.figures[new] != nil, "the old figure is gone and the new one stands there")
+    }
+
     /// A door slide takes 10 draws (`0x410d01`): its pose goes from shut to open through the steps, and the stage forgets it when the queue is played.
     @Test func aDoorSlidesOpenOverTenDrawsAndThePoseIsForgottenAtTheEnd() throws {
         let game = try started()

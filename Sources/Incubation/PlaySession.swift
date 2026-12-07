@@ -517,7 +517,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress, .glowBurst: break
+        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress, .glowBurst, .transformed: break
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }
         case .weaponAlert, .malfunction: break   // the stage plays it when the camera starts to turn
@@ -671,9 +671,7 @@ final class PlaySession {
                     let result = try state.attack(selected, target: target.id, using: &generator)
                     // A kill (the attack's loop sets a flag when a target died; the attacker says it, `0x46c15e`).
                     if state.happenings[mark...].contains(where: { if case .shot(let attacker, _, _, true, _, _, _, _) = $0 { attacker == selected } else if case .hurt(_, true, _) = $0 { true } else { false } }) { speak(selected, .kill) }
-                    message = result.hit
-                        ? "\(result.hitChance)%: hit, \(result.damage) damage\(result.defenderKilled ? ", \(target.name) killed" : "")"
-                        : "\(result.hitChance)%: missed"
+                    _ = result   // the executable shows no such text: the damage numbers float up from the cells instead
                 } else if state.jumpTargets(for: selected).contains(cell) {
                     try state.jump(selected, to: cell)
                 } else {
@@ -817,8 +815,9 @@ final class PlaySession {
             case .finished: break
             }
             startUp()
-            let news = state.eventLog[logged...]
-            if !news.isEmpty { message = news.suffix(3).joined(separator: "; ") + (news.count > 3 ? " …" : "") }
+            // The rules' event log (`eventLog`: "Bratt fires in defense: hits ..." and the like) is the project's own bookkeeping for tests and the headless pictures: the executable has no such text, so the top bar does not show it
+            // (the user's report: the message cannot be seen in the real game).
+            _ = logged
         } catch {
             message = "\(error)"
         }

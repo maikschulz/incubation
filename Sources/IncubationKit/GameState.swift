@@ -244,7 +244,7 @@ public struct GameState: Sendable {
     public var difficulty = 0
     let script: MissionScript?
     /// The unit types the script will put on the map later.
-    public var scriptedUnitTypes: Set<Int> { script?.createdUnitTypes ?? [] }
+    public var scriptedUnitTypes: Set<Int> { (script?.createdUnitTypes ?? []).union([Self.squeeTherTypeID]) }   // the Squee'Coo's hits make a Squee'Ther (`Specials.swift`)
     var runtime = ScriptRuntime()
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
     public internal(set) var eventLog: [String] = []
@@ -330,6 +330,8 @@ public struct GameState: Sendable {
         case progress(done: Int, total: Int)
         /// A glow burst (`0x4157b0`, at a turn start): the sparks and `gfire.wav` on `cell`, the camera to it (to the first of the `victims`, units caught in the burst, unless `first`), then each victim's death (the `hurt` that follows).
         case glowBurst(cell: GridPoint, victims: [Int], first: Bool)
+        /// A Squee'Coo hit down to 5 hit points or fewer was taken off the map (`0x46f210`, kind 4): the unit that follows (`appeared`) stands on its cell as a Squee'Ther.
+        case transformed(unit: Int, cell: GridPoint)
     }
 
     /// The unit type of the squad leader, Sergeant Bratt, whose death fails the mission (`HeroKilled`).

@@ -25,6 +25,8 @@ private let rules = GameRules(script: """
     SetUnitInfo (23, "Sgt. Bratt", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (24, "Spider", "A.3DI", 0, 10, 1, 255, 0, 0, 17, 0, 3, 0, 0, 4, "#");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    SetUnitInfo (54, "Squee'Ther", "A.3DI", 255, 6, 4, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    SetUnitInfo (57, "Squee'Coo", "A.3DI", 255, 6, 10, 255, 0, 0, 20, 9, 1, 1, 0, 18, "A");
     """)
 
 private func map(_ rows: [String], units: [LevelMap.Unit] = []) -> LevelMap {
@@ -617,5 +619,50 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.fires.count == 1 && state.fires[0].phase == 1, "the ring (phase 3) is gone after three turn starts, the centre has one more")
         try state.endTurn()
         #expect(state.fires.isEmpty)
+    }
+}
+
+@Suite struct SqueeCooTests {
+    private func squee(x: Int, y: Int) -> LevelMap.Unit {
+        LevelMap.Unit(name: "Squee'Coo", index: 0, typeID: 57, owner: .computer, x: x, y: y, movementPoints: 6, hitPoints: 7, firePoints: 255,
+                      frontArmour: 0, rearArmour: 0, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
+    }
+
+    /// `0x46f210`, kind 4, special 9 (called by the hit dispatcher `0x40da52` for a unit hit, damaged and alive): hit down to 5 hit points or fewer by a weapon of type 1, 2 or 4, the Squee'Coo is taken off the map and a Squee'Ther (type 54, player
+    /// 0xff) stands on its cell with its group; no kill or loss is counted.
+    @Test func aSqueeCooHitDownToFiveTurnsIntoASqueeTher() throws {
+        for seed in 1...200 {
+            var state = try game(units: [squee(x: 4, y: 1)])
+            let shooter = state.squad[0].id, old = state.units.firstIndex { $0.typeID == 57 }!
+            state.units[old].group = 7
+            state.units[shooter].weaponID = 0
+            #expect([1, 2, 4].contains(state.rules.weapons[0]?.type ?? 0), "the test's weapon is of a type the transformation wants")
+            var rng = Seeded(state: UInt64(seed))
+            state.units[shooter].position = GridPoint(2, 1)
+            guard let result = try? state.shoot(shooter, at: old, using: &rng), result.hit else { continue }
+            #expect(state.units[old].hitPoints > 0 || state.units[old].position == nil)
+            if result.defenderKilled { continue }   // a lucky roll killed it outright (7 hit points)
+            let hurt = 7 - result.damage
+            if hurt > 5 { #expect(state.units[old].isAlive && state.units[old].typeID == 57, "still above five: unchanged"); continue }
+            #expect(!state.units[old].isAlive && state.units[old].position == nil, "taken off the map")
+            let new = try #require(state.units.last)
+            #expect(new.typeID == 54 && new.owner == .computer && new.position == GridPoint(4, 1) && new.group == 7 && new.hitPoints == 4)
+            #expect(state.happenings.contains { if case .transformed(old, GridPoint(4, 1)) = $0 { true } else { false } })
+            #expect(state.statistics.kills == 0 && state.statistics.losses == 0, "no kill is counted for the shot that did not kill")
+            return
+        }
+        Issue.record("no seed hit the Squee'Coo down to five or fewer")
+    }
+
+    @Test func aWeaponOfAnotherTypeLeavesItAlone() throws {
+        var state = try game(units: [squee(x: 4, y: 1)])
+        let shooter = state.squad[0].id, old = state.units.firstIndex { $0.typeID == 57 }!
+        state.units[old].hitPoints = 5
+        state.transformSpecials(survivors: [old], attacker: shooter)
+        #expect(state.units[old].isAlive == ([1, 2, 4].contains(state.rules.weapons[state.units[shooter].weaponID]?.type ?? 0) ? false : true))
+        var other = state
+        other.units[old].hitPoints = 6
+        other.transformSpecials(survivors: [old], attacker: shooter)
+        #expect(other.units[old].hitPoints == 6, "above five: unchanged")
     }
 }

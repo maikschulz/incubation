@@ -159,12 +159,14 @@ extension GameState {
         if let limit, units[id].heat < limit { units[id].heat += 1 }
         let scoreBefore = units[id].skillBase + units[id].experience
         var experience = 0, others: [(unit: Int, killed: Bool)] = [], numbers: [(cell: GridPoint, kind: DamageNumber)] = [], blasts: [Happening] = []
+        var survivors: [Int] = []
         for strike in strikes(weapon: weapon.id, attacker: id, target: cell, using: &generator) {
             guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id else { continue }
             let chance = areaHitChance(attacker: id, victim: victim, weapon: weapon)
             guard strike.kind >= Strike.field || Int.random(in: 0...99, using: &generator) <= chance + 10 else { numbers.append((strike.cell, .missed)); continue }
             let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: strike.damage(of: weapon.damage), paralysing: strike.kind == Strike.paralysis, using: &generator)
             if !killed { numbers.append((strike.cell, dealt > 0 ? .points(dealt) : strike.kind == Strike.paralysis ? .paralyzed : .nothing)) }
+            if !killed, dealt > 0 { survivors.append(victim) }
             if killed { experience += credit(kill: victim, to: id) }
             others.append((victim, killed))
             if killed {
@@ -180,6 +182,7 @@ extension GameState {
         for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         happenings.append(contentsOf: blasts)
+        transformSpecials(survivors: survivors, attacker: id)
         if units[id].isAlive {
             if units[id].ammunition == 0 { happenings.append(.weaponAlert(unit: id, hot: false)) } else if let limit, units[id].heat >= limit { happenings.append(.weaponAlert(unit: id, hot: true)) }
         }
@@ -273,6 +276,7 @@ extension GameState {
         let scoreBefore = units[id].skillBase + units[id].experience
         var experience = 0
         var result = AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
+        var survivors: [Int] = []   // hit, damaged and alive (the cells the executable marks 0x5c)
         var others: [(unit: Int, killed: Bool)] = []
         var numbers: [(cell: GridPoint, kind: DamageNumber)] = []
         var blasts: [Happening] = []
@@ -289,6 +293,7 @@ extension GameState {
             }
             let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: strike.damage(of: weapon.damage), paralysing: strike.kind == Strike.paralysis, using: &generator)
             if !killed { numbers.append((strike.cell, dealt > 0 ? .points(dealt) : strike.kind == Strike.paralysis ? .paralyzed : .nothing)) }
+            if !killed, dealt > 0 { survivors.append(victim) }
             if killed { experience += credit(kill: victim, to: id) }
             if aimed { result = AttackResult(hitChance: preview.hitChance, hit: true, damage: dealt, defenderKilled: killed) } else { others.append((victim, killed)) }
             if killed {
@@ -309,6 +314,7 @@ extension GameState {
         for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         happenings.append(contentsOf: blasts)
+        transformSpecials(survivors: survivors, attacker: id)   // `0x40da52`: a Squee'Coo hit down to 5 or fewer turns into a Squee'Ther
         alert()
         settleDeaths(killer: id)
         if let cell = units[targetID].position ?? Optional(targetCell) { fire(.attack(x: cell.x, y: cell.y)) }

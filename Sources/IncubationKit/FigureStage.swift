@@ -134,6 +134,8 @@ public final class FigureStage {
         case planted(unit: Int, cell: GridPoint)
         /// A glow burst at a turn start (`0x4157b0`): the sparks and `gfire.wav` on the cell, the camera to the first victim or the glow.
         case glowBurst(cell: GridPoint, victims: [Int], first: Bool)
+        /// A Squee'Coo was taken off the map (`0x46f210`): its figure goes; the `appear` that follows puts the Squee'Ther.
+        case transform(unit: Int)
         /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
         case effect(cell: GridPoint, kind: Int)
         case barrel(unit: Int, cell: GridPoint, model: String)
@@ -294,6 +296,7 @@ public final class FigureStage {
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .glowBurst(let cell, let victims, let first): queue.append(.glowBurst(cell: cell, victims: victims, first: first))
+            case .transformed(let unit, _): queue.append(.transform(unit: unit))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
             case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
             case .appeared(let unit, let cell):
@@ -496,6 +499,9 @@ public final class FigureStage {
             if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: ground(x, z)); blobs.shockWave(x: x, z: z, floor: ground(x, z), mode: 2) }
             else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)) }
             return Active(step: step, started: now, last: now)
+        case .transform(let unit):
+            figures[unit] = nil
+            return nil
         case .appear(let unit, let cell):
             pendingAppearances.remove(unit)
             // The unit stands on the map from here on; an alien the squad cannot see is not drawn (the reconcile after the playback decides again).
@@ -647,7 +653,7 @@ public final class FigureStage {
             blobs.advance(to: now)
             doorPoses[cell] = Float(min(Double(draw) / 19, 1))
             return draw < 19
-        case .effect, .barrel, .appear, .stood:
+        case .effect, .barrel, .appear, .stood, .transform:
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .cameraCircle:
@@ -879,7 +885,7 @@ public final class FigureStage {
         case .found:
             eventMessage = nil
             eventView = nil
-        case .planted, .glowBurst, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .stood, .progress, .opening, .doorSlide:
+        case .planted, .glowBurst, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }
