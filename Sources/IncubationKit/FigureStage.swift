@@ -514,6 +514,8 @@ public final class FigureStage {
     public var cameraIsFree: (() -> Bool)?
     /// The doors, tubes and gates being moved by the steps of the queue, from shut (0) to open (1): they stay at the pose of their step until the whole queue is played (the state is ahead of the picture).
     public internal(set) var doorPoses: [GridPoint: Float] = [:]
+    /// The cells of the doors whose model has no hinged parts: they change height at once.
+    public var instantDoors: Set<GridPoint> = []
     /// Shows every door at `pose` (0 shut, 1 open), for headless pictures.
     public func debugDoorPose(_ pose: Float, cells: [GridPoint]) { for cell in cells { doorPoses[cell] = pose } }
     public var enemyMoveShown = true
@@ -547,7 +549,8 @@ public final class FigureStage {
             return now - active.started < 0.3
         case .doorSlide(let cell, let opening):
             let t = Float(min((now - active.started) * Self.drawsPerSecond / 10, 1))
-            doorPoses[cell] = opening ? t : 1 - t
+            // A door with no hinged parts (world A's `L100EA00`) takes its new height at once, before the 10 draws (`0x410b88`, `0x410ba4`: 0 or +3,200); the draws only turn angle words that move nothing of it.
+            if instantDoors.contains(cell) { doorPoses[cell] = opening ? 1 : 0 } else { doorPoses[cell] = opening ? t : 1 - t }
             return t < 1
         case .opening(let cell, let tube):
             // 19 draws of the swing (`0x410f10`: the loop from 0 to 18); a tube starts `air_current.wav` and lets its smoke out (`0x423770`) at the tenth.

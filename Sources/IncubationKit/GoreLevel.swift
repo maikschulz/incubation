@@ -9,7 +9,7 @@ extension GameData {
     /// * **3**: everything, and the death chunks of `0x4216d0` (`0x4169ce` calls them at level 3 only).
     public func goreLevel() -> Int {
         guard let raw = try? data(for: "DATA/user.gcl") else { return 3 }
-        let text = String(decoding: raw, as: UTF8.self)
+        let text = LCLScript.decode(raw)
         guard let range = text.range(of: #"\?_\(\s*(\d+)\s*\)"#, options: .regularExpression),
               let number = Int(text[range].filter(\.isNumber)), (1...3).contains(number) else { return 3 }
         return number

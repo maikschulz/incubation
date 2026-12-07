@@ -281,6 +281,8 @@ final class PlaySession {
             }
             let stage = FigureStage(actors: actors, objects: objects)
             stage.goreLevel = data.goreLevel()
+            stage.instantDoors = Set(doorCells.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map { GridPoint($0.index % built.map.width, $0.index / built.map.width) })
+                .union(doorProps.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map(\.prop.cell))
             if let heights = built.groundHeights {
                 let (width, height) = (built.map.width, built.map.height)
                 // Bilinear between the four nearest cell centres, so a figure climbs a ramp instead of jumping.
