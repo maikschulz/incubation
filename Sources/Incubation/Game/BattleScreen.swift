@@ -128,7 +128,7 @@ final class BattleScreen {
         return (UserView.eye(aim: goal.aim, floor: goal.floor, direction: viewDirection, width: state.width, height: state.height, scene: session.scene), goal.aim)
     }
 
-    /// The camera goes to an eye and a point looked at by the executable's glide (`0x40eee0`), or at once when the eye has more than 32,000 to go along x.
+    /// The camera goes to an eye and a point looked at by the executable's glide (`0x40eee0`), or at once when the eye has more than 32,000 to go in height (the third coordinate).
     private func glideCamera(eye: SIMD3<Float>, aim: SIMD3<Float>) {
         camera.fixed = nil
         if let move = ViewGlide(eye: camera.eye, aim: camera.target, eyeGoal: eye, aimGoal: aim) { viewGlide = move } else { setOrbit(eye: eye, target: aim); viewGlide = nil }
@@ -538,7 +538,7 @@ final class BattleScreen {
 
     // MARK: Event cameras
 
-    /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go along x. The orbit
+    /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go in height. The orbit
     /// camera takes the result (the distance, yaw and pitch of the eye round the target), so the player's own camera moves go on from there.
     private var computerWasMoving = false
     private var lastScriptDraw: Int?

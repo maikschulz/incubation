@@ -12,7 +12,7 @@ let package = Package(
         .target(name: "IncubationKit"),
         // The macOS app: Metal rendering, audio, windowing.
         .executableTarget(name: "Incubation", dependencies: ["IncubationKit"]),
-        // rayCases.json is read through #filePath by LineOfSightTests, not bundled.
-        .testTarget(name: "IncubationKitTests", dependencies: ["IncubationKit"], exclude: ["rayCases.json"]),
+        // rayCases.json and glideCases.json are read through #filePath by LineOfSightTests, not bundled.
+        .testTarget(name: "IncubationKitTests", dependencies: ["IncubationKit"], exclude: ["rayCases.json", "glideCases.json"]),
     ]
 )
