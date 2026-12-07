@@ -142,21 +142,14 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
     }
 
     @Test func aCoolerDoublesTheHeatLimit() throws {
-        func shots(cooler: Bool) throws -> Int {
+        func limit(cooler: Bool) throws -> Int? {
             var game = try game(units: [alien(x: 5, y: 0)])
             let bratt = game.squad[0].id
-            game.units[0].hitPoints = 1000
             game.units[bratt].weaponID = 0          // the Light Combat Gun: heat limit 2
-            game.units[bratt].ammunition = 50
             if cooler { game.units[bratt].equipment.append(Loadout.Item.cooler) }
-            var rng = Seeded(state: 3), count = 0
-            while count < 20 {
-                game.units[bratt].actionPoints = 9
-                do { _ = try game.attack(bratt, target: 0, using: &rng); count += 1 } catch GameState.AttackFailure.weaponTooHot { break }
-            }
-            return count
+            return game.heatLimit(of: bratt)
         }
-        #expect(try shots(cooler: false) == 2 && shots(cooler: true) == 4)
+        #expect(try limit(cooler: false) == 2 && limit(cooler: true) == 4)
     }
 
     @Test func anExplosionPackDestroysAnEntryPointAndIsKept() throws {

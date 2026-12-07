@@ -132,7 +132,17 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         _ = try game.attack(shooter, target: target, using: &generator)
         #expect(game.units[shooter].heat == 2)
         #expect(game.happenings.last == .weaponAlert(unit: shooter, hot: true), "at the limit the game stops to say the weapon runs hot")
-        #expect(throws: GameState.AttackFailure.weaponTooHot) { _ = try game.attack(shooter, target: target, using: &generator) }
+        // Fired at its limit the weapon may fail (`0x46d1b0`): a roll of 0...40 gives "damaged" or "jammed" on 15 of 41, and then the shot is given up, with the status that the cell overlay marks.
+        var jammed = false
+        for _ in 0..<200 where !jammed {
+            game.units[shooter].actionPoints = 9; game.units[shooter].ammunition = 50
+            do { _ = try game.attack(shooter, target: target, using: &generator) } catch GameState.AttackFailure.weaponJammed { jammed = true }
+        }
+        #expect(jammed && [2, 5].contains(game.units[shooter].weaponStatus))
+        game.units[shooter].heat = 0   // cooled below the limit: no new roll, and the status holds the weapon back
+        game.units[shooter].actionPoints = 9
+        #expect(throws: GameState.AttackFailure.weaponJammed) { _ = try game.attack(shooter, target: target, using: &generator) }
+        #expect(GameState.nextWeaponStatus(5) == 4 && GameState.nextWeaponStatus(4) == 3 && GameState.nextWeaponStatus(3) == 0 && GameState.nextWeaponStatus(2) == 1 && GameState.nextWeaponStatus(1) == 0)
     }
 
     @Test func anEmptyWeaponSignalsOutOfAmmunition() throws {

@@ -99,7 +99,7 @@ extension GameState {
     public mutating func defend(_ id: Int) throws {
         try humanUnit(id)
         guard let weapon = rules.weapons[units[id].weaponID], weapon.type == 1 else { throw ActionFailure.noDefendMode }
-        guard units[id].ammunition > 0 else { throw ActionFailure.noAmmunition }
+        guard units[id].ammunition > 0, units[id].weaponStatus == 0 else { throw ActionFailure.noAmmunition }   // `0x4753e0`: no status effect either
         guard units[id].actionPoints >= 2 else { throw ActionFailure.needsActionPoints(2) }
         guard !units[id].defending else { return }
         enterDefence(id)

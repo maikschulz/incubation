@@ -10,6 +10,7 @@ extension GameState {
     /// sounds and camera of an enemy move (the bouncing alien's jump never happens in the AI, see `docs/data-survey.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false; units[index].defenceOrder = 0 }
+        for index in units.indices where units[index].owner == .computer { units[index].weaponStatus = Self.nextWeaponStatus(units[index].weaponStatus) }
         // A unit of the computer that was paralysed on the soldiers' turn gets its points back as its own turn starts (`0x4759b0` refreshes them, `0x47830d` clears the state): the paralysis only holds for a unit hit on its own turn.
         for index in units.indices where units[index].owner == .computer && units[index].paralysed {
             units[index].paralysed = false
@@ -212,7 +213,7 @@ extension GameState {
     private mutating func aiDefend(_ index: Int) {
         guard let weapon = rules.weapons[units[index].weaponID], weapon.type == 1 || weapon.type == 4 else { return }
         units[index].orders.acted = true
-        guard weapon.type == 1, units[index].actionPoints >= 2, units[index].ammunition > 0, !units[index].defending else { return }
+        guard weapon.type == 1, units[index].actionPoints >= 2, units[index].ammunition > 0, units[index].weaponStatus == 0, !units[index].defending else { return }
         enterDefence(index)
     }
 

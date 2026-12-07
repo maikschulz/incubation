@@ -145,6 +145,9 @@ public struct GameState: Sendable {
         public internal(set) var acted = false
         /// The weapon's heat (unit record byte +0x3e): one more with every shot up to the weapon's heat limit (`SetWeaponInfo`, 255 for none), one or two fewer each turn.
         public internal(set) var heat = 0
+        /// The status byte +0x40 (the weapon's trouble): 2 jammed, 5 damaged, set by the roll of a weapon fired at its heat limit (`0x46d1b0`); it counts down at the start of the owner's turns (5, 4, 3, 0; 2, 1, 0) and while it is not 0 the
+        /// unit cannot fire (`0x46b635`) or go into defence (`0x4753e0`); the cell overlay shows sprite 50 (the red slashed circle).
+        public internal(set) var weaponStatus = 0
         /// What a damage absorber has left (record byte +0x3a): each hit that would do damage is taken instead (`0x46bd8a`) and uses one up; found in a box with 4.
         public internal(set) var absorberPoints = 0
 
@@ -220,6 +223,8 @@ public struct GameState: Sendable {
     /// The action points the computer's units began its turn with (the progress bar's reference).
     var progressBaseline: [Int] = []
     /// The object word of a cell (diagnostics).
+    /// The countdown of `0x478386`...`0x4783b4` at the start of the owner's turn: 1 -> 0, 2 -> 1, 3 -> 0, 4 -> 3, 5 -> 4.
+    static func nextWeaponStatus(_ status: Int) -> Int { [0: 0, 1: 0, 2: 1, 3: 0, 4: 3, 5: 4][status] ?? 0 }
     public mutating func debugMove(_ unit: Int, to cell: GridPoint) { if units.indices.contains(unit) { units[unit].position = cell } }
     public func debugLine(_ soldier: Int, _ alien: Int) -> String {
         guard let from = units[soldier].position, let to = units[alien].position else { return "" }
@@ -596,6 +601,7 @@ public struct GameState: Sendable {
         fields.removeAll { $0.until < turn }   // a field lasts through the other side's turn
         for index in units.indices where units[index].isAlive {
             units[index].paralysed = false   // `0x47830d`: the state byte goes back to 0 when the side's turn starts
+            if units[index].isHuman { units[index].weaponStatus = Self.nextWeaponStatus(units[index].weaponStatus) }
             recoverFightingStrength(of: index)
             units[index].actionPoints = movementAllowance(of: index) + (units[index].rested && units[index].firePoints >= 2 ? 1 : 0)   // `0x475160`: the rest bonus only past fighting strength 1
             units[index].rested = false

@@ -38,7 +38,7 @@ extension GameState {
         case outOfRange
         case lineBlocked
         case noAmmunition
-        case weaponTooHot
+        case weaponJammed
         case notEnoughActionPoints
 
         public var description: String {
@@ -47,7 +47,7 @@ extension GameState {
             case .outOfRange: "out of range"
             case .lineBlocked: "the line of fire is blocked"
             case .noAmmunition: "no ammunition"
-            case .weaponTooHot: "the weapon runs hot"
+            case .weaponJammed: "the weapon is out of order"
             case .notEnoughActionPoints: "not enough action points"
             }
         }
@@ -149,7 +149,7 @@ extension GameState {
         guard units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
         guard units[id].actionPoints >= weapon.actionPoints else { throw AttackFailure.notEnoughActionPoints }
         let limit = heatLimit(of: id)
-        guard limit == nil || units[id].heat < limit! else { throw AttackFailure.weaponTooHot }
+        try rollWeaponMalfunction(of: id, limit: limit, using: &generator)
         fields.removeAll { $0.cell == from }
         units[id].facing = Facing.nearest(to: cell &- from)
         units[id].actionPoints -= weapon.actionPoints
@@ -197,6 +197,28 @@ extension GameState {
         return weapon.heat * (units[id].equipment.contains(Loadout.Item.cooler) ? 2 : 1)
     }
 
+    /// The malfunction roll of `0x46d1b0`: when the unit's heat is at its limit (the Mega Laser's second mode is put there first, `0x46b5df`) a roll of 0...40 (`0x463870 (0, 0x28)`) decides: 0...10 a weapon of the types 0, 2, 3 and 4 is **damaged**
+    /// (status 5, "Weapon damaged", `Txtmod_h` 16) and any other **jammed** (status 2, "Weapon jammed", 15); 21...24 damaged; 30 "Technical problems with weapon" (14, which removes the object on the cell: not done); every other roll clears the status.
+    /// The shot is then given up (thrown here) while the status is not 0. A unit not at its limit keeps its status, which only the turns count down.
+    mutating func rollWeaponMalfunction<G: RandomNumberGenerator>(of id: Int, limit: Int?, using generator: inout G) throws {
+        if let limit {
+            if units[id].weaponID == 47 { units[id].heat = limit }
+            if units[id].heat == limit {
+                let roll = Int.random(in: 0...40, using: &generator)
+                var status = 0
+                switch roll {
+                case 0...10: status = [0, 2, 3, 4].contains(rules.weapons[units[id].weaponID]?.type ?? 1) ? 5 : 2
+                case 21...24: status = 5
+                case 30: eventLog.append("\(units[id].name): technical problems with weapon")
+                default: break
+                }
+                units[id].weaponStatus = status
+                if status != 0 { eventLog.append("\(units[id].name): " + (status == 5 ? "weapon damaged" : "weapon jammed")) }
+            }
+        }
+        guard units[id].weaponStatus == 0 else { throw AttackFailure.weaponJammed }
+    }
+
     /// One shot by any unit, whichever side; the checks for whose turn it is are the callers'.
     mutating func shoot<G: RandomNumberGenerator>(_ id: Int, at targetID: Int, reaction: Bool = false, using generator: inout G) throws -> AttackResult {
         guard units.indices.contains(id), units.indices.contains(targetID), units[targetID].isAlive, units[id].owner != units[targetID].owner else { throw AttackFailure.notAvailable }
@@ -213,8 +235,9 @@ extension GameState {
         guard !usesAmmunition || units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
         // A Cooler (record byte +0x34) doubles the limit (`0x475340`).
         let heatLimit = usesAmmunition ? self.heatLimit(of: id) : nil
-        // A weapon at its heat limit cannot fire until it has cooled (the computer's attack test at 0x46cd84; assumed for the player too).
-        guard heatLimit == nil || units[id].heat < heatLimit! else { throw AttackFailure.weaponTooHot }
+        // A weapon fired at its heat limit may fail (`0x46d1b0`, called by the attack `0x46b5f2`; the shot is given up while the unit's status byte is not 0, `0x46b635`). There is no refusal to fire a hot weapon: the player's click handler
+        // and the computer's attack step (`0x40a541`) do not test the heat (the defenders' reaction fire does: it needs the heat under the limit).
+        try rollWeaponMalfunction(of: id, limit: heatLimit, using: &generator)
         // Reaction fire (`0x46cca0`) neither asks for action points nor takes them, and the defender keeps its facing.
         guard reaction || units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
 
