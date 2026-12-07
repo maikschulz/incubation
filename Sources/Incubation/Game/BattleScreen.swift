@@ -223,12 +223,12 @@ final class BattleScreen {
         }
         side(0, 2, "save game", 2) { screen in
             // "Unselect unit before trying to save game." (`Errors.txt` M0)
-            if screen.session.selected != nil { screen.tell("Unselect the unit before saving the game.") } else { screen.onSave?() }
+            if screen.session.selected == nil { screen.onSave?() }
         }
         side(0, 3, "load game", 4) { $0.onLoad?() }
         side(0, 4, "briefing", 14) { $0.onBriefing?() }
-        side(0, 5, "undo turn", 33) { $0.session.undoTurn() ? () : $0.tell("Nothing to undo yet.") }
-        side(0, 6, "undo mission", 35) { $0.session.undoMission() ? () : $0.tell("Nothing to undo yet.") }
+        side(0, 5, "undo turn", 33) { _ = $0.session.undoTurn() }
+        side(0, 6, "undo mission", 35) { _ = $0.session.undoMission() }
         side(0, 8, "give up", 16) { $0.onGiveUp?() }
         side(1, 0, "overview map", 20, { $0.toggleOverview() }, on: { $0.overview })
         // The camera modes are exclusive with the overview map (the executable's mode 0, `0x453410`; the real screenshot of the overview lights only its own button).
@@ -1060,7 +1060,6 @@ final class BattleScreen {
         let note = CACurrentMediaTime() < noticeUntil ? notice : ""
         // The top bar names the button under the pointer (`Txtmod_h` 24-46); a notice or a message of the rules takes its place for a while.
         var tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && magnifier ? 33 : $0] } ?? ""
-        if tip.isEmpty { tip = session.message }
         canvas.draw(text: !note.isEmpty ? note : tip, font: font, x: 60, y: 8, style: .bright)
         if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 554, y: 8, align: .center, style: .bright) }     // centred in the box at the bar's right end (screenshots)
     }
@@ -1074,7 +1073,6 @@ final class BattleScreen {
         let state = session.state
         guard !overview else { return }
         guard let selected = session.selected, state.units.indices.contains(selected) else {
-            if state.phase != .deployment { canvas.draw(text: "Select a unit", font: large, x: 60, y: 396, style: .amber) }
             return
         }
         let unit = state.units[selected]

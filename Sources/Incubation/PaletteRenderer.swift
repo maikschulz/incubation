@@ -351,13 +351,13 @@ enum Snapshot {
         if let target = session.state.units.first(where: { !$0.isHuman && $0.isAlive && session.state.attackPreview(attacker: soldier.id, target: $0.id) != nil }),
            let cell = target.position {
             session.click(cell: cell)
-            print("fired at \(target.name) at (\(cell.x), \(cell.y)): \(session.message)")
+            print("fired at \(target.name) at (\(cell.x), \(cell.y)): \(session.debugEventLog.last ?? "")")
         } else {
             print("no alien in range of \(soldier.name)")
         }
         for round in 1...3 {
             session.confirm()
-            print("after turn \(round): \(session.message.isEmpty ? "(quiet)" : session.message)")
+            print("after turn \(round): \(session.debugEventLog.suffix(3).joined(separator: "; "))")
         }
         print(session.headline)
         let bytes = try scene.renderToBytes(session.meshes, camera: camera, width: width, height: height)

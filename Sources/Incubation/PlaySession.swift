@@ -35,7 +35,6 @@ final class PlaySession {
         guard byClick ? unit.actionPoints > 0 : unit.actionPoints >= unit.maxActionPoints else { return }
         speak(id, .select(strong: unit.hitPoints >= 3 && unit.firePoints >= 3))
     }
-    private(set) var message = ""
     /// What the camera sees and whether it is the free one (set by the screen that owns the camera; the alien shot's camera asks them).
     var cameraSees: ((SIMD3<Float>, Bool) -> Bool)?
     /// The scene's triangles, for the camera's line to a point.
@@ -500,7 +499,6 @@ final class PlaySession {
         guard let saved, !isAnimating, signature(saved) != signature(state) else { return false }
         state = saved
         selected = nil
-        message = ""
         loggedEvents = state.eventLog.count
         playedCues = state.soundCues.count
         refresh()
@@ -602,7 +600,7 @@ final class PlaySession {
                 text = "Turn \(state.turn): click a unit · Return ends turn"
             }
         }
-        return message.isEmpty ? text : "\(text)  [\(message)]"
+        return text
     }
 
     // MARK: Input
@@ -610,7 +608,6 @@ final class PlaySession {
     /// A click on a map cell (nil: outside the map).
     func click(cell: GridPoint?, facing: Facing? = nil) {
         if interruptsAnimation() { return }
-        message = ""
         let mark = state.happenings.count
         var orderMade = false
         defer { play(from: mark); refresh(); if orderMade { cameraRefreshRequested = true; noteOrderMade() } }
@@ -638,7 +635,7 @@ final class PlaySession {
         do {
             switch state.phase {
             case .deployment:
-                guard state.deploymentCells.contains(cell) else { message = "units go on the red cells"; return }
+                guard state.deploymentCells.contains(cell) else { return }
                 // A soldier who stands on the map outside the red cells (the map's own) is not moved by the placement: the next soldier to be placed takes the cell.
                 let chosen = selected.flatMap { id -> Int? in
                     guard state.units[id].isHuman else { return nil }
@@ -666,7 +663,7 @@ final class PlaySession {
                     var generator = SystemRandomNumberGenerator()
                     try state.attack(selected, atCell: cell, using: &generator)
                 } else if let target = state.unit(at: cell) {
-                    guard !state.unseenUnits.contains(target.id) else { message = "you cannot see anything there"; return }
+                    guard !state.unseenUnits.contains(target.id) else { return }
                     var generator = SystemRandomNumberGenerator()
                     let result = try state.attack(selected, target: target.id, using: &generator)
                     // A kill (the attack's loop sets a flag when a target died; the attacker says it, `0x46c15e`).
@@ -681,7 +678,7 @@ final class PlaySession {
                 }
             }
         } catch {
-            message = "\(error)"
+            // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
         }
     }
 
@@ -691,9 +688,8 @@ final class PlaySession {
         let mark = state.happenings.count
         do {
             try action(&state, selected)
-            message = done
         } catch {
-            message = "\(error)"
+            // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
         }
         // What the action made (the heal's circle and message, the skill-ups...) is played like any other step's.
         defer { play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade() }
@@ -706,24 +702,21 @@ final class PlaySession {
     /// The weapon-mode button: the unit's weapon becomes its other mode (or the unit has none: the message says so).
     func weaponMode() {
         guard let selected, state.units.indices.contains(selected) else { return }
-        guard state.canToggleWeapon(selected) else { message = "This weapon has only one mode."; refresh(); return }
+        guard state.canToggleWeapon(selected) else { refresh(); return }
         act({ try $0.toggleWeaponMode($1) }, done: "")
-        if let weapon = state.rules.weapons[state.units[selected].weaponID] { message = "Weapon mode: \(weapon.name)\(weapon.id >= 20 ? " (B)" : " (A)")" }
         refresh()
     }
 
     /// U: use the object in front of the selected unit.
     func use() {
         guard !interruptsAnimation(), let selected else { return }
-        message = ""
         let mark = state.happenings.count
         defer { play(from: mark); refresh() }
         do {
             try state.use(selected)
             speak(selected, .use)
-            message = "used"
         } catch {
-            message = "\(error)"
+            // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
         }
     }
 
@@ -738,7 +731,6 @@ final class PlaySession {
         guard let pick = order.first(where: { state.units[$0].isAlive && state.units[$0].actionPoints > 0 }) ?? selected.flatMap({ state.units[$0].isAlive ? $0 : nil }) ?? squad.first(where: { state.units[$0].isAlive }) else { return }
         selected = pick
         speakOnSelect(pick, byClick: false)
-        message = ""
         cameraRefreshRequested = true
         refresh()
     }
@@ -776,7 +768,6 @@ final class PlaySession {
 
     func rotate(by steps: Int) {
         guard !interruptsAnimation(), let selected else { return }
-        message = ""
         try? state.turn(selected, to: state.units[selected].facing.turned(by: steps))
         refresh()
     }
@@ -802,7 +793,6 @@ final class PlaySession {
     /// Return: begin the mission once the squad is placed, otherwise end the turn.
     func confirm() {
         if interruptsAnimation() { return }
-        message = ""
         let mark = state.happenings.count
         defer { play(from: mark); refresh() }
         do {
@@ -819,7 +809,7 @@ final class PlaySession {
             // (the user's report: the message cannot be seen in the real game).
             _ = logged
         } catch {
-            message = "\(error)"
+            // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
         }
     }
 }
