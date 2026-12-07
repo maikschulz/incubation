@@ -173,6 +173,9 @@ final class BattleScreen {
     private var viewGlide: ViewGlide?
     private var lastGlideDraw: Int?
     /// Ends a glide at once (headless pictures, which are taken before any time has passed).
+    /// Headless pictures: drops a glide in progress, so a camera set by hand stays.
+    func cancelGlides() { viewGlide = nil }
+
     func finishGlide() {
         if let move = viewGlide { setOrbit(eye: move.eyeGoal, target: move.aimGoal) }
         viewGlide = nil

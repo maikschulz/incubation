@@ -638,7 +638,8 @@ enum GameShots {
                 for spot in screen.session.state.deploymentCells.prefix(n) { screen.session.click(cell: spot) }
             }
             if !parts.contains("deploy") {
-                for spot in screen.session.state.deploymentCells { screen.session.click(cell: spot) }
+                // A click on a placed soldier takes him back, so only the free cells are clicked (a map that places some of its soldiers itself would otherwise be undone).
+                for spot in screen.session.state.deploymentCells where screen.session.state.unit(at: spot) == nil { screen.session.click(cell: spot) }
                 screen.session.confirm()
                 screen.advance(now: 0)   // the battle begins: the user view's glide starts, and is run to its end before the picture's own camera options apply
                 screen.finishGlide()
@@ -861,9 +862,22 @@ enum GameShots {
             }
             // battle:<mission>:use=<x>,<y> stands a soldier beside that cell and uses it, which runs the script's `Use` handler (a lever, a terminal, a door).
             // battle:<mission>:animate=<seconds> then plays the animation that long (0.04 s per draw) and shows the picture there.
+            if parts.contains("sounds") { screen.session.onSound = { print("sound:", $0) } }
+            // battle:<mission>:go=<x>,<y> (or go=far: the farthest reachable cell) orders the selected soldier to walk there, to be played with `animate=`.
+            if let part = parts.first(where: { $0.hasPrefix("go=") }) {
+                let n = part.dropFirst(3).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { screen.session.click(cell: GridPoint(n[0], n[1])) }
+                else if part == "go=far", let selected = screen.session.selected, let far = screen.session.state.reachableCells(for: selected).max(by: { ($0.value, $0.key.x, $0.key.y) < ($1.value, $1.key.x, $1.key.y) }) { screen.session.click(cell: far.key) }
+            }
             if let part = parts.first(where: { $0.hasPrefix("use=") }) {
+                var settle = 500.0   // what the start of the battle is still playing would swallow the order
+                while screen.session.isAnimating, settle < 500 + 600 { screen.advance(now: settle); settle += 0.04 }
+                screen.finishGlide()
                 let n = part.dropFirst(4).split(separator: ",").compactMap { Int($0) }
-                if n.count == 2 { screen.session.debugUse(cell: GridPoint(n[0], n[1])) }
+                if n.count == 2 {
+                    if parts.contains("sounds") { print("cell points", screen.session.state.cellPoints[n[1] * screen.session.state.width + n[0]]) }
+                    screen.session.debugUse(cell: GridPoint(n[0], n[1]))
+                }
             }
             var clock = 1000.0
             // battle:<mission>:turns=<n> ends the turn n times, playing each one's animations (the computer's turn, the script's `NextTurn`) to their end before the next.
@@ -883,6 +897,16 @@ enum GameShots {
                 while now < clock + seconds {
                     screen.advance(now: now); now += 0.04
                     if parts.contains("blobs") { print(String(format: "%5.2f", now - 1000), "sprite blobs", screen.session.spriteBlobs.count, "lag", screen.session.platformLagSummary) }
+                }
+            }
+            // battle:<mission>:zoom=<cells> puts the camera that close to the walking soldier (or the selected one) after the animation, at the pitch `pitch2=<rad>` (default 0.3), for a look at the figure.
+            if let zoom = parts.first(where: { $0.hasPrefix("zoom=") }).flatMap({ Float($0.dropFirst(5)) }) {
+                let pitch = parts.first(where: { $0.hasPrefix("pitch2=") }).flatMap { Float($0.dropFirst(7)) } ?? 0.3
+                if let focus = screen.session.walkFocus ?? screen.session.selected.flatMap({ id in screen.session.state.units[id].position.map { SIMD3(Float($0.x) * Battlefield.cellSize, screen.session.floorHeight(at: $0) + 1200, Float($0.y) * Battlefield.cellSize) } }) {
+                    screen.camera.target = focus
+                    screen.camera.distance = zoom * Battlefield.cellSize
+                    screen.camera.pitch = pitch
+                    screen.cancelGlides()
                 }
             }
             // battle:<mission>:deploy:hover puts the pointer on the last deployment cell.

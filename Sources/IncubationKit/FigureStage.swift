@@ -258,6 +258,7 @@ public final class FigureStage {
     /// Cancels the playback: the next `reconcile` puts every figure where the state has it.
     public func skip() {
         if !platformEnded { platformEnded = true; onSound?("platform-stop") }
+        if case .doorSlide = active?.step { onSound?("door-stop") }
         queue = []
         active = nil
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
@@ -417,7 +418,8 @@ public final class FigureStage {
             onSound?(sound)
             return Active(step: step, started: now, last: now)
         case .doorSlide:
-            onSound?("door")
+            // The door sequence (`0x410a20`) plays `door.wav` with DirectSound's looping flag (`0x410cc2`: `0x417710(handle, 1)`) through its ten draws and stops it after them (`0x410d1f`: `0x417750`): half a second at 20 draws a second, so the 0.68 s file is cut off.
+            onSound?("door-loop")
             return Active(step: step, started: now, last: now)
         case .alert(let unit, let hot):
             guard figures[unit] != nil else { return nil }
@@ -679,6 +681,7 @@ public final class FigureStage {
             let t = Float(min((now - active.started) * Self.drawsPerSecond / 10, 1))
             // A door with no hinged parts (world A's `L100EA00`) takes its new height at once, before the 10 draws (`0x410b88`, `0x410ba4`: 0 or +3,200); the draws only turn angle words that move nothing of it.
             if instantDoors.contains(cell) { doorPoses[cell] = opening ? 1 : 0 } else { doorPoses[cell] = opening ? t : 1 - t }
+            if t >= 1, !active.fired { active.fired = true; onSound?("door-stop") }
             return t < 1
         case .opening(let cell, let tube, _):
             // 19 draws of the swing (`0x410f10`: the loop from 0 to 18); a tube starts `air_current.wav` and lets its smoke out (`0x423770`) at the tenth.

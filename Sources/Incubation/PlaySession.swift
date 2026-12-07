@@ -745,7 +745,10 @@ final class PlaySession {
             guard state.contains(standing), state.unit(at: standing) == nil else { continue }
             state.place(id, at: standing, facing: facing)
             select(unit: id)
+            let mark = state.happenings.count
+            if ProcessInfo.processInfo.environment["INCUBATION_DEBUG"] != nil { var copy = state; do { try copy.use(id) } catch { print("debugUse error:", error) } }
             use()
+            if ProcessInfo.processInfo.environment["INCUBATION_DEBUG"] != nil { print("debugUse: unit \(id) at \(standing) facing \(facing) usable \(String(describing: state.usableCell(for: id))) ap \(state.units[id].actionPoints) happenings +\(state.happenings.count - mark) cell \(state.cellPoints[cell.y * state.width + cell.x])") }
             return
         }
     }

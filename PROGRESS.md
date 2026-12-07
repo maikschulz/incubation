@@ -57,6 +57,7 @@ Verification gaps
 - Cell objects attached to a platform's cells (`0x404c00`) are not moved with it.
 
 Known differences from the original
+- **Which polygons the chroma key hits** (`ENG3DFX.DLL`, class from `[0x411064]`): only type 20 is read; the aliens' full key is an assumption from the cut-scene picture.
 - **Overview map, platforms:** the original shows two black hazard-framed 3×3 blocks in the centre of `_C_105`; the project's are dark and
   hard to see. Lighting/texture difference suspected, cause not found. Scale, extent and brightness match.
 - **Door sound:** the owner reports the door-opening sound is not right ("not the same as a grate opening"). Only the plant-tube case was
@@ -81,6 +82,8 @@ Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- Door sound: `door.wav` is looped and cut after the ten draws of the slide (binary). Soldiers' black is no longer keyed (only type-20 polygons are; aliens keep the full key as an assumption). Street fight = `_C_104`: its aliens are melee only.
 
 - Headless script handlers (`use=`, `endturn=`, `turns=`, `animate=`, `blobs` picture options). First use found a real bug: the ParaBomb parachute and its landing debris were drawn flat red (missing texture entry); fixed with a test.
 

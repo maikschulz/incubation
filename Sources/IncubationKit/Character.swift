@@ -369,16 +369,19 @@ extension CharacterModel {
             }
             // A planet is one picture wrapped round a coarse ball whose polygons carry no tint (colour 0): lit per polygon it shows every facet, so it is drawn unlit (mode 3: no shading, the picture repeats).
             let planet = part.name.lowercased().contains("planet")
-            // Black is the see-through colour of a figure's picture: the pictures are atlases drawn on black (the alien's claws on the sheet of al040000), and the engine's Glide driver sets its chroma key to 0 for
-            // such polygons (ENG3DFX.DLL 0x4029c0: grChromakeyMode(1), grChromakeyValue(0)). *Which* polygons it does this for was not found: a stage's own walls (the tunnel) have plenty of black and must stay
-            // solid, so the rule used is that the part hangs off a biped (an ancestor called `Bip...`), which every figure does and no set piece does. Mode 4: lit, black see-through.
+            // Black is see-through (the Glide chroma key: `ENG3DFX.DLL` `0x4029c0` switches `grChromakeyMode(1)` with value 0 on around one pass of the polygon lists, `0x40c69d`...`0x40c6b2`).
+            // *Which polygons* land in that pass: the polygons whose type word is 20 do by the dispatch table at `0x41013c` (column 5 of its 11 by 4, `0x40b37a`...), and the others take the class from a global the
+            // game sets before it draws (`[0x411064]`, stored in each polygon's list entry at `0x40aa3e`), which was not traced to its setter. What is known from pictures: the aliens' atlases are drawn on black
+            // and keyed whatever their polygons' type words say (every polygon of the cut-scene alien is type 16), while the soldiers' polygons are not keyed, or their black armour would be holes (the user's report
+            // of see-through soldiers). So a human soldier model (`P0`...`P3`) is keyed only where its polygons are type 20 (mode 7 from `RenderMesh.append`), every other figure in all its parts (assumed from the aliens).
+            let soldier = name.count > 2 && name.hasPrefix("P") && (name.dropFirst().first?.isNumber ?? false)
             if planet {
                 for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 3 }
             } else if hangsOffBiped(index) {
-                for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 4 }
+                for i in first..<mesh.vertices.count where soldier ? mesh.vertices[i].clampsEdges == 7 : mesh.vertices[i].clampsEdges != 6 { mesh.vertices[i].clampsEdges = 4 }
             } else {
                 // A set piece is one-sided (mode 5): seen from outside, the tunnel's roof is not there. A figure is not: its limbs are open sleeves and show their inside.
-                for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 5 }
+                for i in first..<mesh.vertices.count where mesh.vertices[i].clampsEdges == 0 { mesh.vertices[i].clampsEdges = 5 }
             }
         }
         return mesh
