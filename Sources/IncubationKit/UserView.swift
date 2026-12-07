@@ -41,7 +41,12 @@ public enum UserView {
         let dx = abs(eye.x - aim.x), dz = abs(eye.z - aim.z)
         if dx < 9600 || dz < 9600 { eye.y += dx - 12800 }
 
-        let target = SIMD3(aim.x, floor + rayHeight, aim.z)
+        return turnedClear(eye: eye, about: SIMD3(aim.x, floor + rayHeight, aim.z), width: width, height: height, scene: scene)
+    }
+
+    /// The wall test `0x453510 (&eye, target)` on its own (the user view calls it, and so does a glow's first burst `0x4157b0`): the eye is turned about `target` until the rays to it and to 2,400 above it are free.
+    public static func turnedClear(eye start: SIMD3<Float>, about target: SIMD3<Float>, width: Int, height: Int, scene: RayScene) -> SIMD3<Float> {
+        var eye = start
         let higher = target + SIMD3(0, secondRayRise, 0)
         var sign: Float = 1
         var turns = 0

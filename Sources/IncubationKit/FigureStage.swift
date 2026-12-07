@@ -203,7 +203,10 @@ public final class FigureStage {
         public var eye: SIMD3<Float>?, target: SIMD3<Float>?
         /// Set for `RotatingCamera`: the eye circles the target at this height above it.
         public var circleHeight: Float?
-        public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil) { self.eye = eye; self.target = target; self.circleHeight = circleHeight }
+        /// A glow's burst camera (`0x4157b0`): the camera's own eye, raised to at least this height (12,800), looking at `target`; with `wallTest` the eye is first turned about the target until it sees it (`0x453510`).
+        public var liftEye: Float?
+        public var wallTest = false
+        public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil, liftEye: Float? = nil, wallTest: Bool = false) { self.eye = eye; self.target = target; self.circleHeight = circleHeight; self.liftEye = liftEye; self.wallTest = wallTest }
     }
     public var cameraRequest: CameraRequest?
     /// Whether the picture's camera is still gliding to the place a script asked for (set by the screen).
@@ -469,10 +472,10 @@ public final class FigureStage {
         case .glowBurst(let cell, let victims, let first):
             let size = Battlefield.cellSize
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
-            // The camera (`0x415b0c`...`0x415b55`): with victims, and not for the turn start's first burst, the unit-view camera 9 half-cells behind and 7 up from the first of them (`0x4529d0 (x, y, 9, 7, 1, 1)`); otherwise a glide to the glow
-            // (the eye kept: the executable's own eye for it, `0x453510` for the first burst, was not read).
+            // The camera (`0x415b0c`...`0x415b55`): with victims, and not for the turn start's first burst, the unit-view camera 9 half-cells behind and 7 up from the first of them (`0x4529d0 (x, y, 9, 7, 1, 1)`); otherwise a glide to the
+            // cell's object (floor height) from the camera's own eye raised to at least 12,800 (`0x41590c`...), the first burst's eye turned about it until it sees it (`0x453510`, the user view's wall test).
             if !first, let victim = victims.first, let figure = figures[victim] { unitViewCamera(of: figure, unit: victim, back: 9, up: 7) }
-            else { cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z) + 1600, z)) }
+            else { cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z), z), liftEye: 12800, wallTest: first) }
             onSound?("gfire")
             blobs.advance(to: now)
             blobs.glowBurst(x: x, z: z, floor: ground(x, z))

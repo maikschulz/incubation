@@ -360,7 +360,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let took = play(stage)
         #expect(sounds == ["gfire"])
         let request = try #require(stage.cameraRequest)
-        #expect(request.eye == nil && request.target.map { abs($0.x - 5 * Battlefield.cellSize) < 1 && abs($0.z - Battlefield.cellSize) < 1 } == true)
+        #expect(request.eye == nil && request.liftEye == 12800 && !request.wallTest && request.target.map { abs($0.x - 5 * Battlefield.cellSize) < 1 && abs($0.z - Battlefield.cellSize) < 1 } == true)
         #expect(took > 0.1 && took < 3, "the fifty sparks live five ticks, the rising speed grows by 400 a tick")
     }
 

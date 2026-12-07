@@ -7,7 +7,8 @@ import Foundation
 /// * `0x42ed60` walks them again: a glow of kind **2** (`GLOW1.3DI`, what `SetGroundFire` makes, `0x442730`) is replaced by one of kind 1 on the same cell (`0x42fcb0 (x, y, 1)`); a cell with a **fire** (ground object state 1) whose phase (+0xe) is 1 or
 ///   less loses it, any other has it made again one phase lower (`0x42f840`); a cell with a **shield** (state 3, phase 2 when `0x42fb90` makes it) loses it at phase 1 and counts down otherwise.
 /// So a glow bursts at the second turn start after the script made it ("a red glow that explodes after two moves", the user's old report), a flame thrower's fire (phase 4 at the aim, 3 round it) burns for 4 (3) turn starts and a shield stands for 2.
-/// *Assumed:* that this pair runs once for every round (at the start of the player's turn); the call sites were read, not how often the loop reaches them.
+/// **Once a round, confirmed:** both calls are in `0x47d600 (0)`, the turn change, which also raises the turn counter (`0x43b2a0`, byte `0x509e1d`) and fires the script's turn events (`0x4402a0 (0x42, turn)`: `NextTurn`, `_B` is the counter). The turn loop `0x47dc60` calls it
+/// (with its busy flag `0x5229d0` set) right after the computer's turn has run inside `0x47d600 (1)`, so the update happens between the computer's turn and the player's next one, before the `NextTurn` rules.
 extension GameState {
     /// A glow on a cell (`0x42fcb0`): kind 2 is the model `GLOW1.3DI`, kind 1 `GLOW2.3DI`; its place within the cell is `rand(-300, 600)` either way (kept so a kind change does not move it far: the executable rolls it again).
     public struct Glow: Sendable, Equatable, Codable {
@@ -56,7 +57,7 @@ extension GameState {
 
     /// A glow's burst (`0x4157b0`): the units on the cell and its eight neighbours (the neighbours in the executable's direction order, the cell last; a cell with a shield is left out) **die** (`0x405320 (model, 5)`, blood, then `0x4779c0` takes
     /// them off the map), whatever side they are on; the fire's sparks (`0x423c20`) and `gfire.wav` play. No kill or loss is counted (the routine does not call the counters). `first` is the executable's flag for the first burst of a
-    /// turn start (its camera is made by `0x453510`, which was not read).
+    /// turn start (its camera turns the eye about the cell until it sees it, the wall test `0x453510` of the user view).
     private mutating func burst(at cell: GridPoint, first: Bool) {
         let ring = Facing.engineOrder.map { cell &+ $0.delta } + [cell]
         let shielded = Set(fields.map(\.cell))

@@ -551,7 +551,13 @@ final class BattleScreen {
             return
         }
         let eye = camera.eye, aim = camera.target
-        let eyeGoal = request.eye ?? eye, targetGoal = request.target ?? aim
+        var eyeGoal = request.eye ?? eye
+        let targetGoal = request.target ?? aim
+        if let lift = request.liftEye {
+            // A glow's burst (`0x4157b0`): the eye as the camera has it, at least `lift` high; the first burst's turned about the glow's cell until it is in sight (`0x453510`).
+            eyeGoal.y = max(eyeGoal.y, lift)
+            if request.wallTest { eyeGoal = UserView.turnedClear(eye: eyeGoal, about: targetGoal, width: session.state.width, height: session.state.height, scene: session.scene) }
+        }
         camera.fixed = nil
         glideCamera(eye: eyeGoal, aim: targetGoal)
         lastScriptDraw = nil
