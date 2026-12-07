@@ -465,4 +465,15 @@ import Testing
         let pieces = system.blobs.filter { $0.type == 39 }
         #expect(pieces.count == 20 && pieces.allSatisfy { $0.life == 50 && $0.kind == .model("A_DEBRIS.3DI") && abs($0.position.y) < 1 && $0.velocity.y >= 40 && $0.velocity.y < 1440 })
     }
+
+    /// `0x428990` run in an emulator for a tower at (10, 10), direction 1 (west) and six cells: three flares half a cell out, then six columns of three `A_LASERG.3DI` pieces (type 1, life 9), 3,200 apart from one cell out, stacked 800 apart from 2,400 under the floor.
+    @Test func aLaserBarrierBeamIsFlaresAndColumnsOfPieces() {
+        var system = BlobSystem(seed: 1)
+        system.barrierBeam(x: 32000, z: 32000, floor: 0, step: SIMD2(-1, 0), count: 6)
+        let flares = system.blobs.filter { $0.type == 51 }, pieces = system.blobs.filter { $0.type == 1 }
+        #expect(flares.count == 3 && flares.allSatisfy { $0.row == 5 && $0.life == 16 && $0.position.x == 30400 && $0.size == 1600 })
+        #expect(flares.map(\.position.y) == [-2400, -1600, -800])
+        #expect(pieces.count == 18 && pieces.allSatisfy { $0.kind == .model("A_LASERG.3DI") && $0.life == 9 })
+        #expect(Set(pieces.map(\.position.x)) == [28800, 25600, 22400, 19200, 16000, 12800])
+    }
 }

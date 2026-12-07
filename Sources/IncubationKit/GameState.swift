@@ -309,6 +309,8 @@ public struct GameState: Sendable {
         case found(unit: Int, message: Int, cell: GridPoint)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
         case planted(unit: Int, cell: GridPoint)
+        /// A laser tower fired (`0x413560`, the beam `0x428990`): the beam of flares and pieces along `length` cells from the tower in `direction`; the deaths follow as `hurt`.
+        case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// The script's `ParaBombs` (`0x470790`: `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris.
         case paraBombs(drops: [BombDrop])
         /// A ParaBomb's blast (weapon 36, `ExecuteBomb`): the shock wave and the fire explosion.

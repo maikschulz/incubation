@@ -148,6 +148,8 @@ public final class FigureStage {
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// `ParaBombs` (`0x4160f0`): the bombs fall while the camera watches the first one from the map's corner; the step lasts until every effect is gone.
         case paraBombs(drops: [GameState.BombDrop])
+        /// A laser tower's beam (`0x428990`): the picture runs until the blobs are gone.
+        case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// A shield went up on a cell: the sparks fly until they are gone.
         case sparks(cell: GridPoint)
         /// A unit beside the aim takes a blast: the hit's effects and, for a kill, the fall.
@@ -310,6 +312,7 @@ public final class FigureStage {
             case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
             case .paraBombs(let drops): queue.append(.paraBombs(drops: drops))
+            case .barrierBeam(let tower, let direction, let length): queue.append(.barrierBeam(tower: tower, direction: direction, length: length))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
             case .hurt(let unit, let killed, let weapon): queue.append(.hurt(unit: unit, killed: killed, weapon: weapon))
@@ -488,6 +491,12 @@ public final class FigureStage {
             onSound?("gfire")
             blobs.advance(to: now)
             blobs.glowBurst(x: x, z: z, floor: ground(x, z))
+            return Active(step: step, started: now, last: now)
+        case .barrierBeam(let tower, let direction, let length):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(tower.x) * size, Float(tower.y) * size)
+            blobs.advance(to: now)
+            blobs.barrierBeam(x: x, z: z, floor: ground(x, z), step: [SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1), SIMD2(1, 0)][min(max(direction, 0), 3)], count: length)
             return Active(step: step, started: now, last: now)
         case .paraBombs(let drops):
             // `0x415e90` loads `bomber.wav`; the bombs are made (`0x42b070`), then the camera loop: `0x42b4b0` gives the first live blob's place and `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` looks at it from the corner of the map, a draw at a time until
@@ -680,7 +689,7 @@ public final class FigureStage {
         case .camera:
             // `0x40eee0` draws frames until the camera has arrived (a third of what is left each draw) and only then does the script go on (the door that opens next, the unit that is inserted next): the step lasts as long as the glide.
             return now - active.started < 0.1 || cameraIsMoving()
-        case .sparks:
+        case .sparks, .barrierBeam:
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .paraBombs:
@@ -911,7 +920,7 @@ public final class FigureStage {
         case .found, .paraBombs:
             eventMessage = nil
             eventView = nil
-        case .planted, .glowBurst, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
+        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

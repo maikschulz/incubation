@@ -695,6 +695,24 @@ public struct BlobSystem {
         }
     }
 
+    /// The laser barrier's beam (`0x428990(cell x, cell y, direction, count)`, called by `0x413560` once the cells it crosses are counted; run in an emulator): from the tower's floor less 2,400, three flares (row 5, type 51, size 10 x 160, life 16) stacked 800 apart
+    /// half a cell along the beam, and for each of the `count` cells along it, a cell further from the tower each, three beam pieces (`A_LASERG.3DI`, type 1, life 9) stacked the same way. `step` is the cell step of the direction (`0x428bd4`: 0 +depth, 1 -x, 2 -depth, 3 +x).
+    public mutating func barrierBeam(x: Float, z: Float, floor: Float, step: SIMD2<Int>, count: Int) {
+        let along = SIMD3(Float(step.x), 0, Float(step.y))
+        for k in 0..<3 {
+            let height = floor - 2400 + 800 * Float(k)
+            blobs.append(Blob(kind: .sprite, type: 51, position: SIMD3(x, height, z) + along * 1600, velocity: .zero, row: 5, size: 10 * 160, life: 16))
+        }
+        guard count > 0 else { return }
+        for cell in 1...count {
+            for k in 0..<3 {
+                var piece = Blob(kind: .model("A_LASERG.3DI"), type: 1, position: SIMD3(x, floor - 2400 + 800 * Float(k), z) + along * (3200 * Float(cell)), velocity: .zero, life: 9)
+                piece.axis = along
+                blobs.append(piece)
+            }
+        }
+    }
+
     /// `Blob_CreateParaBomb` (`0x42b070(x, y, delay)`, run in an emulator, `creator_emulator.py`): one `A_PARAB1.3DI` (type 25) over the cell at **48,000**, falling 800 a tick, tilted 64 units and turned `rand(0, 4096)`; its life is the ticks the fall takes
     /// to stand 12,800 over the cell's floor (`(35,200 - floor) / 800`: 44 on level ground, computed as `0x42b0d3`...`0x42b0f7` does); it starts `delay` ticks late (the script's loop gives each bomb `rand(0, 200)`).
     public mutating func paraBomb(x: Float, z: Float, floor: Float, delay: Int) {

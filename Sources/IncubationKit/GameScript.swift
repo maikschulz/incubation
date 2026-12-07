@@ -418,7 +418,7 @@ extension GameState {
     /// with none gets `initial` first; a tower that is **on** (the fourth argument, 90) goes **off** (the fifth, 91) and nothing else happens; any other state goes **on** and the beam runs from the cell
     /// beside the tower in `direction` (0 south, +y; 1 west, -x; 2 north, -y; 3 east, +x) until it leaves the map or meets a cell of terrain class 2, and **every living unit in its path dies** (the routine
     /// counts each as a loss, `0x43b8d0`, and removes it from its cell, `0x4779c0`). The beam does not block anything afterwards: no other code tests the tower's state (the executable's only other use of 90 to 93
-    /// on a cell is the level loader, `0x40c54b`, which makes the tower object). *Not read:* the beam's picture (`0x428990`, a blob of kind 0x33 along the line) and the death animations.
+    /// on a cell is the level loader, `0x40c54b`, which makes the tower object). The beam's picture is `BlobSystem.barrierBeam` (`0x428990`, ninth pass).
     mutating func fireBarrier(at tower: GridPoint, direction: Int, on: Int, off: Int, initial: Int) {
         guard contains(tower) else { return }
         let slot = tower.y * width + tower.x
@@ -428,9 +428,15 @@ extension GameState {
         let steps = [GridPoint(0, 1), GridPoint(-1, 0), GridPoint(0, -1), GridPoint(1, 0)]
         guard steps.indices.contains(direction) else { return }
         var cell = tower
+        var length = 0
+        var cells: [GridPoint] = []
         while true {
-            cell = cell &+ steps[direction]
-            guard contains(cell), terrain[cell.y * width + cell.x] != 2 else { break }
+            let next = cell &+ steps[direction]
+            guard contains(next), terrain[next.y * width + next.x] != 2 else { break }
+            cell = next; length += 1; cells.append(cell)
+        }
+        happenings.append(.barrierBeam(tower: tower, direction: direction, length: length))
+        for cell in cells {
             guard let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) else { continue }
             units[victim].hitPoints = 0
             eventLog.append("\(units[victim].name) is killed by a laser barrier")
