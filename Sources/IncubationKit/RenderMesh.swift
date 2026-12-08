@@ -38,15 +38,12 @@ public struct RenderMesh: Sendable, Equatable {
         vertices.reduce(SIMD3<Float>(repeating: -.infinity)) { simd_max($0, $1.position) }
     }
 
-    /// `ceiling` leaves out the polygons whose mean height is above it, up to `keepingAbove`. **Neither is the engine's: Eng3d has no height, roof or camera-height cut** (its only tests are a sphere test of each object against the view
-    /// frustum, `Eng3d.dll` `0x404bd0`, with the viewing box and back clip the exe sets to their full range, and a plane-side test of each polygon, `0x4051fc`, which agrees with the winding `RenderMesh` already culls by). The cut at 9,600 is our
-    /// stand-in to see into rooms; `keepingAbove` (the level's `cameraHeight`) keeps what lies above the camera's reach, which makes `_C_105`'s overview fill to the corners like the real one while `_C_100`'s stays clean. *Estimate, fitted to two screenshots.*
     /// Appends `prototype` placed at `offset` (a scene position: x right, y down, z forward). Object
     /// vertices use another system, x right, **y forward, z up** (worked out from the level scenes, whose
     /// floor tiles are thin along z and whose walls end exactly at the map edge along y), so the renderer
     /// gets `(x + dx, z - dy, y + dz)`; polygons are flat-shaded with the grey (or colour) stored in their colour word.
-    public mutating func append(_ prototype: Prototype, at offset: SIMD3<Int> = .zero, skippingAbove ceiling: Float? = nil, keepingAbove: Float = .infinity) {
-        append(prototype, skippingAbove: ceiling, keepingAbove: keepingAbove) { v in
+    public mutating func append(_ prototype: Prototype, at offset: SIMD3<Int> = .zero, skippingAbove ceiling: Float? = nil) {
+        append(prototype, skippingAbove: ceiling) { v in
             // Object space is x right, y forward, z up; the scene offset is x right, y down, z forward.
             SIMD3(Float(Int(v.x) + offset.x), Float(Int(v.z) - offset.y), Float(Int(v.y) + offset.z))
         }
@@ -54,12 +51,12 @@ public struct RenderMesh: Sendable, Equatable {
 
     /// Appends `prototype` with every vertex (object space, x right, y forward, z up) mapped to renderer
     /// space (x right, y up, z forward) by `map`; characters use this to place a part with its bone's transform.
-    public mutating func append(_ prototype: Prototype, skippingAbove ceiling: Float? = nil, keepingAbove: Float = .infinity, mapping map: (SIMD3<Int32>) -> SIMD3<Float>) {
+    public mutating func append(_ prototype: Prototype, skippingAbove ceiling: Float? = nil, mapping map: (SIMD3<Int32>) -> SIMD3<Float>) {
         // The polygons that stay, with their points and the normal of their plane (Newell's method: robust for any planar polygon, however it is wound).
         var kept: [(polygon: Polygon, points: [SIMD3<Float>], normal: SIMD3<Float>)] = []
         for polygon in prototype.polygons {
             let points = polygon.vertexIndices.map { map(prototype.vertices[$0]) }
-            if let ceiling, case let mean = points.reduce(0, { $0 + $1.y }) / Float(points.count), mean > ceiling, mean <= keepingAbove, !Self.isColumnFace(points) { continue }
+            if let ceiling, points.reduce(0, { $0 + $1.y }) / Float(points.count) > ceiling, !Self.isColumnFace(points) { continue }
             var normal = SIMD3<Float>(repeating: 0)
             for i in 0..<points.count {
                 let a = points[i], b = points[(i + 1) % points.count]

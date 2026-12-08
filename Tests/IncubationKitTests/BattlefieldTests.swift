@@ -378,20 +378,6 @@ struct OriginalBattlefieldTests {
         #expect(Battlefield.stackedProps(crates).isEmpty, "a stack of ammunition boxes alone stays (and those are drawn as boxes)")
     }
 
-    /// The overview of `_C_105` shows the shaft's walls to the corners of the screen (the user's screenshot of the real game), the one of `_C_100` nothing beyond the floor: the cut at 9,600 reaches only as high as the camera can (`cameraHeight`).
-    @Test func theCeilingCutLeavesWhatLiesAboveTheCamerasReach() throws {
-        let data = try GameData(root: GameData.defaultRoot)
-        let map = try data.loadLevelMap("Missions/_C_105.lev")
-        let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
-        let shell = try objects.prototype(named: "LEVEL02B.040")   // the shaft's outer shell: placed in the scene its walls' mean height is far above 32,000
-        let instance = try #require(try data.loadScene(map.scenePath).instances.first { $0.prototype == "LEVEL02B.040" })
-        var cut = RenderMesh(), kept = RenderMesh()
-        cut.append(shell, at: instance.vertexSpaceOffset, skippingAbove: 9600)
-        kept.append(shell, at: instance.vertexSpaceOffset, skippingAbove: 9600, keepingAbove: Float(map.cameraHeight))
-        #expect(cut.vertices.isEmpty && !kept.vertices.isEmpty)
-        #expect(map.cameraHeight == 32000)
-    }
-
     @Test func theFirstMissionsPipesResolveToTubeWalls() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let map = try data.loadLevelMap("Missions/_C_100.lev")

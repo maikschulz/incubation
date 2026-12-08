@@ -82,7 +82,9 @@ struct OrbitCamera {
             SIMD4(right.x, up.x, forward.x, 0), SIMD4(right.y, up.y, forward.y, 0), SIMD4(right.z, up.z, forward.z, 0),
             SIMD4(-simd_dot(right, position), -simd_dot(up, position), -simd_dot(forward, position), 1)))
 
-        let near = clip?.near ?? max(distance - sceneRadius * 1.5, sceneRadius * 0.01)
+        // The engine's front clip is 256 (`Eng3d.dll` `[0x414fe8]`) and its back clip the largest integer (`0x7fffffff`, set by the exe, `0x402f6b`); a near plane of 1% of the scene's radius cut away everything near the eye
+        // as soon as a huge backdrop (`L096EE00`, 2.3 million wide) was in the scene, so the camera saw black.
+        let near = clip?.near ?? min(max(distance - sceneRadius * 1.5, sceneRadius * 0.01), 256)
         let far = ProcessInfo.processInfo.environment["INCUBATION_FAR"].flatMap { Float($0) } ?? clip?.far ?? distance + sceneRadius * 1.5
         let f = 1 / tan(fieldOfView / 2)
         let projection = float4x4(columns: (
@@ -508,7 +510,7 @@ enum SceneLoader {
             .compactMap { worldSet(ofScenePath: $0) }
     }
 
-    static func load(_ scenePath: String, from data: GameData, skippingAbove ceiling: Float? = nil, keepingAbove: Float = .infinity) throws -> Result {
+    static func load(_ scenePath: String, from data: GameData, skippingAbove ceiling: Float? = nil) throws -> Result {
         let scene = try data.loadScene(scenePath)
         guard let folderWorld = worldSet(ofScenePath: scenePath) else { throw GameDataError.fileNotFound(scenePath) }
 
@@ -540,7 +542,7 @@ enum SceneLoader {
             }
             let scale = ProcessInfo.processInfo.environment["INCUBATION_SCENE_SCALE"].flatMap { Int($0) } ?? Scene3DW.positionScale
             if ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] == "all" { print("instance", instance.prototype, "at", instance.position &* scale, "min", prototype.boundsMin, "max", prototype.boundsMax, "polys", prototype.polygons.count, "materials", Set(prototype.polygons.map(\.material)).sorted(), "kinds", Set(prototype.polygons.map(\.kind)).sorted(), "colours", Set(prototype.polygons.map(\.color)).sorted()) }
-            mesh.append(prototype, at: instance.position &* scale, skippingAbove: ceiling, keepingAbove: keepingAbove)
+            mesh.append(prototype, at: instance.position &* scale, skippingAbove: ceiling)
             objects += 1
             polygons += prototype.polygons.count
         }
@@ -551,7 +553,9 @@ enum SceneLoader {
 
 extension SceneLoader {
     /// Scene polygons whose centre is higher than this (12 m) are left out of the battlefield view.
-    static let battlefieldCeiling: Float = ProcessInfo.processInfo.environment["INCUBATION_CEILING"].flatMap { Float($0) } ?? (ProcessInfo.processInfo.environment["INCUBATION_NOCEIL"] != nil ? 1_000_000 : 9600)
+    /// **No cut.** The engine draws every scene object that is in the view frustum and every polygon whose plane faces the eye (`Eng3d.dll` `0x404bd0`, `0x4051fc`); it has no roof, ceiling or camera-height cut. Ours (9,600, then a band up to
+    /// the camera's reach) was a stand-in for a near plane that was too far (see `viewProjection`) and hid the real walls of `_C_100` and `_C_105`'s overviews. `INCUBATION_CEILING=<z>` brings a cut back for experiments.
+    static let battlefieldCeiling: Float = ProcessInfo.processInfo.environment["INCUBATION_CEILING"].flatMap { Float($0) } ?? .infinity
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
     static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false, forceScene: Bool = false, movable: Set<GridPoint> = []) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {
@@ -562,7 +566,7 @@ extension SceneLoader {
         // The real level scene is the ground, with its roof and tall walls left out so the view from above
         // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
         let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
-        var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: keepingSky ? nil : battlefieldCeiling, keepingAbove: Float(map.cameraHeight))   // the cut reaches only as high as the camera can: see `RenderMesh.append`
+        var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: keepingSky ? nil : battlefieldCeiling)
         if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] != nil, !loaded.mesh.vertices.isEmpty {
             let span = SIMD2(Float(map.width), Float(map.height)) * Battlefield.cellSize
             let low = SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high = SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)
