@@ -117,13 +117,17 @@ public enum Battlefield {
     /// Two cells' worth of floor: the smallest surface taken for a floor by default.
     public static let floorMinimumArea: Float = 2 * cellSize * cellSize
 
+    /// Where the floor of a cell is looked for: surfaces above this are roofs and upper decks, not what the soldiers stand on. The mesh is no longer cut at it (the engine draws everything), but the floor under a cell is still
+    /// the highest upward-facing surface below it (a stand-in: the engine takes the cell's height from the level's tables); without it `_C_140`'s soldiers stood on a roof 26,400 up and its camera looked through it.
+    public static let floorCeiling: Float = 9600
+
     /// The height of the highest upward-facing surface of `scene` under the centre of each cell (nil where there is none): the
     /// floor the cell's object stands on. The roof is not in the mesh (`skippingAbove`), so what is highest is what the
     /// camera sees. Multi-level halls (`_C_118`) have floors at several heights that the terrain classes cannot tell.
     ///
     /// Only surfaces of at least `minimumArea` (in square units, seen from above) count: the tops of girders and railings
     /// inside a hall are not floors (the fallen girders in a corner of `_C_101` would lift its aliens 6 m).
-    public static func groundHeights(of scene: RenderMesh, map: LevelMap, minimumArea: Float = 0) -> [Float?] {
+    public static func groundHeights(of scene: RenderMesh, map: LevelMap, minimumArea: Float = 0, below ceiling: Float = .infinity) -> [Float?] {
         var heights = [Float?](repeating: nil, count: map.cells.count)
         let v = scene.vertices, size = cellSize
         var t = 0
@@ -132,6 +136,7 @@ public enum Battlefield {
             let a = v[Int(scene.indices[t])].position, b = v[Int(scene.indices[t + 1])].position, c = v[Int(scene.indices[t + 2])].position
             let normal = simd_cross(b - a, c - a)
             guard normal.y > 0.5 * simd_length(normal) else { continue }   // floors and ramps, not walls or undersides
+            guard (a.y + b.y + c.y) / 3 <= ceiling else { continue }       // not the top of a roof or an upper deck: see `floorCeiling`
             guard abs(normal.y) / 2 >= minimumArea else { continue }       // not the top of a thin beam
             let (minX, maxX) = (min(a.x, b.x, c.x), max(a.x, b.x, c.x)), (minZ, maxZ) = (min(a.z, b.z, c.z), max(a.z, b.z, c.z))
             let (i0, i1) = (max(0, Int((minX / size).rounded(.up))), min(map.width - 1, Int((maxX / size).rounded(.down))))
