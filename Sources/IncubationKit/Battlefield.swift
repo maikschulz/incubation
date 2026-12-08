@@ -164,7 +164,7 @@ public enum Battlefield {
     /// Whether a level scene whose polygons span `low` ... `high` (x and z, scene units) can be the ground of `map`: the
     /// scene of a battlefield covers its grid, cell (cx, cy) centred at (3,200 cx, 3,200 cy), and reaches no more than a few
     /// grids beyond it (the surroundings: sky, other halls). The scenes of world E and F's levels are not like that: they
-    /// are sets of props spread over a hundred times the area (the game's in-engine cutscenes, most likely).
+    /// are sets of objects spread over a hundred times the area: **not the ground, but the distant backdrop** (a city, pipes, machinery; `SceneLoader.battlefield` draws them behind the props, 2026-12-08, the user's screenshot of the real game shows them).
     public static func sceneCovers(_ map: LevelMap, low: SIMD2<Float>, high: SIMD2<Float>) -> Bool {
         let gridLow = SIMD2<Float>(repeating: -cellSize / 2)
         let gridHigh = SIMD2(Float(map.width), Float(map.height)) * cellSize - cellSize / 2

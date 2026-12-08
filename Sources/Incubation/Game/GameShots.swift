@@ -1019,6 +1019,23 @@ enum GameShots {
             // battle:<mission>:verdict=won|lost shows the screen after the last move.
             if let v = parts.first(where: { $0.hasPrefix("verdict=") }) { screen.verdict = v.hasSuffix("won") }
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
+            // battle:<mission>:rayat=<x>,<y> prints what lies along the ray through that pixel of the 640 x 480 picture: the points where it crosses a few heights.
+            if let part = parts.first(where: { $0.hasPrefix("rayat=") }) {
+                let n = part.dropFirst(6).split(separator: ",").compactMap { Float($0) }
+                let v = BattleView.window
+                let ndc = SIMD2((n[0] - Float(v.x)) / Float(v.width) * 2 - 1, 1 - (n[1] - Float(v.y)) / Float(v.height) * 2)
+                let (origin, direction) = screen.camera.ray(ndc: ndc, aspect: Float(v.width) / Float(v.height), sceneRadius: screen.session.field.radius)
+                print("eye", screen.camera.eye, "ray from", origin, "direction", simd_normalize(direction))
+                for height in [Float(5000), 1280, 0, -10000, -50000] {
+                    if let t = Optional((height - origin.y) / direction.y), t > 0 { let p = origin + direction * t; print("at height", height, "x", Int(p.x), "z", Int(p.z), "cell", Int(p.x / 3200), Int(p.z / 3200)) }
+                }
+            }
+            // battle:<mission>:cells=<x0>,<y0>,<x1>,<y1> prints the cells' object words (hex), terrain and action points.
+            if let part = parts.first(where: { $0.hasPrefix("cells=") }) {
+                let n = part.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+                let st = screen.session.state
+                for y in n[1]...n[3] { print("y", y, (n[0]...n[2]).map { x in String(format: "%x/%d/%d", st.debugObjectWord(at: GridPoint(x, y)), Int(st.terrain[y * st.width + x]), Int(st.cellPoints[y * st.width + x])) }.joined(separator: " ")) }
+            }
             // battle:<mission>:clickxy=<x>,<y> presses the left button at a screen position (after the camera options; use with `overview`).
             for part in parts where part.hasPrefix("clickxy=") {
                 let n = part.dropFirst(8).split(separator: ",").compactMap { Int($0) }

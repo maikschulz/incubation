@@ -567,6 +567,9 @@ extension SceneLoader {
         // is clear. INCUBATION_SCHEMATIC=1 draws the coloured per-cell blocks instead.
         let schematic = ProcessInfo.processInfo.environment["INCUBATION_SCHEMATIC"] == "1"
         var scene = schematic ? nil : try? load(map.scenePath, from: data, skippingAbove: keepingSky ? nil : battlefieldCeiling)
+        // The level scene of worlds E and F is no ground, but it is not nothing: its objects (a distant city, pipes, machinery, 100 to 800 cells away) are what the real game shows behind the props (the user's screenshot has a grey smear
+        // in the black beside the courtyard of `_C_102`). `distantScene` keeps them to be drawn as a backdrop.
+        var distantScene: RenderMesh?
         if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_SCENEINFO"] != nil, !loaded.mesh.vertices.isEmpty {
             let span = SIMD2(Float(map.width), Float(map.height)) * Battlefield.cellSize
             let low = SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high = SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)
@@ -575,7 +578,8 @@ extension SceneLoader {
         // The supply places' cut-scenes (`forceScene`) show what the level's scene holds, however little of the map it covers (`upgrade_210`'s ground is a corner of its map): the engine just loads the scene.
         if let loaded = scene, ProcessInfo.processInfo.environment["INCUBATION_FORCE_SCENE"] == nil,
            loaded.mesh.vertices.isEmpty || !forceScene && !Battlefield.sceneCovers(map, low: SIMD2(loaded.mesh.boundsMin.x, loaded.mesh.boundsMin.z), high: SIMD2(loaded.mesh.boundsMax.x, loaded.mesh.boundsMax.z)) {
-            scene = nil   // a set of props, not this map's ground: draw the cells instead
+            if !loaded.mesh.vertices.isEmpty, ProcessInfo.processInfo.environment["INCUBATION_NOBACKDROP"] == nil { distantScene = loaded.mesh }
+            scene = nil   // not this map's ground (the props are, in worlds E and F): draw the cells or the props instead
         }
         // The map's own prop table is the scenery (and, in worlds E and F, the whole ground); the cells' numbers only guess at it (see `Battlefield.propScenery`).
         let fromProps = !schematic && !map.props.isEmpty && objects != nil && ProcessInfo.processInfo.environment["INCUBATION_NOPROPS"] == nil
@@ -603,6 +607,7 @@ extension SceneLoader {
             built.mesh.append(propGround ?? scenery ?? Battlefield.propScenery(map: map, objects: objects, ground: { _ in 0 }, ceiling: battlefieldCeiling, excluding: movable))
         }
         if let scene { built.mesh.append(scene.mesh) }
+        else if fromProps, let distantScene { built.mesh.append(distantScene) }
         built.statistics.groundFromScene = scene != nil || propGround != nil
         if ProcessInfo.processInfo.environment["INCUBATION_MESHINFO"] != nil { print("mesh", built.mesh.vertices.count, "min", built.mesh.boundsMin, "max", built.mesh.boundsMax) }
         return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights, catalogue)
