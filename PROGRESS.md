@@ -68,7 +68,6 @@ UI / screens
 - Sell icons and the undo button.
 
 Rendering
-- `_C_103`'s sunset backdrop.
 - The GLOW1/GLOW2 look.
 
 Rules
@@ -79,7 +78,7 @@ Housekeeping
 
 ## Log of the most recent session (2026-12-06/07)
 
-- `_C_105`'s docks (`L002EB00` at (20, 17) and (20, 20)) were drawn at the bottom of the shaft with a floor of -360,000: props now stand at their own absolute height and count as floor over a shaft; platform-slide camera follows the platform. The invented `platform.wav` cue at the Platform command is gone. The platform sounds are right now (user). The docks are lit like the platforms (all-near-black models are drawn untinted), the deployment terminal is the docks' low `L029` (a stack of 17+ identical `L028` hid it), and riders no longer vanish during the slide. The ceiling cut is gone (the engine has none, read in `Eng3d.dll`): the overviews of `_C_100` and `_C_105` show their walls as the real ones do, the near plane is the engine's 256 (a 1%-of-radius near plane had made the uncut city missions black), and the overview keeps the selected soldier's panel and action buttons. **Open:** the arrival view's wall glyph ("p") placement was not compared with the same camera (probably the same cut); the user's report that a defence kill shows only the soldier's hands and weapon was not reproduced (`_C_100`).
+- `_C_105`'s docks (`L002EB00` at (20, 17) and (20, 20)) were drawn at the bottom of the shaft with a floor of -360,000: props now stand at their own absolute height and count as floor over a shaft; platform-slide camera follows the platform. The invented `platform.wav` cue at the Platform command is gone. The platform sounds are right now (user). The docks are lit like the platforms (all-near-black models are drawn untinted), the deployment terminal is the docks' low `L029` (a stack of 17+ identical `L028` hid it), and riders no longer vanish during the slide. The ceiling cut is gone (the engine has none, read in `Eng3d.dll`): the overviews of `_C_100` and `_C_105` show their walls as the real ones do, the near plane is the engine's 256 (a 1%-of-radius near plane had made the uncut city missions black), and the overview keeps the selected soldier's panel and action buttons. Textured polygons are no longer tinted by their colour word (docks, building facades of *Way to the Power Station*: three real cases); no action buttons during the deployment. Campaign places 56/57 fixed (*Find Dr. Reich* is `_C_106`, *Escort Dr. Reich* `_C_107`; list in `docs/campaign-maps.md`). The sunset sky of the city maps (`L096EE00`, a ring 1.2 million out) was cut by our own far plane of 400,000 on the placed cameras (jump, unit view, events): now the engine's clip (near 256, far 8 million). **Open:** the arrival view's wall glyph ("p") placement was not compared with the same camera (probably the same cut); the user's report that a defence kill shows only the soldier's hands and weapon was not reproduced (`_C_100`).
 
 - FireWheel's ring is the emulated spiral of thirty velocities; SporeExplosion makes three rounds for weapons 23 and 25 and nine for 26 (both were read already; the emulator run found the two differences).
 
@@ -94,7 +93,7 @@ Housekeeping
 - Use button: pushing barrels/cases/blocks (up to four cells; mines go off, holes take them) and taking a mine away, from `0x46d530`/`0x47b250`/`0x46db80`; the button is offered for them.
 
 - Action buttons are offered by the selected unit's state (`0x472570`); inserted aliens are drawn from their own first step.
-- Door sound: `door.wav` is looped and cut after the ten draws of the slide (binary). Soldiers' black is no longer keyed (only type-20 polygons are; aliens keep the full key as an assumption). Street fight = `_C_104`: its aliens are melee only.
+- Door sound: `door.wav` is looped and cut after the ten draws of the slide (binary). Soldiers' black is no longer keyed (only type-20 polygons are; aliens keep the full key as an assumption). Street Fight Area = `_C_103` (not `_C_104`, which is The Portal): its aliens are melee only (check which of the two the note meant).
 
 - Headless script handlers (`use=`, `endturn=`, `turns=`, `animate=`, `blobs` picture options). First use found a real bug: the ParaBomb parachute and its landing debris were drawn flat red (missing texture entry); fixed with a test.
 

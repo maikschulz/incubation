@@ -421,6 +421,7 @@ public enum Battlefield {
         let stacked = stackedProps(map)
         for prop in map.props where !crateNumbers.contains(prop.number) && !movable.contains(prop.cell) {
             if stacked.contains(prop.number << 40 ^ prop.x << 20 ^ prop.y) { continue }
+            if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIPPROP"], skip.split(separator: ",").contains(where: { Int($0) == prop.number }) { continue }   // debug: leave these model numbers out
             let model: Prototype?
             if let known = models[prop.number] { model = known } else {
                 model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil ? nil : $0 }

@@ -277,7 +277,8 @@ enum GameShots {
             if let dump = ProcessInfo.processInfo.environment["INCUBATION_DUMPMODEL"], let model = try? objects.prototype(named: dump) {
                 for (i, polygon) in model.polygons.enumerated() {
                     let zs = polygon.vertexIndices.map { model.vertices[$0].z }
-                    print("poly \(i) kind \(polygon.kind) color \(String(polygon.color, radix: 16)) material \(polygon.material) n \(polygon.vertexIndices.count) z \(zs.min() ?? 0)...\(zs.max() ?? 0) uv \(polygon.textureCoordinates.prefix(3).map { "(\($0.u),\($0.v))" }.joined())")
+                    let xs = polygon.vertexIndices.map { model.vertices[$0].x }, ys = polygon.vertexIndices.map { model.vertices[$0].y }
+                    print("poly \(i) x \(xs.min() ?? 0)...\(xs.max() ?? 0) y \(ys.min() ?? 0)...\(ys.max() ?? 0) kind \(polygon.kind) color \(String(polygon.color, radix: 16)) material \(polygon.material) n \(polygon.vertexIndices.count) z \(zs.min() ?? 0)...\(zs.max() ?? 0) uv \(polygon.textureCoordinates.prefix(3).map { "(\($0.u),\($0.v))" }.joined())")
                 }
             }
         case "sceneuv":
@@ -330,6 +331,23 @@ enum GameShots {
                 }
             }
             for (key, value) in stats.sorted(by: { $0.key < $1.key }) { print(key, value) }
+        case "tintstats":
+            // tintstats:<mission> counts the textured (kind 16) polygons of the world's objects by their colour word: neutral 0x7BEF, none (0) or other.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_102").lev")
+            let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+            var neutral = 0, none = 0, other = 0
+            var models: [String: Int] = [:]
+            for n in objects.names { if let m = try? objects.prototype(named: n) { for q in m.polygons where q.kind == 16 { if q.color == 0x7BEF { neutral += 1 } else if q.color == 0 { none += 1 } else { other += 1; models[n, default: 0] += 1 } } } }
+            print("world", map.worldSet, "neutral", neutral, "none", none, "other", other, "models with other:", models.count)
+        case "texinfo":
+            // texinfo:<world>[:<index>] prints how many pictures the world's texture library lists and whether they decode (all of them, or the one).
+            let parts = name.split(separator: ":").map(String.init)
+            let library = try data.loadTextureLibrary(worldSet: parts.count > 1 ? parts[1] : "E00")
+            print("entries", library.entries.count)
+            for index in library.entries.indices where parts.count < 3 || Int(parts[2]) == index {
+                if let t = try? library.texture(at: index) { print(index, "ok", t.width, "x", t.height, "mean", t.pixels.reduce(0) { $0 + Int($1) } / max(t.pixels.count, 1)) } else { print(index, "FAILED to decode") }
+            }
         case "occupants":
             // occupants:<mission> prints the units of the map record against the unit index each cell record holds.
             let parts = name.split(separator: ":").map(String.init)
@@ -884,6 +902,10 @@ enum GameShots {
                 screen.viewMode = .free
                 screen.camera.target = SIMD3(look[0] * Battlefield.cellSize, 0, look[1] * Battlefield.cellSize)
                 if look.count > 2 { screen.camera.distance = look[2] }
+                if let h = parts.first(where: { $0.hasPrefix("height=") }).flatMap({ Float($0.dropFirst(7)) }) { screen.camera.target.y = h }   // the point's height above the zero plane
+                if let d = parts.first(where: { $0.hasPrefix("dist=") }).flatMap({ Float($0.dropFirst(5)) }) { screen.camera.distance = d }
+                if let p = parts.first(where: { $0.hasPrefix("pitch=") }).flatMap({ Float($0.dropFirst(6)) }) { screen.camera.pitch = p }
+                if let y = parts.first(where: { $0.hasPrefix("yaw=") }).flatMap({ Float($0.dropFirst(4)) }) { screen.camera.yaw = y }
             }
             // battle:<mission>:defendtest ends the turn with every soldier in defence and prints the turn's happenings and, every 0.1 s, the figures that play a clip.
             if let dt = parts.first(where: { $0.hasPrefix("defendtest") }) {

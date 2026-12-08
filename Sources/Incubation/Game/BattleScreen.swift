@@ -189,11 +189,12 @@ final class BattleScreen {
     func slotAvailable(_ name: String) -> Bool {
         let state = session.state
         let playing = state.phase != .deployment
-        // The overview map (the executable's view mode 0) keeps the unit panel and the action buttons of the selected soldier (the user's screenshots of the deployment in the overview: the soldier's model, name and weapon at the bottom); the earlier note that it shows
-        // neither came from a screenshot with nobody to deploy (nothing selected, so nothing to show).
+        // The overview map (the executable's view mode 0) keeps the unit panel of the selected soldier (the user's screenshots of the deployment in the overview: the soldier's model, name and weapon at the bottom); the earlier note that it shows
+        // nothing came from a screenshot with nobody to deploy. The six action buttons are not offered during the deployment at all (see below).
         // The unit panel's six action buttons are offered by the selected unit's state (`0x472570`): the others leave the plate's empty mold.
         let actions: [String: ActionButton] = ["defend": .defend, "heal": .heal, "weapon mode": .weaponMode, "stimulant": .stimulant, "rest": .rest, "use": .use]
-        if let action = actions[name] { return session.selected.map { state.isOffered(action, to: $0) } ?? false }
+        // Nothing can be done in the deployment (the user: the original shows no action buttons there; the unit panel and weapon stay): the six slots stay empty molds until the battle begins.
+        if let action = actions[name] { return playing && (session.selected.map { state.isOffered(action, to: $0) } ?? false) }
         switch name {
         case "user view", "unit view", "visible enemy", "magnifier", "save game": return playing
         case "next unit": return playing && state.side == .human && session.computerProgress == nil
@@ -610,6 +611,10 @@ final class BattleScreen {
     /// 160 lower. Both replace the orbit camera until they end.
     private var flightEye: SIMD3<Float>?
 
+    /// The engine's clip planes for the placed cameras: front 256 (`Eng3d.dll` `[0x414fe8]`), back `0x7fffffff` inside the viewing box of +-4,194,304 the exe sets at start (`0x402f49`, `0x402f66`). The far plane is 8 million here
+    /// (a float depth buffer; nothing in the shipped maps lies beyond the box). It was 400,000 (our own number), which cut away the sky ring `L096EE00` (1.2 million out) of the city maps.
+    private static let engineClip: (near: Float, far: Float) = (256, 8_000_000)
+
     private func applyEventCamera() {
         let state = session.state
         camera.fieldOfView = BattleView.verticalFieldOfView
@@ -619,13 +624,13 @@ final class BattleScreen {
             // The jet pack's flight (`0x411460`): the eye stays where it was, the camera looks at the flier.
             if flightEye == nil { flightEye = camera.eye }
             camera.fixed = (flightEye!, focus)
-            camera.clip = (100, 400000)
+            camera.clip = Self.engineClip
             return
         }
         flightEye = nil
         if let slide = session.worldSlide {
             camera.fixed = (slide.eye, slide.target)
-            camera.clip = (100, 400000)
+            camera.clip = Self.engineClip
         } else if let event = session.cinematic, state.units.indices.contains(event.unit), let cell = state.units[event.unit].position {
             let size = Battlefield.cellSize
             let height = session.bodyHeight(of: event.unit)
@@ -636,13 +641,13 @@ final class BattleScreen {
             let reach: Float = healing ? 6400 : 3200
             let eye = centre + SIMD3(sin(angle) * reach, 3200, cos(angle) * reach)
             camera.fixed = (eye, centre)
-            camera.clip = (100, 400000)
+            camera.clip = Self.engineClip
         } else if let view = session.eventView {
             camera.fixed = (view.eye, view.target)
-            camera.clip = (100, 400000)
+            camera.clip = Self.engineClip
         } else if showsEnemyMoves, let view = session.pointOfView {
             camera.fixed = (view.eye, view.target)
-            camera.clip = (100, 400000)
+            camera.clip = Self.engineClip
             camera.fieldOfView = BattleView.walkFieldOfView   // the wide lens of a shown alien move (`0x4034e0 (4)`)
         } else if viewMode == .firstPerson, let selected = session.selected, state.units.indices.contains(selected), let cell = state.units[selected].position {
             // The unit view (`0x452e90`): the soldier's own eyes. The eye stands 800 ahead of him in the way he faces (per axis: a diagonal facing goes 800 along both), 640 above his body height, and looks 1600 further
@@ -655,7 +660,7 @@ final class BattleScreen {
             let (c, s) = (cos(lookTurn), sin(lookTurn))
             let ahead = SIMD2(Float(face.x) * 1600, Float(face.y) * 1600)
             camera.fixed = (eye, eye + SIMD3(ahead.x * c - ahead.y * s, -320 + lookRaise, ahead.x * s + ahead.y * c))
-            camera.clip = (100, 400000)
+            camera.clip = Self.engineClip
         } else if camera.fixed != nil {
             camera.fixed = nil
             camera.clip = nil

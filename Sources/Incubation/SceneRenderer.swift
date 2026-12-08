@@ -604,6 +604,7 @@ extension SceneLoader {
         }
         if let scene { built.mesh.append(scene.mesh) }
         built.statistics.groundFromScene = scene != nil || propGround != nil
+        if ProcessInfo.processInfo.environment["INCUBATION_MESHINFO"] != nil { print("mesh", built.mesh.vertices.count, "min", built.mesh.boundsMin, "max", built.mesh.boundsMax) }
         return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights, catalogue)
     }
 }

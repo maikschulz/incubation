@@ -73,12 +73,13 @@ public struct RenderMesh: Sendable, Equatable {
         for (index, entry) in kept.enumerated() {
             for vertex in entry.polygon.vertexIndices { let v = prototype.vertices[vertex]; around[Corner(x: v.x, y: v.y, z: v.z), default: []].append(index) }
         }
-        // A model whose every polygon carries a near-black tint (the dock `L002EB00`: all 24 polygons 0x0800, R = 1 of 31) would be drawn black by the tint rule, yet its picture is the platform's hazard strip and pads, and the
-        // user's screenshots of the real game show it lit like the platform: such a model is drawn untinted (mid grey). *Inferred from the screenshots, not read from the engine.*
-        let blackModel = !prototype.polygons.isEmpty && prototype.polygons.allSatisfy { $0.color != 0 && $0.kind == 16 && Self.color(fromRGB565: $0.color).max() < 0.1 }
+        // **A textured polygon (kind 16) is not tinted by its colour word.** The user's screenshots of the real game: the docks of `Enter the Power Station` (all 24 polygons 0x0800, R = 1 of 31) are lit like the platforms (0x7BEF), and the
+        // building facades of `Way to the Power Station` (L064/L066EE00, 0x18A1, 0x10C2, 0x20C2) show their windows, where the multiplying tint drew them as flat brown; the real tube lid is not the dark red its 0x3800 would give. About one
+        // textured polygon in ten carries such a word. *Inferred from those screenshots; what the engine does with the word of a textured polygon was not read (its handler `0x41061b` only stores it in `[0x445088]`).* Flat polygons (kind 0) still show it.
+        let untinted = SIMD3<Float>(repeating: 0.5)
         for entry in kept {
             let polygon = entry.polygon, points = entry.points
-            let color = polygon.color == 0 ? Self.texturedPlaceholder : Self.color(fromRGB565: polygon.kind == 28 || blackModel ? 0x7BEF : polygon.color)   // a glowing polygon shows its picture as it is
+            let color = polygon.color == 0 || polygon.kind == 16 ? untinted : Self.color(fromRGB565: polygon.kind == 28 ? 0x7BEF : polygon.color)   // a glowing polygon shows its picture as it is
             let first = UInt32(vertices.count)
             // Textured polygons (colour word 0) name their picture in `material` and store texture
             // coordinates as 15-bit fixed point: 32768 is the full width or height of the 256 x 256 picture.

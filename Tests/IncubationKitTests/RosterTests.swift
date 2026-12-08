@@ -173,6 +173,9 @@ import Testing
         #expect(table.steps[1] == [1, 51, 10] && table.steps[2] == [1, 52])
         #expect(table.kind(of: 51) == .battle(mission: "_C_100") && table.kind(of: 52) == .battle(mission: "_C_101"))
         #expect(table.kind(of: 55) == .battle(mission: "_C_105") && table.kind(of: 58) == .battle(mission: "_C_104"), "two places are swapped in the mission order")
+        // The executable's table (0x45c538, every case read): the power-station places run 55 `_C_105` (Enter the Power Station), 56 `_C_106` (Find Dr. Reich), 57 `_C_107` (Escort Dr. Reich), 58 `_C_104` (The Portal).
+        #expect(table.mission(of: 56) == "_C_106" && table.mission(of: 57) == "_C_107" && table.mission(of: 59) == "_C_108" && table.mission(of: 87) == "_C_136")
+        #expect(Set((51...87).compactMap { table.mission(of: $0) }).count == 37, "every mission once")
         #expect(table.kind(of: 10) == .dialogue(sequence: 2) && table.kind(of: 1) == .upgrade(1) && table.kind(of: 90) == .battle(mission: "_C_140"))
     }
 
