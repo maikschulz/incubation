@@ -29,7 +29,6 @@ final class BattleScreen {
     var onSave: (() -> Void)?
     var onLoad: (() -> Void)?
     var onBriefing: (() -> Void)?
-    private var remembered: OrbitCamera?
     /// The magnifier (command 13, `0x45391c`: a flag at `0x5106cc` the button and the key G toggle, with the pointer turning into `mouse.LIB` 10 and back): while it is on, a click in the picture on a visible alien
     /// (`0x432ab0`: the cell's unit belongs to the computer and its visible state is 0) opens the window of the data base text (`info`); clicks elsewhere in the picture do nothing; the buttons still work.
     private(set) var magnifier = false
@@ -200,7 +199,7 @@ final class BattleScreen {
         case "next unit": return playing && state.side == .human && session.computerProgress == nil
         case "next player": return playing || state.units.contains { $0.isHuman && $0.position != nil }
         case "remind position": return playing && state.difficulty != 2
-        case "recall position": return playing && state.difficulty != 2 && remembered != nil
+        case "recall position": return playing && state.difficulty != 2 && session.hasRememberedPosition
         case "undo turn", "undo mission": return playing && state.difficulty == 0
         default: return true
         }
@@ -224,10 +223,8 @@ final class BattleScreen {
                   on: (@MainActor (BattleScreen) -> Bool)? = nil) {
             list.append(Button(name: name, rect: (column == 0 ? 11 : 594, 66 + 31 * row, 39, 31), library: "mi", sprite: sprite, action: action, isOn: on))
         }
-        side(0, 0, "remind position", 6) { $0.remembered = $0.camera; $0.tell($0.assets.textModule("h")[26] ?? "") }
-        side(0, 1, "recall position", 8) { screen in
-            if let saved = screen.remembered { screen.camera = saved; screen.viewMode = .free } else { screen.tell(screen.assets.textModule("h")[27] ?? "") }
-        }
+        side(0, 0, "remind position", 6) { $0.session.rememberPosition() }
+        side(0, 1, "recall position", 8) { _ = $0.session.recallPosition() }
         side(0, 2, "save game", 2) { screen in
             // "Unselect unit before trying to save game." (`Errors.txt` M0)
             if screen.session.selected == nil { screen.onSave?() }
@@ -373,8 +370,8 @@ final class BattleScreen {
                 camera.target.z = eye.z + ground * cos(camera.yaw)
                 compassYaw = camera.yaw
             } else {
-                let move = (right * dx - forward * dy) * 80
                 let eye = camera.eye
+                let move = UserView.panDelta(dx: dx, dy: dy, eye: eye, aim: camera.target)
                 // Each axis moves only if the eye stays inside the limits (`0x452500`); an eye that already lies outside (the soldier stands near the edge, the corner view is 14 cells off) may move back toward them.
                 func allowed(_ now: Float, _ step: Float, _ range: ClosedRange<Float>) -> Bool {
                     range.contains(now + step) || abs(now + step - min(max(now + step, range.lowerBound), range.upperBound)) < abs(now - min(max(now, range.lowerBound), range.upperBound))
@@ -478,7 +475,7 @@ final class BattleScreen {
     func key(_ characters: String) {
         if info != nil { info = nil; return }      // any key closes the window and is not used otherwise (`0x41b9a9`)
         switch characters.lowercased() {
-        // The cursor keys turn the view by one of its four directions (0x452960: the binary's key codes 8 and 10 step it one way and the other; which is which is assumed).
+        // The cursor keys turn the view by one of its four directions: Left is key code 8 (`0x47eea0`: virtual key 0x25) and `0x451312` calls `0x452960(-1)`, which counts the direction up; Right is code 10 and `0x452960(1)`, down (read).
         case "\u{F702}": turnView(increment: true, now: CACurrentMediaTime())
         case "\u{F703}": turnView(increment: false, now: CACurrentMediaTime())
         case "q": session.rotate(by: -1)
@@ -710,6 +707,15 @@ final class BattleScreen {
         case .free: enterFreeView()
         case .firstPerson: break
         }
+    }
+
+    /// A right click without a drag (`0x41bc29`, the release of the right button -> `0x450ea0`, read): when nothing moves (`0x406c10`) and the pointer is above y = 400 (the picture and the plate's top), the half of the screen it
+    /// is on turns the view: **left of x = 320 steps the direction up** (`0x452960(-1)`, the same as the cursor key Left, key code 8), **right of it down** (`0x452960(1)`, as Right, code 10), exactly 320 neither; the
+    /// camera is then set again for its mode (`0x4533d0`). A press that moved the pointer (a pan) does not count.
+    func rightClickTurn(x: Int, y: Int, now: Double) {
+        if info != nil { info = nil; return }
+        guard !session.isAnimating, y < 400, x != 320 else { return }
+        turnView(increment: x < 320, now: now)
     }
 
     /// `select.wav`, which the camera setters of the user view (`0x4510a0`) and of the free view (`0x450f60`) play each time they run (the volume the sound option gives, centred): the turn of the view, the next soldier, an order's end,

@@ -403,7 +403,7 @@ public enum Battlefield {
 
     /// Where a prop's model goes: its record's position (x, y, and z above `ground`), turned about the vertical by the record's word (4096 to a turn, the sense the crates' ring in `_C_126` fixes). Returns the vertex mapping to the
     /// renderer's space (x right, y up, z forward).
-    static func propMapping(_ prop: LevelMap.Prop, ground: Float) -> (SIMD3<Int32>) -> SIMD3<Float> {
+    public static func propMapping(_ prop: LevelMap.Prop, ground: Float) -> (SIMD3<Int32>) -> SIMD3<Float> {
         let turn = -Float(prop.yaw) * 2 * .pi / 4096
         let (sine, cosine) = (sin(turn), cos(turn))
         return { v in

@@ -8,7 +8,7 @@ import simd
 /// 3. If the clamp left it nearer than 9,600 to the soldier along x, or along the depth, the height changes by `|dx| - 12,800` (`0x452db9`...`0x452de7`): squeezed against the border, the camera comes down.
 /// 4. **The wall test** (`0x453510`): two rays are cast from the eye, one to the point 1,600 above the soldier's cell floor and one to 2,400 above that (`0x403e90`, the scene walk `0x453490`). While either meets the scene the eye
 ///    is turned about the soldier by 51 angle words (4.5 degrees), alternately to one side and the other with a growing swing (the cumulative offsets are +1, -1, +2, -2, ... steps), clamped again each time, for at most 70 turns.
-///    The turn that ends it is the one after which both rays are free; after 70 the eye stays where the last turn left it.
+///    The turn that ends it is the one after which both rays are free; after 70 turns without success the eye is left as it was before the test.
 public enum UserView {
     /// The two numbers of the formula (`0x452c33`: the eye stands `(level + 6) x 1600` along x, `level x 1600` along the depth and `(heightLevel + 3) x 1600` above the point looked at). The call the executable makes (`0x4510a0`,
     /// `0x453d1a`) passes **8 and 7**, which puts the eye 30,600 away. An earlier fit of the first two screenshots (36 pixels a cell) had suggested 10 and 10; a screenshot of an ordinary move order (`_C_100`, the view from the
@@ -59,9 +59,22 @@ public enum UserView {
             let yaw = atan2(from.x, -from.z) - angle
             eye = clamp(target + SIMD3(radius * sin(yaw), from.y, -radius * cos(yaw)), width: width, height: height, highest: highest)
             sign = -sign
-            if turns >= attempts { break }
+            // After the 70th turn the loop ends without testing the eye it made, and the routine **does not write the eye back** (`0x453699`: the stores are at `0x4536a1`, reached only when the rays are free): the
+            // camera keeps the eye it came with (read 2026-12-08; the earlier port kept the last turned eye).
+            if turns >= attempts { return start }
         }
         return eye
+    }
+
+    /// The user view's pan (`0x452500`, mode 2, read; the direction routine `0x46d400` run in an emulator): the eye and the point looked at both move by `80 x (dx x fy - dy x fx, -dx x fx - dy x fy)` in (x, depth), where
+    /// (fx, fy) is the direction from the eye to the point looked at **scaled so that its larger component is 1** (not to unit length: `0x46d400` returns (-1, -0.571) for the corner view's 22,400 / 12,800), and (dx, dy)
+    /// the pointer's movement in pixels, dy down. A drag to the right moves them to the right of the view, a drag down towards the viewer.
+    public static func panDelta(dx: Float, dy: Float, eye: SIMD3<Float>, aim: SIMD3<Float>) -> SIMD2<Float> {
+        var f = SIMD2(aim.x - eye.x, aim.z - eye.z)
+        let largest = max(abs(f.x), abs(f.y))
+        guard largest > 0 else { return .zero }
+        f /= largest
+        return SIMD2(dx * f.y - dy * f.x, -dx * f.x - dy * f.y) * 80
     }
 
     /// The orbit (yaw, pitch, distance) that puts the camera at `eye` looking at `aim`.

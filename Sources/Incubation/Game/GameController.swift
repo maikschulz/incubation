@@ -6,6 +6,9 @@ import IncubationKit
 final class GameView: NSView {
     var onClick: (@MainActor (Int, Int) -> Void)?
     var onRightClick: (@MainActor (Int, Int) -> Void)?
+    /// The right button went up without the pointer having moved while it was down (`0x41bc29` -> `0x450ea0`: a right click turns the battle's view).
+    var onRightRelease: (@MainActor (Int, Int) -> Void)?
+    private var rightMoved = false
     var onKey: (@MainActor (NSEvent) -> Void)?
     var onScroll: (@MainActor (Float) -> Void)?
     var onDrag: (@MainActor (Float, Float) -> Void)?
@@ -91,6 +94,7 @@ final class GameView: NSView {
     }
 
     @MainActor override func rightMouseDown(with event: NSEvent) {
+        rightMoved = false
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onRightClick?(x, y) }
     }
 
@@ -106,7 +110,11 @@ final class GameView: NSView {
 
     @MainActor override func scrollWheel(with event: NSEvent) { onScroll?(Float(event.scrollingDeltaY)) }
     /// Holding the right button drags the map: the pointer's canvas position now and how far it moved, in canvas pixels (the raw point deltas go to `onDrag` when the pointer is off the picture).
+    @MainActor override func rightMouseUp(with event: NSEvent) {
+        if !rightMoved, let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onRightRelease?(x, y) }
+    }
     @MainActor override func rightMouseDragged(with event: NSEvent) {
+        if event.deltaX != 0 || event.deltaY != 0 { rightMoved = true }
         let scale = min(bounds.width / CGFloat(Canvas.width), bounds.height / CGFloat(Canvas.height))
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)), let onPan {
             // Both buttons (the left one held, or Option on a trackpad) is the executable's second gesture (`0x452710`).
@@ -506,6 +514,13 @@ final class GameFlow {
             sounds.playInterface("click_2", pointerX: x, pan: button == 0 ? options.speaker * 1000 : nil)
             dirty = true
         }
+    }
+
+    /// The right button released without a drag: in the battle it turns the view (`BattleScreen.rightClickTurn`).
+    func rightRelease(x: Int, y: Int) {
+        guard case .battle(let screen, _) = phase, OptionsBar.button(atX: x, y: y) == nil else { return }
+        screen.rightClickTurn(x: x, y: y, now: CACurrentMediaTime())
+        dirty = true
     }
 
     func click(x: Int, y: Int) {
@@ -958,6 +973,7 @@ final class GameController: NSObject {
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
         view.onRightClick = { [weak self] x, y in self?.flow.rightClick(x: x, y: y) }
+        view.onRightRelease = { [weak self] x, y in self?.flow.rightRelease(x: x, y: y) }
         view.pointer = PointerSprites(assets: flow.pointerAssets)
         view.pointerMode = { [weak self] in self?.flow.pointerMode ?? .hand }
         view.usesSystemCursor = { [weak self] in self?.flow.usesSystemCursor ?? false }

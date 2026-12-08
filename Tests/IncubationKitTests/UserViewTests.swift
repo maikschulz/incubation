@@ -72,4 +72,30 @@ import simd
         let back = aim + o.distance * SIMD3(sin(o.yaw) * cos(o.pitch), sin(o.pitch), -cos(o.yaw) * cos(o.pitch))
         #expect(simd_length(back - eye) < 1)
     }
+
+    /// The direction routine `0x46d400` run in an emulator gave (-1, -0.5714286) for an eye 22,400 / 12,800 from its point (larger component 1); the pan multiplies it by 80.
+    @Test func thePanMovesAlongTheViewWithItsLargerComponentScaledToOne() {
+        let aim = SIMD3<Float>(0, 0, 0), eye = aim + UserView.offset(direction: 0)
+        // Looking along (-1, -0.571): a drag down (dy 1) moves the point towards the viewer, (+1, +0.571) x 80.
+        let down = UserView.panDelta(dx: 0, dy: 1, eye: eye, aim: aim)
+        #expect(abs(down.x - 80) < 0.01 && abs(down.y - 45.714286) < 0.01)
+        // A drag to the right (dx 1) moves it to the right of the view: (fy, -fx) = (-0.571, 1) x 80.
+        let right = UserView.panDelta(dx: 1, dy: 0, eye: eye, aim: aim)
+        #expect(abs(right.x + 45.714286) < 0.01 && abs(right.y - 80) < 0.01)
+        // Straight along the depth (the free view's yaw): 80 a pixel, right is +x, down is -depth.
+        let straight = UserView.panDelta(dx: 1, dy: 1, eye: SIMD3(0, 100, -1000), aim: .zero)
+        #expect(abs(straight.x - 80) < 0.01 && abs(straight.y + 80) < 0.01)
+    }
+
+    /// `0x453510` stores the eye only on success: a soldier shut in a box that no turn gets round leaves the eye where it was.
+    @Test func aCameraThatNoTurnFreesStaysWhereItWas() {
+        let c = SIMD3<Float>(60000, 3000, 45000), r: Float = 5000
+        func corner(_ i: Int) -> SIMD3<Float> { c + SIMD3((i & 1 == 0 ? -r : r), (i & 2 == 0 ? -r : r), (i & 4 == 0 ? -r : r)) }
+        let faces: [[Int]] = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]
+        var triangles: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = []
+        for f in faces { triangles.append((corner(f[0]), corner(f[1]), corner(f[2]))); triangles.append((corner(f[0]), corner(f[2]), corner(f[3]))) }
+        let start = SIMD3<Float>(74000, 16000, 52000)
+        let eye = UserView.turnedClear(eye: start, about: SIMD3(60000, 1600, 45000), width: 40, height: 40, highest: 64000, scene: RayScene(triangles: triangles))
+        #expect(eye == start)
+    }
 }

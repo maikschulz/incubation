@@ -545,6 +545,14 @@ final class PlaySession {
     private var turnStart: GameState?
     private var missionStart: GameState?
 
+    /// The state "remind position" stored (`0x41dad0`: `0x448ad0(0x20)` writes a whole saved state, the same kind as the undo buttons' records, 31 and 33): "recall position" (`0x41da9c` -> `0x448e60(0x20)`) puts the battle
+    /// back to it. It is **not a camera bookmark** (nothing of the camera block `0x5106d8`...`0x510778` is written by the state routines, and the earlier port stored the camera). The remind button prints no message.
+    private var rememberedState: GameState?
+    var hasRememberedPosition: Bool { rememberedState != nil }
+    func rememberPosition() { if !isAnimating { rememberedState = state } }
+    @discardableResult
+    func recallPosition() -> Bool { restore(rememberedState) }
+
     /// Goes back to the start of the turn (or the mission). False when nothing has happened since.
     @discardableResult
     func undoTurn() -> Bool { restore(turnStart) }

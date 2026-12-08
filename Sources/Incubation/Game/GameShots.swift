@@ -281,6 +281,24 @@ enum GameShots {
                     print("poly \(i) x \(xs.min() ?? 0)...\(xs.max() ?? 0) y \(ys.min() ?? 0)...\(ys.max() ?? 0) kind \(polygon.kind) color \(String(polygon.color, radix: 16)) material \(polygon.material) n \(polygon.vertexIndices.count) z \(zs.min() ?? 0)...\(zs.max() ?? 0) uv \(polygon.textureCoordinates.prefix(3).map { "(\($0.u),\($0.v))" }.joined())")
                 }
             }
+        case "raycheck":
+            // raycheck:<mission>:<x>,<y>:<dx>,<dz>,<up> tests the user view's two rays (`0x453510`) from the eye at the cell's aim plus (dx, up, dz) cells/units against every prop one by one, closed and open, and names the props they meet.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
+            let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+            let cell = parts[2].split(separator: ",").compactMap { Float($0) }, off = parts[3].split(separator: ",").compactMap { Float($0) }
+            let aim = SIMD3(cell[0] * 3200, 2880, cell[1] * 3200), eye = aim + SIMD3(off[0], off[2], off[1])
+            for targetRise in [Float(1600), 4000] {
+                let target = SIMD3(aim.x, 0 + targetRise, aim.z)
+                for (i, prop) in map.props.enumerated() {
+                    guard let model = Battlefield.propModelName(number: prop.number, worldSet: map.worldSet, objects: objects), let proto = try? objects.prototype(named: model), !proto.polygons.isEmpty else { continue }
+                    for pose in (proto.closedVertices != nil || proto.part != nil ? [Float(0), 1] : [Float(0)]) {
+                        var mesh = RenderMesh(); mesh.append(pose == 0 && proto.closedVertices == nil ? proto : proto.blended(pose), mapping: Battlefield.propMapping(prop, ground: 0))
+                        let direction = target - eye
+                        if let t = RayScene(mesh).nearestHit(from: eye, direction: direction, within: 1) { print("rise \(targetRise) prop #\(i) \(model) cell \(prop.cell) pose \(pose) hit at t=\(t)") }
+                    }
+                }
+            }
         case "sceneuv":
             // sceneuv:<mission> prints each scene polygon's picture, its texture-coordinate range and its extent (to look at how pictures are placed on the walls).
             let parts = name.split(separator: ":").map(String.init)
@@ -765,6 +783,8 @@ enum GameShots {
                 case "sel": screen.session.select(unit: Int(value))
                 case "dir":
                     screen.setViewDirection(Int(value))
+                case "left", "right":   // left=<n> / right=<n>: the cursor key pressed n times (the view turns and its glide is run to the end)
+                    for _ in 0..<Int(value) { screen.advance(now: 0); screen.key(pair[0] == "left" ? "\u{F702}" : "\u{F703}"); screen.finishGlide() }
                 default: break
                 }
             }
