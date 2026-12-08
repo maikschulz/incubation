@@ -1,6 +1,6 @@
 # PROGRESS — state of the Incubation reimplementation
 
-Last updated 2026-12-07 (after commit 72532b2, 511 tests passing, ~366 commits). Rules and method: [`CLAUDE.md`](CLAUDE.md).
+Last updated 2026-12-08 (after commit 794b072 and the survey additions of that day, 531 tests passing). Rules and method: [`CLAUDE.md`](CLAUDE.md).
 Detailed findings per topic: [`docs/data-survey.md`](docs/data-survey.md). "Seen" below means checked on a screen against
 the owner's screenshots of the real game; "read" means ported from the disassembly but not seen running.
 
@@ -57,6 +57,7 @@ Verification gaps
 
 Known differences from the original
 - **Which polygons the chroma key hits** (`ENG3DFX.DLL`, class from `[0x411064]`): only type 20 is read; the aliens' full key is an assumption from the cut-scene picture.
+- **Flat polygons are ~1.45x brighter than the real game's** (measured once on the roofs of *Way to the Power Station*): the factor is our own (`scene_fragment`: colour x 1.7 x shade, from the first renderer), nothing of it is read from the executable; not changed without a second measurement (`docs/data-survey.md`, last section).
 - **Overview map, platforms (`_C_105`):** the blocks are visible now (they were drawn 112 cells too low, see the survey's last section); the real overview additionally shows a second stack of two pad-ringed blocks at x = 20, rows 17-22 that the project does not have; not explained.
 - **Door sound:** the owner reports the door-opening sound is not right ("not the same as a grate opening"). Only the plant-tube case was
   corrected. Needs the exact door and map; the binary shows no door that plays the grate sound.
@@ -77,6 +78,8 @@ Housekeeping
 - `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
 
 ## Log of the most recent session (2026-12-06/07)
+
+- 2026-12-08: the "walkway in the sky" is a modelled prop (`L070EE00`, the 198,000-long beam, and `L071EE00` in *Way to the Power Station*); the mission-script dispatcher `0x442de0` is read (94 commands, `tools/reverse/script_dispatch.py`): every command a real script uses is handled; the largest uncited functions are editor, network and library code (triage in the survey), the two with game content (`0x407e90` model descriptors, `0x46757d` dialog set-up) were identified but not read in depth.
 
 - `_C_105`'s docks (`L002EB00` at (20, 17) and (20, 20)) were drawn at the bottom of the shaft with a floor of -360,000: props now stand at their own absolute height and count as floor over a shaft; platform-slide camera follows the platform. The invented `platform.wav` cue at the Platform command is gone. The platform sounds are right now (user). The docks are lit like the platforms (all-near-black models are drawn untinted), the deployment terminal is the docks' low `L029` (a stack of 17+ identical `L028` hid it), and riders no longer vanish during the slide. The ceiling cut is gone (the engine has none, read in `Eng3d.dll`): the overviews of `_C_100` and `_C_105` show their walls as the real ones do, the near plane is the engine's 256 (a 1%-of-radius near plane had made the uncut city missions black), and the overview keeps the selected soldier's panel and action buttons. Textured polygons are no longer tinted by their colour word (docks, building facades of *Way to the Power Station*: three real cases); no action buttons during the deployment. Campaign places 56/57 fixed (*Find Dr. Reich* is `_C_106`, *Escort Dr. Reich* `_C_107`; list in `docs/campaign-maps.md`). The sunset sky of the city maps (`L096EE00`, a ring 1.2 million out) was cut by our own far plane of 400,000 on the placed cameras (jump, unit view, events): now the engine's clip (near 256, far 8 million). A right click without a drag now turns the view (left half up, right half down, `0x450ea0`), and the user view's pan uses the executable's direction scaling (`UserView.panDelta`); the cursor keys were already the executable's way round (Left counts the direction up, read). "Remind position" now stores the battle's state (as the executable, `0x448ad0(0x20)`) and "recall position" puts it back, as the undo buttons do; it was a camera bookmark. The camera after an order keeps its direction as the executable's (a screenshot of the real game matches `right=1`); The user pressed Left three times in the real game (direction 3); the project had none, which was the whole difference. The level scene of worlds E and F (distant structures) is now drawn behind the props (it was dropped whole): the grey smear of the real game's black areas. the arrival view's wall glyph ("p") placement was not compared with the same camera (probably the same cut); the user's report that a defence kill shows only the soldier's hands and weapon was not reproduced (`_C_100`).
 
