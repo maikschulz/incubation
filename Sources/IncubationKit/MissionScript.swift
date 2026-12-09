@@ -119,6 +119,15 @@ public struct MissionScript: Sendable, Equatable {
         })
     }
 
+    /// The models `FootBridge2 (code, frames, turn)` drops (`LevelMap.footBridge2Prop`).
+    public func footBridge2Props(in map: LevelMap) -> [LevelMap.Prop] {
+        var found: [LevelMap.Prop] = []
+        for command in allActions where command.name == "FootBridge2" {
+            if let code = command.number(at: 0), let prop = map.footBridge2Prop(code: code), !found.contains(prop) { found.append(prop) }
+        }
+        return found
+    }
+
     /// The unit types the script puts on the map (`InsertUnit`, `InsertUnitWithGroup`, `GroundUnit`, `RoofUnit`, `Spores`...): the picture needs their models before the first one comes.
     public var createdUnitTypes: Set<Int> {
         Set(allActions.compactMap { command in

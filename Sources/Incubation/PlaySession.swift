@@ -282,7 +282,9 @@ final class PlaySession {
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, skillPoints: [Int]? = nil) throws {
         let script = try? data.loadMissionScript(forMap: mapPath)
-        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true, movable: (script?.platformCentres ?? []).union(script?.footBridgeCentres ?? []))
+        // The models a `FootBridge2` drops are single props found by the executable's own search (`MissionScript.footBridge2Props`), so the map is read once ahead to name them.
+        let fallingProps = (script?.footBridge2Props(in: try data.loadLevelMap(mapPath))) ?? []
+        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true, movable: (script?.platformCentres ?? []).union(script?.footBridgeCentres ?? []).union(fallingProps.map(\.cell)))
         worldSet = built.map.worldSet
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
         let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints, script: script)
@@ -292,7 +294,7 @@ final class PlaySession {
         self.map = built.map
         // A footbridge's model is drawn apart from the scenery (it falls), so the floor it makes is added here: where its top lies more than 20,000 above the scenery's floor (over a shaft) the cell's floor is the bridge's, as for the
         // props the scenery keeps (`SceneLoader.battlefield`). Without it the cells of an unstable bridge had the bottom of the shaft for a floor and could not be entered. The floor stays after a fall (the cells are holes then).
-        let bridges = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.footBridgeCentres ?? [])
+        let bridges = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.footBridgeCentres ?? []) + Battlefield.modelled(fallingProps, map: built.map, objects: objects)
         var floors = built.groundHeights
         if floors != nil, !bridges.isEmpty {
             let tops = Battlefield.groundHeights(of: Battlefield.bridgeMesh(bridges, falls: [:], fallen: { _ in false }), map: built.map, minimumArea: Battlefield.floorMinimumArea / 4, below: Battlefield.floorCeiling)

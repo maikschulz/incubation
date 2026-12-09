@@ -356,6 +356,43 @@ struct OriginalBattlefieldTests {
         #expect(lowest >= -1500 && highest <= 1700, "the model's own z (-1,400 ... 1,600) above the prop's z of 0, not 360,000 lower: \(lowest) ... \(highest)")
     }
 
+    /// `FootBridge2` (`0x415110`) drops one model: the prop nearest the first cell with the code, found within 500 x 500 x 12,800 of the point 160 beside and 4,800 below the cell's object (at the cell's corner, height 0), or the
+    /// second cell's. In `_C_163` each code names two cells side by side and the floor piece `L069` stands on the second, so the first has none in its box.
+    @Test func aFootBridge2DropsTheModelNearItsFirstCodeCells() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_163.lev")
+        let script = try data.loadMissionScript(forMap: "Missions/_C_163.lev")
+        var checked = 0
+        for command in script.allActions where command.name == "FootBridge2" {
+            let code = command.number(at: 0) ?? -1
+            let cells = map.cells.indices.filter { Int(map.cells[$0].actionPoints) == code }.map { GridPoint($0 % map.width, $0 / map.width) }
+            guard let prop = map.footBridge2Prop(code: code) else { #expect(code == 139, "only the last code has no model near its cells"); continue }
+            #expect(cells.prefix(2).contains(prop.cell), "code \(code): the model on one of the first two cells \(cells.prefix(2)), not \(prop.cell)")
+            checked += 1
+        }
+        #expect(checked == 30)
+        let props = script.footBridge2Props(in: map)
+        let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+        #expect(Battlefield.modelled(props, map: map, objects: objects).count == props.count)
+    }
+
+    /// In play the fall of a `FootBridge2` is keyed by the cell of the model it drops, which is what `Battlefield.bridgeMesh` finds the model by; the first four codes fall on the third turn.
+    @Test func aFootBridge2FallNamesTheCellOfItsModel() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_163.lev")
+        let script = try data.loadMissionScript(forMap: "Missions/_C_163.lev")
+        var game = GameState(map: map, rules: try data.loadRules(), script: script)
+        try game.startMission()
+        var centres: [GridPoint] = []
+        for _ in 0..<4 where game.phase == .playing {
+            let mark = game.happenings.count
+            try game.endTurn()
+            for case .bridgeFall(let centre, _, _) in game.happenings[mark...] { centres.append(centre) }
+        }
+        let models = Set(script.footBridge2Props(in: map).map(\.cell))
+        #expect(!centres.isEmpty && centres.allSatisfy { models.contains($0) }, "falls on \(centres), models on \(models.sorted { ($0.y, $0.x) < ($1.y, $1.x) }.prefix(8))")
+    }
+
     /// The user's screenshots: the docks of `_C_105` look like the platforms (hazard rings, pads), not black. All 24 polygons of `L002EB00` carry the colour word 0x0800 (R = 1 of 31), which the tint rule would draw black.
     @Test func aModelWhoseEveryPolygonIsNearlyBlackIsDrawnUntinted() throws {
         let data = try GameData(root: GameData.defaultRoot)

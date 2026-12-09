@@ -465,9 +465,15 @@ public enum Battlefield {
 
     /// The platform models: the props that stand on a centre of the script's `Platform` commands (the static scenery leaves them out; `platformMesh` draws them where they have got to).
     public static func platformProps(map: LevelMap, objects: ObjectLibrary?, centres: Set<GridPoint>) -> [(prop: LevelMap.Prop, prototype: Prototype)] {
-        guard let objects, !centres.isEmpty else { return [] }
-        return map.props.compactMap { prop in
-            guard centres.contains(prop.cell), !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
+        guard !centres.isEmpty else { return [] }
+        return modelled(map.props.filter { centres.contains($0.cell) }, map: map, objects: objects)
+    }
+
+    /// The props of `props` that have a plain model to draw apart from the scenery (not a crate, not a model with parts).
+    public static func modelled(_ props: [LevelMap.Prop], map: LevelMap, objects: ObjectLibrary?) -> [(prop: LevelMap.Prop, prototype: Prototype)] {
+        guard let objects else { return [] }
+        return props.compactMap { prop in
+            guard !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
                   let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty, prototype.closedVertices == nil, prototype.part == nil else { return nil }
             return (prop, prototype)
         }

@@ -384,8 +384,8 @@ extension GameState {
             if turn == number(command, 2) {
                 let code = UInt8(truncatingIfNeeded: number(command, 0))
                 let cells = (0..<width * height).filter { cellPoints[$0] == code }.map { GridPoint($0 % width, $0 / width) }
-                // `0x415110` runs the same fall as `FootBridge` (the units sink and spin, the camera dives): on the first cell with the code; the one model it moves (a prop near that cell's object) is not found here.
-                collapse(cells: cells, clearPoints: true, fall: cells.first.map { ($0, number(command, 1)) })
+                // `0x415110` runs the same fall as `FootBridge` (the units sink and spin, the camera dives) on the one model it finds near the first cell's object (`LevelMap.footBridge2Prop`), whose cell keys the fall; with no model near (code 139 in `_C_163`) the executable skips the camera and the fall (`0x415375` jumps to the loss of the units).
+                collapse(cells: cells, clearPoints: true, fall: footBridge2Models[Int(code)].map { ($0, number(command, 1)) })
             }
         case "Barrier":
             soundCues.append("lbarrier")

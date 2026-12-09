@@ -245,6 +245,8 @@ public struct GameState: Sendable {
     /// where the undo buttons show.
     public var difficulty = 0
     let script: MissionScript?
+    /// The cell of the model each `FootBridge2` code drops (`LevelMap.footBridge2Prop`), found once from the map (the cells' action points change as the bridges fall).
+    let footBridge2Models: [Int: GridPoint]
     /// The unit types the script will put on the map later.
     public var scriptedUnitTypes: Set<Int> { (script?.createdUnitTypes ?? []).union([Self.squeeTherTypeID]) }   // the Squee'Coo's hits make a Squee'Ther (`Specials.swift`)
     var runtime = ScriptRuntime()
@@ -384,6 +386,7 @@ public struct GameState: Sendable {
             .map { GridPoint($0.offset % map.width, $0.offset / map.width) }
         self.objectHeights = map.objectHeights
         self.script = script
+        self.footBridge2Models = Dictionary(uniqueKeysWithValues: Set((script?.allActions ?? []).filter { $0.name == "FootBridge2" }.compactMap { $0.number(at: 0) }).compactMap { code in map.footBridge2Prop(code: code).map { (code, $0.cell) } })
 
         var units: [Combatant] = []
         for unit in map.units {

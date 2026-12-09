@@ -205,6 +205,23 @@ public struct LevelMap: Sendable, Equatable {
     }
     public let props: [Prop]
 
+    /// The model `FootBridge2 (code, ...)` drops (`0x415110`): the prop `0x406f20` finds nearest to the point 160 beside and 4,800 below the object of the first cell (in the cell table's order) whose action points are
+    /// `code`, within 500 x 500 x 12,800 of it (half sizes; nearest by the sum of the three distances, the first of equals), or, when there is none, the same round the object of the second such cell. A cell's object stands
+    /// at the cell's corner on height 0 (`0x42ec20` makes one per cell at (x x 3,200, y x 3,200, 0)). In `_C_163` each code names two cells side by side and the model, a floor piece, stands on the second.
+    public func footBridge2Prop(code: Int) -> Prop? {
+        for index in cells.indices.filter({ Int(cells[$0].actionPoints) == code }).prefix(2) {
+            let (x, y) = (index % width * 3200 + 160, index / width * 3200 + 160)
+            var best: (distance: Int, prop: Prop)?
+            for prop in props {
+                let (dx, dy, dz) = (abs(x - prop.x), abs(y - prop.y), abs(-4800 - prop.z))
+                guard dx < 500, dy < 500, dz < 12800, best == nil || dx + dy + dz < best!.distance else { continue }
+                best = (dx + dy + dz, prop)
+            }
+            if let best { return best.prop }
+        }
+        return nil
+    }
+
     public func cell(x: Int, y: Int) -> Cell {
         cells[y * width + x]
     }
