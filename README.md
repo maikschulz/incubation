@@ -21,7 +21,7 @@ You need an Apple Silicon Mac with macOS 14 or later, and **your own copy of the
 
 The GOG installer (`setup_battle_isle_incubation_2.2.0.20.exe`, version 2.2.0.20 was used) is a Windows Inno Setup archive. Do not run it; unpack it to a folder of your own, for example `~/Games/incubation-original`.
 
-- **With a Mac app, no Terminal and no Homebrew: [Extractor](https://github.com/tomkidd/Extractor)** (a window around `innoextract`). Download it from its [releases page](https://github.com/tomkidd/Extractor/releases), open it, choose the installer and the destination folder. Afterwards the destination holds an `app` folder with `Incubation.exe` in it. macOS may ask you to confirm opening an app downloaded from the internet. *This project has not tested Extractor with this installer; if it does not work for you, use the next way.*
+- **With a Mac app, no Terminal and no Homebrew: [Extractor](https://github.com/tomkidd/Extractor)** (a window around `innoextract`). Download it from its [releases page](https://github.com/tomkidd/Extractor/releases), open it, choose the installer and the destination folder. Afterwards the destination holds an `app` folder with `Incubation.exe` in it. macOS may ask you to confirm opening an app downloaded from the internet. If you prefer the Terminal, use the next way.
 - **With the Terminal: `innoextract`**, which needs [Homebrew](https://brew.sh) (or MacPorts) to install:
 
       brew install innoextract
