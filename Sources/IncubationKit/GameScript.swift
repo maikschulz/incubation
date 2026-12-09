@@ -43,6 +43,9 @@ extension GameState {
 
     // MARK: Running events
 
+    /// Headless pictures: the script's move handler as if `unit` had just arrived on `cell`.
+    public mutating func debugFireMove(unit: Int, at cell: GridPoint) { fire(.moveUnit(x: cell.x, y: cell.y, actionPoints: 0, unit: unit)) }
+
     mutating func fire(_ event: ScriptEvent) {
         guard let script, let dispatcher = script.section(named: "") else { return }
         runtime.environment = [Int](repeating: 0, count: 26)
@@ -373,16 +376,16 @@ extension GameState {
             let centre = GridPoint(number(command, 0), number(command, 1))
             let crowd = units.filter { u in u.isAlive && u.position.map { abs($0.x - centre.x) <= 1 && abs($0.y - centre.y) <= 1 } == true }.count
             if crowd > number(command, 3) {
-                soundCues.append("bridge")
-                collapse(cells: (-1...1).flatMap { dy in (-1...1).map { dx in GridPoint(centre.x + dx, centre.y + dy) } }.filter(contains))
+                // `bridge2.wav` plays with the fall (the stage starts it).
+                collapse(cells: (-1...1).flatMap { dy in (-1...1).map { dx in GridPoint(centre.x + dx, centre.y + dy) } }.filter(contains), fall: (centre, number(command, 2)))
             }
         case "FootBridge2":
             // `0x4426d0 (code, frames, turn)`: on that turn (the counter `0x43b280`) every cell whose action points are `code` collapses (`0x415110`) and its action points go to 0.
             if turn == number(command, 2) {
                 let code = UInt8(truncatingIfNeeded: number(command, 0))
                 let cells = (0..<width * height).filter { cellPoints[$0] == code }.map { GridPoint($0 % width, $0 / width) }
-                if !cells.isEmpty { soundCues.append("bridge") }
-                collapse(cells: cells, clearPoints: true)
+                // `0x415110` runs the same fall as `FootBridge` (the units sink and spin, the camera dives): on the first cell with the code; the one model it moves (a prop near that cell's object) is not found here.
+                collapse(cells: cells, clearPoints: true, fall: cells.first.map { ($0, number(command, 1)) })
             }
         case "Barrier":
             soundCues.append("lbarrier")
@@ -528,7 +531,8 @@ extension GameState {
 
     /// A footbridge falls (`0x414a70`, `0x415110`): each cell becomes a deep hole (terrain class 4), loses the ground object on it (a fire or a mine, state 0xff) and, for `FootBridge2`, its action points; every unit on it
     /// dies (the routines count the loss, `0x43b8d0`, and take the unit off its cell, `0x4779c0`).
-    mutating func collapse(cells: [GridPoint], clearPoints: Bool = false) {
+    mutating func collapse(cells: [GridPoint], clearPoints: Bool = false, fall: (centre: GridPoint, frames: Int)? = nil) {
+        var fallen: [Int] = []
         for cell in cells where contains(cell) {
             terrain[cell.y * width + cell.x] = 4
             if clearPoints { cellPoints[cell.y * width + cell.x] = 0 }
@@ -537,9 +541,11 @@ extension GameState {
             if let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) {
                 units[victim].hitPoints = 0
                 eventLog.append("\(units[victim].name) falls with the bridge")
-                happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+                if fall == nil { happenings.append(.hurt(unit: victim, killed: true, weapon: -1)) } else { fallen.append(victim) }
             }
         }
+        // `FootBridge` (`0x414a70`) shows the bridge model fall with the units on it, no blast and no death animation.
+        if let fall { happenings.append(.bridgeFall(centre: fall.centre, frames: fall.frames, units: fallen)) }
     }
 
     private mutating func setTerrain(at point: GridPoint, to type: UInt8) {

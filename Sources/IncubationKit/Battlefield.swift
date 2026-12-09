@@ -486,6 +486,30 @@ public enum Battlefield {
         return mesh
     }
 
+    /// The footbridge models (`FootBridge`): each stands where its prop is, one that has fallen (`fallen`, by its centre cell) is left out, one that is falling (`falls`) is dropped by `drop` and turned by `yaw` more about the vertical and
+    /// tilted by `tiltY` (the angle words +0x24 and +0x22 of its record, 4,096 to a turn, which `0x414d5b` and `0x414d5f` add to every draw; the engine's matrix turns the model about the vertical first and then about the world's depth axis, `E3D_init_matrix_RzRxRy`).
+    public static func bridgeMesh(_ bridges: [(prop: LevelMap.Prop, prototype: Prototype)], falls: [GridPoint: FigureStage.BridgeFall], fallen: (GridPoint) -> Bool) -> RenderMesh {
+        var mesh = RenderMesh()
+        for (prop, prototype) in bridges {
+            let fall = falls[prop.cell]
+            if fall == nil, fallen(prop.cell) { continue }
+            var turned = prop
+            turned.yaw += Int((fall?.yaw ?? 0).rounded())
+            let (drop, tilt) = (fall?.drop ?? 0, (fall?.tiltY ?? 0) * 2 * .pi / 4096)
+            let base = propMapping(turned, ground: 0)
+            let origin = SIMD3(Float(prop.x), Float(prop.z), Float(prop.y))
+            let (ts, tc) = (sin(tilt), cos(tilt))
+            mesh.append(prototype, mapping: { v in
+                // The yaw first, then the tilt about the world's depth axis through the model's origin (`E3D_init_matrix_RzRxRy`).
+                let placed = base(v), d = placed - origin
+                var out = origin + SIMD3(tc * d.x + ts * d.y, -ts * d.x + tc * d.y, d.z)
+                out.y -= drop
+                return out
+            })
+        }
+        return mesh
+    }
+
     /// The pieces of land `GrowingLand` has grown (`GameState.growths`): each model (a slab 3,200 across, centred on its own origin) on the floor of its cell's centre.
     public static func growthMesh(_ growths: [GameState.Growth], objects: ObjectLibrary?, ground: (GridPoint) -> Float = { _ in 0 }) -> RenderMesh {
         var mesh = RenderMesh()

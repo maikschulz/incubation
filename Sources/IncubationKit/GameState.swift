@@ -314,6 +314,8 @@ public struct GameState: Sendable {
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// A platform slid (`Platform`, `0x412a00`): the model that stood on `origin` at the start now moves `distance` cells by `step` (it was on `centre` before), carrying the units `carried` and the ground objects (mines, shields, fires) that now stand on the cells `objects`, at 320 units a draw.
         case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint])
+        /// A footbridge fell (`FootBridge`, `0x414a70`): the bridge model on `centre` drops and tilts for `frames` draws and the `units` on its nine cells fall with it, the camera on the model (they are dead in the state; nothing burns).
+        case bridgeFall(centre: GridPoint, frames: Int, units: [Int])
         /// The script's `ParaBombs` (`0x470790`: `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris.
         case paraBombs(drops: [BombDrop])
         /// A ParaBomb's blast (weapon 36, `ExecuteBomb`): the shock wave and the fire explosion.

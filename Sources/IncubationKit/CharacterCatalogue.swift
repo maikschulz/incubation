@@ -37,7 +37,30 @@ public struct CharacterCatalogue: Sendable {
         }
     }
 
+    /// The models the executable gives some unit types whoever owns them (`0x42d070`: a switch on the type, the byte table at `0x42d788`): the ComBot `P0_020`, Dr. Reich `P5_000` (his own textures), Cpt. Rutherford `P4_000`, the Spider
+    /// `PS_024`, the Scout `PS_031`, and Major Rutherford a `PR_` model by his weapon (the table at `0x42da10`; a weapon outside it gets none). nil for the other types, which the rules below handle.
+    static func fixedModel(forType type: Int, weapon: Int) -> (name: String?, fixed: Bool) {
+        switch type {
+        case 20: return ("P0_020", true)
+        case 21: return ("P5_000", true)
+        case 22: return ("P4_000", true)
+        case 24: return ("PS_024", true)
+        case 25: return ("PS_031", true)
+        case 26:
+            let numbers: [Int: Int] = [0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 13: 13, 14: 14, 15: 15, 16: 16,
+                                       30: 2, 31: 1, 32: 16, 40: 7, 41: 6, 42: 8, 43: 9, 44: 11, 45: 10, 46: 13, 47: 14]
+            return (numbers[weapon].map { String(format: "PR_%03d", $0) }, true)
+        default: return (nil, false)
+        }
+    }
+
     public func modelName(for unit: GameState.Combatant, rules: GameRules) -> String? {
+        switch unit.owner {
+        case .human, .computer:
+            let fixed = Self.fixedModel(forType: unit.typeID, weapon: unit.weaponID)
+            if fixed.fixed { return fixed.name.flatMap { models.contains($0) ? $0 : nil } }
+        default: break
+        }
         switch unit.owner {
         case .human(let player):
             // Sergeant Bratt, the squad leader, wears the silver armour (`P1`, which has the same bodies and weapons in another picture); the other soldiers are red (`P0`).
@@ -49,6 +72,13 @@ public struct CharacterCatalogue: Sendable {
         default:
             return nil
         }
+    }
+
+    /// The model a unit type the script inserts later will have, for loading it in advance: the type's own (`fixedModel`) with its default weapon, else the alien table's.
+    public func scriptedModelName(forType typeID: Int, rules: GameRules) -> String? {
+        let fixed = Self.fixedModel(forType: typeID, weapon: rules.unitTypes[typeID]?.defaultWeapon ?? 0)
+        if fixed.fixed { return fixed.name.flatMap { models.contains($0) ? $0 : nil } }
+        return alienModelName(forType: typeID, rules: rules)
     }
 
     /// The model of a computer unit of a type (see `modelName(for:rules:)`).

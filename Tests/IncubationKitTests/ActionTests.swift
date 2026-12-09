@@ -31,6 +31,7 @@ private let rules = GameRules(script: """
     SetUnitInfo (24, "Spider", "A.3DI", 0, 10, 1, 255, 0, 0, 17, 0, 3, 0, 0, 4, "#");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
     SetUnitInfo (54, "Squee'Ther", "A.3DI", 255, 6, 4, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    SetUnitInfo (55, "Cy'Coo", "A.3DI", 255, 6, 4, 255, 100, 100, 2, 1, 1, 1, 0, 17, "F");
     SetUnitInfo (57, "Squee'Coo", "A.3DI", 255, 6, 10, 255, 0, 0, 20, 9, 1, 1, 0, 18, "A");
     """)
 
@@ -267,6 +268,55 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         let before = state.units[1].ammunition
         _ = try state.attack(soldier, target: 0, using: &rng)
         #expect(state.units[1].ammunition == before - 1 && state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
+    }
+
+    /// The Cy'Coo (special 1, armour 100 front and rear) is immune until it attacks: `0x46b96d` clears its armour bytes as the attack starts, so the soldiers in defence, whose fire answers the attack, hurt it.
+    @Test func aCyCooOpensItsArmourWhenItAttacksSoTheDefendersCanHurtIt() throws {
+        func cyCoo(x: Int) -> LevelMap.Unit {
+            LevelMap.Unit(name: "Cy'Coo", index: 0, typeID: 55, owner: .computer, x: x, y: 1, movementPoints: 6, hitPoints: 40, firePoints: 255,
+                          frontArmour: 100, rearArmour: 100, weapon: 2, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        }
+        var state = try game(units: [cyCoo(x: 6)])
+        let soldier = state.squad[0].id
+        state.units[soldier].facing = .east
+        state.units[soldier].hitPoints = 99
+        try state.defend(soldier)
+        #expect(state.units[0].frontArmour == 100 && state.units[0].rearArmour == 100)
+        var rng = Seeded(state: 5)
+        _ = try state.shoot(0, at: soldier, using: &rng)
+        #expect(state.units[0].frontArmour == 0 && state.units[0].rearArmour == 0, "its armour is open from the attack on")
+        state.reactionFire(against: 0, using: &rng)
+        #expect(state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
+        #expect(state.units[0].hitPoints < 40, "the defender's fire hurts it: \(state.eventLog)")
+    }
+
+    /// The computer's attack step ends by setting the armour bytes back to the type's (`0x40a5bd`, `0x40a5c6`): the Cy'Coo is open for the shot and the soldiers' answer only.
+    @Test func aCyCooIsArmouredAgainWhenItsAttackStepIsOver() throws {
+        let cyCoo = LevelMap.Unit(name: "Cy'Coo", index: 0, typeID: 55, owner: .computer, x: 6, y: 1, movementPoints: 6, hitPoints: 40, firePoints: 255,
+                                  frontArmour: 100, rearArmour: 100, weapon: 2, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var state = try game(units: [cyCoo])
+        let soldier = state.squad[0].id
+        state.units[soldier].facing = .east
+        state.units[soldier].hitPoints = 99
+        try state.defend(soldier)
+        var rng = Seeded(state: 5)
+        state.runComputerTurn(using: &rng)
+        #expect(state.eventLog.contains { $0.contains("Cy'Coo") }, "it attacked: \(state.eventLog)")
+        #expect(state.units[0].frontArmour == 100 && state.units[0].rearArmour == 100, "armoured again after the step")
+        #expect(state.units[0].hitPoints < 40 || state.eventLog.contains { $0.contains("fires in defense") }, "the soldier's answer came while it was open: \(state.eventLog)")
+    }
+
+    /// The move step returns without setting the unit's "acted" flag when the path crosses another unit (`0x40abc1`): the unit behind keeps its points and is tried again once the one in front has moved, so both go.
+    @Test func aUnitWhosePathIsBlockedByItsMateGoesOnceTheMateHasMoved() throws {
+        let corridor = ["#" + String(repeating: "#", count: 23), "DDD" + String(repeating: ".", count: 21), String(repeating: "#", count: 24)]
+        var game = GameState(map: map(corridor, units: [alien(x: 11, y: 1), alien(x: 10, y: 1)]), rules: rules)
+        for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        var rng = Seeded(state: 9)
+        game.runComputerTurn(using: &rng)
+        let behind = try #require(game.units[0].position), front = try #require(game.units[1].position)
+        #expect(front.x < 10, "the one in front walked: \(front)")
+        #expect(behind.x < 11, "the one behind walked too once the way was free: \(behind)")
     }
 
     @Test func aBannerGivesItsSideNearbyOnePointAndAllRoundFire() throws {

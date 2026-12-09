@@ -405,7 +405,9 @@ extension CharacterModel {
 
     /// The same for a figure between cells: at renderer (x, z), turned `yaw` radians clockwise seen from above
     /// (0 faces north), fallen back by `fall` (0 upright, 1 flat on the ground) and tilted nose up by `pitch` radians (the jet pack's flight).
-    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0, pitch: Float = 0, height: Float = 0) -> simd_float4x4 {
+    /// `roll` is the engine's second tilt word (+0x22, a turn about the depth axis): `E3D_init_matrix_RzRxRy` (Eng3d ordinal 13, called by `0x42c900` with the tilt about x, this tilt and the yaw) turns the model about
+    /// the vertical first and then about the world's x and depth axes, so the roll is about the depth axis whichever way the figure faces; a point's x and height become x cos + h sin and -x sin + h cos (the falling soldiers of a footbridge).
+    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0, pitch: Float = 0, roll: Float = 0, height: Float = 0) -> simd_float4x4 {
         let (s, c) = (sin(angle), cos(angle))
         let yaw = simd_float4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(0, 0, 0, 1)))
         var move = matrix_identity_float4x4
@@ -414,7 +416,9 @@ extension CharacterModel {
         let (ts, tc) = (sin(tilt), cos(tilt))
         // About the x axis: y turns toward z by `tilt`, so a negative tilt lays the head down behind the figure.
         let lean = simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, tc, ts, 0), SIMD4(0, -ts, tc, 0), SIMD4(0, 0, 0, 1)))
-        return move * yaw * lean
+        let (rs, rc) = (sin(roll), cos(roll))
+        let tilt2 = simd_float4x4(columns: (SIMD4(rc, -rs, 0, 0), SIMD4(rs, rc, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, 0, 0, 1)))
+        return move * tilt2 * yaw * lean
     }
 
     /// Skeleton space to engine object space: a half turn about z.

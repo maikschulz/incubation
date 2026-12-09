@@ -111,6 +111,14 @@ public struct MissionScript: Sendable, Equatable {
         })
     }
 
+    /// The centres the script's `FootBridge (x, y, frames, limit)` commands name: the bridge models that stand on them fall when the bridge collapses (`0x414a70`).
+    public var footBridgeCentres: Set<GridPoint> {
+        Set(allActions.compactMap { command in
+            guard command.name == "FootBridge", let x = command.number(at: 0), let y = command.number(at: 1) else { return nil }
+            return GridPoint(x, y)
+        })
+    }
+
     /// The unit types the script puts on the map (`InsertUnit`, `InsertUnitWithGroup`, `GroundUnit`, `RoofUnit`, `Spores`...): the picture needs their models before the first one comes.
     public var createdUnitTypes: Set<Int> {
         Set(allActions.compactMap { command in

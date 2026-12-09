@@ -295,6 +295,18 @@ struct OriginalCharacterTests {
         #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 1), weapon: 1), rules: rules) == "P0_001", "the other soldiers stay red")
     }
 
+    /// `0x42d070`: some unit types have a model of their own whoever owns them: Dr. Reich (21) `P5_000`, Cpt. Rutherford `P4_000`, the ComBot `P0_020`, the Scout `PS_031`, Major Rutherford a `PR_` model by his weapon.
+    @Test func someTypesHaveTheirOwnModel() {
+        let own = CharacterCatalogue(models: ["P0_000", "P0_020", "P4_000", "P5_000", "PS_024", "PS_031", "PR_002"], animations: [])
+        #expect(own.modelName(for: unit(type: 21, owner: .human(player: 1), weapon: 0), rules: rules) == "P5_000", "Dr. Reich has his own textures")
+        #expect(own.modelName(for: unit(type: 22, owner: .human(player: 1)), rules: rules) == "P4_000")
+        #expect(own.modelName(for: unit(type: 20, owner: .computer), rules: rules) == "P0_020")
+        #expect(own.modelName(for: unit(type: 25, owner: .human(player: 1)), rules: rules) == "PS_031")
+        #expect(own.modelName(for: unit(type: 26, owner: .human(player: 1), weapon: 30), rules: rules) == "PR_002", "weapon 30 is the table's PR_002")
+        #expect(own.modelName(for: unit(type: 0, owner: .human(player: 1)), rules: rules) == "P0_000", "the soldiers are as before")
+        #expect(own.scriptedModelName(forType: 21, rules: rules) == "P5_000", "loaded in advance for the unit the script inserts")
+    }
+
     @Test func aliensUseTheirKeyLetter() {
         #expect(catalogue.modelName(for: unit(type: 50, owner: .computer), rules: rules) == "PC_000")
         #expect(catalogue.modelName(for: unit(type: 52, owner: .computer), rules: rules) == "PC_002", "C is the third letter")

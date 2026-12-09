@@ -24,6 +24,9 @@ final class BattleScreen {
     enum ViewMode { case firstPerson, follow, free }
     var viewMode = ViewMode.free
     private var wasDeploying = true
+    /// The first turn's script is still playing (a platform's slide, tubes, cameras): the real interface shows then what it shows before the battle (the turn counter `0x43b280` is still 0, nothing is selected): the overview, the free
+    /// view, load, briefing, give up and next player, an empty unit panel and the free view's camera (the user's screenshot of the real game's slide). When the script is done the user view comes by itself, on the first soldier.
+    private var startSequence = false
     /// Called when the player gives up the mission.
     var onGiveUp: (() -> Void)?
     var onSave: (() -> Void)?
@@ -156,7 +159,16 @@ final class BattleScreen {
     private func syncPhase() {
         guard wasDeploying, !isDeploying else { return }
         wasDeploying = false
-        enterFollowView()
+        // The first turn's script (`0x4402a0(0x42, 1)`) runs with the free view the placement left, standing over the selected soldier's cell (`0x450f60` -> `0x453150`: the eye 24,000 above it, the aim 3,200 ahead). A platform that carries
+        // him glides from there with the eye it has, so the view first turns a quarter turn towards the platform's centre and then partly back as it follows (the user's screenshots of the real game). The user view takes over after the script.
+        if let selected = session.selected, let shown = session.displayedCell(of: selected) {
+            // The free view stands over the first cell of the placement area, whichever soldier is selected or was placed last: the real game's first glide turns exactly a quarter turn (the platform is an upright square with the arrows
+            // to its right at the turn's end, the user's screenshot), which only an eye on the platform's row and west of it gives, and that is the area's first cell (18, 2) in `Find Dr. Reich`.
+            let over = session.state.deploymentCells.first ?? shown
+            enterFreeView(lookingAt: SIMD2(Float(over.x), Float(over.y)) * Battlefield.cellSize)
+            viewMode = .follow
+            startSequence = true
+        } else { enterFollowView() }
     }
 
     /// Centres the view on the selected unit (or the first deployment cell): the eye keeps its place relative to the point looked at (a view the player has not asked to change) and both glide to the soldier.
@@ -187,7 +199,7 @@ final class BattleScreen {
     /// *Read in the code (see the notes on saved states):* the recall button tests whether the interface's saved state 0x20 exists (`0x449400(0x20)`), made only by "remind position"; the two undo buttons' states (`0x1f`, `0x21`) are made at the start of the battle and of the turn.
     func slotAvailable(_ name: String) -> Bool {
         let state = session.state
-        let playing = state.phase != .deployment
+        let playing = state.phase != .deployment && !startSequence
         // The overview map (the executable's view mode 0) keeps the unit panel of the selected soldier (the user's screenshots of the deployment in the overview: the soldier's model, name and weapon at the bottom); the earlier note that it shows
         // nothing came from a screenshot with nobody to deploy. The six action buttons are not offered during the deployment at all (see below).
         // The unit panel's six action buttons are offered by the selected unit's state (`0x472570`): the others leave the plate's empty mold.
@@ -514,6 +526,10 @@ final class BattleScreen {
         syncPhase()
         session.viewYaw = camera.yaw
         _ = session.advance(now: now)
+        if startSequence, !session.isAnimating {
+            startSequence = false
+            enterFollowView()
+        }
         // The computer's turn is over and the player's begins: the cameras the aliens' moves, shots and the script's glides left behind give way to the squad, so orders can be given. The executable refreshes the camera for its mode at the
         // start of the turn (`0x4533d0`: overview, unit view `0x451150`, user view `0x4510a0`, otherwise `0x450f60`), the user view standing on the selected soldier (`0x4529d0(x, y, 8, 7, 0, 1)`, the `next unit` camera).
         if session.computerProgress != nil { computerWasMoving = true }
@@ -566,6 +582,18 @@ final class BattleScreen {
             guard let saved = boxCameraSaved else { return }
             boxCameraSaved = nil
             startScriptCamera(FigureStage.CameraRequest(eye: saved.eye, target: saved.target))
+            return
+        }
+        if request.set, let target = request.target {
+            camera.fixed = nil
+            viewGlide = nil
+            var eye = request.eye ?? camera.eye, aim = target
+            if request.dive > 0, let saved = boxCameraSaved {
+                // A falling bridge's camera (`0x414d76`, `0x414d7c`): the eye sinks from the height it had, the point looked at from the height the kept camera looked at.
+                eye.y = saved.eye.y - 2400 * Float(request.dive)
+                aim.y = saved.target.y - 3360 * Float(request.dive)
+            }
+            setOrbit(eye: eye, target: aim)
             return
         }
         if request.remember { boxCameraSaved = (camera.eye, camera.target) }
@@ -941,7 +969,8 @@ final class BattleScreen {
         drawSkillNotice(on: canvas)
         drawEventWindow(on: canvas)
         drawInfoWindow(on: canvas)
-                drawMagnifierCursor(on: canvas)
+        // The pointer is the last thing drawn, over the buttons and the panel too.
+        defer { drawMagnifierCursor(on: canvas) }
         if inMode3 {
             drawMode3(alert: session.cinematic, on: canvas)
             return
@@ -1126,7 +1155,7 @@ final class BattleScreen {
     private func drawPanel(on canvas: Canvas) {
         guard let small = assets.font(0), assets.font(1) != nil else { return }
         let state = session.state
-        guard let selected = session.selected, state.units.indices.contains(selected) else {
+        guard !startSequence, let selected = session.selected, state.units.indices.contains(selected) else {
             return
         }
         let unit = state.units[selected]

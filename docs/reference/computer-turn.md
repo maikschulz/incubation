@@ -17,7 +17,7 @@ and for 45 (the paralysing laser) ones of a kind it cannot hold (`GameState.chan
 **2** (`0x40b000`) a unit of another owner whose type species (+0x72) is not 2 (unorganic), **12** the same and not in state 1 (`0x40b040`), **1 and 3** a living unit of the same owner of species 1 other than itself (`0x40b080`),
 **7** a unit of group `a`, **6** a free cell whose code (+0xb) is `a`, **11** a closed door (code 31). The best standing cell is searched among the target's eight neighbours (`0x40adc0`: most budget left, the first among equals); the walk
 takes the path as far as the real points go. A unit already beside its target does not move (path of 0 steps, points untouched); the flag +0x39 is then set and `0x46cca0` runs (the defending soldiers' fire). A unit beside a
-closed door (code 31) opens it (`0x40a600`).
+closed door (code 31) opens it (`0x40a600`). A path that crosses another unit is not walked and **does not set the flag +0x39** (`0x40abc1` jumps to the end, past the store at `0x40ac77`): the unit keeps its points, so a unit behind its mate in a corridor is tried again when the mate has moved and all of a group go. The attack step (`0x40a440`) ends by writing the unit type's armour back into the record (`0x40a5bd`, `0x40a5c6`).
 
 ## The orders (class `c` = range class, `a` = byte +0x48; *attack loop* = the attack step repeated until 0; *tail* = end the unit's turn if the move or attack step set +0x39)
 

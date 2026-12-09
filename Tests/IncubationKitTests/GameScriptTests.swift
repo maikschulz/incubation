@@ -233,6 +233,20 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.terrain[4] == 4 && !game.units[walker].isAlive)
     }
 
+    /// `FootBridge` (`0x414a70`): the units on the bridge fall with its model, there is no blast and nothing burns.
+    @Test func aFootBridgeShowsAFallNotABurningDeath() throws {
+        var game = try started(["..........", "D........."], units: [alien(x: 4, y: 0), alien(x: 5, y: 1)], squad: [0], script: nil)
+        let first = try #require(game.units.firstIndex { $0.position == GridPoint(4, 0) })
+        let second = try #require(game.units.firstIndex { $0.position == GridPoint(5, 1) })
+        let before = game.happenings.count
+        game.collapse(cells: [GridPoint(4, 0), GridPoint(5, 1)], fall: (GridPoint(4, 0), 30))
+        let made = Array(game.happenings[before...])
+        #expect(!made.contains { if case .hurt = $0 { true } else { false } }, "no hurt, so no blast and no burning")
+        guard case .bridgeFall(let centre, let frames, let units)? = made.first else { Issue.record("no bridge fall"); return }
+        #expect(centre == GridPoint(4, 0) && frames == 30 && Set(units) == [first, second])
+        #expect(!game.units[first].isAlive && !game.units[second].isAlive)
+    }
+
     @Test func theFireCircleBurnsTheCellsAroundAndNewCommandsReorderAGroup() throws {
         let rows = ["..........", "D........."]
         let handler = script(next: ">EnvVarCmpNum(_B,2);\nNewCommands(7,4,111,2,9);\nFireCircle(6,0);\n<")

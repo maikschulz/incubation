@@ -201,7 +201,15 @@ extension GameState {
         guard let best, let result = try? shoot(index, at: best.id, using: &generator) else { return false }
         units[index].orders.acted = true
         let name = units[index].name, target = units[best.id].name
-        defer { reactionFire(against: index, using: &generator) }   // `0x40a5ac`: the soldiers in defence answer an alien's shot
+        defer {
+            reactionFire(against: index, using: &generator)   // `0x40a5ac`: the soldiers in defence answer an alien's shot
+            // The step ends by setting the armour bytes back to the unit type's (`0x40a5b5`...`0x40a5c6`: `0x475490` and `0x4754f0` read the type's front and rear armour, `0x51c024`/`0x51c025`; 255 stands for the worn armour, left as it is):
+            // the Cy'Coo, which opened its armour for the shot, is armoured again once the soldiers' answer is over.
+            if let type = rules.unitTypes[units[index].typeID], type.frontArmour != 255, type.rearArmour != 255 {
+                units[index].frontArmour = type.frontArmour
+                units[index].rearArmour = type.rearArmour
+            }
+        }
         eventLog.append(result.hit
             ? "\(name) hits \(target) for \(result.damage)\(result.defenderKilled ? " and kills them" : "") (\(result.hitChance)%)"
             : "\(name) misses \(target) (\(result.hitChance)%)")
@@ -287,6 +295,7 @@ extension GameState {
             }
         }
         guard let best else { return }
+        let actedBefore = units[index].orders.acted
         units[index].orders.acted = true
         if best.cell != start, !map.reached[best.cell.y * width + best.cell.x], jumps.contains(best.cell) {
             // The chosen cell is a jump cell (`0x40abc7`: type 0x3c): the flight `0x46ef50`, which costs every point the unit has left (`0x40ac13`...), then the soldiers in defence fire (`0x46cca0`).
@@ -298,7 +307,11 @@ extension GameState {
             fire(.moveUnit(x: best.cell.x, y: best.cell.y, actionPoints: 0, unit: index))   // the jump ends in the script's MoveUnit call too (`0x46f1d6`)
             return
         }
-        guard best.cell != start, let traced = map.trace(to: best.cell), traced.blocked == 0 else { return }
+        guard best.cell != start, let traced = map.trace(to: best.cell), traced.blocked == 0 else {
+            // A path across another unit is not walked and the unit's turn goes on (`0x40abc1`: the jump to the end skips the store of +0x39 at `0x40ac77`): it keeps its points and is tried again once the unit in front has moved.
+            if best.cell != start { units[index].orders.acted = actedBefore }
+            return
+        }
 
         let walked = map.walk(pathStoppingAtMine(traced.path), points: units[index].actionPoints)   // a step onto a mine ends the walk (`0x46d8a0`)
         let unseenBefore = unseenUnits.contains(index)

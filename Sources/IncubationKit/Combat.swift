@@ -252,6 +252,9 @@ extension GameState {
         // Reaction fire (`0x46cca0`) neither asks for action points nor takes them, and the defender keeps its facing.
         guard reaction || units[id].actionPoints >= preview.actionPointCost else { throw AttackFailure.notEnoughActionPoints }
 
+        // A unit of special 1 (the Cy'Coo) opens its armour as it attacks (`0x46b96d` calls `0x46f210 (unit, 0, 0)`, which clears the record's armour bytes +0x36 and +0x37): from its first attack on it can be hurt, which is why the
+        // briefing sends the soldiers into defence (their fire answers the attack). The computer's attack step sets the armour back to the type's once the answer is over (`0x40a5bd`; `aiAttack`).
+        if rules.unitTypes[units[id].typeID]?.special == 1 { units[id].frontArmour = 0; units[id].rearArmour = 0 }
         if !reaction, let from = units[id].position, let to = units[targetID].position {
             let direction = Facing.nearest(to: to &- from)
             units[id].facing = direction

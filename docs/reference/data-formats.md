@@ -179,7 +179,7 @@ ground. Doors (models with moving parts) are drawn shut or open by the terrain o
 
 **Ground heights.** `Battlefield.groundHeights` takes, under each cell centre, the highest upward-facing surface of at least two cells' area below
 `Battlefield.floorCeiling` (9,600), so girder tops and roofs do not count; objects, units, plates and figures stand on it. Props with an absolute z
-count as floor over a shaft; platforms are their own floor (`updatePlatformFloors`).
+count as floor over a shaft; platforms are their own floor (`updatePlatformFloors`). The models of the footbridges a script lets collapse (`FootBridge`) are drawn apart from the scenery, so `PlaySession` adds their tops as floor in the same way (over a shaft, where the top is more than 20,000 above the scenery's floor); without it the pointer could not pick the cells of a bridge and no soldier could be sent onto it. **A unit that starts on a cell whose height word is well above the floor found there stands at the word's height** (`PlaySession`): the executable puts a unit on its cell's object, 160 above the object's height (`0x47af25`), so the Cy'Coo of Find Dr. Reich, on (24, 28) of a 9,600 high building, sits on its roof; the scenery's floors leave roofs out (`floorCeiling`). `battle:<m>:floor=x,y,w,h` prints the floors.
 
 **Wall pieces and posts** (A-D): the straight "Tube wall - 4 m" (`L040EA00`) reaches 1.5 cells to one side of its origin and 0.5 to the other, the
 ending (`L043EA00`) 1.25 and 0.5; the cell stores no turn, so `Battlefield.placeScenery` tries the four quarter turns and picks the one lying best

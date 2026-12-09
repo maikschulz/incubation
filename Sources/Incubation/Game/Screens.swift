@@ -123,9 +123,9 @@ struct ScreenPainter {
         }
         let lines = switch page { case .full: briefing.full; case .short: briefing.short; case .tips: briefing.tips }
         let pictures = briefing.pictures.filter { $0.isTip == (page == .tips) }
-        // The text box is the executable's message window (`0x456d96` mission page, `0x456de0` tips page, both `0x43eab0(buffer, 84, 77, height, 276, ...)`): 276 pixels wide whatever the pictures do. (The width was estimated from the first mission's
-        // picture before; a mission whose picture stands further left, `_C_102`, wrapped its pre-broken lines a second time.)
-        let textWidth = 276
+        // The text box is the executable's message window (`0x43eab0(buffer, 84, 77, width, 276, ...)`: the mission page `0x456de0` with the width 280, the tips page `0x456d96` with 230, chosen by `[0x510bac]` 0 and 1), and the word wrap
+        // breaks a line when its width and the next word's pass the window's width less 8 (`0x43db72`, `0x43dcae`): 272 pixels on the mission page and 222 on the tips page, where the big picture stands at x = 310 (84 + 222 ends just before it).
+        let textWidth = page == .tips ? 222 : 272
         // Vertical spacing, measured the same way: a line is 12.3 pixels, a heading 13.5; any run of blank lines is one blank line, 10 pixels when it comes between
         // text and a heading and a full line otherwise (headings are two lines above their text, 22 pixels between a text and the next heading).
         var y = 77.0

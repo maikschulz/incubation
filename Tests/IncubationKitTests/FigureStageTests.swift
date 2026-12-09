@@ -557,6 +557,65 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.advance(now: 2.2) && stage.eventMessage == nil && stage.cameraRequest?.restore == true, "then the camera glides back")
         #expect(!stage.advance(now: 2.4))
     }
+
+    /// `Platform` (`0x412a00`): the camera glides onto the platform once, then every draw of the slide puts it (`SetCamera`, no glide) on the eye it had, looking at the platform where it has got to.
+    @Test func aPlatformSlideSetsTheCameraOnTheModelEveryDrawAfterTheGlide() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let size = Battlefield.cellSize
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [], objects: [])])
+        #expect(stage.platformLag[GridPoint(1, 0)] == SIMD2(-3 * size, 0), "the model stands at its start from the moment the move is queued, not at its landing")
+        #expect(!stage.isInScriptSequence)
+        #expect(stage.advance(now: 0))
+        #expect(stage.isInScriptSequence, "a click during the slide is ignored: the executable's loop does not read it")
+        #expect(stage.cameraRequest?.set == false, "first the glide onto the platform")
+        stage.cameraRequest = nil
+        #expect(stage.advance(now: 0.15))
+        stage.cameraRequest = nil
+        #expect(stage.advance(now: 0.17) && stage.cameraRequest == nil, "no draw has moved the model yet, so the camera stays where the glide left it")
+        #expect(stage.advance(now: 0.5))
+        let early = try #require(stage.cameraRequest)
+        stage.cameraRequest = nil
+        #expect(stage.advance(now: 1.5))
+        let later = try #require(stage.cameraRequest)
+        #expect(early.set && later.set && early.eye == nil, "each draw sets the camera on the eye it has")
+        #expect(try #require(later.target).x > (try #require(early.target)).x + size, "and looks at the platform where it has got to")
+    }
+
+    /// The state has a platform's soldiers on the landing cells at once, the picture keeps them at the start until the slide runs: the free view of the battle's start stands over that cell (`BattleScreen.syncPhase`).
+    @Test func aSoldierOnAPlatformIsAtItsStartUntilItSlides() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[0].id
+        #expect(stage.cellOnPlatformStart(of: soldier) == nil, "no platform queued")
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [soldier], objects: [])])
+        let figure = try #require(stage.figures[soldier])
+        #expect(stage.cellOnPlatformStart(of: soldier) == GridPoint(Int((figure.x / Battlefield.cellSize).rounded()), Int((figure.z / Battlefield.cellSize).rounded())))
+    }
+
+    @Test func aBridgeDropsAndTurnsWithItsUnitsThenTheyAreGone() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[0].id
+        stage.enqueue([.bridgeFall(centre: GridPoint(1, 0), frames: 30, units: [soldier])])
+        #expect(stage.bridgeFalls[GridPoint(1, 0)] == FigureStage.BridgeFall(), "listed from the start, still where it stood")
+        #expect(stage.advance(now: 0))
+        #expect(stage.cameraRequest?.remember == true && stage.cameraRequest?.set == false, "the camera is kept and glides onto the bridge first")
+        stage.cameraRequest = nil
+        #expect(stage.advance(now: 0.15))
+        #expect(stage.advance(now: 0.65))
+        let fall = try #require(stage.bridgeFalls[GridPoint(1, 0)])
+        #expect(fall.drop > 0 && fall.yaw != 0 && fall.tiltY != 0 && stage.figures[soldier]?.lift ?? 0 < 0, "the model and the soldier sink")
+        let request = try #require(stage.cameraRequest)
+        #expect(request.set && request.dive > 0)
+        #expect(stage.advance(now: 2.0), "the 30 draws are 1.5 s after the glide")
+        #expect(stage.figures[soldier] == nil && stage.bridgeFalls.isEmpty && stage.cameraRequest?.restore == true, "the fallen and the model are gone and the camera goes back")
+        stage.cameraRequest = nil
+        #expect(!stage.advance(now: 2.3))
+    }
 }
 
 @Suite struct CinematicKindTests {
@@ -577,6 +636,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let game = GameState(map: field(units: [alien(x: 6, y: 1)]), rules: rules, squad: [0])
         let stage = try stage()
         let alienID = game.units.firstIndex { $0.typeID == 50 }!
+        stage.computerUnits = [alienID]
         stage.enqueue([.camera(eye: SIMD3(0, 3000, 0), target: .zero), .appeared(unit: alienID, cell: GridPoint(6, 1))])
         stage.reconcile(game, catalogue: catalogue)
         #expect(stage.figures[alienID] == nil, "the state has the alien, the picture waits for its turn")
@@ -586,6 +646,20 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         stage.enqueue([.moved(unit: alienID, path: [GridPoint(5, 1)])])
         play(stage)
         #expect(stage.figures[alienID] != nil, "its own move made it, where the script put it")
+    }
+
+    /// Dr. Reich, whom the script inserts when his door is opened, acts at no step of his own and is no alien in the fog: he stands there from the moment he is made, so the camera that comes to show him finds him.
+    @Test func anInsertedUnitOfTheSquadsSideIsDrawnAtOnce() throws {
+        var game = GameState(map: field(units: [alien(x: 6, y: 1)]), rules: rules, squad: [0])
+        let alienID = game.units.firstIndex { $0.typeID == 50 }!
+        game.units[alienID].owner = .human(player: 1)
+        let stage = try stage()
+        stage.enqueue([.appeared(unit: alienID, cell: GridPoint(6, 1))])
+        stage.reconcile(game, catalogue: catalogue)
+        #expect(stage.figures[alienID] == nil, "not before its moment in the sequence")
+        stage.cameraIsMoving = { false }
+        play(stage)
+        #expect(stage.pendingAppearances.isEmpty && stage.figures[alienID] != nil, "its moment comes with the insertion")
     }
 
     @Test func aKilledInsertedUnitStillGetsItsFigure() throws {

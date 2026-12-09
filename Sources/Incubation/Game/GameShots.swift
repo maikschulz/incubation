@@ -155,7 +155,7 @@ enum GameShots {
                 let model = String(format: "L%03dE%@00.3DI", prop.number, String(UnicodeScalar(prop.letter)))
                 guard let p = try? library.prototype(named: model) else { print(model, "cell", prop.cell.x, prop.cell.y, "z", prop.z, "yaw", prop.yaw, "missing"); continue }
                 var kinds: [Int: Int] = [:]; for poly in p.polygons { kinds[poly.kind, default: 0] += 1 }
-                print(model, "cell", prop.cell.x, prop.cell.y, "z", prop.z, "yaw", prop.yaw, "polys", p.polygons.count, "part", p.part.map { "first \($0.firstVertex) at \($0.offset)" } ?? "-", "closed", p.closedVertices != nil, "kinds", kinds.sorted { $0.key < $1.key }, "materials", Set(p.polygons.map(\.material)).sorted())
+                print(model, "cell", prop.cell.x, prop.cell.y, "at", prop.x, prop.y, "z", prop.z, "yaw", prop.yaw, "polys", p.polygons.count, "part", p.part.map { "first \($0.firstVertex) at \($0.offset)" } ?? "-", "closed", p.closedVertices != nil, "kinds", kinds.sorted { $0.key < $1.key }, "materials", Set(p.polygons.map(\.material)).sorted())
             }
         case "scenelight":
             // scenelight:<world>:<scene> lists the scene's objects whose polygons are glowing (kind 28) or use picture 21 of the world.
@@ -760,13 +760,22 @@ enum GameShots {
                 for spot in screen.session.state.deploymentCells where screen.session.state.unit(at: spot) == nil { screen.session.click(cell: spot) }
                 screen.session.confirm()
                 screen.advance(now: 0)   // the battle begins: the user view's glide starts, and is run to its end before the picture's own camera options apply
-                screen.finishGlide()
+                // battle:<mission>:start=<seconds> plays the battle's start (the script's first `NextTurn`: a platform's slide, tubes, cameras) that long in draws of 0.05 s instead, and shows the picture there.
+                if let seconds = parts.first(where: { $0.hasPrefix("start=") }).flatMap({ Double($0.dropFirst(6)) }) {
+                    var now = 0.05
+                    while now <= seconds + 1e-9 {
+                        screen.advance(now: now)
+                        // `campath` prints the camera's heading and pitch each draw: the glide to a platform turns the view, and the turns are what the real game's were compared with.
+                        if parts.contains("campath") { print(String(format: "t %.2f yaw %.1f deg pitch %.1f deg eye (%.0f, %.0f, %.0f) target z %.0f", now, Double(screen.camera.yaw) * 180 / .pi, Double(screen.camera.pitch) * 180 / .pi, screen.camera.eye.x, screen.camera.eye.y, screen.camera.eye.z, screen.camera.target.z)) }
+                        now += 0.05
+                    }
+                } else { screen.finishGlide() }
             }
             // battle:<mission>:camcheck prints how often the user view's corner is walled off and how often the wall test (`UserView`) frees it, for every soldier and direction.
             if parts.contains("unitlist") {
-                for unit in screen.session.state.units where unit.owner == .computer || unit.owner == .equipment {
+                for unit in screen.session.state.units where unit.owner == .computer || unit.owner == .equipment || unit.group != 0 {
                     let type = screen.session.state.rules.unitTypes[unit.typeID]
-                    print("unit \(unit.id) type \(unit.typeID) \(type?.name ?? "?") key \(type?.key ?? "?") special \(type?.special ?? -1) size \(type?.size ?? -1) height \(type?.height ?? -1) at \(String(describing: unit.position)) order \(unit.orders.order)/\(unit.orders.arg) alert \(unit.orders.alertOrder)/\(unit.orders.alertArg) group \(unit.group) awake \(unit.awake) hp \(unit.hitPoints) facing \(unit.facing) object \(unit.position.map { screen.session.state.debugObjectWord(at: $0) } ?? -9) terrain \(unit.position.map { Int(screen.session.state.terrain[$0.y * screen.session.state.width + $0.x]) } ?? -9) points \(unit.position.map { Int(screen.session.state.cellPoints[$0.y * screen.session.state.width + $0.x]) } ?? -9)")
+                    print("unit \(unit.id) armour \(unit.frontArmour)/\(unit.rearArmour) weapon \(unit.weaponID) ammo \(unit.ammunition) fire \(unit.firePoints) type \(unit.typeID) \(type?.name ?? "?") key \(type?.key ?? "?") special \(type?.special ?? -1) size \(type?.size ?? -1) height \(type?.height ?? -1) at \(String(describing: unit.position)) order \(unit.orders.order)/\(unit.orders.arg) alert \(unit.orders.alertOrder)/\(unit.orders.alertArg) group \(unit.group) awake \(unit.awake) hp \(unit.hitPoints) facing \(unit.facing) object \(unit.position.map { screen.session.state.debugObjectWord(at: $0) } ?? -9) terrain \(unit.position.map { Int(screen.session.state.terrain[$0.y * screen.session.state.width + $0.x]) } ?? -9) points \(unit.position.map { Int(screen.session.state.cellPoints[$0.y * screen.session.state.width + $0.x]) } ?? -9)")
                 }
             }
             if parts.contains("doorlist") { for line in screen.session.doorList { print(line) } }
@@ -838,6 +847,13 @@ enum GameShots {
                 for unit in screen.session.state.units where !unit.isHuman && unit.position != nil {
                     let c = unit.position!
                     print("alien", unit.id, "cell", c.x, c.y, "screen", screen.spotPosition(c).map { "\($0.x),\($0.y)" } ?? "-", "unseen", screen.session.state.unseenUnits.contains(unit.id), "marked", screen.session.state.markedUnits.contains(unit.id))
+                }
+            }
+            // battle:<mission>:floor=<x>,<y>,<w>,<h> prints the floor height of every cell of that block (what units stand on and the pointer picks), in hundreds.
+            for part in parts where part.hasPrefix("floor=") {
+                let n = part.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+                if n.count == 4 {
+                    for y in n[1]..<(n[1] + n[3]) { print(String(format: "%3d:", y) + (n[0]..<(n[0] + n[2])).map { String(format: "%7.0f", screen.session.floorHeight(at: GridPoint($0, y)) / 100) }.joined()) }
                 }
             }
             // battle:<mission>:at=<x>,<y> aims the orbit camera at a cell.
@@ -953,10 +969,18 @@ enum GameShots {
                 if let p = parts.first(where: { $0.hasPrefix("pitch=") }).flatMap({ Float($0.dropFirst(6)) }) { screen.camera.pitch = p }
                 if let y = parts.first(where: { $0.hasPrefix("yaw=") }).flatMap({ Float($0.dropFirst(4)) }) { screen.camera.yaw = y }
             }
+            // battle:<mission>:defendat=<x>,<y>,<tx>,<ty> puts the first soldier on (x, y) facing (tx, ty) in defence; with `defendtest` the turn then ends and the log is printed.
+            if let part = parts.first(where: { $0.hasPrefix("defendat=") }) {
+                let n = part.dropFirst(9).split(separator: ",").compactMap { Int($0) }
+                var settle = 500.0   // what the start of the battle is still playing (a platform's slide) would swallow the orders
+                while screen.session.isAnimating, settle < 500 + 600 { screen.advance(now: settle); settle += 0.04 }
+                screen.finishGlide()
+                if n.count == 4 { screen.session.debugDefendAt(GridPoint(n[0], n[1]), facing: GridPoint(n[2], n[3])) }
+            }
             // battle:<mission>:defendtest ends the turn with every soldier in defence and prints the turn's happenings and, every 0.1 s, the figures that play a clip.
             if let dt = parts.first(where: { $0.hasPrefix("defendtest") }) {
                 let until = dt.split(separator: "=").dropFirst().first.flatMap { Double($0) } ?? 20
-                screen.session.debugDefendAll()
+                if !parts.contains(where: { $0.hasPrefix("defendat=") }) { screen.session.debugDefendAll() }
                 if let tough = parts.first(where: { $0.hasPrefix("tough=") }).flatMap({ Int($0.dropFirst(6)) }) { screen.session.debugToughAliens(tough) }
                 screen.session.confirm()
                 for line in screen.session.debugEventLog { print("log:", line) }
@@ -1000,6 +1024,14 @@ enum GameShots {
                 if n.count == 2 { screen.session.click(cell: GridPoint(n[0], n[1])) }
                 else if part == "go=far", let selected = screen.session.selected, let far = screen.session.state.reachableCells(for: selected).max(by: { ($0.value, $0.key.x, $0.key.y) < ($1.value, $1.key.x, $1.key.y) }) { screen.session.click(cell: far.key) }
             }
+            // battle:<mission>:collapse=<x>,<y> puts two soldiers on the bridge centred there and runs the script's move handler (a `FootBridge` collapses); to be played with `animate=`.
+            if let part = parts.first(where: { $0.hasPrefix("collapse=") }) {
+                var settle = 500.0
+                while screen.session.isAnimating, settle < 500 + 600 { screen.advance(now: settle); settle += 0.04 }
+                screen.finishGlide()
+                let n = part.dropFirst(9).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { screen.session.debugCollapse(centre: GridPoint(n[0], n[1])) }
+            }
             if let part = parts.first(where: { $0.hasPrefix("use=") }) {
                 var settle = 500.0   // what the start of the battle is still playing would swallow the order
                 while screen.session.isAnimating, settle < 500 + 600 { screen.advance(now: settle); settle += 0.04 }
@@ -1024,6 +1056,8 @@ enum GameShots {
                     screen.finishGlide()
                 }
             }
+            // battle:<mission>:campos prints the camera after the turns and orders above (before `animate=`).
+            if parts.contains("campos") { print("camera eye", screen.camera.eye, "target", screen.camera.target, "yaw", screen.camera.yaw, "pitch", screen.camera.pitch, "view", screen.viewMode) }
             if let seconds = parts.first(where: { $0.hasPrefix("animate=") }).flatMap({ Double($0.dropFirst(8)) }) {
                 var now = clock
                 while now < clock + seconds {

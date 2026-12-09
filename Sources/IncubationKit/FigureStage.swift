@@ -39,6 +39,8 @@ public final class FigureStage {
         public var clip: Clip?
         /// How far above the floor the figure is (the jet pack's flight).
         public var lift: Float = 0
+        /// The tilt about the depth axis, radians (a soldier falling with a footbridge: the engine's word +0x22, 12 units a draw).
+        public var roll: Float = 0
         /// 0 upright, 1 lying on its back.
         public var fall: Float = 0
         /// The jet pack's tilt, radians: the elevation of the line from take-off to landing (`0x403aa0`), nose up when it climbs; 0 on the ground.
@@ -150,6 +152,8 @@ public final class FigureStage {
         case paraBombs(drops: [GameState.BombDrop])
         /// `Platform` (`0x412a00`): the model and the units on it slide `distance` cells, 320 units a draw, the camera on the model, `platform.wav` looping.
         case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint])
+        /// `FootBridge` (`0x414a70`): the bridge model on `centre` falls and tilts for `frames` draws with the units on it, the camera on it, `bridge2.wav`.
+        case bridge(centre: GridPoint, frames: Int, units: [Int])
         /// A barrel, case or block pushed (`0x46d530`): four draws a cell (a third of the way each, so the fourth overshoots a third), dust behind it, `bomber.wav` looping; a hole takes it down 320 a draw for 50 draws.
         case push(unit: Int, pusher: Int, from: GridPoint, path: [GridPoint], fell: Bool)
         /// A laser tower's beam (`0x428990`): the picture runs until the blobs are gone.
@@ -175,6 +179,12 @@ public final class FigureStage {
         var fired = false
         /// A box opening (`.found`): when its window started (after the glide to the box) and when the glide back did.
         var foundStart: Double?
+        /// A platform's slide starts when the camera's glide onto it has ended (`0x40eee0` runs to its end before the loop).
+        var slideStart: Double?
+        /// A bridge's fall: the random factor of its tilt (`rand (-2, 4)`: -1 three times in four, 1 once; 0 taken as -1) and the draws done.
+        var tiltRate = 1
+        var bridgeDraw = 0
+        var bridgeBack: Double?
         var foundBack: Double?
         /// The walk of an alien that comes into sight is shown from its own eyes (`0x46e41b`).
         var pov = false
@@ -221,7 +231,11 @@ public final class FigureStage {
         public var wallTest = false
         /// A box's camera (`0x410780`): the camera as it is now is kept before the glide, and `restore` glides back to it afterwards.
         public var remember = false, restore = false
-        public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil, liftEye: Float? = nil, wallTest: Bool = false, remember: Bool = false, restore: Bool = false) { self.eye = eye; self.target = target; self.circleHeight = circleHeight; self.liftEye = liftEye; self.wallTest = wallTest; self.remember = remember; self.restore = restore }
+        /// `SetCamera` (`0x403560`): the camera is put there at once, with no glide (an eye of nil is the eye it has).
+        public var set = false
+        /// With `set`: a falling bridge's camera at this draw of the fall: the eye keeps its place and sinks 2,400 a draw from the height it had, the point looked at sinks 3,360 a draw from the height the *kept* camera looked at (`0x414d76`, `0x414d7c`).
+        public var dive = 0
+        public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil, liftEye: Float? = nil, wallTest: Bool = false, remember: Bool = false, restore: Bool = false, set: Bool = false, dive: Int = 0) { self.eye = eye; self.target = target; self.circleHeight = circleHeight; self.liftEye = liftEye; self.wallTest = wallTest; self.remember = remember; self.restore = restore; self.set = set; self.dive = dive }
     }
     public var cameraRequest: CameraRequest?
     /// Whether the picture's camera is still gliding to the place a script asked for (set by the screen).
@@ -263,8 +277,28 @@ public final class FigureStage {
         if !playing { figures = figures.filter { seen.contains($0.key) } }
     }
 
+    /// A script's camera sequence is playing (a platform's slide, a footbridge's fall, a box's window, the rotating camera, the bombs, the world slide). The executable runs each in its own loop of the frame function `0x40b6f0`, which
+    /// reads the mouse and the keys but whose only reader of the "pressed" flag (`[0x4fcbdc]`, at `0x4173c3`) is the opening's city flight: these loops are not interruptible, and a click during them does nothing.
+    public var isInScriptSequence: Bool {
+        switch active?.step {
+        case .platform, .bridge, .moveWorld, .found, .cameraCircle, .paraBombs: true
+        default: false
+        }
+    }
+
+    /// The cell a soldier still stands on in the picture while a platform that carries him has yet to slide (the state has him on the landing cell already, the figure stays at the start until the slide runs); nil otherwise.
+    public func cellOnPlatformStart(of unit: Int) -> GridPoint? {
+        let pending = (active.map { [$0.step] } ?? []) + queue
+        for case .platform(_, _, _, _, let carried, _) in pending where carried.contains(unit) {
+            guard let figure = figures[unit] else { return nil }
+            return GridPoint(Int((figure.x / Battlefield.cellSize).rounded()), Int((figure.z / Battlefield.cellSize).rounded()))
+        }
+        return nil
+    }
+
     /// Cancels the playback: the next `reconcile` puts every figure where the state has it.
     public func skip() {
+        platformLag = [:]; groundObjectLag = [:]; platformSlide = nil; platformCarried = [:]; bridgeFalls = [:]; worldSlide = nil
         if !platformEnded { platformEnded = true; onSound?("platform-stop") }
         if case .doorSlide = active?.step { onSound?("door-stop") }
         if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
@@ -337,7 +371,12 @@ public final class FigureStage {
                     pushed[unit] = (model: model, position: SIMD3(x, ground(x, z), z))
                     queue.append(.push(unit: unit, pusher: pusher, from: from, path: path, fell: fell))
                 }
-            case .platform(let origin, let centre, let step, let distance, let carried, let objects): queue.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
+            case .platform(let origin, let centre, let step, let distance, let carried, let objects):
+                registerPlatform(origin: origin, centre: centre, delta: step, distance: distance, objects: objects)
+                queue.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
+            case .bridgeFall(let centre, let frames, let units):
+                bridgeFalls[centre] = BridgeFall()
+                queue.append(.bridge(centre: centre, frames: frames, units: units))
             case .barrierBeam(let tower, let direction, let length): queue.append(.barrierBeam(tower: tower, direction: direction, length: length))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
@@ -552,6 +591,16 @@ public final class FigureStage {
             onSound?("platform-loop")
             platformEnded = false
             return Active(step: step, started: now, last: now)
+        case .bridge(let centre, _, _):
+            // `0x414a70`: `bridge2.wav`, the camera (kept, to be put back) glides onto the bridge model keeping its eye, then each draw drops the model 3,360 and turns it, drops the units on it, jostles them and sinks the eye.
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(centre.x) * size, Float(centre.y) * size)
+            blobs.advance(to: now)
+            onSound?("bridge2")
+            cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z), z), remember: true)
+            var started = Active(step: step, started: now, last: now)
+            started.tiltRate = { let r = EngineRandom.value(-2, 4); return r == 0 ? -1 : r }()   // `rand (-2, 4)` is -2 + r x 4, truncated: -1, 0 or 1; 0 is taken as -1 (`0x414d18`)
+            return started
         case .barrierBeam(let tower, let direction, let length):
             let size = Battlefield.cellSize
             let (x, z) = (Float(tower.x) * size, Float(tower.y) * size)
@@ -589,7 +638,8 @@ public final class FigureStage {
             // The script's `InsertUnit` makes the unit; it is drawn from its own first step on (a walk, a shot, a jump: `revealAppeared`), not from here: two aliens a script inserts one after the other stood on the ground, gun in hand,
             // while the first one acted (the user's report of `_C_103`'s second jumper), and the original shows the alien where it starts when its own move begins. Until then it stays pending (not drawn); the reconcile after the playback decides for one that never acts.
             appearCells[unit] = cell
-            if appearsAtOnce.remove(unit) != nil { revealAppeared(unit) }
+            // A unit of the squad's side (Dr. Reich, whom the script inserts when his door is opened) is not hidden in the fog and acts at no step of its own, so it stands there from the moment it is made: the camera that comes to show it finds it.
+            if appearsAtOnce.remove(unit) != nil || (!computerUnits.contains(unit) && modelNames[unit] != nil) { revealAppeared(unit) }
             return nil
         case .barrel(let unit, _, _):
             // Normally the shot that killed the barrel already set it off at its impact (`playBlast`); a barrel set off by another's blast goes up here, in its turn.
@@ -603,7 +653,7 @@ public final class FigureStage {
             cameraRequest = CameraRequest(eye: nil, target: center, circleHeight: height)
             if let unit = figures.first(where: { abs($0.value.x - center.x) < Battlefield.cellSize / 2 && abs($0.value.z - center.z) < Battlefield.cellSize / 2 })?.key { arrowRing(around: unit) }
             return Active(step: step, started: now, last: now)
-        case .found(let unit, let message, let cell):
+        case .found(let unit, _, let cell):
             // The camera (`0x410780`): the camera as it is is kept, then glides (`0x40eee0`) to the eye over the soldier's cell, 4,000 above its floor, looking at the box, 800 above its floor; the window and the lid come when it has
             // arrived, and when they are done the camera glides back to what it kept (`0x410a02`).
             if let figure = figures[unit] {
@@ -792,7 +842,12 @@ public final class FigureStage {
         case .platform(let origin, let centre, let delta, let distance, _, let objects):
             let size = Battlefield.cellSize
             let draws = max(distance * 10, 1)
-            let draw = min(Int(((now - active.started) * Self.drawsPerSecond).rounded(.down)), draws)
+            guard let slideStart = active.slideStart else {
+                if now - active.started < 0.1 || cameraIsMoving() { return true }   // the glide onto the platform
+                active.slideStart = now
+                return true
+            }
+            let draw = min(Int(((now - slideStart) * Self.drawsPerSecond).rounded(.down)), draws)
             let travelled = Float(draw) / Float(draws)
             let slide = SIMD2(Float(delta.x * distance), Float(delta.y * distance)) * size
             platformLag[origin] = -slide * (1 - travelled)
@@ -802,8 +857,41 @@ public final class FigureStage {
             if let top = platformSlide?.top { platformSlide = (px, pz, top) }
             blobs.advance(to: now)
             while platformDraw < draw { platformDraw += 1; blobs.platformDust(x: px, z: pz, height: ground(px, pz) + 1600) }
-            cameraRequest = CameraRequest(eye: nil, target: SIMD3(px, ground(px, pz), pz))
+            // Each draw moves the model first and then `SetCamera (0x403560)` puts the camera on the eye it had before the glide, looking at the model: there is no draw 0, so the camera stays where the glide left it until the model has
+            // moved (a camera set on the model's start place stepped back about 90 units, where the glide stopped short of it, and then jumped 320 on).
+            if draw > 0 { cameraRequest = CameraRequest(eye: nil, target: SIMD3(px, ground(px, pz), pz), set: true) }
             return draw < draws
+        case .bridge(let centre, let frames, let units):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(centre.x) * size, Float(centre.y) * size)
+            blobs.advance(to: now)
+            guard let start = active.slideStart else {
+                if now - active.started < 0.1 || cameraIsMoving() { return true }   // the glide onto the bridge
+                active.slideStart = now
+                return true
+            }
+            if let back = active.bridgeBack { return now - back < 0.1 || cameraIsMoving() }   // the glide back
+            let draw = min(Int(((now - start) * Self.drawsPerSecond).rounded(.down)), frames)
+            while active.bridgeDraw < draw {
+                active.bridgeDraw += 1
+                // The model sinks 3,360 a draw, its turn about the vertical grows by 25 and its tilt by 17 angle units (of 4,096) times the random factor; each unit sinks 3,200 less 160 and spins by 25 and tilts by 12,
+                // the other way for every second unit.
+                bridgeFalls[centre] = BridgeFall(drop: 3360 * Float(active.bridgeDraw), yaw: 25 * Float(active.tiltRate) * Float(active.bridgeDraw), tiltY: 17 * Float(active.tiltRate) * Float(active.bridgeDraw))
+                for (index, unit) in units.enumerated() {
+                    let sign: Float = index % 2 == 0 ? 1 : -1
+                    figures[unit]?.lift -= 3040
+                    figures[unit]?.yaw += sign * 25 * 2 * .pi / 4096
+                    figures[unit]?.roll += sign * 12 * 2 * .pi / 4096
+                }
+                cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z), z), set: true, dive: active.bridgeDraw)
+            }
+            if draw < frames { return true }
+            // The fallen are gone (`0x43b8d0`, `0x4779c0`), the model is removed, and the camera glides back to the one kept.
+            for unit in units { figures[unit] = nil }
+            bridgeFalls[centre] = nil
+            active.bridgeBack = now
+            cameraRequest = CameraRequest(eye: nil, target: nil, restore: true)
+            return true
         case .paraBombs:
             blobs.advance(to: now)
             if blobs.landings > paraBombLandings { paraBombLandings = blobs.landings; paraBombWatching = false; onSound?("crush") }
@@ -1010,11 +1098,28 @@ public final class FigureStage {
         cameraRequest = CameraRequest(eye: eye, target: SIMD3(to.x, toBase + attackerHeight, to.z))
     }
 
+    /// The platform model stands at its start from the moment the state has moved it (the state is final when the playback is queued; the model is drawn at its final place plus this lag), and the floor under it is its own top.
+    private func registerPlatform(origin: GridPoint, centre: GridPoint, delta: GridPoint, distance: Int, objects: [GridPoint]) {
+        let size = Battlefield.cellSize
+        platformLag[origin] = SIMD2(-Float(delta.x * distance) * size, -Float(delta.y * distance) * size)
+        for cell in objects { groundObjectLag[cell] = platformLag[origin] }
+        if platformSlide == nil {
+            let (x, z) = (Float(centre.x) * size, Float(centre.y) * size)
+            platformSlide = (x, z, floorAt(x + Float(delta.x * distance) * size, z + Float(delta.y * distance) * size))
+        }
+    }
+
     /// The part of a platform's slide still to come, in world units (the model is drawn at its final place plus this), by the cell the model started on; the figures that ride it and their starting places.
     public private(set) var platformLag: [GridPoint: SIMD2<Float>] = [:]
     /// The same for the ground objects the platform carries (`0x412d9c`: the cell's object record, moved with the model), by the cell they stand on now.
     public private(set) var groundObjectLag: [GridPoint: SIMD2<Float>] = [:]
     private var platformCarried: [Int: SIMD2<Float>] = [:]
+    /// How far a falling bridge model has dropped and turned about the vertical (`yaw`) and tilted (`tiltY`, the word at +0x22) (the engine's angle units, 4,096 a turn), by its centre cell; listed from when the fall is queued (the model stays where it was until then) to its end.
+    public struct BridgeFall: Equatable, Sendable {
+        public var drop: Float = 0, yaw: Float = 0, tiltY: Float = 0
+        public init(drop: Float = 0, yaw: Float = 0, tiltY: Float = 0) { self.drop = drop; self.yaw = yaw; self.tiltY = tiltY }
+    }
+    public private(set) var bridgeFalls: [GridPoint: BridgeFall] = [:]
     private var platformDraw = 0
     private var pushDustDraw = 0
     private var pushDustStopped = true
@@ -1057,6 +1162,10 @@ public final class FigureStage {
         case .push(let unit, _, _, _, _):
             pushed[unit] = nil
             if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
+        case .bridge(let centre, _, let units):
+            // A fall cut short (any key skips the playback) still takes the fallen and the model away.
+            for unit in units { figures[unit] = nil }
+            bridgeFalls[centre] = nil
         case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
@@ -1194,7 +1303,7 @@ public final class FigureStage {
         if let actor = actors[shooter.modelName] {
             var animation = actor.fighting, frame: Float = 0
             if let clip = shooter.clip { animation = clip.animation; frame = clip.frame(at: now) }
-            let placement = CharacterModel.placement(x: shooter.x, z: shooter.z, yaw: shooter.yaw, fall: shooter.fall, pitch: shooter.pitch, height: ground(shooter.x, shooter.z) + shooter.lift)
+            let placement = CharacterModel.placement(x: shooter.x, z: shooter.z, yaw: shooter.yaw, fall: shooter.fall, pitch: shooter.pitch, roll: shooter.roll, height: ground(shooter.x, shooter.z) + shooter.lift)
             if let point = actor.model.nodePosition(named: "M", animation: animation, frame: frame, placement: placement) { muzzle = point }
         }
         let aim = SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight * 0.6, victim.z)
@@ -1471,7 +1580,7 @@ public final class FigureStage {
                     frame = clip.loops ? frame.truncatingRemainder(dividingBy: clip.animation.duration) : min(frame, clip.animation.duration)
                 }
             }
-            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, pitch: figure.pitch, height: ground(figure.x, figure.z) + figure.lift)
+            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, pitch: figure.pitch, roll: figure.roll, height: ground(figure.x, figure.z) + figure.lift)
             mesh.append(actor.model.mesh(objects: objects, animation: animation, frame: frame, placement: placement,
                                          showsBanner: figure.banner, inPlace: true))
         }
