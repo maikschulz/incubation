@@ -528,6 +528,18 @@ public enum Battlefield {
         return mesh
     }
 
+    /// The holes `GroundUnit` opened: the model `L110EX00.3DI` (a quad 2,400 across, 160 above the floor, drawn as type 32: the floor behind it is multiplied by its inverted picture, a dark pit) on the cell
+    /// it was made on, standing where the executable puts it (`0x411fb0`: `0x404e30` at the cell object's own position).
+    public static func holeMesh(_ holes: [GridPoint], objects: ObjectLibrary?, ground: (GridPoint) -> Float = { _ in 0 }) -> RenderMesh {
+        var mesh = RenderMesh()
+        guard let objects, !holes.isEmpty, let model = try? objects.prototype(named: "L110EX00.3DI"), !model.polygons.isEmpty else { return mesh }
+        for cell in holes {
+            let prop = LevelMap.Prop(letter: 69, number: 0, x: cell.x * 3200 + 1600, y: cell.y * 3200 + 1600, z: 0, yaw: 0)
+            mesh.append(model, mapping: propMapping(prop, ground: ground(cell)))
+        }
+        return mesh
+    }
+
     /// The door props, each shut (its leaves across the opening) while `isShut` says so and open (the leaves retracted below the floor, as stored) otherwise.
     public static func propDoorMesh(_ doors: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, ground: (GridPoint) -> Float = { _ in 0 }, isShut: (LevelMap.Prop) -> Bool) -> RenderMesh {
         propDoorMesh(doors, map: map, ground: ground, pose: { isShut($0) ? 0 : 1 })

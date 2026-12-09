@@ -100,6 +100,8 @@ public struct GameState: Sendable {
         public var equipment: [Int]
         /// The AI group (record byte +78): scripts count and test units by it. 0 for none.
         public var group: Int = 0
+        /// The cell the unit stood on when its own side's turn last began (bytes `+0x51`/`+0x52`, stored by `0x478230` for every living unit of the side, and by the unit creator): the Spore Cannon (weapon special 6) aims at it, not at where the unit stands now.
+        public internal(set) var turnStart: GridPoint?
         /// The unit's voice (record byte +0x55, 1...12; `Speech`): nil when none was set, as in a save from before voices.
         public var voice: Int?
         /// The computer unit's AI order (record bytes +0x47...+0x4a, `ComputerTurn`); nil for a soldier (and in saves from before the orders were played).
@@ -256,6 +258,11 @@ public struct GameState: Sendable {
     /// A piece of land that `GrowingLand` has grown: the cell and the model (`L022EH00.3DI`) the play view stands on it.
     public struct Growth: Sendable, Equatable { public var cell: GridPoint; public var model: String }
     public internal(set) var growths: [Growth] = []
+    /// The holes `GroundUnit` opened (the cell it came out of): the play view stands the model `L110EX00.3DI` there (`Battlefield.holeMesh`).
+    public internal(set) var holes: [GridPoint] = []
+    /// The slot of the figure table (`0x4fa804`, 200 of 77 bytes) each unit's model took when it was made (`0x406500`, the lowest free one; the unit record's byte +0x4b). Only the units that are alive and on the map hold one: a unit's
+    /// figure goes with it (`0x405350`, from `0x4779c0`). The executable's records and slots both fill from the lowest free, but not in step (a map's leftover records have no figure), so the slot is kept apart from the unit's number.
+    public internal(set) var figureSlots: [Int: Int] = [:]
     public internal(set) var mines: [Mine] = []
     /// The cells on fire (`Placements.swift`).
     public internal(set) var fires: [Fire] = []
@@ -326,6 +333,8 @@ public struct GameState: Sendable {
         case exploded(unit: Int, cell: GridPoint, model: String)
         /// The script put a unit on the map (`InsertUnit`, `0x479cf0`): the picture shows it when this point of the script's sequence is played (after the door and the tube that were opened before it), not when the state has it.
         case appeared(unit: Int, cell: GridPoint)
+        /// `GroundUnit` (`0x411fb0`): the alien that `appeared` on `spot` comes up out of the hole on `hole`: it rises there for 8 draws, then arcs to its cell in 6, the camera on it (`FigureStage`); `body` is its type's body height; `screams`: the executable plays the scream first and waits 4 draws only for a unit whose figure slot is odd (bit 0 of record byte +0x4b), see `FigureStage`.
+        case rose(unit: Int, hole: GridPoint, spot: GridPoint, body: Float, screams: Bool)
         /// A computer unit the squad could not see stood on `cell` before the move that follows: if the move ends in sight (an alien that walks into a soldier's defence fire) the picture needs to know where the unit came from, as it has no figure for a unit it never drew.
         case stood(unit: Int, cell: GridPoint)
         /// The Use button pushed a barrel, a case or a block (`0x46d530`): `unit` rolls from `from` over the cells of `path` (a cell a time, four draws each, `bomber.wav` looping, dust behind it), the soldier `pusher` watching it from his cell; with `fell` the last cell is a hole and it falls out of sight.
@@ -437,6 +446,7 @@ public struct GameState: Sendable {
             units.append(combatant)
         }
         self.units = units
+        fillFigureSlots()   // the map's own living units get their models in the order of the records
         countedDeaths = Set(units.indices.filter { units[$0].hitPoints <= 0 })   // the map's own leftovers at 0 hit points are not deaths of the mission
         for index in self.units.indices where self.units[index].isHuman {
             refreshLimits(of: index)
@@ -549,7 +559,9 @@ public struct GameState: Sendable {
         guard units[id].isHuman else { throw Failure.notYourUnit(id) }
         guard deploymentCells.contains(point) else { throw Failure.notDeploymentCell(point) }
         if let occupant = unit(at: point), occupant.id != id { throw Failure.occupied(point) }
+        let wasPlaced = units[id].position != nil
         units[id].position = point
+        if !wasPlaced { fillFigureSlots(); assignFigureSlot(id) }   // the soldier's model is made when he is put on the map
     }
 
     /// Takes a squad member back off the map.
@@ -565,6 +577,7 @@ public struct GameState: Sendable {
         guard phase == .deployment else { throw Failure.wrongPhase }
         guard isSquadDeployed else { throw Failure.notAllDeployed }
         phase = .playing
+        for index in units.indices { units[index].turnStart = units[index].position }   // the squad's first turn and, for the others, the cell the creator `0x4778f2` stamped
         for index in units.indices where units[index].isHuman && units[index].isAlive { units[index].actionPoints = movementAllowance(of: index) }   // the banner's point needs the places
         wakeSeenAliens()
         fire(.nextTurn)
@@ -638,6 +651,7 @@ public struct GameState: Sendable {
         guard phase == .playing else { return }
 
         side = .computer
+        for index in units.indices where units[index].isAlive && units[index].owner == .computer { units[index].turnStart = units[index].position }   // `0x478230` for the computer's turn: its own units only
         runComputerTurn(using: &generator)
         fire(.nextPlayer(player: 255))
         resolveOutcome()
@@ -647,6 +661,7 @@ public struct GameState: Sendable {
         turn += 1
         advanceGround(using: &generator)   // `0x470ab0`, `0x42ed60`: the glows burst, the fires and the shields wear off
         for index in units.indices where units[index].isAlive {
+            if units[index].isHuman { units[index].turnStart = units[index].position }   // `0x4782ea`: the cell each of the side's units starts its turn on (the computer's were stamped as its own turn began)
             units[index].paralysed = false   // `0x47830d`: the state byte goes back to 0 when the side's turn starts
             if units[index].isHuman { units[index].weaponStatus = Self.nextWeaponStatus(units[index].weaponStatus) }
             recoverFightingStrength(of: index)

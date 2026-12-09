@@ -73,13 +73,14 @@ public struct RenderMesh: Sendable, Equatable {
         for (index, entry) in kept.enumerated() {
             for vertex in entry.polygon.vertexIndices { let v = prototype.vertices[vertex]; around[Corner(x: v.x, y: v.y, z: v.z), default: []].append(index) }
         }
-        // **A textured polygon (kind 16) is not tinted by its colour word.** The user's screenshots of the real game: the docks of `Enter the Power Station` (all 24 polygons 0x0800, R = 1 of 31) are lit like the platforms (0x7BEF), and the
+        // **A textured polygon is not tinted by its colour word.** Read in `ENG3DFX.DLL`: every textured kind (8 `MT_text`, 16 `MT_text_persp`, 20 `MT_text_mask`, 24, 28, 32 `MT_text_alpha_minus`, 36) stores the word and draws through `0x40c7ab`, which never reads it (colour combine: the texture alone).
+        // The user's screenshots first showed it for kind 16: the docks of `Enter the Power Station` (all 24 polygons 0x0800, R = 1 of 31) are lit like the platforms (0x7BEF), and the
         // building facades of `Way to the Power Station` (L064/L066EE00, 0x18A1, 0x10C2, 0x20C2) show their windows, where the multiplying tint drew them as flat brown; the real tube lid is not the dark red its 0x3800 would give. About one
-        // textured polygon in ten carries such a word. *Inferred from those screenshots; what the engine does with the word of a textured polygon was not read (its handler `0x41061b` only stores it in `[0x445088]`).* Flat polygons (kind 0) still show it.
+        // textured polygon in ten carries such a word. Flat polygons (kind 0) still show it.
         let untinted = SIMD3<Float>(repeating: 0.5)
         for entry in kept {
             let polygon = entry.polygon, points = entry.points
-            let color = polygon.color == 0 || polygon.kind == 16 ? untinted : Self.color(fromRGB565: polygon.kind == 28 ? 0x7BEF : polygon.color)   // a glowing polygon shows its picture as it is
+            let color = polygon.color == 0 || polygon.kind == 16 || (polygon.material != 0 && Self.textureOnlyKinds.contains(polygon.kind)) ? untinted : Self.color(fromRGB565: polygon.kind == 28 ? 0x7BEF : polygon.color)   // a glowing polygon shows its picture as it is
             let first = UInt32(vertices.count)
             // Textured polygons (colour word 0) name their picture in `material` and store texture
             // coordinates as 15-bit fixed point: 32768 is the full width or height of the 256 x 256 picture.
@@ -95,10 +96,15 @@ public struct RenderMesh: Sendable, Equatable {
                 if polygon.kind == 28 { vertices[vertices.count - 1].clampsEdges = 6 }
                 // Type 20 is the engine's masked draw (black texels are skipped, `ENG3DFX.DLL`'s masked list `0x40c7ab`).
                 if polygon.kind == 20 { vertices[vertices.count - 1].clampsEdges = 7 }
+                // Type 32 is the engine's `alpha_minus` (class 3 of the flush, `ENG3DFX.DLL` `0x40ba3c`): the picture inverted and multiplied into what lies behind, last of all and without writing depth (mode 8).
+                if polygon.kind == 32, texture != 0 { vertices[vertices.count - 1].clampsEdges = 8 }
             }
             for i in 1..<(points.count - 1) { indices += [first, first + UInt32(i), first + UInt32(i + 1)] }
         }
     }
+
+    /// The polygon kinds the engine draws as their picture alone (`ENG3DFX.DLL` `0x40c7ab`); the colour word of these is never used. A polygon with no picture (material 0) keeps its word.
+    static let textureOnlyKinds: Set<Int> = [8, 20, 24, 32, 36]
 
     /// A face of a tall column (`_C_101`'s lattice pillars, 0...25,600 high): an upright face that stands on the floor and is narrow. Roofs and the wide walls of the halls above the ceiling stay out.
     static func isColumnFace(_ points: [SIMD3<Float>]) -> Bool {

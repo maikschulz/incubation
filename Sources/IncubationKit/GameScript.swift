@@ -323,8 +323,7 @@ extension GameState {
                                       target: SIMD3(Float(number(command, 2)) * size, 0, Float(number(command, 3)) * size)))
         case "MovePosition":
             // `0x441d00 (x, y, height)`: the eye goes over the cell at `height` x 3,200 and the camera keeps looking at what it looked at.
-            let size = Battlefield.cellSize
-            happenings.append(.camera(eye: SIMD3(Float(number(command, 0)) * size, Float(number(command, 2)) * 3200, Float(number(command, 1)) * size), target: nil))
+            movePosition(x: number(command, 0), y: number(command, 1), height: number(command, 2))
         case "MoveWorld":
             // `0x441e50 (x1, y1, z1, x2, y2, z2, frames, dx, dy, dz)` -> `0x40f230`: all ten numbers x 16. The camera looks from the first point at the second while, each of `frames` draws, every scene object (not the units) moves
             // by (dx, dy, dz) and the eye by the same step; the numbers are the engine's x, depth, height.
@@ -359,11 +358,7 @@ extension GameState {
         case "GroundUnit":
             // `0x442150 (x1, y1, x2, y2, type)`: if both cells are free and not a wall (`0x479c60`), an alien of the type comes up at (x2, y2) (`0x479cf0`, the same creator as `InsertUnit`) and the cell (x1, y1) it came out of
             // becomes a deep hole (terrain class 4, the byte at +0xd). The rise itself (`0x411fb0`) is an animation.
-            let hole = GridPoint(number(command, 0), number(command, 1)), spot = GridPoint(number(command, 2), number(command, 3))
-            if isFreeNonWall(hole), isFreeNonWall(spot) {
-                _ = insertUnit(player: 255, typeID: number(command, 4), name: "", at: spot, facing: .north, group: 0)
-                setTerrain(at: hole, to: 4)
-            }
+            groundUnit(hole: GridPoint(number(command, 0), number(command, 1)), spot: GridPoint(number(command, 2), number(command, 3)), type: number(command, 4))
         case "RoofUnit":
             // `0x442030 (x, y, height, type)`: the same, on one free cell; the unit falls from `height` x 1,600 (`0x411b00`, an animation).
             let spot = GridPoint(number(command, 0), number(command, 1))
@@ -480,6 +475,20 @@ extension GameState {
             if objectHeights.indices.contains(slot) { objectHeights[slot] = 0 }
             _ = insertUnit(player: 255, typeID: type, name: "", at: GridPoint(slot % width, slot / width), facing: .north, group: 0)
         }
+    }
+
+    /// `MovePosition` (`0x441d00`): the camera glides to the eye over the cell at `height` x 3,200 and keeps looking at what it looked at.
+    public mutating func movePosition(x: Int, y: Int, height: Int) {
+        happenings.append(.camera(eye: SIMD3(Float(x) * Battlefield.cellSize, Float(height) * 3200, Float(y) * Battlefield.cellSize), target: nil))
+    }
+
+    /// `GroundUnit` on two cells (also for headless pictures): the alien comes up at `spot`, the cell it came out of becomes a deep hole with the model `L110EX00.3DI` on it.
+    public mutating func groundUnit(hole: GridPoint, spot: GridPoint, type: Int) {
+        guard isFreeNonWall(hole), isFreeNonWall(spot) else { return }
+        let id = insertUnit(player: 255, typeID: type, name: "", at: spot, facing: .north, group: 0)
+        setTerrain(at: hole, to: 4)
+        if let id, let landed = units[id].position { happenings.append(.rose(unit: id, hole: hole, spot: landed, body: Float((rules.unitTypes[type]?.height ?? 10) * 160), screams: (figureSlots[id] ?? id) & 1 == 1)) }
+        if !holes.contains(hole) { holes.append(hole) }
     }
 
     /// `FallingSpores (x, y, w, h, count, points, model, rise)` (`0x441f60`, then `0x414550` for each try, read; the draws are `rand (x, w)` and `rand (y, h)`: `x + r x w`, an area of w x h cells from (x, y), `EngineRandom`): `count` times a random cell of the area; one that is free of units and not a wall (`0x479c60`) is hit by the falling
@@ -628,7 +637,10 @@ extension GameState {
                                   ammunition: weapon?.ammunition ?? 0, frontArmour: armour(type.frontArmour), rearArmour: armour(type.rearArmour),
                                   firePoints: type.firePoints == 255 ? 255 : 3, equipment: [])
         combatant.group = group
+        combatant.turnStart = spot
+        fillFigureSlots()
         store(combatant)
+        assignFigureSlot(combatant.id)
         happenings.append(.appeared(unit: combatant.id, cell: spot))
         return combatant.id
     }
@@ -639,6 +651,20 @@ extension GameState {
     func freeRecord() -> Int? {
         let free = units.indices.first { !units[$0].isAlive } ?? units.count
         return free < Self.recordCount - 1 ? free : nil
+    }
+
+    /// Gives a unit the lowest figure slot the living units on the map do not hold (`0x406500`).
+    mutating func assignFigureSlot(_ id: Int) {
+        var taken = Set<Int>()
+        for (unit, slot) in figureSlots where unit != id && units.indices.contains(unit) && units[unit].isAlive && units[unit].position != nil { taken.insert(slot) }
+        var slot = 0
+        while taken.contains(slot) { slot += 1 }
+        figureSlots[id] = slot
+    }
+
+    /// Gives the slots to the living units on the map that have none, in the order of their numbers (the map's own units when the battle is made; a state put back from a save).
+    mutating func fillFigureSlots() {
+        for id in units.indices where units[id].isAlive && units[id].position != nil && figureSlots[id] == nil { assignFigureSlot(id) }
     }
 
     /// The most records the executable has (`0x5229c4`, 200 of 91 bytes).

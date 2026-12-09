@@ -21,33 +21,27 @@ final class PointerSprites {
         if scale != cachedScale { cache = [:]; cachedScale = scale }
         if let cursor = cache[index] { return cursor }
         let sprite = library.sprites[min(index, library.sprites.count - 1)]
-        // Whole pixels of the display for every pixel of the sprite, so the edges stay sharp.
-        let factor = max(1, Int((scale * backing).rounded()))
-        let width = max(sprite.width * factor, 1), height = max(sprite.height * factor, 1)
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        for y in 0..<sprite.height {
-            for x in 0..<sprite.width {
-                let value = sprite.pixels[y * sprite.width + x]
-                guard value != 0 else { continue }
-                let color = palette.colors[Int(value)]
-                // The dark rim and shadow of the sprite (every channel under 70: the darkest greys of its palette) are left out: on the game's dark screens they vanish, on a light desktop they would show as a black outline.
-                if max(color.r, color.g, color.b) < 70 { continue }
-                for dy in 0..<factor {
-                    for dx in 0..<factor {
-                        let at = ((y * factor + dy) * width + x * factor + dx) * 4
-                        pixels[at] = color.r; pixels[at + 1] = color.g; pixels[at + 2] = color.b; pixels[at + 3] = 255
-                    }
-                }
-            }
+        // Every pixel of the sprite but the transparent index is kept, the dark rim and the shading between the thumb and the hand too (leaving them out cut the thumb off the hand), and the picture is scaled smoothly to the
+        // display's pixels (the real game's pointer looks smooth, not like blocks of pixels): the sprite is drawn into a bitmap of the final size with high-quality interpolation of its premultiplied colours.
+        let exact = scale * backing
+        let width = max(Int((CGFloat(sprite.width) * exact).rounded()), 1), height = max(Int((CGFloat(sprite.height) * exact).rounded()), 1)
+        var small = [UInt8](repeating: 0, count: sprite.width * sprite.height * 4)
+        for i in 0..<sprite.width * sprite.height {
+            let value = sprite.pixels[i]
+            guard value != 0 else { continue }
+            let color = palette.colors[Int(value)]
+            small[i * 4] = color.r; small[i * 4 + 1] = color.g; small[i * 4 + 2] = color.b; small[i * 4 + 3] = 255
         }
-        let image = NSImage(size: NSSize(width: CGFloat(width) / backing, height: CGFloat(height) / backing))
-        if let representation = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                                 colorSpaceName: .deviceRGB, bytesPerRow: width * 4, bitsPerPixel: 32), let data = representation.bitmapData {
-            for i in 0..<pixels.count { data[i] = pixels[i] }
-            representation.size = image.size
-            image.addRepresentation(representation)
-        }
-        let hotSpot = NSPoint(x: CGFloat(sprite.anchorX) * CGFloat(factor) / backing, y: CGFloat(sprite.anchorY) * CGFloat(factor) / backing)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let source = small.withUnsafeMutableBytes({ buffer in
+                  CGContext(data: buffer.baseAddress, width: sprite.width, height: sprite.height, bitsPerComponent: 8, bytesPerRow: sprite.width * 4, space: space, bitmapInfo: info)?.makeImage() }),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) else { return NSCursor.arrow }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let scaled = context.makeImage() else { return NSCursor.arrow }
+        let image = NSImage(cgImage: scaled, size: NSSize(width: CGFloat(width) / backing, height: CGFloat(height) / backing))
+        let hotSpot = NSPoint(x: CGFloat(sprite.anchorX) * exact / backing, y: CGFloat(sprite.anchorY) * exact / backing)
         let cursor = NSCursor(image: image, hotSpot: hotSpot)
         cache[index] = cursor
         return cursor

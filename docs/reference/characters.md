@@ -55,7 +55,4 @@ drive `Dummy01`...`Dummy03` bones the models lack; those two models have no `M0`
 
 ## Black in a character's picture
 
-A figure's atlas picture (e.g. the alien's `al040000`) has black regions that are cut-outs, not colour: the engine draws the **type-20** polygons through a chroma key, and
-only class 4 of the Glide driver's passes (`0x40c648`) runs between `grChromakeyMode(1)` and off. Only the black that is a whole region of the atlas is see-through; an
-isolated black detail (stitching on a sleeve) stays. Which polygons the key hits is read only for type 20; the aliens' full key is an assumption from the cut-scene
-picture (open).
+A figure's atlas picture (e.g. the alien's `al040000`) has black regions that are cut-outs, not colour. **Read in `ENG3DFX.DLL`: the Glide chroma key hits exactly the polygons of type word 20** (class 4 of the passes of `0x40c648`, the only one between `grChromakeyMode(1)` and off; [`rendering.md`](rendering.md)); a type-16 polygon is drawn at once with no key, no alpha test (`grAlphaTestFunction` is imported and never called) and no alpha from the picture, and the colour-keyed RLE texture download (`_ConvertAndDownloadRle`) is never called either. The soldiers' and the aliens' polygons are all kind 16, so **what makes the aliens' claws see-through in the real game is not in this driver** (the character models may go through another path of `Eng3d.dll`, unread); the project keys the black *regions* of figure atlases as a stand-in (an isolated black detail, such as stitching on a sleeve, stays), which is an assumption from the cut-scene picture (open).

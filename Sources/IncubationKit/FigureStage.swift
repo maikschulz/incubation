@@ -142,6 +142,8 @@ public final class FigureStage {
         case effect(cell: GridPoint, kind: Int)
         case barrel(unit: Int, cell: GridPoint, model: String)
         case appear(unit: Int, cell: GridPoint)
+        /// `GroundUnit` (`0x411fb0`): the alien comes up out of the hole: 8 draws rising 1,120 a draw at the hole from 3,200 and its body height under the floor, then 6 draws moving a fifth of the way to its cell and sinking a fifth of the height it reached each draw, the camera on it, `crush.wav` and `alien_scream.wav`, the landing dust at the end.
+        case rise(unit: Int, hole: GridPoint, spot: GridPoint, body: Float, screams: Bool)
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
         case opening(cell: GridPoint, tube: Bool, sound: String)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
@@ -281,7 +283,7 @@ public final class FigureStage {
     /// reads the mouse and the keys but whose only reader of the "pressed" flag (`[0x4fcbdc]`, at `0x4173c3`) is the opening's city flight: these loops are not interruptible, and a click during them does nothing.
     public var isInScriptSequence: Bool {
         switch active?.step {
-        case .platform, .bridge, .moveWorld, .found, .cameraCircle, .paraBombs: true
+        case .platform, .bridge, .moveWorld, .found, .cameraCircle, .paraBombs, .rise: true
         default: false
         }
     }
@@ -353,6 +355,7 @@ public final class FigureStage {
             case .transformed(let unit, _): queue.append(.transform(unit: unit))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
             case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
+            case .rose(let unit, let hole, let spot, let body, let screams): queue.append(.rise(unit: unit, hole: hole, spot: spot, body: body, screams: screams))
             case .appeared(let unit, let cell):
                 pendingAppearances.insert(unit)
                 // The unit that takes a transformed one's place (a Squee'Coo hit down to five) stands there at once: the change has no step of the new unit's own.
@@ -372,6 +375,9 @@ public final class FigureStage {
                     queue.append(.push(unit: unit, pusher: pusher, from: from, path: path, fell: fell))
                 }
             case .platform(let origin, let centre, let step, let distance, let carried, let objects):
+                // A unit the squad did not see before the slide has no figure to carry: the executable draws only the units it flagged visible, and refreshes the flags once the sequence is over (`0x4130e6` calls `0x4798c0` at its end), so
+                // such a unit is not drawn while the platform slides and appears, if it is seen then, where the platform has put it. (Without this the reconcile made its figure at the landing cell at once and the slide then carried it on.)
+                for unit in carried where figures[unit] == nil { pendingAppearances.insert(unit) }
                 registerPlatform(origin: origin, centre: centre, delta: step, distance: distance, objects: objects)
                 queue.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
             case .bridgeFall(let centre, let frames, let units):
@@ -641,6 +647,20 @@ public final class FigureStage {
             // A unit of the squad's side (Dr. Reich, whom the script inserts when his door is opened) is not hidden in the fog and acts at no step of its own, so it stands there from the moment it is made: the camera that comes to show it finds it.
             if appearsAtOnce.remove(unit) != nil || (!computerUnits.contains(unit) && modelNames[unit] != nil) { revealAppeared(unit) }
             return nil
+        case .rise(let unit, let hole, let spot, let body, let screams):
+            // The unit is made first (`InsertUnit`), then `0x411fb0` puts its model on the hole's cell 3,200 and its body height under the floor and the sounds are loaded. The camera keeps the eye it had.
+            let size = Battlefield.cellSize
+            pendingAppearances.remove(unit); appearCells[unit] = nil
+            if figures[unit] == nil, let model = modelNames[unit] { figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(hole.x) * size, z: Float(hole.y) * size, yaw: 0, idlePhase: model.phase) }
+            figures[unit]?.lift = -(3200 + body)
+            blobs.advance(to: now)
+            // The sounds (`0x411fb0`): the scream is loaded first and played at once only for a unit whose figure slot is odd (`test [unit + 0x4b], 1`: the byte is the slot `0x406500` gave the figure, so the bit is the slot's parity, in effect an odd record
+            // here); then the glide to the camera it already has, 4 draws of waiting for those units, and `crush.wav` plays for every unit.
+            riseScreams = screams; riseCrushed = false
+            if screams { onSound?("alien_scream") }
+            // `0x422610` (before the model is put on the hole): the clods fly from the hole, 1,600 above the floor of the cell the alien lands on.
+            blobs.groundBurst(x: Float(hole.x) * size, z: Float(hole.y) * size, height: ground(Float(spot.x) * size, Float(spot.y) * size) + 1600)
+            return Active(step: step, started: now, last: now)
         case .barrel(let unit, _, _):
             // Normally the shot that killed the barrel already set it off at its impact (`playBlast`); a barrel set off by another's blast goes up here, in its turn.
             guard pendingBlasts[unit] != nil else { return nil }
@@ -801,6 +821,30 @@ public final class FigureStage {
         case .effect, .barrel, .appear, .stood, .transform:
             blobs.advance(to: now)
             return !blobs.isEmpty
+        case .rise(let unit, let hole, let spot, let body, _):
+            let size = Battlefield.cellSize
+            let draw = min(Int(((now - active.started) * Self.drawsPerSecond).rounded(.down)), Self.riseDraws + Self.arcDraws)
+            blobs.advance(to: now)
+            if draw >= (riseScreams ? 4 : 0), !riseCrushed { riseCrushed = true; onSound?("crush") }
+            // Draw d of the rise: the lift 1,120 higher each; then the arc: a fifth of the way from the hole to the cell each draw (the sixth passes it by a fifth) and a fifth of the height reached lower.
+            let start = -(3200 + body)
+            var (x, z, lift) = (Float(hole.x) * size, Float(hole.y) * size, start + Self.riseStep * Float(min(draw, Self.riseDraws)))
+            if draw > Self.riseDraws {
+                let k = Float(draw - Self.riseDraws)
+                x += Float(spot.x - hole.x) * size * k / 5; z += Float(spot.y - hole.y) * size * k / 5
+                lift -= (start + Self.riseStep * Float(Self.riseDraws)) * k / 5
+            }
+            if draw >= Self.riseDraws + Self.arcDraws {
+                // The model is put on its own place and the landing dust (`0x4227c0`) goes up; the picture runs until the effects are gone.
+                if figures[unit]?.x != Float(spot.x) * size || figures[unit]?.z != Float(spot.y) * size {
+                    figures[unit]?.x = Float(spot.x) * size; figures[unit]?.z = Float(spot.y) * size; figures[unit]?.lift = 0
+                    blobs.landingDust(x: Float(spot.x) * size, z: Float(spot.y) * size, floor: ground(Float(spot.x) * size, Float(spot.y) * size))
+                }
+                return !blobs.isEmpty
+            }
+            figures[unit]?.x = x; figures[unit]?.z = z; figures[unit]?.lift = lift
+            if draw > 0 { cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z) + lift, z), set: true) }
+            return true
         case .cameraCircle:
             // The glide there (about 0.3 s), 40 draws of the circle and the glide back.
             return now - active.started < 0.3 + Double(Self.cinematicFrames) / Self.drawsPerSecond + 0.3
@@ -1152,8 +1196,12 @@ public final class FigureStage {
         case .paraBombs:
             eventMessage = nil
             eventView = nil
-        case .platform(let origin, _, _, _, _, let objects):
+        case .platform(let origin, _, _, _, let carried, let objects):
             // The loop is stopped when the slide ends and `platform2.wav` plays once (`0x412ec1`...).
+            // The sight is refreshed at the end of each slide (`0x4130e6`): a unit that was not drawn while it rode is made now, unless a later slide of the same script carries it on.
+            var shown = false
+            for unit in carried where !queue.contains(where: { if case .platform(_, _, _, _, let later, _) = $0 { later.contains(unit) } else { false } }) { if pendingAppearances.remove(unit) != nil { shown = true } }
+            if shown { onSightRefresh?() }
             platformLag[origin] = nil
             platformSlide = nil
             for cell in objects { groundObjectLag[cell] = nil }
@@ -1166,6 +1214,9 @@ public final class FigureStage {
             // A fall cut short (any key skips the playback) still takes the fallen and the model away.
             for unit in units { figures[unit] = nil }
             bridgeFalls[centre] = nil
+        case .rise(let unit, _, let spot, _, _):
+            // Cut short, the alien stands on its cell.
+            figures[unit]?.x = Float(spot.x) * Battlefield.cellSize; figures[unit]?.z = Float(spot.y) * Battlefield.cellSize; figures[unit]?.lift = 0
         case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
             break
         case .hurt(let unit, let killed, _):
@@ -1194,6 +1245,8 @@ public final class FigureStage {
     public var traits: [Int: (large: Bool, species: Int, height: Float)] = [:]
     /// The unit type of each unit (the byte +0x4c of its record).
     public var typeIDs: [Int: Int] = [:]
+    /// The special of each unit's type (`+0x27` of the type record): 12 a barrel, 13 a case, 16 the Bea'Coo.
+    public var specials: [Int: Int] = [:]
     /// The yaw of the camera (unused now that the sprites are drawn by the screen).
     public var viewYaw: Float = 0
     /// The game's gore level (`GameData.goreLevel`, 1...3).
@@ -1220,9 +1273,15 @@ public final class FigureStage {
             figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
         }
     }
+    /// `GroundUnit`'s numbers (`0x411fb0`): the model starts 3,200 and its type's body height (`0x47ad70`: the height byte x 160) under the floor, climbs 1,120 a draw for 8 draws, then arcs for 6.
+    static let riseStep: Float = 1120
+    static let riseDraws = 8, arcDraws = 6
+    private var riseScreams = false, riseCrushed = false
     public private(set) var pendingBlasts: [Int: (cell: GridPoint, model: String)] = [:]
     /// Called when a barrel goes up, so the picture can drop its model.
     public var onBlast: (() -> Void)?
+    /// Called when the stage's figures should be brought in line with the state at once (a slide has ended and the units it carried may now be seen).
+    public var onSightRefresh: (() -> Void)?
 
     /// The barrel's death (`0x40db08`: `0x429700` throws its own model, `0x429a80` makes the fire, the explosion sound plays).
     private func playBlast(of unit: Int, now: Double) {
@@ -1253,39 +1312,60 @@ public final class FigureStage {
         if weapon == 14 { blobs.laserHit2(x: x, z: z, height: floor + trait.height) }
         if weapon == 44 { blobs.fireWheel(x: x, z: z, floor: floor) }
         if weapon == 9 { blobs.plasmaExplosion2(x: x, z: z, height: floor + trait.height) }
-        if let weapon, Self.tracerBullets[weapon] != nil {
-            // A bullet (the dispatcher's default case, `0x40dd1e`; the hit `0x40e01d`): a hit that leaves the unit alive is a spray of 12 (`BloodFlood` mode 0, not 15) for every unit but the unorganic species 2, which shows nothing here
-            // (state 4, `0x40c6c6`); a kill is a fire explosion for the mechs (species 3), a large unit's wide spray (mode 2) and a small one's 15 (mode 1, `0x421c50`) and in both the debris of `0x4216d0` (`unitDebris`); the big `A_SPLAT5` splat
-            // `0x421c50` adds for the Ray'Ther types 50, 51 and 56 six times in ten is not drawn.
-            switch (trait.species, killed) {
-            case (2, false): break
-            // A hit that leaves a *large* unit alive (the table's size flag, `0x40e036`) throws the aimed flashes of `0x421360` instead of the spray.
-            case (_, false) where trait.large:
-                if let shooter { blobs.aimedDebris(x: x, z: z, floor: floor, height: trait.height, toward: SIMD2(shooter.x, shooter.z)) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
-            case (2, true), (3, true): blobs.fireExplosion(x: x, z: z, floor: floor)
+        // The unorganic species 2 (barrels, cases, blocks) have a result of their own (`0x40c6c6`, `0x40c73a`): 4 for a hit, which the dispatcher ignores whatever the weapon, and 5 for a kill, which only a barrel (special 12, thrown
+        // model and fire, `playBlast`) and a case (special 13, `0x4298d0`: ten pieces) answer; the others make nothing.
+        if trait.species == 2 {
+            if killed, let unit, specials[unit] == 13 { blobs.caseDebris(x: x, z: z, floor: floor) }
+            return
+        }
+        // A kill: the dispatcher `0x40dc3f` switches on the weapon's kind (below); the machines (species 3) burn at every kind but the fire's.
+        if killed {
+            let large = trait.large
+            // The Bea'Coo (special 16) answers a kill with its own puffs and nothing else (`0x40dcd4`, `0x423ad0`).
+            if let unit, specials[unit] == 16 { blobs.beaCooDeath(x: x, z: z, floor: floor); return }
+            if trait.species == 3, Self.killKind(weapon: weapon) != 2 { blobs.fireExplosion(x: x, z: z, floor: floor); return }
+            switch Self.killKind(weapon: weapon) {
+            case 2:
+                // The flame's kind: `FireDeath` only (`0x40df0b`, `0x42b1d0`).
+                blobs.fireDeath(x: x, z: z, floor: floor)
+            case 1:
+                // Plasma, the destroyers, the explosives, the spores (`0x40df38`): the spray alone, mode 2 for a large unit and 1 for a small one (`0x420d80`).
+                blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: large ? 2 : 1, towardShooter: shooterPoint, cards: cards)
+            case 3:
+                // The chainsaw and the bayonets (`0x40de34`): a large unit the mode-2 spray; a small one `0x420b80` alone, the fountain at the low gore levels (level 1; level 2 for the soldiers) and else the cards of `A_BLUT4`.
+                if large { blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: 2, towardShooter: shooterPoint, cards: cards) }
+                else if simple { blobs.fountain(x: x, z: z, floor: floor) } else { blobs.smallKill(x: x, z: z, floor: floor) }
             default:
-                // `0x421c50` (a small unit's kill): the types 50, 51 and 56 make the big splat six times in ten instead of the spray and the chunks.
-                // The low gore levels replace the kill's pieces with the simple fountain (`0x421c50`, `0x420b80`: `0x4297f0`); the blood spray keeps its own level switch.
-                if killed, simple {
-                    blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: trait.large ? 2 : 1)
-                    blobs.fountain(x: x, z: z, floor: floor)
-                    break
+                // Every other weapon, the rifles and the lasers among them (`0x40dd1e`, the kind the shot function starts with): a large unit the mode-2 spray and the chunks (`0x40dd7f`, at every gore level); a small one `0x421c50`: the fountain
+                // alone at level 1 and at level 2 for the soldiers, else the big splat of the types 50, 51 and 56 six times in ten, or the mode-1 spray and the chunks (`0x421dbe`).
+                if !large {
+                    if simple { blobs.fountain(x: x, z: z, floor: floor); return }
+                    if let unit, let type = typeIDs[unit], [50, 51, 56].contains(type), blobs.splatRoll() {
+                        blobs.rayTherSplat(x: x, z: z, floor: floor, height: trait.height, type: type)
+                        return
+                    }
                 }
-                if killed, !trait.large, let unit, let type = typeIDs[unit], [50, 51, 56].contains(type), blobs.splatRoll() {
-                    blobs.rayTherSplat(x: x, z: z, floor: floor, height: trait.height, type: type)
-                    break
-                }
-                let mode = !killed ? 0 : trait.large ? 2 : 1
-                blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode, towardShooter: shooterPoint, cards: cards)
-                // The death chunks are made at level 3 only (`0x4169ce`).
-                if killed, goreLevel == 3 { blobs.unitDebris(x: x, z: z, floor: floor, height: trait.height) }
+                blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: large ? 2 : 1, towardShooter: shooterPoint, cards: cards)
+                blobs.unitDebris(x: x, z: z, floor: floor, height: trait.height)
             }
-        } else if trait.species == 3 || trait.species == 2 {
-            if killed { blobs.fireExplosion(x: x, z: z, floor: floor) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
-        } else {
-            let mode = killed && trait.large ? 2 : 1
-            blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: mode, cards: cards)
-            if killed, !trait.large { if simple { blobs.fountain(x: x, z: z, floor: floor) } else { blobs.smallKill(x: x, z: z, floor: floor) } }
+            return
+        }
+        // A hit that leaves the unit alive (the dispatcher's hit case, `0x40e01d`, for every weapon and species but 2): the aimed flashes `0x421360` for a *large* unit that is not the computer's (`[+0x45] != 0xff`, the size flag `0x40e036`),
+        // the spray of mode 0 (`0x420d80`) for every other.
+        if trait.large, !alien {
+            if let shooter { blobs.aimedDebris(x: x, z: z, floor: floor, height: trait.height, toward: SIMD2(shooter.x, shooter.z)) } else { blobs.flyingDebris(x: x, z: z, floor: floor, mode: 0) }
+        }
+        else { blobs.bloodFlood(x: x, z: z, floor: floor, height: trait.height, mode: 0, towardShooter: shooterPoint, cards: cards) }
+    }
+
+    /// The dispatcher's kind for a kill (`[esp + 0x1c]` of the shot function `0x40c3a0`: set to 0 at `0x40cc49` before the weapon switch and then only by these weapons): 3 for the chainsaw and the bayonets (`0x40ccb8`), 1 for the Plasma Gun,
+    /// the Multi-target Destroyers, the explosives and the spores (`0x40cfec`, `0x40d0f0`, `0x40d153`, `0x40cd6b`, `0x40cda0`), 2 for the Flame Thrower's second mode (`0x40d06a`, the first sets nothing); 0 for everything else.
+    static func killKind(weapon: Int?) -> Int {
+        switch weapon {
+        case 15, 30, 31, 32: 3
+        case 9, 11, 44, 17, 22: 1
+        case 40: 2
+        default: 0
         }
     }
 
@@ -1388,8 +1468,8 @@ public final class FigureStage {
     }
 
     /// Starts the effects of a hit (and a kill) on a cell at `now`, without a shot (for headless pictures).
-    public func spawnEffects(atCell cell: GridPoint, killed: Bool, now: Double, weapon: Int? = nil) {
-        spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: nil, killed: killed, now: now, weapon: weapon)
+    public func spawnEffects(atCell cell: GridPoint, unit: Int? = nil, killed: Bool, now: Double, weapon: Int? = nil) {
+        spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: unit, killed: killed, now: now, weapon: weapon)
     }
 
     private func model(_ name: String) -> Prototype? {
@@ -1397,6 +1477,13 @@ public final class FigureStage {
         guard let prototype = try? objects.prototype(named: name) else { return nil }
         effectModels[name] = prototype
         return prototype
+    }
+
+    /// For headless checks: the live effect blobs grouped by type, with the first one's kind, velocity and life.
+    public var debugBlobTypes: String {
+        Dictionary(grouping: blobs.blobs, by: \.type).sorted { $0.key < $1.key }.map { type, list in
+            "type \(type) x\(list.count) \(list[0].kind) v=\(list[0].velocity) life=\(list[0].life) delay=\(list[0].delay)"
+        }.joined(separator: "\n")
     }
 
     /// The sprite blobs to draw (a cell of the `anim` sheet each, added to the picture).
@@ -1424,7 +1511,7 @@ public final class FigureStage {
                 let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
                 let scale: Float = name.hasPrefix("A_BLUT") ? 0.6 : 1
                 mesh.append(prototype) { v in centre + right * Float(v.x) * scale + up * Float(v.z) * scale }
-            } else if blob.type == 6 || blob.type == 77 {
+            } else if blob.type == 6 || blob.type == 77 || blob.type == 29 {
                 // a grenade tumbles about its three axes
                 let (sx, cx, sy, cy, sz, cz) = (sin(blob.tumble.x), cos(blob.tumble.x), sin(blob.tumble.y), cos(blob.tumble.y), sin(blob.tumble.z), cos(blob.tumble.z))
                 mesh.append(prototype) { v in

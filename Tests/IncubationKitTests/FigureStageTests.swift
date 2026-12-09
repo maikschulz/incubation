@@ -595,6 +595,25 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.cellOnPlatformStart(of: soldier) == GridPoint(Int((figure.x / Battlefield.cellSize).rounded()), Int((figure.z / Battlefield.cellSize).rounded())))
     }
 
+    /// An alien the squad did not see before a slide has no figure while the platform carries it (the executable draws the units it flagged visible and refreshes the flags when the sequence ends, `0x4130e6`): it is made when
+    /// its own slide is over, at the cell the platform put it on, not at once and not at the end of the whole script.
+    @Test func anAlienUnseenBeforeASlideAppearsWhenItsSlideEnds() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        let hidden = game.units.filter { $0.owner == .computer }.map(\.id)
+        stage.reconcile(game, catalogue: catalogue, hiding: Set(hidden))
+        let unit = try #require(hidden.first)
+        #expect(stage.figures[unit] == nil)
+        var refreshed = 0
+        stage.onSightRefresh = { refreshed += 1 }
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [])])
+        stage.reconcile(game, catalogue: catalogue)   // the picture refreshes while the slide is queued: the figure must not appear at the landing cell
+        #expect(stage.figures[unit] == nil && stage.pendingAppearances.contains(unit))
+        var now = 0.0
+        while stage.advance(now: now) && now < 60 { now += 0.04 }
+        #expect(!stage.pendingAppearances.contains(unit) && refreshed == 1, "the slide is over: the picture is refreshed")
+    }
+
     @Test func aBridgeDropsAndTurnsWithItsUnitsThenTheyAreGone() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()

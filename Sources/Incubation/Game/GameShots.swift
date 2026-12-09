@@ -742,7 +742,7 @@ enum GameShots {
                             MissionReport.Soldier(name: "Maxon", kills: 3, experience: 3, survived: true)]
             let report = MissionReport(soldiers: soldiers, equipmentGained: 0)
             var record = CampaignRecord(); record.kills = 10; record.result = 120
-            painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"), report: report, record: record, points: 90)
+            painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"), report: report, record: record, points: Roster.startingPoints)
         case "battle":
             let parts = name.split(separator: ":").map(String.init)
             let mission = parts.count > 1 ? parts[1] : "_C_100"
@@ -1032,6 +1032,14 @@ enum GameShots {
                 let n = part.dropFirst(9).split(separator: ",").compactMap { Int($0) }
                 if n.count == 2 { screen.session.debugCollapse(centre: GridPoint(n[0], n[1])) }
             }
+            if let part = parts.first(where: { $0.hasPrefix("moveposition=") }) {
+                let n = part.dropFirst(13).split(separator: ",").compactMap { Int($0) }
+                if n.count == 3 { screen.session.debugMovePosition(x: n[0], y: n[1], height: n[2]) }
+            }
+            if let part = parts.first(where: { $0.hasPrefix("ground=") }) {
+                let n = part.dropFirst(7).split(separator: ",").compactMap { Int($0) }
+                if n.count == 5 { screen.session.debugGroundUnit(hole: GridPoint(n[0], n[1]), spot: GridPoint(n[2], n[3]), type: n[4]) }
+            }
             if let part = parts.first(where: { $0.hasPrefix("use=") }) {
                 var settle = 500.0   // what the start of the battle is still playing would swallow the order
                 while screen.session.isAnimating, settle < 500 + 600 { screen.advance(now: settle); settle += 0.04 }
@@ -1062,6 +1070,9 @@ enum GameShots {
                 var now = clock
                 while now < clock + seconds {
                     screen.advance(now: now); now += 0.04
+                    if parts.contains("eyes") { print(String(format: "%5.2f", now - 1000), "eye", screen.camera.eye, "target", screen.camera.target, "busy", screen.session.isAnimating) }
+                    if parts.contains("blobtypes"), Int(((now - 1000) * 100).rounded()) % 20 == 4 { print(String(format: "%5.2f", now - 1000), "blob types:\n" + screen.session.debugBlobTypes) }
+                    if parts.contains("figures"), Int(((now - 1000) * 100).rounded()) % 20 == 4 { print(String(format: "%5.2f", now - 1000), "alien figures", screen.session.debugAlienFigures) }
                     if parts.contains("blobs") { print(String(format: "%5.2f", now - 1000), "sprite blobs", screen.session.spriteBlobs.count, "lag", screen.session.platformLagSummary) }
                 }
             }

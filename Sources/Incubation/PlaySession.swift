@@ -175,6 +175,8 @@ final class PlaySession {
     var debugUnfigured: [String] { let unseen = state.unseenUnits; return state.units.filter { $0.owner == .computer && $0.isAlive && !unseen.contains($0.id) && !(stage?.figures.keys.contains($0.id) ?? false) }.map { "unit \($0.id) \($0.name) type \($0.typeID) at \(String(describing: $0.position)) pending \(stage?.pendingAppearances.contains($0.id) ?? false)" } }
     /// Where the soldier is in the picture when a platform has yet to carry him to the cell the state has him on.
     func displayedCell(of unit: Int) -> GridPoint? { stage?.cellOnPlatformStart(of: unit) }
+    /// The computer's units that have a figure, with where it is drawn (x, z in cells), for the headless pictures' `figures` option.
+    var debugAlienFigures: String { (stage?.figures ?? [:]).filter { state.units.indices.contains($0.key) && state.units[$0.key].owner == .computer }.sorted { $0.key < $1.key }.map { "\($0.key)@\(String(format: "%.1f,%.1f", $0.value.x / Battlefield.cellSize, $0.value.z / Battlefield.cellSize))" }.joined(separator: " ") + " pending " + (stage?.pendingAppearances.sorted().map(String.init).joined(separator: ",") ?? "") + " unseen " + state.unseenUnits.sorted().map(String.init).joined(separator: ",") }
     var debugStaleFigures: [Int] { (stage?.figures.keys.filter { state.units.indices.contains($0) && !state.units[$0].isAlive } ?? []).sorted() }
     var debugEventLog: [String] { state.eventLog }
     var debugHappenings: [String] { state.happenings.map { "\($0)" } }
@@ -201,6 +203,21 @@ final class PlaySession {
     /// Opens the box at a cell without the sequence (for headless pictures).
     func debugOpenBox(_ cell: GridPoint) {
         state.setCellPoints(cell, to: 0)
+        refresh()
+    }
+
+    /// Runs `MovePosition` (for headless pictures).
+    func debugMovePosition(x: Int, y: Int, height: Int) {
+        let mark = state.happenings.count
+        state.movePosition(x: x, y: y, height: height)
+        play(from: mark)
+    }
+
+    /// Runs `GroundUnit` on two cells (for headless pictures).
+    func debugGroundUnit(hole: GridPoint, spot: GridPoint, type: Int) {
+        let mark = state.happenings.count
+        state.groundUnit(hole: hole, spot: spot, type: type)
+        play(from: mark)
         refresh()
     }
 
@@ -275,6 +292,8 @@ final class PlaySession {
         stage?.spawnEffects(atCell: cell, killed: killed, now: base, weapon: weapon)
         _ = advance(now: base + later)
     }
+
+    var debugBlobTypes: String { stage?.debugBlobTypes ?? "" }
 
     /// The camera's yaw, for the effects' cards that face it.
     var viewYaw: Float = 0 { didSet { stage?.viewYaw = viewYaw } }
@@ -467,6 +486,7 @@ final class PlaySession {
         }
         // While figures are still walking, the plates would describe a place they have not reached.
         var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)).union(stage?.pendingAppearances ?? []).union(stage?.pushedUnits ?? []), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells, groundObjectLag: stage?.groundObjectLag ?? [:])
+        mesh.append(Battlefield.holeMesh(state.holes, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawDoors()
@@ -525,6 +545,7 @@ final class PlaySession {
     func advance(now: Double) -> Bool {
         idleRedrawn = false
         guard let stage else { return false }
+        if stage.onSightRefresh == nil { stage.onSightRefresh = { [weak self] in self?.overlayStale = true } }   // not tied to the sound callback: the headless pictures have none
         if reselectPending, !stage.isBusy, computerProgress == nil { performReselect() }
         guard stage.isBusy else {
             if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
@@ -563,6 +584,7 @@ final class PlaySession {
             return (unit.id, (large: type?.size == 1, species: type?.species ?? 1, height: Float((type?.height ?? 10) * 160)))
         })
         stage.typeIDs = Dictionary(uniqueKeysWithValues: state.units.map { ($0.id, $0.typeID) })
+        stage.specials = Dictionary(uniqueKeysWithValues: state.units.map { ($0.id, state.rules.unitTypes[$0.typeID]?.special ?? 0) })
         stage.objectModels = Dictionary(uniqueKeysWithValues: state.units.compactMap { unit in
             GameState.pushableTypes.contains(unit.typeID) ? state.rules.unitTypes[unit.typeID].map { (unit.id, $0.modelFile) } : nil
         })
@@ -614,7 +636,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
         case .bridgeFall: if stage == nil { onSound?("bridge2") }   // with a stage it starts with the fall
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }

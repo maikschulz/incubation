@@ -12,7 +12,7 @@ the cut-scenes draw at 1.0 too; the viewer and main map keep 1.6 (*not compared*
 
 **Lighting.** *The Glide driver uses none of this for textured or flat polygons (see [`rendering.md`](rendering.md)); it exists for Gouraud kind 4, which no file has.* The engine shades **corners (Gouraud)**, not faces (`Eng3d.dll`: `draw_gouraud_polygon`, `transform_gouraud_vectors` `0x410f7b`): intensity `max(0, n . L) + 0x300` out of 0x4000 against **one constant light vector (0, -0.7071, 0.7071)** in Q14
 (`0x41a960..68`, never written), applied after the object's orientation, i.e. **fixed relative to the camera** (a headlight tilted 45 degrees). The project gives each corner the mean of the plane normals that meet there (planes up to ~75 degrees apart).
-The sign conventions of the view axes and the source of the corner vectors (`0x48cf48`) are moot for the game's files. The project's orientation shade on textured polygons is its own (see the open questions).
+The sign conventions of the view axes and the source of the corner vectors (`0x48cf48`) are moot for the game's files. The project's battle draws the pictures alone (no shade); the other screens keep an orientation shade of their own (see the open questions).
 
 ## Camera modes (`[0x5106d8]`; commands 1-4 run `0x453c56`, `0x453c82`, `0x453c65`, `0x453c91`)
 
@@ -23,8 +23,7 @@ The sign conventions of the view axes and the source of the corner vectors (`0x4
 | 2 user view | button 26, key 4 | `0x4529d0` follow camera, see below |
 | 4 free view | button 24, key 3 | `0x453270`: eye 24,000 above the focus, aim at the ground 3,200 further along y (pitch 82 degrees) |
 
-At the start of a battle `0x41a6a0` sets mode 2 and direction 0, then `0x452420` places the camera over the first unit of type 70-73 or the middle of the map and sets mode 4: **the squad is placed from the free view from above**; the battle proper runs in the user view.
-(The real deployment camera looks straight down; ours is the tilted gameplay camera - *not done*.)
+At the start of a new battle `0x41a6a0` sets mode 2 and direction 0 (`0x452940`), then `0x452420` sets the camera and `0x450f60` the free view. `0x452420` looks for a cell whose first byte is 70-73 (the byte is the terrain class, 0-4, so none does) and falls back to **eye over the middle of the eye's limits, `(800 + (size - 1) x 3,200) / 2` on both axes, as high as `(800 + the level's camera height) / 2`, aim 100 further along the depth and 100 above the floor** (`0x403560`): a view almost straight down (`UserView.deploymentCamera`). `0x450f60` then calls `0x453150` with the selected place `[0x5162fc]`, `[0x516300]`, still (0, 0): that cell holds no soldier on any map but `_O_055`, `0x477ae0` refuses the empty unit id and `0x453150` returns without moving the camera (it goes to the soldier in the free view, eye 24,000 above, on `_O_055`). The squad is placed from this view; once a soldier stands on the map the free view (`0x453270`, eye 24,000 above the cell, aim 3,200 further, 82 degrees) is what the mode's button and `0x450f60` give.
 
 ### User view
 

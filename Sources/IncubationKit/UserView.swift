@@ -29,6 +29,15 @@ public enum UserView {
         SIMD3((level + 6) * 1600 * (direction <= 1 ? 1 : -1), (heightLevel + 3) * 1600, level * 1600 * (direction == 0 || direction == 3 ? 1 : -1))
     }
 
+    /// The camera a battle starts with (`0x41a6a0` -> `0x452420`, read): no cell of a level holds a type of 70...73 in the executable's cell array (the byte is the terrain class, 0...4), so the camera is set over the middle of the eye's limits,
+    /// `(lowest + (size - 1) x 3,200) / 2` on both axes, as high as the middle of the height limits `(lowest + highest) / 2`, looking at the ground 100 further along the depth and 100 above the floor (`0x403560`): a view almost straight
+    /// down (89 degrees or more). The view setter `0x450f60` that follows has no soldier to go to (the place `[0x5162fc]`, `[0x516300]` is still (0, 0), whose cell holds none: `0x477ae0` refuses it) and leaves the camera as it is.
+    public static func deploymentCamera(width: Int, height: Int, highest: Float = UserView.highest) -> (eye: SIMD3<Float>, aim: SIMD3<Float>) {
+        let size = Battlefield.cellSize
+        let x = (lowest + Float(width - 1) * size) / 2, z = (lowest + Float(height - 1) * size) / 2
+        return (SIMD3(x, (lowest + highest) / 2, z), SIMD3(x, 100, z + 100))
+    }
+
     /// The executable's clamp of the eye (`0x453420`).
     public static func clamp(_ eye: SIMD3<Float>, width: Int, height: Int, highest: Float = UserView.highest) -> SIMD3<Float> {
         let size = Battlefield.cellSize

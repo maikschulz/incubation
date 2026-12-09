@@ -241,6 +241,25 @@ public struct BlobSystem {
         blobs.append(Blob(kind: .model(model), type: 3, position: SIMD3(x, floor, z), velocity: SIMD3(0, 800, 0), life: 10))
     }
 
+    /// What `0x4298d0` makes of a case that is destroyed (read, emulated): ten pieces, alternately `A_BDEBI1.3DI` and `A_BDEBI0.3DI` (type 5, life 100, the tick of `Explosion2`: -90 rising), from the cell's floor, sideways speeds `rand(-500, 1000)` both ways,
+    /// rising `rand(500, 500)`, turning from a random angle (the angles are not drawn).
+    public mutating func caseDebris(x: Float, z: Float, floor: Float) {
+        for index in 0..<10 {
+            blobs.append(Blob(kind: .model(index % 2 == 0 ? "A_BDEBI1.3DI" : "A_BDEBI0.3DI"), type: 5, position: SIMD3(x, floor, z),
+                              velocity: SIMD3(random(-500, 1000), random(500, 500), random(-500, 1000)), life: 100))
+        }
+    }
+
+    /// The Bea'Coo's death (`0x423ad0`, special 16, called by the kill dispatcher `0x40dcd4` instead of any blood; read, emulated): ten orange puffs (row 0, type 10, life 20, size 20 x 160) within `rand(-800, 1600)` of the cell's centre on all three axes
+    /// (the height from the floor), sideways speeds `rand(-48, 96)`, rising `rand(320, 160)`, `rand(0, 3)` ticks late.
+    public mutating func beaCooDeath(x: Float, z: Float, floor: Float) {
+        for _ in 0..<10 {
+            let position = SIMD3(x + random(-800, 1600), floor + random(-800, 1600), z + random(-800, 1600))
+            let velocity = SIMD3(random(-48, 96), random(320, 160), random(-48, 96))
+            blobs.append(Blob(kind: .sprite, type: 10, position: position, velocity: velocity, row: 0, size: 20 * 160, life: 20, delay: Int(random(0, 3))))
+        }
+    }
+
     /// `Blob_CreateTracerBullet` (`0x4247c0`; every number below was read except where marked): `count` bullets, the i-th `i * spacing` ticks late (the rifles' call has spacing 1), each a model `A_LINE5.3DI`
     /// (a rod 1600 long, type 15) that leaves at **2240 world units a tick**: the direction comes from `0x46d400`, which divides the horizontal parts by the larger of them (so the longer axis is 1 and the
     /// other the ratio) and gives the height part as the height difference over the horizontal distance; each velocity part is `2240 * direction + rand`, the sideways ones from -160 to 320 and the vertical one from
@@ -409,6 +428,25 @@ public struct BlobSystem {
         for _ in 0..<30 {
             blobs.append(Blob(kind: .model("A_FUNKE.3DI"), type: 20, position: SIMD3(x, floor + 2400, z),
                               velocity: SIMD3((random(-10, 20)).rounded(.towardZero) * 16, (random(5, 10)).rounded(.towardZero) * 32, (random(-10, 20)).rounded(.towardZero) * 16), life: 30))
+        }
+    }
+
+    /// The dirt `GroundUnit` throws up from its hole (`0x422610(x, y, z)`, read): twenty `A_DEBRIS.3DI` and then four `A_SPLAT1.3DI`, each a type-29 blob of 50 ticks at the hole cell's place, `height` up (the cell the alien lands on, 1,600 above its floor),
+    /// sideways speeds `rand(-200, 300)` on both axes and a rising speed of 300 (the `rand(40, 140)` and `rand(0, 4)` that the loop also rolls are not used by the picture).
+    public mutating func groundBurst(x: Float, z: Float, height: Float) {
+        for index in 0..<24 {
+            let vx = random(-200, 300), vz = random(-200, 300)
+            _ = random(40, 100)
+            blobs.append(Blob(kind: .model(index < 20 ? "A_DEBRIS.3DI" : "A_SPLAT1.3DI"), type: 29, position: SIMD3(x, height, z), velocity: SIMD3(vx, 300, vz), life: 50))
+        }
+    }
+
+    /// `FireDeath` (`0x42b1d0(x, y)`, read; the kill of a flame weapon, kind 2 of the dispatcher, and the crush of a toppling statue): twenty puffs of `anim` row 4 (grey smoke), type 60, life 8, one every 20 units up the column from the unit's cell
+    /// (the creator's height argument is the floor plus 20 times the number), sideways speeds `rand(-480, 960)` on both axes, rising `rand(160, 1600)`, starting `rand(5, 20)` ticks late and growing with the number (the last argument, the size byte, is the loop's count 0...19).
+    public mutating func fireDeath(x: Float, z: Float, floor: Float) {
+        for index in 0..<20 {
+            let vx = random(-480, 960), vz = random(-480, 960), rise = random(160, 1600)
+            blobs.append(Blob(kind: .sprite, type: 60, position: SIMD3(x, floor + Float(index) * 20, z), velocity: SIMD3(vx, rise, vz), row: 4, size: Float(index) * 160, life: 8, delay: Int(random(5, 20))))
         }
     }
 
@@ -816,6 +854,11 @@ public struct BlobSystem {
                     landings += 1
                     paraBombLanding(at: SIMD3(blob.position.x, blob.position.y - 12800, blob.position.z), into: &spawned)
                 }
+            case 29:
+                // `0x41fdb0` (`GroundUnit`'s clods): the three turn words are rolled again every tick (`rand(0, 0x1000)` each), it moves by its velocity and loses 10 of its rising speed.
+                blob.position += blob.velocity
+                blob.tumble = SIMD3(random(0, 4096), random(0, 4096), random(0, 4096)) * 2 * .pi / 4096
+                blob.velocity.y -= 10
             case 39:
                 // `0x41fe6c`: moves, turns, and loses 100 of its rising speed.
                 blob.position += blob.velocity

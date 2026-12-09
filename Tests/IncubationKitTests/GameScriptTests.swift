@@ -209,6 +209,20 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.cellPoints[5] == 91)
     }
 
+    /// A unit's figure goes with it (`0x405350`), so the next unit made takes the lowest slot that is free then.
+    @Test func aNewUnitTakesTheLowestFreeFigureSlot() throws {
+        var game = try started(["..........", "D........."], units: [alien(x: 9, y: 0), alien(x: 8, y: 0)], squad: [0], script: nil)
+        let first = try #require(game.units.firstIndex { $0.position == GridPoint(9, 0) }), second = try #require(game.units.firstIndex { $0.position == GridPoint(8, 0) })
+        #expect(game.figureSlots[first] == 0 && game.figureSlots[second] == 1)
+        let soldier = game.squad[0].id
+        #expect(game.figureSlots[soldier] == 2, "the soldier's model was made when he was put on the map, after the map's own")
+        game.units[first].hitPoints = 0
+        let made = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(5, 1), facing: .north, group: 0)
+        #expect(made != nil && game.figureSlots[made!] == 0, "the dead one's slot is free again")
+        let another = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(3, 1), facing: .north, group: 0)
+        #expect(another != nil && game.figureSlots[another!] == 3)
+    }
+
     @Test func groundAndRoofUnitsArriveAndTheHoleCloses() throws {
         let rows = ["..........", "D........."]
         let spawning = script(next: ">EnvVarCmpNum(_B,2);\nGroundUnit(5,0,5,1,50);\nRoofUnit(8,1,20,50);\nGetTurn(_C_x);\n<")
@@ -217,7 +231,13 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         try game.endTurn()
         #expect(game.units.count == before + 2)
         #expect(game.units.contains { $0.position == GridPoint(5, 1) } && game.units.contains { $0.position == GridPoint(8, 1) })
+        // The figure slots (`0x406500`): the lowest the living units on the map do not hold, so the two aliens that came take the two after the soldiers and the first alien.
+        let slots = game.units.indices.filter { game.units[$0].isAlive && game.units[$0].position != nil }.compactMap { game.figureSlots[$0] }
+        #expect(slots.sorted() == Array(0..<slots.count), "no slot twice, none skipped: \(slots)")
         #expect(game.terrain[5] == 4, "the cell the alien came out of is a deep hole")
+        #expect(game.holes == [GridPoint(5, 0)], "the model of the hole stands on it")
+        let came = try #require(game.units.firstIndex { $0.position == GridPoint(5, 1) })
+        #expect(game.happenings.contains { if case .rose(let unit, let hole, let spot, let body, let screams) = $0 { unit == came && hole == GridPoint(5, 0) && spot == GridPoint(5, 1) && body == Float((game.rules.unitTypes[50]?.height ?? 10) * 160) && screams == ((game.figureSlots[came] ?? -1) & 1 == 1) } else { false } }, "the rise is played from the hole to the cell")
         #expect(game.scriptVariables[2] == game.turn)
     }
 

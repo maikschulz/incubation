@@ -358,6 +358,65 @@ struct OriginalBattlefieldTests {
 
     /// `FootBridge2` (`0x415110`) drops one model: the prop nearest the first cell with the code, found within 500 x 500 x 12,800 of the point 160 beside and 4,800 below the cell's object (at the cell's corner, height 0), or the
     /// second cell's. In `_C_163` each code names two cells side by side and the floor piece `L069` stands on the second, so the first has none in its box.
+    /// A combat kill of an alien throws the chunks of `0x4216d0` at every gore level the aliens get the full effect at (3, and the shipped 2; `0x421dbe`), and only level 1 turns the kill into the fountain (`0x421c50`).
+    @Test func anAliensKillThrowsItsChunksAtGoreLevelTwoToo() throws {
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")
+        func types(gore: Int) -> String {
+            let stage = FigureStage(actors: [:], objects: objects)
+            stage.goreLevel = gore
+            stage.spawnEffects(atCell: GridPoint(3, 3), killed: true, now: 0, weapon: 2)
+            return stage.debugBlobTypes
+        }
+        #expect(types(gore: 2).contains("type 18 "), "the chunks, spinning under gravity")
+        #expect(types(gore: 3).contains("type 18 "))
+        #expect(!types(gore: 1).contains("type 18 ") && types(gore: 1).contains("type 59 "), "level 1: the fountain only")
+    }
+
+    /// The kill dispatcher's kind follows the weapon (`0x40cc49` sets 0 and a few cases change it): the chainsaw and bayonets (3) make the small kill, the plasma, destroyers, explosives and spores (1) the spray alone, the flame's second mode (2)
+    /// the fire death's smoke, every other weapon (0) the spray and the chunks.
+    @Test func theKillsEffectDependsOnTheWeaponsKind() throws {
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")
+        func types(weapon: Int) -> String {
+            let stage = FigureStage(actors: [:], objects: objects)
+            stage.goreLevel = 3
+            stage.spawnEffects(atCell: GridPoint(3, 3), killed: true, now: 0, weapon: weapon)
+            return stage.debugBlobTypes
+        }
+        #expect(types(weapon: 2).contains("type 18 ") && !types(weapon: 2).contains("type 43 "), "a rifle: the spray and the chunks")
+        #expect(types(weapon: 10).contains("type 18 "), "a laser too (kind 0)")
+        #expect(types(weapon: 9).contains("type 17 ") && !types(weapon: 9).contains("type 18 ") && !types(weapon: 9).contains("type 43 "), "plasma: the spray alone")
+        #expect(types(weapon: 15).contains("type 43 ") && !types(weapon: 15).contains("type 18 "), "the chainsaw: the small kill")
+        #expect(types(weapon: 40).contains("type 60 ") && !types(weapon: 40).contains("type 17 "), "the flame: the fire death's smoke")
+    }
+
+    /// The unorganic species 2 have a result of their own (`0x40c6c6`, `0x40c73a`): a hit makes nothing whatever the weapon, a kill only a case's ten pieces (`0x4298d0`; the barrel's fire is `playBlast`'s); the Bea'Coo (special 16) dies in orange puffs
+    /// alone (`0x423ad0`), with no blood.
+    @Test func unorganicUnitsAndTheBeaCooHaveTheirOwnResults() throws {
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")
+        func types(species: Int, special: Int, killed: Bool, weapon: Int) -> String {
+            let stage = FigureStage(actors: [:], objects: objects)
+            stage.goreLevel = 3
+            stage.traits = [1: (large: false, species: species, height: 1600)]
+            stage.specials = [1: special]
+            stage.spawnEffects(atCell: GridPoint(3, 3), unit: 1, killed: killed, now: 0, weapon: weapon)
+            return stage.debugBlobTypes
+        }
+        for weapon in [2, 15, 40] { #expect(types(species: 2, special: 12, killed: false, weapon: weapon).isEmpty, "a barrel hit by weapon \(weapon): nothing") }
+        #expect(types(species: 2, special: 12, killed: true, weapon: 2).isEmpty, "a barrel's kill is `playBlast`'s")
+        #expect(types(species: 2, special: 13, killed: true, weapon: 2).contains("type 5 "), "a case throws its pieces")
+        let bea = types(species: 1, special: 16, killed: true, weapon: 2)
+        #expect(bea.contains("type 10 ") && !bea.contains("type 17 ") && !bea.contains("type 18 "), "the Bea'Coo: puffs, no blood")
+    }
+
+    /// `ENG3DFX.DLL`'s `MT_text_alpha_minus` (type word 32): the hole decal `L110EX00.3DI` is one such quad, and its vertices carry mode 8 (drawn last, multiplied into what lies behind).
+    @Test func theHoleDecalIsDrawnAsASubtractedPolygon() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let model = try data.loadObjectLibrary(worldSet: "E00").prototype(named: "L110EX00.3DI")
+        #expect(model.polygons.map(\.kind) == [32])
+        let holes = Battlefield.holeMesh([GridPoint(2, 3)], objects: try data.loadObjectLibrary(worldSet: "E00"))
+        #expect(holes.vertices.count == 4 && holes.vertices.allSatisfy { $0.clampsEdges == 8 })
+    }
+
     @Test func aFootBridge2DropsTheModelNearItsFirstCodeCells() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let map = try data.loadLevelMap("Missions/_C_163.lev")

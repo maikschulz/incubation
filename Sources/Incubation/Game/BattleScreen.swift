@@ -47,7 +47,7 @@ final class BattleScreen {
     let session: PlaySession
     let assets: GameAssets
     private let renderer: SceneRenderer
-    /// The picture's exposure in the battle: 1.0 matches a real screenshot of the first mission (the viewer's 1.6 was 1.55 times too bright, which also made the windows that keep one colour channel of the picture too see-through).
+    /// The picture's exposure in the battle: 1.0 with no orientation shade matches a real screenshot of the first mission (the viewer's 1.6 was 1.55 times too bright, which also made the windows that keep one colour channel of the picture too see-through).
     static let exposure: Float = 1.0
     var camera: OrbitCamera
     private(set) var buttons: [Button] = []
@@ -83,20 +83,27 @@ final class BattleScreen {
         }
         session.cameraIsFree = { [unowned self] in self.viewMode == .free }
         session.cameraIsMoving = { [unowned self] in self.viewGlide != nil }
-        // The placement of the squad starts from above (`0x452420`: the camera goes over the placement area, then the free view is set).
-        let spots = session.state.deploymentCells
-        let size = Battlefield.cellSize
-        if spots.isEmpty { enterFreeView(lookingAt: SIMD2(Float(session.state.width - 1) * size / 2, Float(session.state.height - 1) * size / 2)) }
-        else { enterFreeView(lookingAt: SIMD2(Float(spots.map(\.x).reduce(0, +)) / Float(spots.count) * size, Float(spots.map(\.y).reduce(0, +)) / Float(spots.count) * size)) }
+        // The battle starts with the camera of `0x452420` (the middle of the map, high up, looking almost straight down), in the free view's mode; the placement of the squad goes on from there.
+        let start = UserView.deploymentCamera(width: session.state.width, height: session.state.height, highest: session.state.cameraHeight)
+        // The view setter that follows (`0x450f60`) goes to the soldier on the place (0, 0) when the map has one (`_O_055` only), in the free view; otherwise it leaves the camera.
+        if session.state.units.contains(where: { $0.position?.x == 0 && $0.position?.y == 0 }) { enterFreeView(lookingAt: .zero) }
+        else {
+            viewMode = .free
+            camera.fixed = nil
+            setOrbit(eye: start.eye, target: start.aim)
+            compassYaw = 0
+        }
         focusOnSelection()
     }
 
     /// The free view (`0x453270`): the eye 24000 above the point it stands over, looking at the ground 3200 further on (a pitch of 82 degrees).
     func enterFreeView(lookingAt point: SIMD2<Float>? = nil) {
+        let wasFree = viewMode == .free
         viewMode = .free
         var ground = point
         if ground == nil {
             if let selected = session.selected, let cell = session.state.units[selected].position { ground = SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize }
+            else if wasFree, isDeploying { playCameraSound(); return }     // `0x450f60` -> `0x453150` finds no soldier on the map: the camera stays as the start (or the player's drag) left it
             else { ground = SIMD2(camera.target.x, camera.target.z - 3200) }
         }
         camera.fixed = nil
@@ -939,8 +946,12 @@ final class BattleScreen {
     // MARK: Drawing
 
     func draw(on canvas: Canvas, now: Double) {
-        renderer.exposure = Self.exposure
-        defer { renderer.exposure = SceneRenderer.defaultExposure }
+        renderer.exposure = ProcessInfo.processInfo.environment["INCUBATION_EXPOSURE"].flatMap(Float.init) ?? Self.exposure
+        let savedUnlit = renderer.unlit
+        // The battle's polygons are their pictures alone, as the Glide driver draws them (no light on textured or flat polygons, `ENG3DFX.DLL` `0x4028a8`...; the user's screenshot of `_C_100` from the third corner: with no shade the picture's
+        // brightness percentiles (25, 50, 75, 90, 99) are 15, 22, 31, 42, 69 against the real 16, 22, 30, 40, 69; with the project's old orientation shade they were 13, 19, 28, 37, 60). `INCUBATION_SHADE` brings the old shade back for experiments.
+        renderer.unlit = ProcessInfo.processInfo.environment["INCUBATION_SHADE"] == nil
+        defer { renderer.exposure = SceneRenderer.defaultExposure; renderer.unlit = savedUnlit }
         syncPhase()
         let v = Self.viewport
         if let won = verdict { drawVerdict(won: won, on: canvas); return }

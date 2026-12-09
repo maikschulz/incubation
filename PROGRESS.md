@@ -12,7 +12,7 @@ What works and what does not, as of the last commit. Rules and method: [`CLAUDE.
 
 **Game (title -> menu -> campaign map -> briefing -> HQ screens -> battle -> report)**
 - Screens: title, main menu (incl. the reduced menu), campaign/main map, briefing (typed text, voice), unit menu, upgrade menu with flights, item list, recruit, level options, load/save, commendation, end-of-battle, report, credits, slide show, cut-scene player, options bar.
-- Battle: deployment, movement (move map and walk as the executable), line of sight (emulated), sight and scan markers, combat (hit roll, damage, scatter, armour, experience, statistics), weapon modes and area weapons, defence and reaction fire, rest/stimulants/first aid, equipment and box items, mines, shields, fires and glows, barrels, jet pack, pushing, poison, weapon failures, the computer's turn (`ComputerTurn`, all orders), mission scripts (doors, tubes, barriers, platforms, footbridge collapses with their falling models, ParaBombs, GrowingLand, spores, statues, cameras, objectives), undo/remind/recall as saved states, save/load.
+- Battle: deployment, movement (move map and walk as the executable), line of sight (emulated), sight and scan markers, combat (hit roll, damage, scatter, armour, experience, statistics), weapon modes and area weapons, defence and reaction fire, rest/stimulants/first aid, equipment and box items, mines, shields, fires and glows, barrels, jet pack, pushing, poison, weapon failures, the computer's turn (`ComputerTurn`, all orders), mission scripts (doors, tubes, barriers, platforms, footbridge collapses with their falling models, ParaBombs, GrowingLand, spores, statues, cameras, objectives, `GroundUnit`'s rise from its hole), undo/remind/recall as saved states, save/load.
 - Camera: user view with the wall test, per-level highest eye, look-around, the four view directions, right-click turn, glide (emulated), script and event cameras, overview map.
 - Effects: every weapon's effects and the blob engine (see [`docs/reference/effects.md`](docs/reference/effects.md)); sky ring, E/F distant backdrop.
 - Sound: per-event sounds as the executable plays them, speech by voice and category, music tracks.
@@ -20,9 +20,9 @@ What works and what does not, as of the last commit. Rules and method: [`CLAUDE.
 
 ## What is not done or not verified (the headlines; the full list with how to settle each is in `open-questions.md`)
 
-- **Textured polygons** are shaded by orientation in the battle (the project's own; the engine has no light there), with the battle's exposure measured together with it.
-- **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing and look; its camera was matched to screenshots, but the executable's own start camera is not traced), the cut-scene lighting, the E/F backdrop on maps other than *Way to the Power Station*, the other three view directions of Bratt, the door sound, the defence-kill report.
-- **Polygon type words 8 and 32** and the colour word's rule for non-textured kinds; which polygons the Glide chroma key hits besides type 20.
+- **Textured polygons** are drawn as their pictures alone in the battle (as the engine does, measured on a real screenshot) and in the cut-scenes; the viewer, main map, briefing and HQ screens still shade them by orientation (the project's own).
+- **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing and look; its start camera was matched to screenshots).
+- **Polygon kinds** are read in full (type 8 is plain textured, 32 `alpha_minus`; textured kinds ignore their colour word; only type 20 is chroma-keyed); what makes the aliens' claws see-through in the real game is not found.
 - **Poison** is applied every turn as the real game does (observed), though the executable's path for that is not found.
-- **Not implemented:** multiplayer, hot seat, network, play by mail; the Recruit row's armour lamps, weapon block and badge; the real deployment camera (straight down); the options' animation level and resolution effects.
+- **Not implemented:** multiplayer, hot seat, network, play by mail; the Recruit row's armour lamps, weapon block and badge; the options' animation level and resolution effects.
 - **Unread code:** the other large uncited functions are editor, network and library code ([`docs/binary-map.md`](docs/binary-map.md)).

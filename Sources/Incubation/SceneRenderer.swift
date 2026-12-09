@@ -16,6 +16,8 @@ struct GPUMesh {
     var culls = false
     /// Where the triangles of the added (type 28) polygons begin in the index buffer: they come last, and are drawn after everything else without writing depth (the engine's `flush_transparent`, `ENG3DFX` ordinal 46, draws its transparent list after the opaque ones).
     var additiveStart: Int?
+    /// Where the triangles of the subtracted (type 32, mode 8) polygons begin: after the added ones, drawn last (the engine's class 3 pass: the picture inverted, multiplied into the frame buffer, no depth written).
+    var subtractiveStart: Int?
 }
 
 /// An orbit camera around a target, in the renderer's left-handed, y-up world (z is forward at yaw 0).
@@ -158,6 +160,8 @@ final class SceneRenderer {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
+    /// The pass of the type-32 polygons: `grAlphaBlendFunction(ZERO, PREFOG_COLOR, ONE, ZERO)` with the colour combine inverted (`ENG3DFX.DLL` `0x402970`): what is behind is multiplied by the inverted picture, so a light texel darkens it.
+    private let subtractPipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
     private let additiveDepthState: MTLDepthStencilState
     private let sampler: MTLSamplerState
@@ -218,6 +222,9 @@ final class SceneRenderer {
         self.device = device
         self.queue = queue
         self.pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = .zero
+        descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceColor
+        self.subtractPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         self.depthState = depthState
     }
 
@@ -259,7 +266,7 @@ final class SceneRenderer {
     func upload(_ mesh: RenderMesh, sharing textures: MTLTexture?) throws -> GPUMesh {
         let uploaded = try upload(mesh)
         return GPUMesh(vertices: uploaded.vertices, indices: uploaded.indices, indexCount: uploaded.indexCount,
-                       center: uploaded.center, radius: uploaded.radius, textures: textures, additiveStart: uploaded.additiveStart)
+                       center: uploaded.center, radius: uploaded.radius, textures: textures, additiveStart: uploaded.additiveStart, subtractiveStart: uploaded.subtractiveStart)
     }
 
     func upload(_ mesh: RenderMesh, textures: [DecodedTexture] = []) throws -> GPUMesh {
@@ -272,17 +279,22 @@ final class SceneRenderer {
         let low = mesh.boundsMin, high = mesh.boundsMax
         return GPUMesh(vertices: vertices, indices: indices, indexCount: mesh.indices.count,
                        center: (low + high) / 2, radius: max(simd_length(high - low) / 2, 1),
-                       textures: textures.isEmpty ? nil : Self.makeTextureArray(device: device, queue: queue, slices: textures), additiveStart: ordered.start)
+                       textures: textures.isEmpty ? nil : Self.makeTextureArray(device: device, queue: queue, slices: textures), additiveStart: ordered.added, subtractiveStart: ordered.subtracted)
     }
 
-    /// The triangles with the added polygons (mode 6) moved to the end; `start` is where they begin, nil when there are none.
-    private static func additiveLast(_ mesh: RenderMesh) -> (indices: [UInt32], start: Int?) {
-        var solid: [UInt32] = [], added: [UInt32] = []
+    /// The triangles with the added polygons (mode 6) and then the subtracted ones (mode 8) moved to the end; `added` and `subtracted` are where they begin, nil when there are none.
+    private static func additiveLast(_ mesh: RenderMesh) -> (indices: [UInt32], added: Int?, subtracted: Int?) {
+        var solid: [UInt32] = [], added: [UInt32] = [], subtracted: [UInt32] = []
         for triangle in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
             let corners = mesh.indices[triangle..<triangle + 3]
-            if mesh.vertices[Int(corners[corners.startIndex])].clampsEdges == 6 { added += corners } else { solid += corners }
+            switch mesh.vertices[Int(corners[corners.startIndex])].clampsEdges {
+            case 6: added += corners
+            case 8: subtracted += corners
+            default: solid += corners
+            }
         }
-        return added.isEmpty ? (mesh.indices, nil) : (solid + added, solid.count)
+        if added.isEmpty && subtracted.isEmpty { return (mesh.indices, nil, nil) }
+        return (solid + added + subtracted, added.isEmpty ? nil : solid.count, subtracted.isEmpty ? nil : solid.count + added.count)
     }
 
     func makeDepthTexture(width: Int, height: Int) -> MTLTexture? {
@@ -349,11 +361,14 @@ final class SceneRenderer {
         encoder.setFragmentSamplerState(clampedSampler, index: 1)
         // `firstDrawn` skips the leading meshes: they only give the clipping range (the figures' mask is rendered without the scene).
         // The solid triangles of every mesh first, then the added ones (no depth written).
-        for added in [false, true] {
-            encoder.setDepthStencilState(added ? additiveDepthState : depthState)
+        for step in 0..<3 {
+            encoder.setRenderPipelineState(step == 2 ? subtractPipeline : pipeline)
+            encoder.setDepthStencilState(step == 0 ? depthState : additiveDepthState)
             for part in meshes.dropFirst(firstDrawn) {
-                let split = part.additiveStart ?? part.indexCount
-                let (first, count) = added ? (split, part.indexCount - split) : (0, split)
+                let addedStart = part.additiveStart ?? part.subtractiveStart ?? part.indexCount
+                let subtractedStart = part.subtractiveStart ?? part.indexCount
+                let (first, end) = step == 0 ? (0, addedStart) : step == 1 ? (part.additiveStart ?? part.indexCount, subtractedStart) : (subtractedStart, part.indexCount)
+                let count = end - first
                 guard count > 0 else { continue }
                 encoder.setCullMode(part.culls ? .back : .none)
                 encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
@@ -476,6 +491,8 @@ final class SceneRenderer {
         }
         // Mode 6 (`alpha_plus`, `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`): alpha 0 makes the premultiplied blend add the colour to what lies behind (it would replace it with alpha 1).
         if (in.clampEdges == 6) { alpha = 0.0; }
+        // Mode 8 (`alpha_minus`, type 32): the picture itself goes out; the blend multiplies what is behind by one minus it (`ENG3DFX.DLL` `0x402970`: the colour combine inverted, source factor ZERO, destination PREFOG_COLOR).
+        if (in.clampEdges == 8 && in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) { return float4(saturate(pictures.sample(clampedSampler, in.uv, uint(in.texture)).rgb), 1.0); }
         if (unlit || (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5 && in.clampEdges != 7)) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
         return float4(base * shade, alpha);
     }

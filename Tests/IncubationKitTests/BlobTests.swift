@@ -18,6 +18,19 @@ import Testing
         }
     }
 
+    /// `GroundUnit`'s dirt (`0x422610`, tick `0x41fdb0`): twenty `A_DEBRIS` and four `A_SPLAT1` clods of type 29, 50 ticks, rising at 300 and losing 10 a tick, the turn rolled again each tick.
+    @Test func theHolesDirtIsTwentyFourTumblingClods() {
+        var system = BlobSystem(seed: 3)
+        system.groundBurst(x: 3200, z: 6400, height: 1600)
+        #expect(system.blobs.count == 24 && system.blobs.allSatisfy { $0.type == 29 && $0.life == 50 && $0.velocity.y == 300 && $0.position == SIMD3(3200, 1600, 6400) })
+        #expect(system.blobs.prefix(20).allSatisfy { $0.kind == .model("A_DEBRIS.3DI") } && system.blobs.suffix(4).allSatisfy { $0.kind == .model("A_SPLAT1.3DI") })
+        #expect(system.blobs.allSatisfy { (-200..<100).contains($0.velocity.x) && (-200..<100).contains($0.velocity.z) })
+        system.advance(to: 0)
+        system.advance(to: 3 * BlobSystem.tick + 0.001)
+        #expect(system.blobs.allSatisfy { $0.life == 47 && $0.velocity.y == 270 })
+        #expect(Set(system.blobs.map(\.tumble)).count > 1, "each clod turns its own way")
+    }
+
     /// The gore levels (`0x4604a0`): the cards of the full spray (type 17, `A_BLUT4`, life 8) have the sprays' counts, and the simple kill is an unseen emitter that rises 600 a tick and throws sprites of row 1.
     @Test func theCardSprayAndTheFountain() {
         for (mode, count) in [(0, 12), (1, 15), (2, 35)] {

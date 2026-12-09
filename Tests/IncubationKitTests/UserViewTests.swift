@@ -18,6 +18,13 @@ import simd
         #expect(UserView.offset(direction: 3) == SIMD3(-22400, 16000, 12800))
     }
 
+    @Test func theBattleStartsOverTheMiddleLookingAlmostStraightDown() {
+        // `0x452420`'s fallback: eye (800 + (size - 1) x 3,200) / 2 on both axes and (800 + highest) / 2 up, aim 100 further along the depth and 100 above the floor.
+        let camera = UserView.deploymentCamera(width: 20, height: 30, highest: 32000)
+        #expect(camera.eye == SIMD3(30800, 16400, 46800))
+        #expect(camera.aim == SIMD3(30800, 100, 46900))
+    }
+
     @Test func aFreeLineKeepsTheCorner() {
         let aim = SIMD3<Float>(64000, 1600, 64000)
         let eye = UserView.eye(aim: aim, floor: 0, direction: 0, width: 40, height: 40, scene: RayScene())
@@ -97,5 +104,16 @@ import simd
         let start = SIMD3<Float>(74000, 16000, 52000)
         let eye = UserView.turnedClear(eye: start, about: SIMD3(60000, 1600, 45000), width: 40, height: 40, highest: 64000, scene: RayScene(triangles: triangles))
         #expect(eye == start)
+    }
+
+    /// The start camera relies on the place (0, 0) holding no soldier (`0x453150` would otherwise go to him): true of every shipped map but `_O_055`.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: GameData.defaultRoot.path)))
+    func noMapHoldsASoldierOnCellZeroZero() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let names = try FileManager.default.contentsOfDirectory(atPath: GameData.defaultRoot.appendingPathComponent("Missions").path).filter { $0.hasSuffix(".lev") }
+        #expect(names.count > 100)
+        var held: [String] = []
+        for name in names where try data.loadLevelMap("Missions/\(name)").cell(x: 0, y: 0).unitIndex != nil { held.append(name) }
+        #expect(held == ["_O_055.lev"], "only this map has one there: \(held)")
     }
 }

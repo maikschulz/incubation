@@ -22,6 +22,7 @@ private let rules = GameRules(script: """
     SetWeaponInfo (43, "Plasma Gun", 1,10, 100, 0, 1, 0,0,0,0, 1, 3, 0, 10, 2, 0, 0, 0);
     SetWeaponInfo (46, "Mine Thrower Enhanced", 1,20, 0, 0, 1, 0,0,0,0, 3, 2, 0, 5, 255, 0, 0, 0);
     SetWeaponInfo (20, "Claws", 1,1, 100,2, 0, 0,0,0,0, 1, 0, 0, 255, 255,0, 0, 0);
+    SetWeaponInfo (25, "Spore Cannon", 1,20, 10, 8, 0, 0,0,0,0, 3, 3, 9, 255, 255, 0, 6, 0);
     SetWeaponInfo (30, "Light Bayonet", 1,1, 100, 3, 0, 0,0,0,0, 1, 4, 4, 255, 255,20, 1, 2);
     SetWeaponInfo (31, "Light Bayonet", 1,1, 100, 3, 0, 0,0,0,0, 1, 4, 4, 255, 255,20, 1, 1);
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
@@ -288,6 +289,42 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         state.reactionFire(against: 0, using: &rng)
         #expect(state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
         #expect(state.units[0].hitPoints < 40, "the defender's fire hurts it: \(state.eventLog)")
+    }
+
+    /// The Spore Cannon (weapon special 6) is aimed at the cell the target stood on when its side's turn began (`+0x51`/`+0x52`, `0x46a2b3`, `0x4302a8`): the range and the line are those of that cell, and the shell lands there, so a soldier who has
+    /// stepped away is not hit and a shell that finds nobody is a shot at the empty cell.
+    @Test func aSporeCannonAimsAtWhereTheTargetStoodWhenItsTurnBegan() throws {
+        let cyCoo = LevelMap.Unit(name: "Cy'Coo", index: 0, typeID: 55, owner: .computer, x: 12, y: 1, movementPoints: 6, hitPoints: 40, firePoints: 255,
+                                  frontArmour: 100, rearArmour: 100, weapon: 25, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var state = try game(units: [cyCoo])
+        let soldier = state.squad[0].id
+        let start = try #require(state.units[soldier].position)
+        #expect(state.units[soldier].turnStart == start)
+        state.units[soldier].position = start &+ GridPoint(0, 0)
+        let before = try #require(state.attackPreview(attacker: 0, target: soldier))
+        state.units[soldier].position = GridPoint(start.x + 6, 1)   // stepped six cells toward it
+        let after = try #require(state.attackPreview(attacker: 0, target: soldier))
+        #expect(after.distance == before.distance, "the range is still that of the cell it started the turn on")
+        state.units[soldier].hitPoints = 99
+        var rng = Seeded(state: 3)
+        state.happenings.removeAll()
+        _ = try state.shoot(0, at: soldier, using: &rng)
+        #expect(state.units[soldier].hitPoints == 99, "it is not where the shell lands")
+        let shots = state.happenings.compactMap { happening -> Int? in if case .shot(_, let target, _, _, _, _, _, _) = happening { target } else { nil } }
+        #expect(shots == [GameState.cellTarget(start)], "a shot at the empty cell: \(shots)")
+    }
+
+    /// Each side's units are stamped when that side's turn begins (`0x478230` runs for the owner whose turn it is): the squad's during the computer's turn is where it stood when the player's turn began, and the computer's cells
+    /// are those it starts its own turn on.
+    @Test func eachSidesTurnStartCellIsStampedWhenItsOwnTurnBegins() throws {
+        var state = try game(units: [alien(x: 23, y: 1)])
+        let soldier = state.squad[0].id
+        let start = try #require(state.units[soldier].position)
+        state.units[0].position = GridPoint(22, 1)
+        var rng = Seeded(state: 1)
+        try state.endTurn(using: &rng)
+        #expect(state.units[0].turnStart == GridPoint(22, 1), "the alien's stamp is where it began the computer's turn, wherever it moved after")
+        #expect(state.units[soldier].turnStart == state.units[soldier].position && state.units[soldier].turnStart == start, "the new player's turn stamped the soldier")
     }
 
     /// The computer's attack step ends by setting the armour bytes back to the type's (`0x40a5bd`, `0x40a5c6`): the Cy'Coo is open for the shot and the soldiers' answer only.

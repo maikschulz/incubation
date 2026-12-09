@@ -152,7 +152,7 @@ equipment (`L010ED00.3DI`), effects and the parts of character models (`P0_003_O
   Station*, the facades of *Way to the Power Station*, the tube lid).
 * The **type word** (8, 16, 20, 28, 32) selects the engine's draw path: 16 perspective-textured, 20 masked (a black texel is skipped:
   lattices, grates, fences; `_E3D_c_draw_texture_polygon_masked`), 28 glowing (added to the picture, `alpha_plus`, `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`).
-  The meaning of 8 and 32 is not known. A polygon with colour 0 and no texture (six one-quad pieces of `LEVEL05A`, 74,000 x 174,400, black) is left out.
+  8 is plain textured (drawn like 16), 32 is `alpha_minus` (the frame buffer times the inverted picture, [`rendering.md`](rendering.md)). A polygon with colour 0 and no texture (six one-quad pieces of `LEVEL05A`, 74,000 x 174,400, black) is left out.
 
 **Scenes** (`.3DW`): text. `[COORD_SYSTEM] X_RIGHT_Z_INFRONT_Y_DOWN`, a `[GRP]` list, then `[CLO] name / PROTOTYP name / ROTATION x y z / POSITION x y z /
 TYP OBJECT / EDITORDETAIL n / ENDCLO`. 42 files, 1,125 instances, every rotation zero. **Positions are 16 times coarser than vertices**

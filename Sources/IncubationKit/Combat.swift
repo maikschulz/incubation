@@ -60,8 +60,15 @@ extension GameState {
     /// The distance the game uses for range: the Euclidean distance between the cells, truncated, one less
     /// for each large unit (`Info.lcl` "Size 1": those need weapons with range 2). From `aGetHitProbability`
     /// in the original executable.
+    /// Where a shot at `defender` is aimed: its cell, except for a weapon of special 6 (the Spore Cannon: `0x46a2b3`, `0x4302a8`), which aims at the cell the defender stood on when its side's turn began (`+0x51`/`+0x52`). The range, the line,
+    /// the heights and the AI's attack map (`0x42ff30`) all use that cell, and the shot lands there (`0x40a56f` passes the marker's cell to the shot function `0x46b450`).
+    func aimedPosition(of defender: Combatant, by attacker: Combatant) -> GridPoint? {
+        guard rules.weapons[attacker.weaponID]?.special == 6 else { return defender.position }
+        return defender.turnStart ?? defender.position
+    }
+
     func shotDistance(from attacker: Combatant, to defender: Combatant) -> Int? {
-        guard let a = attacker.position, let d = defender.position else { return nil }
+        guard let a = attacker.position, let d = aimedPosition(of: defender, by: attacker) else { return nil }
         let delta = d &- a
         var distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
         for unit in [attacker, defender] where rules.unitTypes[unit.typeID]?.size == 1 { distance -= 1 }
@@ -255,7 +262,7 @@ extension GameState {
         // A unit of special 1 (the Cy'Coo) opens its armour as it attacks (`0x46b96d` calls `0x46f210 (unit, 0, 0)`, which clears the record's armour bytes +0x36 and +0x37): from its first attack on it can be hurt, which is why the
         // briefing sends the soldiers into defence (their fire answers the attack). The computer's attack step sets the armour back to the type's once the answer is over (`0x40a5bd`; `aiAttack`).
         if rules.unitTypes[units[id].typeID]?.special == 1 { units[id].frontArmour = 0; units[id].rearArmour = 0 }
-        if !reaction, let from = units[id].position, let to = units[targetID].position {
+        if !reaction, let from = units[id].position, let to = aimedPosition(of: units[targetID], by: units[id]) {
             let direction = Facing.nearest(to: to &- from)
             units[id].facing = direction
         }
@@ -274,10 +281,11 @@ extension GameState {
         }
 
         let melee = weapon.id != units[id].weaponID
-        guard let targetCell = units[targetID].position else { throw AttackFailure.notAvailable }
+        guard let targetCell = aimedPosition(of: units[targetID], by: units[id]) else { throw AttackFailure.notAvailable }
         let scoreBefore = units[id].skillBase + units[id].experience
         var experience = 0
         var result = AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)
+        let aimedPositionDiffers = units[targetID].position != targetCell
         var survivors: [Int] = []   // hit, damaged and alive (the cells the executable marks 0x5c)
         var others: [(unit: Int, killed: Bool)] = []
         var numbers: [(cell: GridPoint, kind: DamageNumber)] = []
@@ -286,7 +294,8 @@ extension GameState {
         for strike in strikes(weapon: weapon.id, attacker: id, target: targetCell, using: &generator) {
             guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id || [17, 22].contains(weapon.id) else { continue }
             let aimed = victim == targetID
-            let chance = aimed ? preview.hitChance : areaHitChance(attacker: id, victim: victim, weapon: weapon)
+            // A unit that stands on the cell aimed at without being the target (the Spore Cannon's shell lands where the target stood) gets the roll of the shot at itself (`0x46ba75`: `0x46a270` for the unit on the cell).
+            let chance = aimed ? preview.hitChance : (aimedPositionDiffers ? (attackPreview(attacker: id, target: victim)?.hitChance ?? min(weapon.accuracy, 100)) : areaHitChance(attacker: id, victim: victim, weapon: weapon))
             let sure = strike.kind >= Strike.field   // kinds 0x54 and 0x55 always hit
             // The roll (`0x46ba5b`, `0x46bd12`): `random(0, 100)` is 0...99, and the shot misses when the chance **plus 10** is below it: a chance of 40 hits on 0...50, 51 of 100 rolls; 90 and above never miss.
             guard sure || Int.random(in: 0...99, using: &generator) <= chance + 10 else {
@@ -312,7 +321,9 @@ extension GameState {
         // The attack makes the shooter visible (`0x46b643`); an alien the squad does not see tells the stage where it stands.
         if units[id].owner == .computer, unseenUnits.contains(id), let cell = units[id].position { happenings.append(.stood(unit: id, cell: cell)) }
         if reaction { happenings.append(.defenceFire(unit: id)) }
-        happenings.append(.shot(attacker: id, target: targetID, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
+        // A shell that lands where the target no longer stands is a shot at that cell (at the unit that stands there, if any).
+        let shotTarget = !aimedPositionDiffers ? targetID : (units.firstIndex { $0.isAlive && $0.position == targetCell && $0.id != id } ?? Self.cellTarget(targetCell))
+        happenings.append(.shot(attacker: id, target: shotTarget, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
         for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         happenings.append(contentsOf: blasts)
