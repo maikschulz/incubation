@@ -1,108 +1,28 @@
-# PROGRESS — state of the Incubation reimplementation
+# PROGRESS: state of the Incubation reimplementation
 
-Last updated 2026-12-08 (after commit 794b072 and the survey additions of that day, 531 tests passing). Rules and method: [`CLAUDE.md`](CLAUDE.md).
-Detailed findings per topic: [`docs/data-survey.md`](docs/data-survey.md). "Seen" below means checked on a screen against
-the owner's screenshots of the real game; "read" means ported from the disassembly but not seen running.
+What works and what does not, as of the last commit. Rules and method: [`CLAUDE.md`](CLAUDE.md). The description of the game by topic is in [`docs/reference/`](docs/reference/README.md); everything unknown, unverified or not done is in
+[`docs/reference/open-questions.md`](docs/reference/open-questions.md). "Seen" below means checked on a screen against the owner's screenshots of the real game; "read" means ported from the disassembly but not seen running. History is in git, not here.
 
 ## What works
 
-**Data layer (all decoded, tests against the real install)**
-- Sprite libraries (`.LIB`), BMP/PAL, WAV/Ogg, inverted `.lcl` text, GUI scripts (`Menu_a/b/c.lcl`) and text modules (`Txtmod_*`).
-- `.lev` mission maps (grid, units, level struct incl. camera ceiling and option defaults), mission scripts (`Missions/<id>.lcl`).
-- 3D: `prototyp.{din,bin}` meshes, `.3DW` scenes, `VISN` textures (decoder matches `Eng3d.dll` byte for byte on all 306 pictures),
-  `.cho` character models and `.cha` animations, cut-scenes (`Video/`).
+**Data layer (decoded, tests against the real install)**
+- Sprite libraries (`.LIB`), BMP/PAL, WAV/Ogg, inverted `.lcl` text, GUI scripts (`Menu_a/b/c.lcl`), text modules (`Txtmod_*`).
+- `.lev` mission maps (grid, units, props, level struct incl. camera height and option defaults), mission scripts (all 153 parse; every command they use is handled).
+- 3D: `prototyp.{din,bin}` meshes, `.3DW` scenes, `VISN` textures (the decoder matches `Eng3d.dll` pixel for pixel on all 306 pictures), `.cho` models and `.cha` animations, cut-scenes (`Video/`), the 3dfx splash (emulated against the DLL).
 
-**Game (title → menu → campaign map → briefing → HQ screens → battle → report)**
-- Screens: title, main menu (incl. the reduced menu), campaign/main map, briefing, unit menu, recruit, upgrade menu with flights, level
-  options (click-to-step fields as in the exe), load/save (typed save names), commendation, end-of-mission report, credits, slideshow, cut-scene player.
-- Battle: deployment, movement (action points), line of sight (emulator-verified), visibility/aliens-as-rings, combat (hit roll, damage,
-  scatter — all `a + r×b` verified), weapon modes, defense/rest/stimulant/first aid, equipment and box items, mines, barrels chain
-  reaction, jetpack, upgrade places and tech levels, computer's turn (`ComputerTurn`, `aisim:` spec), mission scripts (doors, tubes,
-  plant tubes, barriers, platforms, ParaBombs, GrowingLand, spores, statues, cameras, objectives), undo/recall snapshots, save/load.
-- Camera: user view with per-level highest eye (level struct +0x224), look-around gesture, glide (`0x40eee0`, emulator-verified),
-  script cameras (`MoveCamera`, `MovePosition`, `MoveTarget`, `RotatingCamera`), overview map (scale and extent match the original).
-- Effects: ~78 blob types in the tick table; ported incl. paraBomb + debris, barrier beam, platform dust, shock waves, plasma/laser hits,
-  mine puffs. Reticles drawn at the target's base with the library's anchor.
-- Sound: per-event wav choices; door.wav / tube.wav / planttube.wav and platform.wav / platform2.wav as the exe plays them.
-- Headless render specs for almost every screen (see CLAUDE.md), used to compare against screenshots.
+**Game (title -> menu -> campaign map -> briefing -> HQ screens -> battle -> report)**
+- Screens: title, main menu (incl. the reduced menu), campaign/main map, briefing (typed text, voice), unit menu, upgrade menu with flights, item list, recruit, level options, load/save, commendation, end-of-battle, report, credits, slide show, cut-scene player, options bar.
+- Battle: deployment, movement (move map and walk as the executable), line of sight (emulated), sight and scan markers, combat (hit roll, damage, scatter, armour, experience, statistics), weapon modes and area weapons, defence and reaction fire, rest/stimulants/first aid, equipment and box items, mines, shields, fires and glows, barrels, jet pack, pushing, poison, weapon failures, the computer's turn (`ComputerTurn`, all orders), mission scripts (doors, tubes, barriers, platforms, ParaBombs, GrowingLand, spores, statues, cameras, objectives), undo/remind/recall as saved states, save/load.
+- Camera: user view with the wall test, per-level highest eye, look-around, the four view directions, right-click turn, glide (emulated), script and event cameras, overview map.
+- Effects: every weapon's effects and the blob engine (see [`docs/reference/effects.md`](docs/reference/effects.md)); sky ring, E/F distant backdrop.
+- Sound: per-event sounds as the executable plays them, speech by voice and category, music tracks.
+- Headless render specs for almost every screen (`CLAUDE.md`), used to compare against screenshots.
 
-## What was learned about the game (short list; details in the survey)
+## What is not done or not verified (the headlines; the full list with how to settle each is in `open-questions.md`)
 
-- The exe is a Watcom-built 32-bit PE with its debug info appended, so ≈900 function names survive; `exe.py sym` finds them.
-- `rand(a, b)` is `a + r×b` (b a width). Most "mysterious" numbers in effects and combat were this.
-- Script arguments are 4-byte slots; many are stored ×16 (camera paths shift by 4).
-- Level-file options: equipment points, skill points, tech level, game type, camera ceiling live in the level struct; `0x44d740` copies
-  them to one human player unless the game type is skirmish.
-- Level Options window: no typing; fields step on click (equipment 1000→3000 / +100, skill +2 to 12, tech +1 to 4, time +10 to 40);
-  mercenary off hides two fields and two labels.
-- Save names are `"<slot>_<text>"` typed in a field (limit 128 chars / 180 px, no underscore, caret `|`); the exe has no default name.
-- Camera glide ends without snapping and sets the camera where it stands on the first draw. The barrier routine's own glide is a no-op.
-- ParaBombs: bombs fall from 48,000 at 800/tick, 20 debris on landing, camera at the map corner on the first live bomb.
-- Platform sequence (`0x412a00`): camera glides onto the prop, model + units + cell objects move 320 units/draw, dust each draw, platform.wav looping, platform2.wav at the end.
-- Door sounds: door.wav (`OpenDoor`, Use doors), tube.wav (`OpenTube`, `OpenFrontDoor`), planttube.wav (`OpenPlantTube`).
-- Earlier errors worth remembering: "highest eye is not a setting" (wrong: per level), "glide snaps to the goal" (wrong),
-  "the overview is a 224-px square" (wrong for `_C_105`), "Level Options accept typing" (invented, removed).
-
-## Binary coverage
-
-`docs/binary-map.md` (generated by `tools/reverse/coverage.py`) is the ledger of what of `Incubation.exe` was read: see its Coverage
-table for the current numbers and its last section for the biggest uncited functions (starting points for new work). Subsystem areas read in
-depth: combat and rolls, line of sight, camera/glide/overview, blob effects and their creators, script handlers (doors, tubes, barriers,
-platforms, ParaBombs, GrowingLand), GUI windows (Level Options, save/load, upgrade menu).
-
-## Missing / still to do
-
-Verification gaps
-- ParaBombs (`_C_110`), the laser barrier beam (`_C_166`/`_C_167`) and the platform slide (`_C_105`) now render headlessly (`battle:<m>:use=x,y`, `endturn=`, `turns=`, `animate=`, `blobs`; see CLAUDE.md) and look plausible, but were **not compared with the real game**: timing, camera and the beam's look need screenshots or a recording from the owner.
-
-Known differences from the original
-- **Which polygons the chroma key hits** (`ENG3DFX.DLL`, class from `[0x411064]`): only type 20 is read; the aliens' full key is an assumption from the cut-scene picture.
-- **Flat polygons are ~1.45x brighter than the real game's** (measured once on the roofs of *Way to the Power Station*): the factor is our own (`scene_fragment`: colour x 1.7 x shade, from the first renderer), nothing of it is read from the executable; not changed without a second measurement (`docs/data-survey.md`, last section).
-- **Overview map, platforms (`_C_105`):** the blocks are visible now (they were drawn 112 cells too low, see the survey's last section); the real overview additionally shows a second stack of two pad-ringed blocks at x = 20, rows 17-22 that the project does not have; not explained.
-- **Door sound:** the owner reports the door-opening sound is not right ("not the same as a grate opening"). Only the plant-tube case was
-  corrected. Needs the exact door and map; the binary shows no door that plays the grate sound.
-- Overview map: only the deployment-phase clicks are ported; the clicks of the playing phase are not.
-
-UI / screens
-- Recruit row: armour lamps, weapon block and AP badge.
-- Battle panel: armour lamps and the hp colour rule.
-- Sell icons and the undo button.
-
-Rendering
-- The GLOW1/GLOW2 look.
-
-Rules
-- Poison: the exe applies it at mission start and after load; the project's per-turn trigger is not verified.
-
-Housekeeping
-- `docs/data-survey.md` contains stale "not drawn / not modelled" lines (the ninth-pass sections correct some); audit them against the code when convenient.
-
-## Log of the most recent session (2026-12-06/07)
-
-- 2026-12-08: the "walkway in the sky" is a modelled prop (`L070EE00`, the 198,000-long beam, and `L071EE00` in *Way to the Power Station*); the mission-script dispatcher `0x442de0` is read (94 commands, `tools/reverse/script_dispatch.py`): every command a real script uses is handled; the largest uncited functions are editor, network and library code (triage in the survey), the two with game content (`0x407e90` model descriptors, `0x46757d` dialog set-up) were identified but not read in depth.
-
-- `_C_105`'s docks (`L002EB00` at (20, 17) and (20, 20)) were drawn at the bottom of the shaft with a floor of -360,000: props now stand at their own absolute height and count as floor over a shaft; platform-slide camera follows the platform. The invented `platform.wav` cue at the Platform command is gone. The platform sounds are right now (user). The docks are lit like the platforms (all-near-black models are drawn untinted), the deployment terminal is the docks' low `L029` (a stack of 17+ identical `L028` hid it), and riders no longer vanish during the slide. The ceiling cut is gone (the engine has none, read in `Eng3d.dll`): the overviews of `_C_100` and `_C_105` show their walls as the real ones do, the near plane is the engine's 256 (a 1%-of-radius near plane had made the uncut city missions black), and the overview keeps the selected soldier's panel and action buttons. Textured polygons are no longer tinted by their colour word (docks, building facades of *Way to the Power Station*: three real cases); no action buttons during the deployment. Campaign places 56/57 fixed (*Find Dr. Reich* is `_C_106`, *Escort Dr. Reich* `_C_107`; list in `docs/campaign-maps.md`). The sunset sky of the city maps (`L096EE00`, a ring 1.2 million out) was cut by our own far plane of 400,000 on the placed cameras (jump, unit view, events): now the engine's clip (near 256, far 8 million). A right click without a drag now turns the view (left half up, right half down, `0x450ea0`), and the user view's pan uses the executable's direction scaling (`UserView.panDelta`); the cursor keys were already the executable's way round (Left counts the direction up, read). "Remind position" now stores the battle's state (as the executable, `0x448ad0(0x20)`) and "recall position" puts it back, as the undo buttons do; it was a camera bookmark. The camera after an order keeps its direction as the executable's (a screenshot of the real game matches `right=1`); The user pressed Left three times in the real game (direction 3); the project had none, which was the whole difference. The level scene of worlds E and F (distant structures) is now drawn behind the props (it was dropped whole): the grey smear of the real game's black areas. the arrival view's wall glyph ("p") placement was not compared with the same camera (probably the same cut); the user's report that a defence kill shows only the soldier's hands and weapon was not reproduced (`_C_100`).
-
-- FireWheel's ring is the emulated spiral of thirty velocities; SporeExplosion makes three rounds for weapons 23 and 25 and nine for 26 (both were read already; the emulator run found the two differences).
-
-- Briefing voices are numbered by the campaign place, not the mission (`0x456e4a`): `_C_105` plays `MB104`, `_C_106` `MB105`, `_C_107` `MB106`, `_C_104` `MB107` (`BriefingVoice`). Return in the save window saves and closes it (user).
-
-- Platforms were drawn, and their units and camera placed, at the bottom of their shaft (the floor under their cells), 112 cells too low; now at the prop's absolute `z`, and each platform is its own floor (`updatePlatformFloors`).
-
-- Platforms carry the ground objects of their cells (mines, shields, fires), in the rules and in the picture (`0x412d8e`, `0x413011`); the glows stay.
-
-- Weapon-change button now tests the other mode's ammunition (`+0x41`); defence follows the weapon record's odd "Def" column (`0x4753e0`), not weapon type 1: the Heavy Machine Gun cannot defend, the lasers can.
-
-- Use button: pushing barrels/cases/blocks (up to four cells; mines go off, holes take them) and taking a mine away, from `0x46d530`/`0x47b250`/`0x46db80`; the button is offered for them.
-
-- Action buttons are offered by the selected unit's state (`0x472570`); inserted aliens are drawn from their own first step.
-- Door sound: `door.wav` is looped and cut after the ten draws of the slide (binary). Soldiers' black is no longer keyed (only type-20 polygons are; aliens keep the full key as an assumption). Street Fight Area = `_C_103` (not `_C_104`, which is The Portal): its aliens are melee only (check which of the two the note meant).
-
-- Headless script handlers (`use=`, `endturn=`, `turns=`, `animate=`, `blobs` picture options). First use found a real bug: the ParaBomb parachute and its landing debris were drawn flat red (missing texture entry); fixed with a test.
-
-- Camera glide rewritten to match `0x40eee0` (emulator test, 200 cases); highest eye per level; look-around sign; collision test decoded;
-  skill-point settings traced; damage/hit roll checked against `a + r×b`.
-- Reticle placement fixed (library anchor, floor point); ParaBombs, barrier beam, platform dust and platform slide ported.
-- Level Options and save-name entry rewritten to the exe's mechanics; invented texts removed.
-- Overview map scale/extent fixed; deployment clicks on the overview ported (place, take back, blinking hovered cell).
-- planttube.wav fix; barrier camera read (no-op).
+- **Brightness of flat-coloured polygons** is ~1.45x the real game's by one measurement; the factor is ours (not read from the executable).
+- **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing, camera, look), the cut-scene lighting/lens/timing, the E/F backdrop on maps other than *Way to the Power Station*, the other three view directions of Bratt, the door sound, the defence-kill report.
+- **Polygon type words 8 and 32** and the colour word's rule for non-textured kinds; which polygons the Glide chroma key hits besides type 20.
+- **Poison** is applied every turn as the real game does (observed), though the executable's path for that is not found.
+- **Not implemented:** multiplayer, hot seat, network, play by mail; the Recruit row's armour lamps, weapon block and badge; the real deployment camera (straight down); the options' animation level and resolution effects; `Seq_3`-`Seq_5`, `Dialog_09`, `Dialog_16` are unreached by the executable's tables.
+- **Unread large functions with game content:** `0x407e90`, `0x46757d`, `0x47fd00`, `0x418f40` ([`docs/binary-map.md`](docs/binary-map.md) lists the rest; they are editor, network and library code).

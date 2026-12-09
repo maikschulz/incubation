@@ -1,6 +1,6 @@
 import Foundation
 
-/// The soldiers' voices, as the executable plays them (`0x47b660(x, y, kind)`, read from the code; see the notes in `docs/data-survey.md`).
+/// The soldiers' voices, as the executable plays them (`0x47b660(x, y, kind)`, read from the code; see `docs/reference/audio.md`).
 ///
 /// A unit's **voice** is byte +0x55 of its record (1...12, 0 for none). It names a speaker: the file is `Waves/Speech/<directory>/<prefix><cc><vv>.wav` with the category `cc` (1...7) and the variant `vv`. The
 /// voices of the campaign's first three soldiers are fixed when the unit pool is made (`CreateUnitPoolForCampaign` 0x478710: Bratt 10, West 3, Maxon 4); a recruit gets a random one of 1...5 (`0x478b36`: a

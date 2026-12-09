@@ -7,7 +7,7 @@ extension GameState {
     ///
     /// The orders are read from the executable (the jump table at `0x40a37c` and its class tables); the *steps* they are made of are `aiAttack` (`0x40a440`), `aiMove` (`0x40a750`),
     /// `aiDefend` (`0x40a710`) and ending the unit's turn (`0x40b380`). The move map and the walk are the executable's (`MoveMap`); what is not read is the
-    /// sounds and camera of an enemy move (the bouncing alien's jump never happens in the AI, see `docs/data-survey.md`).
+    /// sounds and camera of an enemy move (the bouncing alien's jump is offered to the AI as in the executable, see `docs/reference/rules.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false; units[index].defenceOrder = 0 }
         for index in units.indices where units[index].owner == .computer { units[index].weaponStatus = Self.nextWeaponStatus(units[index].weaponStatus) }

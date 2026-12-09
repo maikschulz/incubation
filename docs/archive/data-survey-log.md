@@ -1,3 +1,7 @@
+> **ARCHIVE: a chronological research log, kept for the derivations and the addresses it cites. It is not the description of the game's current state:**
+> many of its statements were corrected by later entries, many "not drawn / not modelled" lines are stale, and some early readings are wrong. The current, topic-organised
+> description is in [`../reference/`](../reference/README.md); open points are in [`../reference/open-questions.md`](../reference/open-questions.md). When the two disagree, the reference wins.
+
 # Original data survey (GOG 2.2.0.20, 284 MB extracted)
 
 Engine DLLs shipped with the game: `Eng3d.dll`, `ENG3DFX.DLL` (3dfx/Glide path), `aWin.dll`,

@@ -64,7 +64,7 @@ The unit tests run on synthetic data. One group also runs against your installed
 - [CLAUDE.md](CLAUDE.md): rules, layout, how to build and test, and **how to analyse the original executable** (the Python tools in
   `tools/reverse`, the emulators, and the ledger of what has been read).
 - [PROGRESS.md](PROGRESS.md): current state and what is still to do.
-- [docs/data-survey.md](docs/data-survey.md): the research log, every format and rule worked out. [docs/binary-map.md](docs/binary-map.md): which parts of the executable were read.
+- [docs/reference/](docs/reference/README.md): the current description of the game and the project, by topic; [docs/reference/open-questions.md](docs/reference/open-questions.md): what is unknown or not done. [docs/binary-map.md](docs/binary-map.md): which parts of the executable were read. [docs/archive/](docs/archive/data-survey-log.md): the old research log (not authoritative).
 
 ### More ways to run it
 
