@@ -34,6 +34,8 @@ struct Options {
     }
 
     var dataRoot: URL
+    /// The folder was named (`--data` or `INCUBATION_DATA`), so it is the only one tried; otherwise the app may use the remembered one or ask.
+    var dataRootGiven = false
     var mode: Mode
 
     static let usage = """
@@ -68,14 +70,13 @@ struct Options {
             case "--viewer": mode = .viewer
             case "--game": mode = .game
             case "--game-script": mode = .gameScript(try next(argument))
+            case _ where argument.hasPrefix("-psn_"): break   // the process serial number older systems add when Finder starts an app
             case "-h", "--help": throw UsageError(description: usage)
             default: throw UsageError(description: "unknown argument \(argument)\n\n\(usage)")
             }
         }
 
-        let root = dataRoot
-            ?? environment["INCUBATION_DATA"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? GameData.defaultRoot
-        return Options(dataRoot: root, mode: mode)
+        let given = dataRoot ?? environment["INCUBATION_DATA"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        return Options(dataRoot: given ?? GameData.defaultRoot, dataRootGiven: given != nil, mode: mode)
     }
 }

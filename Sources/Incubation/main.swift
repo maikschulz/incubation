@@ -9,7 +9,13 @@ func fail(_ error: Error) -> Never {
 
 do {
     let options = try Options.parse(CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
-    let data = try GameData(root: options.dataRoot)
+    // Started like an app (no folder named): the remembered folder, the default, or a panel; the headless modes only ever use the folder they were given.
+    let startsAsApp: Bool
+    switch options.mode {
+    case .game, .viewer: startsAsApp = !options.dataRootGiven
+    default: startsAsApp = false
+    }
+    let data = startsAsApp ? MainActor.assumeIsolated { GameFolder.open(default: options.dataRoot) } : try GameData(root: options.dataRoot)
 
     switch options.mode {
     case .snapshot(let image, let output):

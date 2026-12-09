@@ -1047,6 +1047,12 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Incubation", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let folder = NSMenuItem(title: "Choose Game Folder…", action: #selector(chooseGameFolder), keyEquivalent: "")
+        folder.target = self
+        appMenu.addItem(folder)
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Incubation", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         NSWindow.allowsAutomaticWindowTabbing = false
@@ -1067,6 +1073,8 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
         }
     }
+
+    @objc private func chooseGameFolder() { GameFolder.change() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

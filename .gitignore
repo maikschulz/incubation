@@ -10,3 +10,5 @@ tools/reverse/.venv/
 __pycache__/
 *.pyc
 .venv/
+
+dist/

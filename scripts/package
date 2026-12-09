@@ -1,0 +1,103 @@
+#!/bin/bash
+# Builds dist/Incubation.app (and a .zip and a .dmg of it) from the release build.
+#
+#   scripts/package                      ad-hoc signed: runs on this Mac, not for handing out
+#   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/package
+#   SIGN_IDENTITY=... NOTARY_PROFILE=incubation-notary scripts/package     also notarizes and staples
+#
+# SIGN_IDENTITY   the codesigning identity; when unset the first "Developer ID Application" identity in the keychain, else ad-hoc ("-").
+# NOTARY_PROFILE  a keychain profile made once with
+#                 xcrun notarytool store-credentials incubation-notary --apple-id <id> --team-id <TEAMID> --password <app-specific password>
+# VERSION         the bundle's version (default: the latest git tag without its "v", else 0.1.0).
+#
+# The bundle holds the program only. The game's own files are never packaged: the app asks for the folder on its first start.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+NAME=Incubation
+BUNDLE_ID=eu.maikschulz.incubation
+VERSION=${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}
+VERSION=${VERSION:-0.1.0}
+BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)}
+IDENTITY=${IDENTITY:--}
+DIST=dist
+APP=$DIST/$NAME.app
+
+echo "==> building (release)"
+swift build -c release --product incubation
+BIN=$(swift build -c release --show-bin-path)/incubation
+
+echo "==> bundle $APP (version $VERSION, build $BUILD)"
+rm -rf "$APP" "$DIST/$NAME-$VERSION.zip" "$DIST/$NAME-$VERSION.dmg" "$DIST/icon.iconset"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/incubation"
+swift tools/package/make-icon.swift "$DIST/icon.iconset"
+iconutil -c icns "$DIST/icon.iconset" -o "$APP/Contents/Resources/$NAME.icns"
+rm -rf "$DIST/icon.iconset"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>incubation</string>
+    <key>CFBundleIconFile</key><string>$NAME</string>
+    <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>$NAME</string>
+    <key>CFBundleDisplayName</key><string>$NAME</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.strategy-games</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>MIT licence. A fan reimplementation; Battle Isle and Incubation belong to their rights holders. Needs your own copy of the game.</string>
+</dict>
+</plist>
+PLIST
+
+echo "==> signing with: $IDENTITY"
+if [ "$IDENTITY" = "-" ]; then
+    codesign --force --sign - "$APP"
+else
+    # The hardened runtime is what notarization requires; the program needs no entitlements (no JIT, no network, no sandbox).
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+fi
+codesign --verify --strict --verbose=2 "$APP"
+
+notarize() {   # notarize <file>: submits and waits; stops the script when Apple rejects it
+    xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait
+}
+
+CAN_NOTARIZE=no
+if [ "$IDENTITY" != "-" ] && [ -n "${NOTARY_PROFILE:-}" ]; then CAN_NOTARIZE=yes; fi
+if [ "$CAN_NOTARIZE" = yes ]; then
+    echo "==> notarizing the app"
+    ditto -c -k --keepParent "$APP" "$DIST/notarize.zip"
+    notarize "$DIST/notarize.zip"
+    rm -f "$DIST/notarize.zip"
+    xcrun stapler staple "$APP"
+    spctl --assess --type execute --verbose=2 "$APP"
+fi
+
+echo "==> $DIST/$NAME-$VERSION.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$DIST/$NAME-$VERSION.zip"
+
+echo "==> $DIST/$NAME-$VERSION.dmg"
+STAGE=$(mktemp -d)
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -volname "$NAME $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DIST/$NAME-$VERSION.dmg"
+rm -rf "$STAGE"
+if [ "$IDENTITY" != "-" ]; then codesign --force --timestamp --sign "$IDENTITY" "$DIST/$NAME-$VERSION.dmg"; fi
+if [ "$CAN_NOTARIZE" = yes ]; then
+    echo "==> notarizing the disk image"
+    notarize "$DIST/$NAME-$VERSION.dmg"
+    xcrun stapler staple "$DIST/$NAME-$VERSION.dmg"
+fi
+
+echo "done:"
+ls -1 "$DIST" | sed "s|^|  $DIST/|"
+if [ "$IDENTITY" = "-" ]; then echo "(ad-hoc signed: fine on this Mac; set SIGN_IDENTITY and NOTARY_PROFILE for a build to hand out)"; fi

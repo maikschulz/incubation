@@ -70,6 +70,16 @@ The unit tests run on synthetic data. One group also runs against your installed
 
 Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps / 3D scenes / 3D battlefields / **play** / **characters** / **cut-scenes** (`Shift`+`Tab` goes back; in cut-scenes `Space` pauses, `,` `.` step one frame, `[` `]` one shot, `↑` `↓` one second, `←` `→` the previous/next scene, `0` restarts, `i` hides the text on the picture that names the scene, the shot, its file number, the frame and the soundtrack, which plays with the picture; `INCUBATION_VIEWER_SEQUENCE=Seq_4` opens the viewer on a scene), (in characters `↑` `↓` choose the animation, `←` `→` the model; drag to orbit, scroll to zoom), in the play section: click a red cell to deploy the squad, `Return` to start, click a unit and then a pale cell to move it (1 action point per step, 2 per diagonal), click a yellow-marked alien to fire (the title shows each target's chance), `Q` `E` turn, `U` use the object ahead, `D` defense mode, `R` rest, `P` stimulant, `H` first aid, `N` next unit, `Return` ends the turn (units walk and fight in animation; any key or click skips it, except in a script's camera sequence (a platform's slide, a footbridge's fall, a box's window), which runs to its end as in the original; an alien no soldier can see is drawn as a green ring with a spike if it is within about 8 cells, and not at all farther off; doors stand closed until a script opens them; shooting a barrel sets off the ones beside it); `S` random sound effect, `M` next music track, `.` stop audio.
 
+## 4. Make a double-clickable app
+
+    scripts/package                                    # dist/Incubation.app, .zip and .dmg, ad-hoc signed: runs on this Mac
+
+For a build to hand to others, sign with your Developer ID and notarize (once: `xcrun notarytool store-credentials incubation-notary --apple-id <id> --team-id <TEAMID> --password <app-specific password>`):
+
+    SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=incubation-notary scripts/package
+
+The app contains the program only, never the game's files. Started from Finder it uses the folder it remembers, then `~/Games/incubation-original/app`, and otherwise asks for the folder with `Incubation.exe`; "Choose Game Folder…" in the app menu changes it for the next start. `--data` and `INCUBATION_DATA` still win when given. Saves live in `~/Library/Application Support/Incubation`.
+
 Headless checks (no window needed):
 
     swift run incubation --snapshot Graphics/Title.bmp /tmp/title.png   # render a bitmap, a .LIB contact sheet or a .lev map overview to a PNG
