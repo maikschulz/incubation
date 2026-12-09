@@ -9,37 +9,52 @@ runtime. You need to own the game (it is sold on GOG) and install its files once
 Status: the campaign flow from title and menu through briefing, headquarters screens, battle and mission report is playable;
 some details are still missing or unverified. See [PROGRESS.md](PROGRESS.md) for what works and what does not.
 
-## Requirements
+## Download (no development tools needed)
+
+You need an Apple Silicon Mac with macOS 14 or later, and **your own copy of the game** (*Battle Isle: Incubation* from GOG; the app contains none of the game's files).
+
+1. Download `Incubation-<version>.dmg` from the [latest release](https://github.com/maikschulz/incubation/releases/latest), open it and drag **Incubation** to **Applications**. The app is signed with a Developer ID and notarized by Apple.
+2. Unpack the GOG installer as described next.
+3. Start Incubation. The first time it asks for the folder that holds `Incubation.exe` (the `app` folder from step 2); it remembers the choice. "Choose Game Folder…" in the app menu changes it.
+
+### Unpacking the GOG installer
+
+The GOG installer (`setup_battle_isle_incubation_2.2.0.20.exe`, version 2.2.0.20 was used) is a Windows Inno Setup archive. Do not run it; unpack it to a folder of your own, for example `~/Games/incubation-original`.
+
+- **With a Mac app, no Terminal and no Homebrew: [Extractor](https://github.com/tomkidd/Extractor)** (a window around `innoextract`). Download it from its [releases page](https://github.com/tomkidd/Extractor/releases), open it, choose the installer and the destination folder. Afterwards the destination holds an `app` folder with `Incubation.exe` in it. macOS may ask you to confirm opening an app downloaded from the internet. *This project has not tested Extractor with this installer; if it does not work for you, use the next way.*
+- **With the Terminal: `innoextract`**, which needs [Homebrew](https://brew.sh) (or MacPorts) to install:
+
+      brew install innoextract
+      innoextract --silent -d ~/Games/incubation-original ~/Downloads/setup_battle_isle_incubation_2.2.0.20.exe
+
+Either way you end up with `incubation-original/app` containing `Incubation.exe`, `Eng3d.dll`, `Missions/`, `Graphics/`, `Libs/`, `Waves/`, `music/`, `WorldSet/`, `DATA/` and the rest.
+
+## Build from source
+
+### Requirements
 
 - A Mac with Apple Silicon, macOS 14 or later.
 - A Swift 6 toolchain (the Command Line Tools are enough, Xcode is not required): `xcode-select --install`.
-- [Homebrew](https://brew.sh) for `innoextract`, only to unpack the GOG installer.
-- A copy of the game: *Battle Isle: Incubation* from GOG (`setup_battle_isle_incubation_2.2.0.20.exe`, version 2.2.0.20 was used).
+- The game's files, unpacked as described above.
 
-## 1. Install the game data (the original files the app needs)
+### 1. Where the game data is found
 
-The GOG installer is a Windows Inno Setup archive. Do not run it; unpack it to a folder outside this repository:
-
-    brew install innoextract
-    innoextract --silent -d ~/Games/incubation-original ~/Downloads/setup_battle_isle_incubation_2.2.0.20.exe
-
-This creates `~/Games/incubation-original/app` with `Incubation.exe`, `Eng3d.dll`, `Missions/`, `Graphics/`, `Libs/`, `Waves/`,
-`music/`, `WorldSet/`, `DATA/` and the rest. The app finds it in this order:
+The app finds the unpacked game in this order:
 
 1. `--data <folder>` on the command line,
 2. the environment variable `INCUBATION_DATA`,
-3. `~/Games/incubation-original/app`.
+3. the folder it remembers from an earlier choice, then `~/Games/incubation-original/app`; if neither holds the game, the app asks.
 
 The app reads the data files and a few resources of the 3dfx splash DLLs; nothing is ever executed. `Incubation.exe` and `Eng3d.dll` are
 the reference for development (see `tools/reverse`). Nothing from the game is copied into this repository, and `.gitignore` keeps it out.
 
-## 2. Build
+### 2. Build
 
     git clone https://github.com/maikschulz/incubation.git
     cd incubation
     swift build -c release
 
-## 3. Run the game
+### 3. Run the game
 
     swift run -c release incubation              # the game: title, menu, briefing, battle, report
     swift run -c release incubation --data /path/to/app    # with the game data somewhere else
@@ -52,6 +67,16 @@ To check that the setup is right without opening a window:
 
     swift run -c release incubation --check-audio                     # decodes every shipped sound and music file
     swift run -c release incubation --screen title /tmp/title.png     # renders the title screen to a PNG
+
+### 4. Make a double-clickable app
+
+    scripts/package                                    # dist/Incubation.app and a .dmg (with this README), ad-hoc signed: runs on this Mac
+
+For a build to hand to others, sign with your Developer ID and notarize (once: `xcrun notarytool store-credentials incubation-notary --apple-id <id> --team-id <TEAMID> --password <app-specific password>`):
+
+    SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=incubation-notary scripts/package
+
+The app contains the program only, never the game's files. Started from Finder it uses the folder it remembers, then `~/Games/incubation-original/app`, and otherwise asks for the folder with `Incubation.exe`; "Choose Game Folder…" in the app menu changes it for the next start. `--data` and `INCUBATION_DATA` still win when given. Saves live in `~/Library/Application Support/Incubation`.
 
 ## Tests
 
@@ -69,16 +94,6 @@ The unit tests run on synthetic data. One group also runs against your installed
 ### More ways to run it
 
 Asset viewer keys: `←` `→` previous/next item, `Tab` cycle bitmaps / sprite libraries / mission maps / 3D scenes / 3D battlefields / **play** / **characters** / **cut-scenes** (`Shift`+`Tab` goes back; in cut-scenes `Space` pauses, `,` `.` step one frame, `[` `]` one shot, `↑` `↓` one second, `←` `→` the previous/next scene, `0` restarts, `i` hides the text on the picture that names the scene, the shot, its file number, the frame and the soundtrack, which plays with the picture; `INCUBATION_VIEWER_SEQUENCE=Seq_4` opens the viewer on a scene), (in characters `↑` `↓` choose the animation, `←` `→` the model; drag to orbit, scroll to zoom), in the play section: click a red cell to deploy the squad, `Return` to start, click a unit and then a pale cell to move it (1 action point per step, 2 per diagonal), click a yellow-marked alien to fire (the title shows each target's chance), `Q` `E` turn, `U` use the object ahead, `D` defense mode, `R` rest, `P` stimulant, `H` first aid, `N` next unit, `Return` ends the turn (units walk and fight in animation; any key or click skips it, except in a script's camera sequence (a platform's slide, a footbridge's fall, a box's window), which runs to its end as in the original; an alien no soldier can see is drawn as a green ring with a spike if it is within about 8 cells, and not at all farther off; doors stand closed until a script opens them; shooting a barrel sets off the ones beside it); `S` random sound effect, `M` next music track, `.` stop audio.
-
-## 4. Make a double-clickable app
-
-    scripts/package                                    # dist/Incubation.app, .zip and .dmg, ad-hoc signed: runs on this Mac
-
-For a build to hand to others, sign with your Developer ID and notarize (once: `xcrun notarytool store-credentials incubation-notary --apple-id <id> --team-id <TEAMID> --password <app-specific password>`):
-
-    SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=incubation-notary scripts/package
-
-The app contains the program only, never the game's files. Started from Finder it uses the folder it remembers, then `~/Games/incubation-original/app`, and otherwise asks for the folder with `Incubation.exe`; "Choose Game Folder…" in the app menu changes it for the next start. `--data` and `INCUBATION_DATA` still win when given. Saves live in `~/Library/Application Support/Incubation`.
 
 Headless checks (no window needed):
 

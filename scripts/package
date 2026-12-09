@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds dist/Incubation.app (and a .zip and a .dmg of it) from the release build.
+# Builds dist/Incubation.app and dist/Incubation-<version>.dmg (the app, an Applications link, README.md and LICENSE) from the release build.
 #
 #   scripts/package                      ad-hoc signed: runs on this Mac, not for handing out
 #   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/package
@@ -29,7 +29,7 @@ swift build -c release --product incubation
 BIN=$(swift build -c release --show-bin-path)/incubation
 
 echo "==> bundle $APP (version $VERSION, build $BUILD)"
-rm -rf "$APP" "$DIST/$NAME-$VERSION.zip" "$DIST/$NAME-$VERSION.dmg" "$DIST/icon.iconset"
+rm -rf "$APP" "$DIST/$NAME-$VERSION.dmg" "$DIST/icon.iconset"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/incubation"
 swift tools/package/make-icon.swift "$DIST/icon.iconset"
@@ -82,12 +82,10 @@ if [ "$CAN_NOTARIZE" = yes ]; then
     spctl --assess --type execute --verbose=2 "$APP"
 fi
 
-echo "==> $DIST/$NAME-$VERSION.zip"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$DIST/$NAME-$VERSION.zip"
-
 echo "==> $DIST/$NAME-$VERSION.dmg"
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
+cp README.md LICENSE "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -quiet -volname "$NAME $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DIST/$NAME-$VERSION.dmg"
 rm -rf "$STAGE"
