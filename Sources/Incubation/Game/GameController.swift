@@ -317,7 +317,9 @@ final class GameFlow {
             dirty = true
             if let credits = screen as? CreditsScreen, credits.isFinished(now: now) { sounds.playMusic(program: Self.menuProgram); phase = .menu }
         case .sequence(let player, let started, let after):
-            if now - started >= player.duration { finishSequence(after) } else { dirty = true }
+            if let until = sequenceHoldUntil {
+                if now >= until { sequenceHoldUntil = nil; finishSequence(after) }   // the picture stays as it was: `Sleep(1000)` repaints nothing
+            } else if now - started >= player.duration { nextSequencePart(after) } else { dirty = true }
         default: break
         }
         guard dirty else { return }
@@ -397,11 +399,46 @@ final class GameFlow {
     }
 
     /// Plays a cut-scene from `Video/<name>`, or carries straight on when it cannot be loaded.
-    func startSequence(_ name: String, then after: AfterSequence) {
-        guard let scene = try? data.loadCutScene(name) else { finishSequence(after); return }
-        sounds.playSequence(name)
-        phase = .sequence(SequencePlayer(scene: scene, renderer: renderer), started: CACurrentMediaTime(), after: after)
-        dirty = true
+    func startSequence(_ name: String, then after: AfterSequence) { startSequence([name], then: after) }
+
+    /// The parts of a sequence still to play after the one on the screen (`CutScene.folders(forSequence:)`): when a part ends the player loads the next, and the sequence is over when there is none.
+    private var sequenceQueue: [String] = []
+    /// The lens the sequence player holds after the last part (one player, one lens, for the whole sequence).
+    private var sequenceLens: Float?
+
+    /// Plays the folders one after the other (the first that loads starts at once); a click skips the rest as well.
+    func startSequence(_ names: [String], then after: AfterSequence) {
+        sequenceLens = nil
+        sequenceHoldUntil = nil
+        playSequenceParts(names, then: after)
+    }
+
+    private func playSequenceParts(_ names: [String], then after: AfterSequence) {
+        var rest = names
+        while !rest.isEmpty {
+            let name = rest.removeFirst()
+            guard let scene = try? data.loadCutScene(name, lensBefore: sequenceLens) else { continue }
+            sequenceLens = scene.lensAfter
+            sequenceQueue = rest
+            sounds.playSequence(name)
+            phase = .sequence(SequencePlayer(scene: scene, renderer: renderer), started: CACurrentMediaTime(), after: after)
+            dirty = true
+            return
+        }
+        sequenceQueue = []
+        finishSequence(after)
+    }
+
+    private func nextSequencePart(_ after: AfterSequence) {
+        if sequenceQueue.isEmpty { endSequence(after) } else { playSequenceParts(sequenceQueue, then: after) }
+    }
+
+    /// The moment the sequence is over, **the same for the last part's end and for any click, key or right click** (the player's last frame posts a left click to the window): all parts are dropped, the music stops (`0x465c00`), the last picture stays for one second (`Sleep(1000)`, `0x4571d1`), then `after`.
+    private var sequenceHoldUntil: Double?
+    private func endSequence(_ after: AfterSequence) {
+        sequenceQueue = []
+        sounds.stopAll()
+        sequenceHoldUntil = CACurrentMediaTime() + 1
     }
 
     private func finishSequence(_ after: AfterSequence) {
@@ -505,6 +542,7 @@ final class GameFlow {
 
     /// The right button on the options bar steps a setting back (`0x460549`).
     func rightClick(x: Int, y: Int) {
+        if case .sequence(_, _, let after) = phase { if sequenceHoldUntil == nil { endSequence(after) }; return }
         guard let button = OptionsBar.button(atX: x, y: y) else { return }
         switch phase {
         case .splash, .title, .sequence, .loading: return
@@ -614,7 +652,7 @@ final class GameFlow {
             }
         case .loading: break
         case .supplyFlight(_, let place, _): endSupplyFlight(place: place)   // a mouse button breaks the cut-scene off: its picture stays
-        case .sequence(_, _, let after): finishSequence(after)
+        case .sequence(_, _, let after): if sequenceHoldUntil == nil { endSequence(after) }
         }
     }
 
@@ -646,7 +684,7 @@ final class GameFlow {
     }
 
     /// Goes to a place of the main map: a battle starts its briefing, a dialogue plays its cut-scene, an upgrade place opens the squad's equipment.
-    /// The place the squad entered last (its marker on the main map keeps the full ring).
+    /// The place the squad entered last (its marker on the main map keeps the full ring until another place is clicked).
     private var lastLocation: Int?
 
     private func enter(location: Int, from map: Phase) {
@@ -657,10 +695,10 @@ final class GameFlow {
             sounds.stopAll()
             startBriefing(mission)
         case .dialogue(let sequence):
-            let folder = sequence == 1 ? "Extro" : String(format: "Dialog_%02d", sequence)
+            let folders = CutScene.folders(forSequence: sequence)
             // The place stays on the map: `LocationHandling` only plays the sequence (`0x456fc0`) and marks nothing done, so it can be watched again; the next step of the campaign replaces the places.
             sounds.stopAll()
-            startSequence(folder, then: .mainMap)
+            startSequence(folders, then: .mainMap)
         case .upgrade(let place):
             upgradePlace = place
             roster?.visitUpgradePlace(number: place)
@@ -735,13 +773,11 @@ final class GameFlow {
     private func openLoadSave(_ mode: LoadSaveScreen.Mode, back: Phase, mission: String?, screen: BattleScreen?, mapSave: Bool = false) {
         var current: SaveGame?
         if mapSave, let roster {
-            let names = assets.textModule("a")
             current = SaveGame(title: "", mission: "", roster: roster, instant: nil)   // the name is typed in the window (`0x449153`): the executable offers none
         }
         if let mission {
             ensureRoster(mission)
             if let roster {
-                let names = data.loadMissionNames()
                 current = SaveGame(title: "", mission: mission, roster: roster, instant: instant, battle: screen?.session.state.snapshot)
             }
         }
@@ -766,7 +802,7 @@ final class GameFlow {
                 fresh.begin(campaign: campaign)
                 roster = fresh
             }
-            if campaign == 1 { startSequence("Seq_1", then: .mainMap) } else { openMainMap() }
+            if campaign == 1 { startSequence(CutScene.folders(forSequence: 0), then: .mainMap) } else { openMainMap() }
         case (.arena, .ok):
             var options = InstantAction(map: "")
             if let arena = screen as? ArenaScreen { options.playerName = arena.names[0] }

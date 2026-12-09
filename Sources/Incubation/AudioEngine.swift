@@ -108,6 +108,21 @@ final class AudioEngine {
 
     private var musicLoops = true
 
+    /// Plays one music file once, from `seconds` into it (the viewer's cut-scenes: the soundtrack of a scene, started where the picture is).
+    func playMusic(track url: URL, from seconds: Double, volume: Float = 1.0) {
+        guard engine.isRunning else { return }
+        musicGeneration += 1
+        musicNode.stop()
+        musicBase = volume
+        musicNode.volume = min(1, volume * musicScale)
+        guard let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate == Self.mixFormat.sampleRate,
+              file.processingFormat.channelCount == Self.mixFormat.channelCount else { return }
+        let start = AVAudioFramePosition(max(seconds, 0) * file.processingFormat.sampleRate)
+        guard start < file.length else { return }
+        musicNode.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil, completionHandler: nil)
+        musicNode.play()
+    }
+
     private func scheduleNext(generation: Int) {
         guard generation == musicGeneration, !musicPlaylist.isEmpty else { return }
         if !musicLoops, musicPosition >= musicPlaylist.count { return }

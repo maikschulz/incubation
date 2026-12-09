@@ -20,9 +20,9 @@ What works and what does not, as of the last commit. Rules and method: [`CLAUDE.
 
 ## What is not done or not verified (the headlines; the full list with how to settle each is in `open-questions.md`)
 
-- **Brightness of flat-coloured polygons** is ~1.45x the real game's by one measurement; the factor is ours (not read from the executable).
-- **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing, camera, look), the cut-scene lighting/lens/timing, the E/F backdrop on maps other than *Way to the Power Station*, the other three view directions of Bratt, the door sound, the defence-kill report.
+- **Textured polygons** are shaded by orientation in the battle (the project's own; the engine has no light there), with the battle's exposure measured together with it.
+- **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing, camera, look), the cut-scene lighting, the E/F backdrop on maps other than *Way to the Power Station*, the other three view directions of Bratt, the door sound, the defence-kill report.
 - **Polygon type words 8 and 32** and the colour word's rule for non-textured kinds; which polygons the Glide chroma key hits besides type 20.
 - **Poison** is applied every turn as the real game does (observed), though the executable's path for that is not found.
-- **Not implemented:** multiplayer, hot seat, network, play by mail; the Recruit row's armour lamps, weapon block and badge; the real deployment camera (straight down); the options' animation level and resolution effects; `Seq_3`-`Seq_5`, `Dialog_09`, `Dialog_16` are unreached by the executable's tables.
-- **Unread large functions with game content:** `0x407e90`, `0x46757d`, `0x47fd00`, `0x418f40` ([`docs/binary-map.md`](docs/binary-map.md) lists the rest; they are editor, network and library code).
+- **Not implemented:** multiplayer, hot seat, network, play by mail; the Recruit row's armour lamps, weapon block and badge; the real deployment camera (straight down); the options' animation level and resolution effects.
+- **Unread code:** the other large uncited functions are editor, network and library code ([`docs/binary-map.md`](docs/binary-map.md)).

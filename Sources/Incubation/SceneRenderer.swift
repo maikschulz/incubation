@@ -14,6 +14,8 @@ struct GPUMesh {
     let textures: MTLTexture?
     /// Whether the faces seen from behind are left out. The level's own scenery is drawn so (the engine draws one-sided polygons): a camera behind or inside a wall otherwise sees its back as a flat grey sheet over half the picture.
     var culls = false
+    /// Where the triangles of the added (type 28) polygons begin in the index buffer: they come last, and are drawn after everything else without writing depth (the engine's `flush_transparent`, `ENG3DFX` ordinal 46, draws its transparent list after the opaque ones).
+    var additiveStart: Int?
 }
 
 /// An orbit camera around a target, in the renderer's left-handed, y-up world (z is forward at yaw 0).
@@ -145,6 +147,8 @@ final class SceneRenderer {
     /// The scene's fixed exposure (the original's pictures are dark by design; the viewer and the menus' backdrops use 1.6 to keep detail readable, the battle 1.0: measured against a real screenshot of the same mission, 1.6 was 1.55 times too bright).
     static let defaultExposure: Float = 1.6
     var exposure: Float = SceneRenderer.defaultExposure
+    /// Draws a textured polygon as its picture with no directional light, as the Glide driver does (`ENG3DFX.DLL` `0x402910`...`0x402970` combine the texture alone; only Gouraud polygons, which no file has, read light). Off: the project's own mild shading by orientation, which the battle's exposure was measured with.
+    var unlit = false
 
     static let depthFormat = MTLPixelFormat.depth32Float
     /// Samples a pixel's edges are smoothed with: the polygons' edges were jagged in every 3D view (the battle's figures most, being small and moving).
@@ -155,6 +159,7 @@ final class SceneRenderer {
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
+    private let additiveDepthState: MTLDepthStencilState
     private let sampler: MTLSamplerState
     private let clampedSampler: MTLSamplerState
     /// Bound when a mesh has no textures, so the shader always has something to sample.
@@ -186,6 +191,14 @@ final class SceneRenderer {
         guard let depthState = device.makeDepthStencilState(descriptor: depth) else {
             throw PaletteRenderer.Failure.setup("no depth state")
         }
+        // Added polygons are tested against what is drawn but leave no depth behind: they would otherwise hide each other and the floor under them in patches where their depths nearly agree (coplanar glow quads).
+        let additive = MTLDepthStencilDescriptor()
+        additive.depthCompareFunction = .less
+        additive.isDepthWriteEnabled = false
+        guard let additiveDepthState = device.makeDepthStencilState(descriptor: additive) else {
+            throw PaletteRenderer.Failure.setup("no depth state")
+        }
+        self.additiveDepthState = additiveDepthState
         let samplerDescriptor = MTLSamplerDescriptor()
         samplerDescriptor.minFilter = .linear
         samplerDescriptor.magFilter = .linear
@@ -246,19 +259,30 @@ final class SceneRenderer {
     func upload(_ mesh: RenderMesh, sharing textures: MTLTexture?) throws -> GPUMesh {
         let uploaded = try upload(mesh)
         return GPUMesh(vertices: uploaded.vertices, indices: uploaded.indices, indexCount: uploaded.indexCount,
-                       center: uploaded.center, radius: uploaded.radius, textures: textures)
+                       center: uploaded.center, radius: uploaded.radius, textures: textures, additiveStart: uploaded.additiveStart)
     }
 
     func upload(_ mesh: RenderMesh, textures: [DecodedTexture] = []) throws -> GPUMesh {
         guard !mesh.vertices.isEmpty,
               let vertices = device.makeBuffer(bytes: mesh.vertices, length: MemoryLayout<MeshVertex>.stride * mesh.vertices.count),
-              let indices = device.makeBuffer(bytes: mesh.indices, length: MemoryLayout<UInt32>.stride * mesh.indices.count)
+              case let ordered = Self.additiveLast(mesh),
+              let indices = device.makeBuffer(bytes: ordered.indices, length: MemoryLayout<UInt32>.stride * ordered.indices.count)
         else { throw PaletteRenderer.Failure.setup("nothing to draw") }
 
         let low = mesh.boundsMin, high = mesh.boundsMax
         return GPUMesh(vertices: vertices, indices: indices, indexCount: mesh.indices.count,
                        center: (low + high) / 2, radius: max(simd_length(high - low) / 2, 1),
-                       textures: textures.isEmpty ? nil : Self.makeTextureArray(device: device, queue: queue, slices: textures))
+                       textures: textures.isEmpty ? nil : Self.makeTextureArray(device: device, queue: queue, slices: textures), additiveStart: ordered.start)
+    }
+
+    /// The triangles with the added polygons (mode 6) moved to the end; `start` is where they begin, nil when there are none.
+    private static func additiveLast(_ mesh: RenderMesh) -> (indices: [UInt32], start: Int?) {
+        var solid: [UInt32] = [], added: [UInt32] = []
+        for triangle in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+            let corners = mesh.indices[triangle..<triangle + 3]
+            if mesh.vertices[Int(corners[corners.startIndex])].clampsEdges == 6 { added += corners } else { solid += corners }
+        }
+        return added.isEmpty ? (mesh.indices, nil) : (solid + added, solid.count)
     }
 
     func makeDepthTexture(width: Int, height: Int) -> MTLTexture? {
@@ -319,16 +343,23 @@ final class SceneRenderer {
         encoder.setCullMode(.none)
         encoder.setFrontFacing(.clockwise)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
-        var exposureValue = exposure
-        encoder.setFragmentBytes(&exposureValue, length: MemoryLayout<Float>.size, index: 0)
+        var exposureValue = SIMD2<Float>(exposure, unlit ? 1 : 0)
+        encoder.setFragmentBytes(&exposureValue, length: MemoryLayout<SIMD2<Float>>.size, index: 0)
         encoder.setFragmentSamplerState(sampler, index: 0)
         encoder.setFragmentSamplerState(clampedSampler, index: 1)
         // `firstDrawn` skips the leading meshes: they only give the clipping range (the figures' mask is rendered without the scene).
-        for part in meshes.dropFirst(firstDrawn) {
-            encoder.setCullMode(part.culls ? .back : .none)
-            encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
-            encoder.setFragmentTexture(part.textures ?? emptyTextures, index: 0)
-            encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.indexCount, indexType: .uint32, indexBuffer: part.indices, indexBufferOffset: 0)
+        // The solid triangles of every mesh first, then the added ones (no depth written).
+        for added in [false, true] {
+            encoder.setDepthStencilState(added ? additiveDepthState : depthState)
+            for part in meshes.dropFirst(firstDrawn) {
+                let split = part.additiveStart ?? part.indexCount
+                let (first, count) = added ? (split, part.indexCount - split) : (0, split)
+                guard count > 0 else { continue }
+                encoder.setCullMode(part.culls ? .back : .none)
+                encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
+                encoder.setFragmentTexture(part.textures ?? emptyTextures, index: 0)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: count, indexType: .uint32, indexBuffer: part.indices, indexBufferOffset: first * MemoryLayout<UInt32>.stride)
+            }
         }
         encoder.endEncoding()
 
@@ -376,7 +407,8 @@ final class SceneRenderer {
         float4 position [[position]];
         float3 normal;
         float3 color;
-        float2 uv;
+        // Centroid: a pixel an edge only partly covers samples the picture inside the polygon, as the Glide driver (no multisampling) does; at the pixel's centre the coordinate runs past the edge and wraps to the picture's far side, which drew a one-pixel line where two polygons meet.
+        float2 uv [[centroid_perspective]];
         int texture [[flat]];
         int clampEdges [[flat]];
     };
@@ -401,16 +433,20 @@ final class SceneRenderer {
                                    texture2d_array<float> pictures [[texture(0)]],
                                    sampler pictureSampler [[sampler(0)]],
                                    sampler clampedSampler [[sampler(1)]],
-                                   constant float& exposure [[buffer(0)]],
+                                   constant float2& params [[buffer(0)]],
                                    bool frontFacing [[front_facing]]) {
         if (in.clampEdges == 5 && !frontFacing) { discard_fragment(); }
+        float exposure = params.x;
+        bool unlit = params.y > 0.5;
         float3 light = normalize(float3(-0.4, 0.8, -0.5));
         float shade = 0.4 + 0.6 * abs(dot(normalize(in.normal), light));
-        float3 base = saturate(in.color * 1.7);
+        // A flat polygon is its colour word as it is (the Glide driver sets it as a constant colour, `ENG3DFX.DLL` `0x40c82e`...: no light, no factor).
+        float3 base = in.color;
         float alpha = 1.0;
-        if (in.texture >= 0) { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
+        if (in.texture < 0) { shade = 1.0; } else { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
         if (in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) {
-            float3 picture = (in.clampEdges == 1 || in.clampEdges == 2 || in.clampEdges == 6 ? pictures.sample(clampedSampler, in.uv, uint(in.texture)) : pictures.sample(pictureSampler, in.uv, uint(in.texture))).rgb;
+            // The Glide driver allocates every texture with clamp addressing and bilinear filtering (`guTexAllocateMemory`, `ENG3DFX.DLL` `0x402508`): nothing repeats, an edge pixel never blends the picture's far side.
+            float3 picture = pictures.sample(clampedSampler, in.uv, uint(in.texture)).rgb;
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
             // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
             base = saturate(picture * saturate(in.color * 2.0) * exposure);
@@ -440,7 +476,7 @@ final class SceneRenderer {
         }
         // Mode 6 (`alpha_plus`, `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`): alpha 0 makes the premultiplied blend add the colour to what lies behind (it would replace it with alpha 1).
         if (in.clampEdges == 6) { alpha = 0.0; }
-        if (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5 && in.clampEdges != 7) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
+        if (unlit || (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5 && in.clampEdges != 7)) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
         return float4(base * shade, alpha);
     }
     """

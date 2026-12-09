@@ -400,8 +400,8 @@ enum GameShots {
             var count: [UInt8: Int] = [:]
             for y in 0..<map.height { var row = ""; for x in 0..<map.width { let t = map.cell(x: x, y: y).terrainClass; count[t, default: 0] += 1; row += String(t, radix: 16) }; print(String(format: "%2d", y), row) }
             print("counts", count.sorted { $0.key < $1.key })
-        case "unittypes":
-            // unittypes:<from>:<to> lists unit types with their model files.
+        case "unitmodels":
+            // unitmodels:<from>:<to> lists unit types with their model files.
             let parts = name.split(separator: ":").map(String.init)
             let rules = try data.loadRules()
             for id in (Int(parts[1]) ?? 0)...(Int(parts[2]) ?? 99) { if let t = rules.unitTypes[id] { print(id, t.name, "model", t.modelFile, "species", t.species, "height", t.height) } }
@@ -656,7 +656,10 @@ enum GameShots {
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let parts = name.split(separator: ":").map(String.init)
-            let screen = try MainMapScreen(assets: assets, renderer: scene, campaign: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, step: parts.count > 2 ? Int(parts[2]) ?? 1 : 1, done: [])
+            let screen = try MainMapScreen(assets: assets, renderer: scene, campaign: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, step: parts.count > 2 ? Int(parts[2]) ?? 1 : 1, done: [],
+                                         current: parts.first(where: { $0.hasPrefix("current=") }).flatMap { Int($0.dropFirst(8)) })
+            // mainmap:<campaign>:<step>:current=<place>:select=<place> draws the place the squad is at, then clicks another one.
+            if let place = parts.first(where: { $0.hasPrefix("select=") }).flatMap({ Int($0.dropFirst(7)) }), let at = screen.screenPoint(of: place) { _ = screen.click(x: at.x, y: at.y) }
             // mainmap:<campaign>:<step>:drag=<dx>,<dy> holds the right button and moves the pointer that far in the first frame, then lets go and runs `frames=<n>` more (default 20).
             screen.draw(on: canvas, now: 0)
             // mainmap:<campaign>:<step>:run=<n> lets n frames (25 a second) pass, so the flames have burned for a while.
@@ -1005,6 +1008,8 @@ enum GameShots {
                     if parts.contains("blobs") { print(String(format: "%5.2f", now - 1000), "sprite blobs", screen.session.spriteBlobs.count, "lag", screen.session.platformLagSummary) }
                 }
             }
+            // battle:<mission>:ap prints the turn, the side and every soldier's action points after the other options have run.
+            if parts.contains("ap") { print("turn", screen.session.state.turn, "side", screen.session.state.side, "squad", screen.session.state.squad.map { "\($0.id):\($0.actionPoints)" }, "animating", screen.session.isAnimating, "progress", String(describing: screen.session.computerProgress)) }
             // battle:<mission>:zoom=<cells> puts the camera that close to the walking soldier (or the selected one) after the animation, at the pitch `pitch2=<rad>` (default 0.3), for a look at the figure.
             if let zoom = parts.first(where: { $0.hasPrefix("zoom=") }).flatMap({ Float($0.dropFirst(5)) }) {
                 let pitch = parts.first(where: { $0.hasPrefix("pitch2=") }).flatMap { Float($0.dropFirst(7)) } ?? 0.3
@@ -1058,13 +1063,26 @@ enum GameShots {
             let parts = name.split(separator: ":").map(String.init)
             let scene = try data.loadCutScene(parts.count > 1 ? parts[1] : "Seq_1")
             let shotNumber = parts.count > 2 ? Int(parts[2]) ?? 1 : 1
-            let frame = parts.count > 3 ? Float(parts[3]) ?? 0 : 0
+            // A list of frames (`seq:Seq_3:22:0,60`) draws them in order with one player, as playback does, and keeps the last picture.
+            let frames = (parts.count > 3 ? parts[3] : "0").split(separator: ",").map { Float($0) ?? 0 }
+            let frame = frames.last ?? 0
             let renderer = try PaletteRenderer()
             let player = SequencePlayer(scene: scene, renderer: try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat))
+            if scene.shots.indices.contains(shotNumber - 1) { for earlier in frames.dropLast() { _ = player.render(shot: scene.shots[shotNumber - 1], frame: earlier, width: Canvas.width, height: Canvas.height) } }
             guard scene.shots.indices.contains(shotNumber - 1),
                   let bytes = player.render(shot: scene.shots[shotNumber - 1], frame: frame, width: Canvas.width, height: Canvas.height)
             else { throw UsageError(description: "nothing to draw in \(name)") }
             canvas.draw(bgra: bytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
+        case "viewseq":
+            // viewseq:<folder>:<seconds> draws what the viewer's cut-scene section shows that many seconds into the folder (the sequence's earlier parts' lens carried), and prints the text the viewer puts on the picture.
+            let parts = name.split(separator: ":").map(String.init)
+            let renderer = try PaletteRenderer()
+            let browser = SequenceBrowser(data: data, renderer: try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat))
+            guard let at = browser.names.firstIndex(of: parts.count > 1 ? parts[1] : "Seq_1") else { throw UsageError(description: "no such cut-scene; there are \(browser.names.joined(separator: ", "))") }
+            browser.load(at)
+            browser.seek(by: parts.count > 2 ? Double(parts[2]) ?? 0 : 0)
+            print(browser.info)
+            canvas.draw(bgra: browser.frameBytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
         default: throw UsageError(description: "unknown screen \(name): title, menu, briefing:<mission>[:short|tips], battle:<mission>")
         }
         try Snapshot.writePNG(bgra: canvas.pixels, width: Canvas.width, height: Canvas.height, to: URL(fileURLWithPath: output))

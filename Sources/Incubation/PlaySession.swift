@@ -312,7 +312,7 @@ final class PlaySession {
         pooled.append(Battlefield.platformMesh(platformProps, map: built.map, shifts: [:]))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
         // Every effect model of the world (`A_*.3DI`: the splatters, the blood, the debris, the hits, the barrels' pieces ...) brings its pictures: a model that was not named below was drawn without its texture.
-        if let objects { var seen = Set<String>(); for name in (objects.names.filter { $0.hasPrefix("A_") && $0.hasSuffix(".3DI") } + (["A_BLIB.3DI", "A_MK_0A.3DI", "A_MK_1A.3DI", "A_MK_2A.3DI", "A_MK_3A.3DI", "A_MK_4A.3DI", "A_MK_0B.3DI", "A_MK_1B.3DI", "A_MK_2B.3DI", "A_MK_3B.3DI", "A_MK_4B.3DI", "A_MINE.3DI", "A_SHILD.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_FLIGHT.3DI"] + BlobSystem.modelNames)).filter { seen.insert($0).inserted } { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
+        if let objects { var seen = Set<String>(); for name in (objects.names.filter { $0.hasPrefix("A_") && $0.hasSuffix(".3DI") } + (["A_BLIB.3DI", "A_MK_0A.3DI", "A_MK_1A.3DI", "A_MK_2A.3DI", "A_MK_3A.3DI", "A_MK_4A.3DI", "A_MK_0B.3DI", "A_MK_1B.3DI", "A_MK_2B.3DI", "A_MK_3B.3DI", "A_MK_4B.3DI", "A_MINE.3DI", "A_SHILD.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_FLIGHT.3DI"] + BlobSystem.modelNames)).filter({ seen.insert($0).inserted }) { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
         // A barrel that is destroyed flies apart as its own model (`0x429700`), so its pictures belong in the shared array too.
         if let objects {
             for model in Set(state.units.compactMap { unit -> String? in
@@ -757,7 +757,7 @@ final class PlaySession {
             // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
         }
         // What the action made (the heal's circle and message, the skill-ups...) is played like any other step's.
-        defer { play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade() }
+        play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade()
     }
 
     func defend() { act({ try $0.defend($1) }, done: "defense mode on") }

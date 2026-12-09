@@ -36,6 +36,53 @@ struct CutSceneTests {
         }
     }
 
+    @Test func theSequenceIdsPlayTheExecutablesFolders() {
+        // `0x465cc0`: id 0 plays four parts, 7 and 15 two, 1, 2, 3 and 14 one; the other ids none. Every folder of `Video/` is reached.
+        #expect(CutScene.folders(forSequence: 0) == ["Seq_1", "Seq_3", "Seq_4", "Seq_5"])
+        #expect(CutScene.folders(forSequence: 7) == ["Dialog_07", "Dialog_09"])
+        #expect(CutScene.folders(forSequence: 15) == ["Dialog_15", "Dialog_16"])
+        #expect([1, 2, 3, 14].map { CutScene.folders(forSequence: $0) } == [["Extro"], ["Dialog_02"], ["Dialog_03"], ["Dialog_14"]])
+        #expect(CutScene.folders(forSequence: 4).isEmpty)
+        #expect(Set([0, 1, 2, 3, 7, 14, 15].flatMap { CutScene.folders(forSequence: $0) }).count == 12)
+    }
+
+    @Test func theLensIsKeptFromShotToShotAndStartsAtWidthTimesTenThirteenths() throws {
+        // `Dialog_16`'s first shot has no `Focus` event (`Animation_D16_1`): the player's start value, focal = 640 x 10 / 13 pixels on a 480-pixel picture.
+        let first = try data.loadCutScene("Dialog_16").shots[0]
+        #expect(first.lens(at: .infinity) == nil)
+        let start = try #require(first.camera(at: 0))
+        #expect(abs(start.fieldOfView - 2 * atan(240 / (640.0 * 10 / 13))) < 1e-4)
+        // 518 x 306 (campaign 2's window) starts narrower: the focal is the width's, the picture the height's.
+        let window = try #require(first.camera(at: 0, aspect: 518.0 / 306))
+        #expect(abs(window.fieldOfView - 2 * atan(153 / (518.0 * 10 / 13))) < 1e-4)
+        // `Dialog_09`'s shots mostly have no `Focus` event: they keep the last lens that ran, also into the next part.
+        let nine = try data.loadCutScene("Dialog_09")
+        var carried: Float?
+        for shot in nine.shots { #expect(shot.lensBefore == carried); carried = shot.lens(at: .infinity) ?? carried }
+        #expect(nine.lensAfter == carried)
+        let next = try data.loadCutScene("Dialog_16", lensBefore: carried)
+        #expect(next.shots[0].lensBefore == carried)
+    }
+
+    @Test func theLensTableIsTheExecutables() {
+        // `0x480300`: 24 -> 400, 28 -> 500, 35 -> 613, 50 -> 877, 85 -> 1,477, 135 -> 2,350, 200 -> 3,500, anything else (43 included) 765.
+        #expect([24, 28, 35, 50, 85, 135, 200, 43, 60].map { CutScene.lensDistance(focus: Float($0)) } == [400, 500, 613, 877, 1477, 2350, 3500, 765, 765])
+    }
+
+    @Test func anEventHoldsSeveralCommandsReadWordByWord() throws {
+        // `0x480300` cuts the text at " ,\t\n" and takes the number after each command with `atoi`: Seq_5's events are "Switch 4\r\nFocus 50.0\r\n", "Focus 28.0\r\nSwitch 1\r\n\r\n" and "Focus 43..0\r\n\r\n".
+        let two = CutScene.commands(in: "Switch 4\r\nFocus 50.0\r\n")
+        #expect(two.map(\.name) == ["Switch", "Focus"] && two.map { $0.values } == [[4], [50]])
+        #expect(CutScene.commands(in: "Focus 28.0\r\nSwitch 1\r\n\r\n").map { $0.values } == [[28], [1]])
+        #expect(CutScene.commands(in: "Focus 43..0\r\n\r\n").first?.values == [43])
+        #expect(CutScene.commands(in: "Fade 50 3 Soundstart 7").map(\.name) == ["Fade", "Soundstart"])
+        // So Seq_5 shot 1 has a lens (43 -> 765), shot 4 starts with 50 (877) and switches camera, and shot 5 holds 28 (500) from frame 0.
+        let scene = try data.loadCutScene("Seq_5")
+        #expect(scene.shots[0].lens(at: 0) == 765)
+        #expect(scene.shots[3].lens(at: 0) == 877)
+        #expect(scene.shots[4].lens(at: 0) == 500)
+    }
+
     @Test func aShotCameraLooksAlongItsOwnAxisTowardTheTargetNode() throws {
         // Seq_1 shot 2 carries a `camera_target` node on the camera's axis: the heading must point at it.
         let shot = try data.loadCutScene("Seq_1").shots[1]

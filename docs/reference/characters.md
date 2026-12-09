@@ -44,8 +44,7 @@ View one with `incubation --character P0_001 P0_M0_001 6 out.png`.
 `P0`...`P3` are the four human players' colours (the same 16 models each; the model number is the weapon the figure holds: `P0_001` for weapon 1...), `PC` the
 computer's aliens (the number is the unit type's key letter, A = 0: Ray'Ther `PC_000`, the armoured Cy'Coo `PC_005` a flat dome, the War'Coo `PC_010` a dome with a
 cannon), `PR` and `PS` special units, `P4` / `P5` named characters. Animation files are `<family>_<category>_<model number>`: `S0`/`S1`/`S2` standing, `M0`/`M2` moving,
-`F0`/`F1` fighting, `J0` jumping. The executable registers the descriptors in `0x407e90` (`a3DObjects.cpp`, `aCreateCHModelDescriptor`, 134 names: `P0_000`...`P0_016` and
-`P0_S0_...`, `P1_`...`P3_`, `P4_000`, `P5_000`, `PS_031`); the project loads the same files by name, and which model belongs to which unit type was inferred from the
+`F0`/`F1` fighting, `J0` jumping. The executable registers the descriptors in `0x407e90` (`a3DObjects.cpp`, `aCreateCHModelDescriptor`: 104 models and 30 standing animations, every one a file of `CHData`: models `P0`...`P3` 000-011 and 013-016 (no 012), `P0_020`, `P4_000`, `P5_000`, `PS_024`, `PS_031`, `PR_000`-`PR_016` (no 012), `PC_000`-`PC_012`, `PC_020`-`PC_023`, the alien arms `PC_ArmL_011` / `PC_ArmR_011`; animations `P0_S0_*` for ten models, `P4_S1_000`, `PS_S0_031`, `PR_S0_009` / `_013`, `PC_S0_*`, `PC_F1_011`; the walking, fighting and jumping animations are not in the list and are found by name); the project loads the same files by name, and which model belongs to which unit type was inferred from the
 models' shapes (the unit-type table `SetCharismaInfo` is in the executable and unused by any script).
 
 ## Files that do not fit

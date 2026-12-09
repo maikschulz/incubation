@@ -321,11 +321,13 @@ final class BattleScreen {
     /// There is no wheel, no zoom and no pitch key in the executable (the mouse messages it takes are 0x201...0x206 and the keys of the battle are the arrows left and right, which step the view direction).
     static let cameraMinimum: Float = 800
 
-    /// The mouse wheel is not in the executable; here it is the user view's eye height, a step as 20 pixels of the left-and-right drag.
+    /// The mouse wheel is not in the executable; here it is the user view's eye height, a step as 20 pixels of the left-and-right drag. Unlike the drag it stops at the floor (the eye never goes under the floor of the point looked at).
     func scroll(_ amount: Float) {
         guard viewMode == .follow, !overview, !session.isAnimating else { return }
-        moveEyeHeight(by: amount > 0 ? -20 : 20)
+        moveEyeHeight(by: amount > 0 ? -20 : 20, aboveFloor: true)
     }
+    /// How far above the floor the wheel lets the eye down to.
+    static let wheelEyeClearance: Float = 800
     /// No gesture of the executable uses another button.
     func drag(dx: Float, dy: Float) {}
 
@@ -335,9 +337,14 @@ final class BattleScreen {
     }
 
     /// The user view's eye height moves by `-dy * 64` (`0x452710`): the focus stays, the eye's distance from it along the ground too.
-    private func moveEyeHeight(by dy: Float) {
+    private func moveEyeHeight(by dy: Float, aboveFloor: Bool = false) {
         let focusY = camera.target.y
-        let lowest = focusY - 4800, highest = session.state.cameraHeight
+        var lowest = focusY - 4800
+        if aboveFloor {
+            let cell = GridPoint(Int((camera.target.x / Battlefield.cellSize).rounded()), Int((camera.target.z / Battlefield.cellSize).rounded()))
+            if session.state.contains(cell) { lowest = max(lowest, session.floorHeight(at: cell) + Self.wheelEyeClearance) }
+        }
+        let highest = max(lowest, session.state.cameraHeight)
         let wanted = camera.eye.y - dy * 64
         let height = wanted > lowest ? min(wanted, highest) : lowest
         let ground = camera.distance * cos(camera.pitch)
@@ -1097,7 +1104,7 @@ final class BattleScreen {
         guard let font = assets.font(0) else { return }
         let note = CACurrentMediaTime() < noticeUntil ? notice : ""
         // The top bar names the button under the pointer (`Txtmod_h` 24-46); a notice or a message of the rules takes its place for a while.
-        var tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && magnifier ? 33 : $0] } ?? ""
+        let tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && magnifier ? 33 : $0] } ?? ""
         canvas.draw(text: !note.isEmpty ? note : tip, font: font, x: 60, y: 8, style: .bright)
         if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 554, y: 8, align: .center, style: .bright) }     // centred in the box at the bar's right end (screenshots)
     }
@@ -1107,7 +1114,7 @@ final class BattleScreen {
     /// name and picture (`uweapons.LIB`), the ramp that fills with its heat (green to red, up to the weapon's limit), then the action points a shot costs (orange), the damage (white, with the burst
     /// symbol) and the ammunition left / carried, and the blue ring with the action points the soldier has left.
     private func drawPanel(on canvas: Canvas) {
-        guard let small = assets.font(0), let large = assets.font(1) else { return }
+        guard let small = assets.font(0), assets.font(1) != nil else { return }
         let state = session.state
         guard let selected = session.selected, state.units.indices.contains(selected) else {
             return

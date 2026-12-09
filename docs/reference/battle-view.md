@@ -8,11 +8,11 @@ The engine's battle surface is **520 x 340** pixels (`0x40b4d0`: `[0x4fae94]` = 
 `0x4b1010`), exactly 400, so the vertical field of view is `2 atan(170 / 400)` = 0.8035. The engine's **clip is near 256, far 8,000,000** inside a viewing box of +-4,194,304 (`0x402f49`/`0x402f66`, `0x46541a`/`0x465428`,
 `0x465c50`/`0x465c5e`); Eng3d has **no height, roof or ceiling cut** (`_E3D_object_3d_check_in` tests each object's bounding sphere against the box, the clip planes and the four frustum planes). The scene's polygon cull is the
 engine's plane test (winding). The battle draws at exposure 1.0 (`BattleScreen.exposure`, measured: 1.6 was 1.55 times too bright against a real screenshot of the first mission); the viewer, main map, briefing backdrops and
-cut-scenes keep 1.6 (*not compared*).
+the cut-scenes draw at 1.0 too; the viewer and main map keep 1.6 (*not compared*).
 
-**Lighting.** The engine shades **corners (Gouraud)**, not faces (`Eng3d.dll`: `draw_gouraud_polygon`, `transform_gouraud_vectors` `0x410f7b`): intensity `max(0, n . L) + 0x300` out of 0x4000 against **one constant light vector (0, -0.7071, 0.7071)** in Q14
+**Lighting.** *The Glide driver uses none of this for textured or flat polygons (see [`rendering.md`](rendering.md)); it exists for Gouraud kind 4, which no file has.* The engine shades **corners (Gouraud)**, not faces (`Eng3d.dll`: `draw_gouraud_polygon`, `transform_gouraud_vectors` `0x410f7b`): intensity `max(0, n . L) + 0x300` out of 0x4000 against **one constant light vector (0, -0.7071, 0.7071)** in Q14
 (`0x41a960..68`, never written), applied after the object's orientation, i.e. **fixed relative to the camera** (a headlight tilted 45 degrees). The project gives each corner the mean of the plane normals that meet there (planes up to ~75 degrees apart).
-*Not settled:* the sign conventions of the engine's view axes, so the shader keeps a world light until a screenshot can fix it; and where the corner vectors come from (`0x48cf48`). Flat polygons' brightness is our own factor (see the open questions).
+The sign conventions of the view axes and the source of the corner vectors (`0x48cf48`) are moot for the game's files. The project's orientation shade on textured polygons is its own (see the open questions).
 
 ## Camera modes (`[0x5106d8]`; commands 1-4 run `0x453c56`, `0x453c82`, `0x453c65`, `0x453c91`)
 
@@ -38,7 +38,7 @@ The eye stands (8 + 6) x 1,600 = 22,400 along x and 8 x 1,600 = 12,800 along z f
   turning by angle words `51 x turns` alternating sign, at most 70 turns, cumulative; **the eye is written back only on success** (after 70 failures it stays where it was: `UserView.turnedClear`). The test's collision lists are `[0x4fa7b4]` (66-byte props, base `0x4fa80c`) and `[0x4fa7b8]` (64-byte records, <= 150, unidentified); units are not included.
 * **Right-button drag** (`0x452500`, mode 2): the eye and focus move together by `80 x (dx x fy - dy x fx, -dx x fx - dy x fy)` with (fx, fy) the direction eye -> aim from `0x46d400` scaled so the larger component is 1 (`UserView.panDelta`). **Free view** pan: x += 300 dx, depth -= 300 dy (limits 800...(size-1) x 3,200).
 * **Both buttons dragging** (`0x452710`): the eye height changes by -dy x 64, clamped to [aim - 4,800, the level's camera height `0x419b90` = level struct +0x224] (19,200-64,000); the horizontal distance stays. The sideways drag turns the view about the eye (3/4096 of a turn a pixel).
-  The project's **mouse wheel is a stand-in for this gesture** (1,280 units per notch; follow view only).
+  The project's **mouse wheel is a stand-in for this gesture** (1,280 units per notch; follow view only); unlike the drag it also stops 800 units above the floor of the point looked at (the executable's lowest eye, aim - 4,800, lies under the floor and showed the underside of the map).
 * **Camera glide** (`0x40eee0`, **emulated** by 200 cases, `CameraGlide`): one divisor fixed at the start (a third of what is left of each coordinate if any began 500 or more away, else a sixth), ends when the step just taken is within 30 on all six coordinates (no snap to the goal); a jump when the
   eye heights differ by more than 32,000 (more than 32,000 along x is a jump). 20 steps a second. The glide to a unit the computer moves (`0x40edb0`) only runs in the user view.
 

@@ -47,7 +47,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let view: ViewerView
     let window: NSWindow
 
-    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes, battlefields, play, characters }
+    private enum Section: CaseIterable { case bitmaps, libraries, maps, scenes, battlefields, play, characters, sequences }
 
     private let bitmapPaths: [String]
     private let libraryPaths: [String]
@@ -72,9 +72,10 @@ final class ViewerController: NSObject, MTKViewDelegate {
     private let characterCatalogue: CharacterCatalogue
     private static let animationRate: Double = 20
     private var camera = OrbitCamera()
+    private let sequences: SequenceBrowser
     private var depthTexture: MTLTexture?
     private var section = Section.bitmaps
-    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0, .battlefields: 0, .play: 0, .characters: 0]
+    private var positions: [Section: Int] = [.bitmaps: 0, .libraries: 0, .maps: 0, .scenes: 0, .battlefields: 0, .play: 0, .characters: 0, .sequences: 0]
     private let soundPaths: [String]
     private let musicPaths: [String]
     private var detail: String?
@@ -101,6 +102,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         scenePaths = Self.distinctScenes(try data.scenePaths(), in: data)
         sceneRenderer = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
         characterNames = try data.characterModelNames()
+        sequences = SequenceBrowser(data: data, renderer: sceneRenderer, audio: audio)
         characterCatalogue = try data.loadCharacterCatalogue()
         soundPaths = try data.files(under: ".", extensions: ["wav"])
         musicPaths = try data.files(under: "music", extensions: ["ogg"])
@@ -131,11 +133,18 @@ final class ViewerController: NSObject, MTKViewDelegate {
         }
 
         window.contentView = view
+        sequences.attach(to: view)
         window.center()
         window.makeFirstResponder(view)
 
         positions[.bitmaps] = bitmapPaths.firstIndex { $0.lowercased() == "graphics/title.bmp" } ?? 0
+        // INCUBATION_VIEWER_SEQUENCE=<folder> opens the viewer on that cut-scene (for a scripted look at one).
+        if let folder = ProcessInfo.processInfo.environment["INCUBATION_VIEWER_SEQUENCE"], let at = sequences.names.firstIndex(of: folder) {
+            section = .sequences
+            positions[.sequences] = at
+        }
         showImage()
+        updateRunLoop()
     }
 
     /// Some worlds ship byte-identical copies of a scene (E00 and F00 share their four levels); showing
@@ -152,13 +161,20 @@ final class ViewerController: NSObject, MTKViewDelegate {
 
     private func handle(_ event: NSEvent) {
         switch event.keyCode {
+        case 49 where section == .sequences: sequences.togglePause(); updateRunLoop(); updateTitle()   // space
+        case 126 where section == .sequences: sequences.seek(by: -1)   // up arrow
+        case 125 where section == .sequences: sequences.seek(by: 1)    // down arrow
         case 123: step(by: -1)   // left arrow
         case 124: step(by: 1)    // right arrow
         case 126 where section == .characters: stepAnimation(by: -1)   // up arrow
         case 125 where section == .characters: stepAnimation(by: 1)    // down arrow
         case 48:                 // tab
+            // Tab goes on, Shift-Tab back; a section with nothing in it (no cut-scenes in the data) is skipped.
             let all = Section.allCases
-            section = all[(all.firstIndex(of: section)! + 1) % all.count]
+            let direction = event.modifierFlags.contains(.shift) ? -1 : 1
+            var next = section
+            repeat { next = all[(all.firstIndex(of: next)! + direction + all.count) % all.count] } while next != section && next == .sequences && sequences.isEmpty
+            section = next
             updateRunLoop()
             showImage()
         case 36 where section == .play:   // return
@@ -166,6 +182,12 @@ final class ViewerController: NSObject, MTKViewDelegate {
             refreshPlay()
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
+            case "," where section == .sequences: sequences.stepFrame(by: -1); updateRunLoop(); updateTitle()
+            case "." where section == .sequences: sequences.stepFrame(by: 1); updateRunLoop(); updateTitle()
+            case "[" where section == .sequences: sequences.stepShot(by: -1); updateRunLoop(); updateTitle()
+            case "]" where section == .sequences: sequences.stepShot(by: 1); updateRunLoop(); updateTitle()
+            case "0" where section == .sequences: sequences.restart()
+            case "i" where section == .sequences: sequences.toggleInfo()
             case "n" where section == .play: session?.nextUnit(); refreshPlay()
             case "u" where section == .play: session?.use(); refreshPlay()
             case "d" where section == .play: session?.defend(); refreshPlay()
@@ -192,6 +214,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
         case .scenes: scenePaths
         case .battlefields, .play: mapPaths
         case .characters: characterNames
+        case .sequences: sequences.names
         }
     }
     private var position: Int {
@@ -200,11 +223,23 @@ final class ViewerController: NSObject, MTKViewDelegate {
     }
 
     private func step(by delta: Int) {
+        guard !paths.isEmpty else { return }
         position = (position + delta + paths.count) % paths.count
         showImage()
     }
 
     private func showImage() {
+        sequences.show(section == .sequences)
+        if section == .sequences {
+            session = nil
+            character = nil
+            sceneMesh = nil
+            current = nil
+            sequences.load(position)
+            updateRunLoop()
+            updateTitle()
+            return
+        }
         let path = paths[position]
         do {
             session = nil
@@ -319,7 +354,7 @@ final class ViewerController: NSObject, MTKViewDelegate {
 
     /// Characters animate, so that section redraws continuously; the others draw on demand.
     private func updateRunLoop() {
-        let animating = section == .characters || (section == .play && session?.isAnimating == true)
+        let animating = section == .characters || (section == .sequences && sequences.isPlaying) || (section == .play && session?.isAnimating == true)
         view.isPaused = !animating
         view.enableSetNeedsDisplay = !animating
         view.preferredFramesPerSecond = 30
@@ -364,6 +399,10 @@ final class ViewerController: NSObject, MTKViewDelegate {
     }
 
     private func updateTitle() {
+        if section == .sequences {
+            window.title = sequences.title + (sequences.paused ? "  [paused]" : "")
+            return
+        }
         if section == .characters, let show = character {
             let animation = show.animations[show.index]
             window.title = "Incubation – \(paths[position]) · \(show.names[show.index])" + (animation.map { " (\(Int($0.duration)) frames)" } ?? "")
@@ -389,6 +428,11 @@ final class ViewerController: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
+        if section == .sequences {
+            sequences.tick(now: CACurrentMediaTime())
+            if !sequences.isPlaying { updateRunLoop(); updateTitle() }
+            return
+        }
         guard let drawable = view.currentDrawable else { return }
         if is3D {
             guard let mesh = sceneMesh else { return }

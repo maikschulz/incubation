@@ -31,7 +31,7 @@ final class MainMapScreen: MenuScreen {
     private var orbit = MainMapOrbit(height: 0)
     private var pendingDrag = (x: Float(0), y: Float(0))
     private var lastFrame: Double?
-    /// The place the squad is at (the last one entered): it keeps the full red ring.
+    /// The place the squad is at (the last one entered): it keeps the full red ring until another place is chosen (the user's observation of the real game: the click takes the ring off it).
     private let current: Int?
 
     init(assets: GameAssets, renderer: SceneRenderer, campaign: Int, step: Int, done: Set<Int>, current: Int? = nil) throws {
@@ -201,10 +201,10 @@ final class MainMapScreen: MenuScreen {
         for location in openLocations {
             guard let at = screenPoint(of: location) else { continue }
             let kind = table.kind(of: location)
-            let isHovered = location == hovered, isChosen = location == selected || location == current
+            let isHovered = location == hovered, isChosen = location == selected || (location == current && selected == nil)
             if isHovered || isChosen {
                 // The framed picture with its ring: red for a battle, blue for an upgrade place, green for a dialogue (sprites 8/9, 14/15, 11/12 of `map.LIB`: the first has the full red ring, the second the light one).
-                // The pointer on a place shows the light ring, a click (and the place the squad is at) the full one; nothing blinks.
+                // The pointer on a place shows the light ring, a click the full one, and the place the squad is at keeps it only while no other place is chosen; nothing blinks.
                 let base = kind.isBattle ? 8 : (kind.isUpgrade ? 14 : 11)
                 canvas.draw(library.sprites[base + (isChosen ? 0 : 1)], palette: palette, x: at.x, y: at.y, anchored: true, skipping: outside)
                 if (isHovered || location == selected), inWindow(at.x, at.y), let font = assets.font(0) {
