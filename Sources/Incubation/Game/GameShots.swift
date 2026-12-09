@@ -67,10 +67,31 @@ enum GameShots {
             // cellinfo:<mission>:x,y prints a cell's record and the model the catalogue gives its object number.
             let parts = name.split(separator: ":").map(String.init)
             let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
+            if parts[2] == "boxes" {
+                // cellinfo:<mission>:boxes lists the supply boxes (cell action points 10...18, 38...42) with their content code.
+                for y in 0..<map.height { for x in 0..<map.width where Battlefield.isSupplyBox(map.cell(x: x, y: y)) { print("box at", x, y, "code", map.cell(x: x, y: y).actionPoints) } }
+                return
+            }
             let c = parts[2].split(separator: ",").compactMap { Int($0) }
             let cell = map.cell(x: c[0], y: c[1])
             print("cell", c, "object", cell.objectNumber, "word", cell.objectWord, "points", cell.actionPoints, "terrain", cell.terrainClass)
             if let catalogue = try? data.loadCatalogue(worldSet: map.worldSet), catalogue.entries.indices.contains(cell.objectNumber) { let e = catalogue.entries[cell.objectNumber]; print("catalogue", e.fileName, e.type, e.description) }
+        case "heightmap":
+            // heightmap:<mission>[:x,y,w,h] prints the object word of every cell in hundreds (the height the line of sight compares with; `.` none), with the units' cells marked: `A` aliens, `S` the squad's start cells.
+            let parts = name.split(separator: ":").map(String.init)
+            let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
+            let box = (parts.count > 2 ? parts[2].split(separator: ",").compactMap { Int($0) } : []).count == 4 ? parts[2].split(separator: ",").compactMap { Int($0) } : [0, 0, map.width, map.height]
+            let alive = Dictionary(map.units.filter { $0.owner == .computer }.map { (map.width * $0.y + $0.x, "A") }, uniquingKeysWith: { a, _ in a })
+            print("     " + (box[0]..<min(box[0] + box[2], map.width)).map { String(format: "%4d", $0) }.joined())
+            for y in box[1]..<min(box[1] + box[3], map.height) {
+                var line = String(format: "%3d: ", y)
+                for x in box[0]..<min(box[0] + box[2], map.width) {
+                    let h = map.objectHeights.indices.contains(y * map.width + x) ? map.objectHeights[y * map.width + x] : 0
+                    let mark = alive[y * map.width + x]
+                    line += h > 0 ? String(format: "%3d%@", min(h / 100, 999), mark ?? " ") : (mark.map { "  \($0) " } ?? "  . ")
+                }
+                print(line)
+            }
         case "scenepolys":
             // scenepolys:<mission>:x,y[:half width in units] lists the scene polygons with a corner within that horizontal distance of a cell's centre and below 1,500.
             let parts = name.split(separator: ":").map(String.init)
@@ -867,7 +888,9 @@ enum GameShots {
             if let pose = parts.first(where: { $0.hasPrefix("doors=") }).flatMap({ Float($0.dropFirst(6)) }) { screen.session.debugDoorPose(pose) }
             if let later = parts.first(where: { $0.hasPrefix("box@") }).flatMap({ Double($0.dropFirst(4)) }) {
                 screen.session.debugFoundAtBox(later: later)
-                screen.advance(now: 100 + later)
+                // In steps of a draw, so the camera's glides run as they do on the screen.
+                var clock = 100.0
+                while clock < 100 + later { clock = min(clock + 0.05, 100 + later); screen.advance(now: clock) }
             }
             for part in parts where part.hasPrefix("found=") {
                 let spec = part.dropFirst(6).split(separator: "@")

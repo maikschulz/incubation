@@ -36,6 +36,7 @@ it is not a height fraction. A cell whose height word is above the ray makes the
 height) reaches the ray makes it **254**; the result is the smaller of the rays: **0, 254 or 255, nothing between**. The shot (`0x46a270`) aims from and at
 `height byte x 80 + 800` on each cell's height (`0x47ad30`), both ends +3,200 for weapons 8, 13, 42, 46 (`0x47b600`); an alien shoots with the single ray (0.5) cast from
 the target back. Any cover value above the hit chance gives chance 0 (the shot cannot be made). The terrain classes' cover column is **never read** by the executable.
+**A shot can graze the end of a wall**: the two rays sample the cell grid shifted by 0.4 and 0.6, and the smaller value counts, so when the line passes within a few tenths of a pillar's cell (4,000 high, above the 2,240 of a shot) one ray can miss it and the shot is allowed, although the bullet then flies through the pillar's picture (`_C_100`: a soldier on the cell south of the pillar at (14,8) may target the alien at (16,4), which cannot shoot back). The executable does the same (`0x46c460`, emulated), and the owner chose to keep it.
 Two adjacent cells more than 2,400 apart in height count `|difference| x 0x1b4e81b5 >> 40` plus one cells apart (`0x46a33f`). A map without a height table falls back to the
 terrain classes' wall test.
 

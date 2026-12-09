@@ -228,7 +228,6 @@ final class PlaySession {
             refresh()
             stage?.skipToFound(unit: selected, message: 2, cell: box)
             _ = advance(now: 100)
-            _ = advance(now: 100 + later)
             refresh()
             return
         }

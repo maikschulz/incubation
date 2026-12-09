@@ -30,12 +30,15 @@ final class AudioEngine {
     /// When each voice's sound ends (`.infinity` for a loop): a new sound takes a free voice first, so a long one (a briefing's voice) is not cut off by the short ones that follow (the typing beep), as every DirectSound buffer of the original has its own.
     private var busyUntil: [Double] = []
     private var buffers: [URL: AVAudioPCMBuffer] = [:]
+    private var scaledBuffers: [String: AVAudioPCMBuffer] = [:]
     private var musicPlaylist: [URL] = []
     private var musicPosition = 0
     private var musicGeneration = 0
     /// The volume steps of the options bar: the music and the effects are scaled by these (1 leaves them as they are).
     var musicScale: Float = 1 { didSet { musicNode.volume = min(1, musicBase * musicScale) } }
-    var effectsScale: Float = 1 { didSet { for voice in voices { voice.volume = min(1, effectsScale) } } }
+    /// The effects level. It is applied to the samples of each sound as it starts (`scaled(_:by:)`), not to the voice: a voice that has not played yet takes a volume set while it is idle as a ramp from full volume, so the first
+    /// sound on each of the 16 voices came out at the old level after the options bar had turned the effects down. A sound already playing (a loop) keeps the level it started with.
+    var effectsScale: Float = 1
     private var musicBase: Float = 0.55
 
     init(voiceCount: Int = 16) {
@@ -60,17 +63,33 @@ final class AudioEngine {
         guard engine.isRunning else { return nil }
         let buffer: AVAudioPCMBuffer
         if let cached = buffers[url] { buffer = cached } else { buffer = try Self.decode(url); buffers[url] = buffer }
+        let gain = max(0, min(1, volume ?? effectsScale))
+        guard gain > 0 else { return nil }   // silent: nothing to play (the callers take nil for "no voice")
+        let played = gain == 1 ? buffer : scaled(buffer, key: url.path, by: gain)
         let now = Date.timeIntervalSinceReferenceDate
         let index = (0..<voices.count).map { (nextVoice + $0) % voices.count }.first { busyUntil[$0] <= now } ?? nextVoice
         let voice = voices[index]
         nextVoice = (index + 1) % voices.count
-        busyUntil[index] = loops ? .infinity : now + Double(buffer.frameLength) / buffer.format.sampleRate
+        busyUntil[index] = loops ? .infinity : now + Double(played.frameLength) / played.format.sampleRate
         voice.stop()
-        voice.volume = min(1, volume ?? effectsScale)
+        voice.volume = 1
         voice.pan = max(-1, min(1, pan))
-        voice.scheduleBuffer(buffer, at: nil, options: loops ? .loops : [], completionHandler: nil)
+        voice.scheduleBuffer(played, at: nil, options: loops ? .loops : [], completionHandler: nil)
         voice.play()
         return index
+    }
+
+    /// A copy of a sound at a gain (cached: the options bar has four levels, the speech four more).
+    private func scaled(_ buffer: AVAudioPCMBuffer, key: String, by gain: Float) -> AVAudioPCMBuffer {
+        let id = "\(key)@\(gain)"
+        if let cached = scaledBuffers[id] { return cached }
+        guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength), let from = buffer.floatChannelData, let to = copy.floatChannelData else { return buffer }
+        copy.frameLength = buffer.frameLength
+        for channel in 0..<Int(buffer.format.channelCount) {
+            for frame in 0..<Int(buffer.frameLength) { to[channel][frame] = from[channel][frame] * gain }
+        }
+        scaledBuffers[id] = copy
+        return copy
     }
 
     /// Stops one voice (what releasing a DirectSound buffer does to it).

@@ -5,6 +5,7 @@
 ## Engine behaviour
 
 * DirectSound volumes and pans are hundredths of a decibel (the options bar steps in [`screens.md`](screens.md)). The project's `AudioEngine` hands out 16 voices, a free one first, and cuts the oldest only when all are busy (an earlier eight-voice round robin cut the briefing's voice after about eight beeps of the typing sound).
+* **Levels in the project**: the effects level is applied to the samples of a sound as it starts (`AudioEngine.scaled`), not to the voice: an AVAudioPlayerNode that has not played yet takes a volume set while it is idle as a ramp from full volume, so after the options bar turned the effects down the first sound on each of the 16 voices was still heard (the user's report). Level 0 plays nothing; a loop already running keeps its level.
 * **Loop flag**: `0x417710(handle, 1)` is DirectSound `Play(0, 0, DSBPLAY_LOOPING)` (`0x436ef0`), `0x417750` a `Release` that stops the sound (`0x4370d0`).
 
 ## Interface

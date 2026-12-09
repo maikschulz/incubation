@@ -558,7 +558,17 @@ final class BattleScreen {
     /// `RotatingCamera` (`0x40ff30`): glide to the eye beside the cell, 40 draws of the circle (the offset turns 100 units of 4,096 a draw), glide back to the saved camera.
     private var circlePlan: (center: SIMD3<Float>, height: Float, saved: (eye: SIMD3<Float>, target: SIMD3<Float>), frame: Int?)?
 
+    /// The camera a box's glide started from (`0x410780` keeps it and glides back at the end).
+    private var boxCameraSaved: (eye: SIMD3<Float>, target: SIMD3<Float>)?
+
     private func startScriptCamera(_ request: FigureStage.CameraRequest) {
+        if request.restore {
+            guard let saved = boxCameraSaved else { return }
+            boxCameraSaved = nil
+            startScriptCamera(FigureStage.CameraRequest(eye: saved.eye, target: saved.target))
+            return
+        }
+        if request.remember { boxCameraSaved = (camera.eye, camera.target) }
         if let height = request.circleHeight, let center = request.target {
             let cell = GridPoint(Int((center.x / Battlefield.cellSize).rounded()), Int((center.z / Battlefield.cellSize).rounded()))
             let target = SIMD3(center.x, session.floorHeight(at: cell), center.z)

@@ -173,6 +173,9 @@ public final class FigureStage {
         var legTime = 0.0
         var waypoints: [SIMD2<Float>] = []
         var fired = false
+        /// A box opening (`.found`): when its window started (after the glide to the box) and when the glide back did.
+        var foundStart: Double?
+        var foundBack: Double?
         /// The walk of an alien that comes into sight is shown from its own eyes (`0x46e41b`).
         var pov = false
         /// The unit is in sight when it starts: the camera keeps its eye and looks at the walker each draw (`0x40ebb0`: `0x403560 (eye, the unit's position)` unless the view is the overview or the free one).
@@ -216,7 +219,9 @@ public final class FigureStage {
         /// A glow's burst camera (`0x4157b0`): the camera's own eye, raised to at least this height (12,800), looking at `target`; with `wallTest` the eye is first turned about the target until it sees it (`0x453510`).
         public var liftEye: Float?
         public var wallTest = false
-        public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil, liftEye: Float? = nil, wallTest: Bool = false) { self.eye = eye; self.target = target; self.circleHeight = circleHeight; self.liftEye = liftEye; self.wallTest = wallTest }
+        /// A box's camera (`0x410780`): the camera as it is now is kept before the glide, and `restore` glides back to it afterwards.
+        public var remember = false, restore = false
+        public init(eye: SIMD3<Float>?, target: SIMD3<Float>?, circleHeight: Float? = nil, liftEye: Float? = nil, wallTest: Bool = false, remember: Bool = false, restore: Bool = false) { self.eye = eye; self.target = target; self.circleHeight = circleHeight; self.liftEye = liftEye; self.wallTest = wallTest; self.remember = remember; self.restore = restore }
     }
     public var cameraRequest: CameraRequest?
     /// Whether the picture's camera is still gliding to the place a script asked for (set by the screen).
@@ -599,12 +604,12 @@ public final class FigureStage {
             if let unit = figures.first(where: { abs($0.value.x - center.x) < Battlefield.cellSize / 2 && abs($0.value.z - center.z) < Battlefield.cellSize / 2 })?.key { arrowRing(around: unit) }
             return Active(step: step, started: now, last: now)
         case .found(let unit, let message, let cell):
-            eventMessage = message
-            // The camera (`0x410780`: `0x40eee0` with the unit's cell and the box's cell): the eye over the soldier's cell, 4000 above its floor, looking at the box, 800 above its floor; the camera is put back at the end.
+            // The camera (`0x410780`): the camera as it is is kept, then glides (`0x40eee0`) to the eye over the soldier's cell, 4,000 above its floor, looking at the box, 800 above its floor; the window and the lid come when it has
+            // arrived, and when they are done the camera glides back to what it kept (`0x410a02`).
             if let figure = figures[unit] {
                 let size = Battlefield.cellSize
                 let box = SIMD2(Float(cell.x) * size, Float(cell.y) * size)
-                eventView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + 4000, figure.z), target: SIMD3(box.x, ground(box.x, box.y) + 800, box.y))
+                cameraRequest = CameraRequest(eye: SIMD3(figure.x, ground(figure.x, figure.z) + 4000, figure.z), target: SIMD3(box.x, ground(box.x, box.y) + 800, box.y), remember: true)
             }
             return Active(step: step, started: now, last: now)
         }
@@ -702,8 +707,20 @@ public final class FigureStage {
         let dt = Float(max(0, now - active.last))
         active.last = now
         switch active.step {
-        case .found:
-            return (now - active.started) * Self.drawsPerSecond < Double(Self.cinematicFrames)
+        case .found(_, let message, _):
+            guard let shown = active.foundStart else {
+                if now - active.started < 0.1 || cameraIsMoving() { return true }   // the glide to the box
+                active.foundStart = now
+                eventMessage = message
+                return true
+            }
+            if active.foundBack == nil {
+                if (now - shown) * Self.drawsPerSecond < Double(Self.cinematicFrames) { return true }
+                active.foundBack = now
+                eventMessage = nil
+                cameraRequest = CameraRequest(eye: nil, target: nil, restore: true)
+            }
+            return now - (active.foundBack ?? now) < 0.1 || cameraIsMoving()   // the glide back
         case .hurt(let unit, let killed, _):
             // The blast's effects play where they were spawned; a killed unit falls, then is gone.
             blobs.advance(to: now)
@@ -1025,7 +1042,9 @@ public final class FigureStage {
         case .malfunction(let unit, let kind):
             cinematic = nil
             if kind == 1 { figures[unit] = nil }   // the shooter is dead (`0x4779c0`)
-        case .found, .paraBombs:
+        case .found:
+            eventMessage = nil
+        case .paraBombs:
             eventMessage = nil
             eventView = nil
         case .platform(let origin, _, _, _, _, let objects):

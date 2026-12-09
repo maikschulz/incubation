@@ -543,12 +543,19 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(now > 1 && now < 4 && stage.blobs.isEmpty, "over after about \(now) s")
     }
 
-    @Test func aBoxMessageShowsForFortyFramesThenCloses() throws {
+    @Test func aBoxGlidesToItShowsItsMessageForFortyFramesThenGlidesBack() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
-        stage.enqueue([.found(unit: 0, message: 2, cell: GridPoint(2, 0))])
-        #expect(stage.advance(now: 0) && stage.eventMessage == 2)
-        #expect(stage.advance(now: 1.9), "the window is still up after 1.9 s (40 frames at 20 a second are 2 s)")
-        #expect(!stage.advance(now: 2.1) && stage.eventMessage == nil)
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[0].id
+        stage.enqueue([.found(unit: soldier, message: 2, cell: GridPoint(2, 0))])
+        #expect(stage.advance(now: 0))
+        #expect(stage.cameraRequest?.remember == true && stage.eventMessage == nil, "the camera is kept and glides first, the window waits for it")
+        stage.cameraRequest = nil
+        #expect(stage.advance(now: 0.15) && stage.eventMessage == 2)
+        #expect(stage.advance(now: 2.0), "the window is still up after 40 frames at 20 a second (2 s) from its start")
+        #expect(stage.advance(now: 2.2) && stage.eventMessage == nil && stage.cameraRequest?.restore == true, "then the camera glides back")
+        #expect(!stage.advance(now: 2.4))
     }
 }
 

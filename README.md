@@ -46,7 +46,7 @@ the reference for development (see `tools/reverse`). Nothing from the game is co
     swift run -c release incubation --viewer     # the asset viewer: browse sprites, maps, 3D scenes, characters, sounds
 
 The game is played with the mouse as in the original; the manual of the original (`Manual.pdf` in the installed game folder)
-describes the rules and the screens. Keyboard shortcuts of the original that used Ctrl are Cmd here. Quit with Cmd+Q.
+describes the rules and the screens. Keyboard shortcuts of the original that used Ctrl are Cmd here. Quit with Cmd+Q; Cmd+F (or the View menu or the green button) toggles full screen, where the 4:3 picture is drawn as large as fits and centred on black.
 
 To check that the setup is right without opening a window:
 

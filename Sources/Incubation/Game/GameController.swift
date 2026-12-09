@@ -992,7 +992,7 @@ final class GameFlow {
 
 /// The window around the flow.
 @MainActor
-final class GameController: NSObject {
+final class GameController: NSObject, NSWindowDelegate {
     let window: NSWindow
     private let view = GameView()
     private let flow: GameFlow
@@ -1006,6 +1006,9 @@ final class GameController: NSObject {
         window.title = "Incubation"
         window.contentView = view
         window.contentAspectRatio = NSSize(width: 4, height: 3)
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.tabbingMode = .disallowed      // one window, no tabs: AppKit adds "Show Tab Bar" to the View menu otherwise
+        window.delegate = self
         window.center()
         view.onClick = { [weak self] x, y in self?.flow.click(x: x, y: y) }
         view.onRightClick = { [weak self] x, y in self?.flow.rightClick(x: x, y: y) }
@@ -1025,6 +1028,11 @@ final class GameController: NSObject {
         window.makeFirstResponder(view)
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.flow.tick() } }
     }
+
+    /// Full screen (Cmd+F, the View menu or the green button): the screen is rarely 4:3, so the fixed window ratio is lifted meanwhile; `GameView` draws the 640 x 480 picture as large as fits, centred on black, and
+    /// maps the pointer through the same rectangle, so the bars are dead space.
+    func windowWillEnterFullScreen(_ notification: Notification) { window.resizeIncrements = NSSize(width: 1, height: 1) }   // (setting the increments replaces the ratio)
+    func windowDidExitFullScreen(_ notification: Notification) { window.contentAspectRatio = NSSize(width: 4, height: 3) }
 }
 
 @MainActor
@@ -1041,6 +1049,13 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Quit Incubation", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
+        NSWindow.allowsAutomaticWindowTabbing = false
+        let viewItem = NSMenuItem()
+        mainMenu.addItem(viewItem)
+        let viewMenu = NSMenu(title: "View")
+        // The game has no use for Cmd+F (its Cmd keys are the original's Ctrl keys: Ctrl+E, Ctrl+Enter), so the menu keeps it.
+        viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        viewItem.submenu = viewMenu
         NSApp.mainMenu = mainMenu
         do {
             let game = try GameController(data: data)
