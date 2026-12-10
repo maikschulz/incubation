@@ -630,7 +630,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         state.units[0].firePoints = 255
         var rng = Seeded(state: 2)
         for _ in 0..<3 {
-            state.units[target].hitPoints = 5
+            state.units[target].hitPoints = 200   // a survivor: a kill takes no fighting strength (`0x46bf3c`)
             let before = state.units[target].firePoints
             _ = try? state.shoot(0, at: target, using: &rng)
             #expect(state.units[target].firePoints <= before)

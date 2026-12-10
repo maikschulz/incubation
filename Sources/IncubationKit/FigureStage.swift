@@ -1615,7 +1615,13 @@ public final class FigureStage {
 
     /// The cells of the aliens no soldier sees but a scanner detects. Each shows the model `A_BLIB.3DI`, which turns: a detected unit's character is switched to the blip (`0x479370` sets its draw mode 3) and the loop at `0x407160`
     /// adds 50 angle units (of 4096 to a turn) to its rotation every frame (20 a second).
-    public var hiddenMarkers: [GridPoint] { markedUnits.filter { !riders.contains($0.key) && (!pendingAppearances.contains($0.key) || insertedByScript.contains($0.key)) }.map(\.value) }
+    /// A unit whose walk is playing or still to come shows no spike: the state already has it on the cell it ends on, and a spike there while the figure still walks in sight would be one alien too many (the user's report); it appears when the walk is over.
+    public var hiddenMarkers: [GridPoint] { markedUnits.filter { !riders.contains($0.key) && !walkers.contains($0.key) && (!pendingAppearances.contains($0.key) || insertedByScript.contains($0.key)) }.map(\.value) }
+    private var walkers: Set<Int> {
+        var units: Set<Int> = []
+        for step in queue.map({ $0 }) + (active.map { [$0.step] } ?? []) { if case .walk(let unit, _) = step { units.insert(unit) } }
+        return units
+    }
     /// The detected aliens and the cells they stand on in the state (`PlaySession.refresh`).
     public var markedUnits: [Int: GridPoint] = [:]
 

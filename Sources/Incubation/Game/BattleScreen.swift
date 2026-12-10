@@ -544,22 +544,35 @@ final class BattleScreen {
         syncPhase()
         session.viewYaw = camera.yaw
         _ = session.advance(now: now)
-        if startSequence, !session.isAnimating {
+        if session.takeCameraRefresh() { refreshCamera() }
+        applyEventCamera()
+        if let request = session.takeCameraRequest() {
+            startScriptCamera(request)
+            lastScriptCameraAt = now
+            // A script's own camera during the player's side (the grate that opens at the start of a turn, a lever's door) is given back to the squad when it is done; the camera a box or a circle keeps and restores itself stays.
+            if session.state.side == .human, !request.remember, !request.restore, request.circleHeight == nil, request.dive == 0 { scriptCameraReturn = true }
+        }
+        stepScriptCamera(now: now)
+        // What the script's camera left behind gives way to the squad once nothing plays any more and the camera has stopped (and, for a view the script only set, `scriptCameraHold` has passed): the first turn's script after the
+        // placement, and the one that begins each of the player's later turns (after the aliens' moves). The camera request is taken above first: a script that only moves the camera (nothing animates after it) would otherwise be
+        // put right in the same draw it was set in, and never be seen.
+        let settled = !session.isAnimating && viewGlide == nil && circlePlan == nil && now - lastScriptCameraAt >= Self.scriptCameraHold
+        if startSequence, settled {
             startSequence = false
+            scriptCameraReturn = false
             enterFollowView()
+        } else if scriptCameraReturn, settled, session.state.phase == .playing, session.computerProgress == nil {
+            scriptCameraReturn = false
+            if viewMode == .follow { enterFollowView() }
         }
         // The computer's turn is over and the player's begins: the cameras the aliens' moves, shots and the script's glides left behind give way to the squad, so orders can be given. The executable refreshes the camera for its mode at the
         // start of the turn (`0x4533d0`: overview, unit view `0x451150`, user view `0x4510a0`, otherwise `0x450f60`), the user view standing on the selected soldier (`0x4529d0(x, y, 8, 7, 0, 1)`, the `next unit` camera).
         if session.computerProgress != nil { computerWasMoving = true }
-        else if computerWasMoving, !session.isAnimating, session.state.phase == .playing {
+        else if computerWasMoving, settled, session.state.phase == .playing {
             computerWasMoving = false
             circlePlan = nil
             if viewMode == .follow { enterFollowView() }
         }
-        if session.takeCameraRefresh() { refreshCamera() }
-        applyEventCamera()
-        if let request = session.takeCameraRequest() { startScriptCamera(request) }
-        stepScriptCamera(now: now)
         if var move = viewGlide {
             let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
             var steps = lastGlideDraw.map { min(draw - $0, 20) } ?? 1
@@ -587,6 +600,10 @@ final class BattleScreen {
     /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go in height. The orbit
     /// camera takes the result (the distance, yaw and pitch of the eye round the target), so the player's own camera moves go on from there.
     private var computerWasMoving = false
+    /// When a script's camera was last set, and how long a view it only set stays before the squad's camera takes over (*assumed*: the executable's own mechanism is not found, see `open-questions.md`).
+    private var lastScriptCameraAt = -Double.infinity
+    private var scriptCameraReturn = false
+    private static let scriptCameraHold = 2.0
     private var lastScriptDraw: Int?
 
     /// `RotatingCamera` (`0x40ff30`): glide to the eye beside the cell, 40 draws of the circle (the offset turns 100 units of 4,096 a draw), glide back to the saved camera.

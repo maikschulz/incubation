@@ -685,4 +685,25 @@ struct ItemInfoTextTests {
         #expect(game.units[1].firePoints == 3)
         #expect(game.happenings.filter { if case .poisoned = $0 { true } else { false } }.count == 1)
     }
+    @Test func aSurvivedHitCostsTwoFirePointsAnArmouredOneCostsOneAndAKillNothing() {
+        var game = GameState(map: map(["....", "...D"], units: [human(x: 0, y: 0), alien(x: 2, y: 0)]), rules: rules)
+        let gun = GameRules.Weapon(id: 20, name: "x", rangeMin: 1, rangeMax: 1, accuracy: 100, damage: 10, defenseModifier: 0, requirement: Skills(), actionPoints: 1, type: 3, techLevel: 0, ammunition: 255, heat: 255, cost: 0, special: 0, parameter: 0)
+        var rng = SystemRandomNumberGenerator()
+        game.units[0].hitPoints = 200
+        game.units[0].firePoints = 6
+        _ = game.hit(0, by: 1, weapon: gun, damage: 10, paralysing: false, using: &rng)
+        #expect(game.units[0].firePoints == 4, "a hit with damage that the soldier survives takes 2 (`0x46c017`: `0x47b150(unit, 2)`)")
+        game.units[0].frontArmour = 100; game.units[0].rearArmour = 100
+        _ = game.hit(0, by: 1, weapon: gun, damage: 10, paralysing: false, using: &rng)
+        #expect(game.units[0].firePoints == 3, "a damaging weapon whose hit the armour took in full takes 1")
+        _ = game.hit(0, by: 1, weapon: gun, damage: 0, paralysing: true, using: &rng)
+        #expect(game.units[0].firePoints == 3, "a weapon without damage takes none")
+        game.units[0].frontArmour = 0; game.units[0].rearArmour = 0
+        game.units[0].firePoints = 1
+        _ = game.hit(0, by: 1, weapon: gun, damage: 10, paralysing: false, using: &rng)
+        #expect(game.units[0].firePoints == 0, "1 - 2 stops at 0")
+        game.units[0].firePoints = 5; game.units[0].hitPoints = 1
+        let kill = game.hit(0, by: 1, weapon: gun, damage: 10, paralysing: false, using: &rng)
+        #expect(kill.killed && game.units[0].firePoints == 5, "a kill leaves it as it was")
+    }
 }

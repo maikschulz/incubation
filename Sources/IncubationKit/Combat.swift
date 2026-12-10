@@ -359,10 +359,18 @@ extension GameState {
         return max(0, min(100, 100 - ((101 - accuracy) / max(weapon.rangeMax, 1)) * distance))
     }
 
+    /// `0x47b150(unit, amount)`: a soldier's fighting strength (+0x19) goes down by `amount`, to 0 at the least; a unit whose value is 255 (the computer's) keeps it. Below 2 it also cuts the action points (`refreshLimits`).
+    mutating func loseFightingStrength(_ unit: Int, by amount: Int) {
+        guard units[unit].isHuman, units[unit].firePoints < 255 else { return }
+        units[unit].firePoints = max(0, units[unit].firePoints - amount)
+        refreshLimits(of: unit)
+    }
+
     /// One unit takes a hit of `damage` (after armour and a damage absorber, `0x46bd73`...): a hit of none does nothing but, for the paralysing kind, takes the victim's action points and
     /// (unless an absorber is up) holds him for the turn; the Mega Laser's second mode then takes over a survivor without an absorber left (`0x46bdad`). Returns the damage dealt and whether it killed.
     mutating func hit<G: RandomNumberGenerator>(_ victim: Int, by id: Int, weapon: GameRules.Weapon, damage: Int, paralysing: Bool, using generator: inout G) -> (damage: Int, killed: Bool) {
         var dealt: (damage: Int, killed: Bool) = (0, false)
+        var absorbed = false
         if inField(victim) { return (0, false) }   // the energy field shields from every attack
         if damage > 0 {
             dealt = Self.resolveDamage(weapon: weapon.damaging(damage), attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, using: &generator)
@@ -370,15 +378,18 @@ extension GameState {
             if (dealt.damage > 0 || dealt.killed), units[victim].absorberPoints > 0 {
                 units[victim].absorberPoints -= 1
                 dealt = (0, false)
+                absorbed = true
             }
         } else if paralysing {
             if units[victim].absorberPoints > 0 { units[victim].absorberPoints -= 1 } else { units[victim].actionPoints = 0; units[victim].paralysed = true }   // `0x46cc80`: state 5, no points
         }
         var killed = false
-        if dealt.damage > 0, units[victim].isHuman, units[victim].firePoints > 0, units[victim].firePoints < 255 {
-            // Each injury lowers fighting strength (manual 7.5); at 0 and 1 it also cuts action points.
-            units[victim].firePoints -= 1
-            refreshLimits(of: victim)
+        if dealt.killed || (dealt.damage > 0 && units[victim].hitPoints - dealt.damage <= 0) {
+            // A kill costs no fighting strength (`0x46bf3c`: only a survivor goes on to `0x46c011`).
+        } else if dealt.damage > 0 {
+            loseFightingStrength(victim, by: 2)   // `0x46c017`: a hit that did damage (entry kind 0x5c): `0x47b150(unit, 2)`
+        } else if damage > 0, !absorbed {
+            loseFightingStrength(victim, by: 1)   // a damaging weapon whose hit was all taken by armour: `0x47b150(unit, 1)`; a paralysing or damageless weapon (damage 0) and an absorbed hit cost nothing
         }
         if dealt.killed || (dealt.damage > 0 && units[victim].hitPoints - dealt.damage <= 0) {
             units[victim].hitPoints = 0
@@ -445,10 +456,7 @@ extension GameState {
                     units[victim].hitPoints = 0
                 } else {
                     units[victim].hitPoints -= dealt.damage
-                    if dealt.damage > 0, units[victim].isHuman, units[victim].firePoints > 0, units[victim].firePoints < 255 {
-                        units[victim].firePoints -= 1
-                        refreshLimits(of: victim)
-                    }
+                    loseFightingStrength(victim, by: dealt.damage > 0 ? 2 : 1)   // `0x470510`: 2 for a hit that did damage (entry kind 0x5c), 1 for every other entry
                 }
                 // The blast's victims are shown like any area weapon's: a hit or a kill on the unit (the barrels and cases among them go off in turn below).
                 happenings.append(.hurt(unit: victim, killed: !units[victim].isAlive, weapon: -1))

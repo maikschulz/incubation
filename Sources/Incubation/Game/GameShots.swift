@@ -1107,7 +1107,7 @@ enum GameShots {
                 }
             }
             // battle:<mission>:campos prints the camera after the turns and orders above (before `animate=`).
-            if parts.contains("campos") { print("camera eye", screen.camera.eye, "target", screen.camera.target, "yaw", screen.camera.yaw, "pitch", screen.camera.pitch, "view", screen.viewMode) }
+            if parts.contains("campos") { print("camera eye", screen.camera.eye, "target", screen.camera.target, "yaw", screen.camera.yaw, "pitch", screen.camera.pitch, "view", screen.viewMode, "selected at", screen.session.selected.flatMap { screen.session.state.units[$0].position }.map { "\($0.x),\($0.y) = \($0.x * 3200),\($0.y * 3200)" } ?? "-") }
             if let seconds = parts.first(where: { $0.hasPrefix("animate=") }).flatMap({ Double($0.dropFirst(8)) }) {
                 var now = clock
                 while now < clock + seconds {

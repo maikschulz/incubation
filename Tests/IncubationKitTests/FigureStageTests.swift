@@ -656,6 +656,24 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.hiddenMarkers == [landing], "the spike is back when the slide is over and the squad still does not see it")
     }
 
+    /// An alien walks in sight and ends on a cell no soldier sees: the state has it there and marks it, but the spike stays away until the walk is over (the user's report: a spike before the move looked like one alien too many).
+    @Test func aWalkingAlienShowsItsSpikeOnlyWhenItHasArrived() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let unit = try #require(game.units.firstIndex { $0.owner == .computer })
+        let landing = try #require(game.units[unit].position)
+        stage.markedUnits = [unit: landing]
+        #expect(stage.hiddenMarkers == [landing], "standing still, it is marked")
+        stage.enqueue([.moved(unit: unit, path: [GridPoint(landing.x - 1, landing.y), landing])])
+        #expect(stage.hiddenMarkers.isEmpty, "the walk is still to come")
+        #expect(stage.advance(now: 0))
+        #expect(stage.hiddenMarkers.isEmpty, "and while it plays")
+        var now = 0.0
+        while stage.advance(now: now) && now < 60 { now += 0.04 }
+        #expect(stage.hiddenMarkers == [landing], "arrived: the spike shows")
+    }
+
     @Test func aBridgeDropsAndTurnsWithItsUnitsThenTheyAreGone() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
