@@ -204,10 +204,23 @@ struct OriginalVisibilityTests {
         game.movePlatform(centre: GridPoint(5, 1), direction: 1, distance: 4)
         #expect(game.platformShifts == [GridPoint(1, 1): GridPoint(0, 0)], "back where it started")
         let slides = game.happenings.compactMap { happening -> (GridPoint, Int, [Int])? in
-            if case .platform(let origin, _, _, let distance, let carried, _) = happening { return (origin, distance, carried) }
+            if case .platform(let origin, _, _, let distance, let carried, _, _) = happening { return (origin, distance, carried) }
             return nil
         }
         #expect(slides.count == 2 && slides.allSatisfy { $0.0 == GridPoint(1, 1) && $0.1 == 4 && $0.2 == [soldier] })
+    }
+
+    /// Every rider is listed with the cell it rode from, so the picture can draw it there all the way, whether or not the squad had seen it.
+    @Test func aSlideListsEveryRiderWithItsStartCell() throws {
+        var game = try game()
+        let soldier = game.squad[0].id
+        let from = try #require(game.units[soldier].position)
+        game.movePlatform(centre: from, direction: 3, distance: 2)
+        let starts = game.happenings.compactMap { happening -> [Int: GridPoint]? in
+            if case .platform(_, _, _, _, _, _, let starts) = happening { return starts }
+            return nil
+        }
+        #expect(starts == [[soldier: from]])
     }
 
     @Test func theGroundObjectsOfTheCellsGoWithThePlatform() throws {
@@ -221,7 +234,7 @@ struct OriginalVisibilityTests {
         #expect(game.fires.map(\.cell) == [GridPoint(6, 2)] && game.fires[0].phase == 3)
         #expect(game.fields.map(\.cell) == [GridPoint(5, 1)] && game.fields[0].phase == 1)
         let moved = game.happenings.compactMap { happening -> [GridPoint]? in
-            if case .platform(_, _, _, _, _, let objects) = happening { return objects }
+            if case .platform(_, _, _, _, _, let objects, _) = happening { return objects }
             return nil
         }
         #expect(moved == [[GridPoint(4, 1), GridPoint(5, 1), GridPoint(6, 2)]])

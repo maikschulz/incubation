@@ -155,6 +155,8 @@ public struct GameState: Sendable {
 
         public var isAlive: Bool { hitPoints > 0 }
         public var isHuman: Bool { if case .human = owner { true } else { false } }
+        /// A soldier record of the map with 0 hit points that the squad from the pool leaves free (`GameState.init`): it keeps its place in the list but is no soldier.
+        public internal(set) var freeRecord = false
     }
 
     /// Sets a unit's weapon state directly (for headless pictures and tests).
@@ -324,7 +326,7 @@ public struct GameState: Sendable {
         /// A laser tower fired (`0x413560`, the beam `0x428990`): the beam of flares and pieces along `length` cells from the tower in `direction`; the deaths follow as `hurt`.
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// A platform slid (`Platform`, `0x412a00`): the model that stood on `origin` at the start now moves `distance` cells by `step` (it was on `centre` before), carrying the units `carried` and the ground objects (mines, shields, fires) that now stand on the cells `objects`, at 320 units a draw.
-        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint])
+        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint], starts: [Int: GridPoint])
         /// A footbridge fell (`FootBridge`, `0x414a70`): the bridge model on `centre` drops and tilts for `frames` draws and the `units` on its nine cells fall with it, the camera on the model (they are dead in the state; nothing burns).
         case bridgeFall(centre: GridPoint, frames: Int, units: [Int])
         /// The script's `ParaBombs` (`0x470790`: `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris.
@@ -409,7 +411,11 @@ public struct GameState: Sendable {
             var placeholder = false
             if case .human = unit.owner, unit.hitPoints == 0, !map.deploymentCells.contains(where: { $0.x == unit.x && $0.y == unit.y }) { placeholder = true }
             if placeholder { continue }
-            let deadAtStart = unit.owner == .computer && unit.hitPoints == 0
+            // A record of 0 hit points is a free one in the executable (the unit creator takes the first, `0x477830`): when the squad comes from the campaign's pool (`squad` given) a soldier of the map standing on a red cell with 0 is not on the
+            // field either (`_C_104`, the Portal: six of them, the squad deploys by hand). It keeps its record (the scripts count by index) like a computer unit that is dead at the start. Without a pool (the second campaign's first missions) they are the squad.
+            var leftover = unit.owner == .computer && unit.hitPoints == 0
+            if case .human = unit.owner, unit.hitPoints == 0, !(squad ?? []).isEmpty { leftover = true }
+            let deadAtStart = leftover
             units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: deadAtStart ? nil : GridPoint(unit.x, unit.y),
                                    facing: Facing(engineCode: unit.facingCode) ?? .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
                                    hitPoints: deadAtStart ? 0 : hitPoints, maxHitPoints: hitPoints, weaponID: unit.weapon, ammunition: unit.ammunition,
@@ -423,6 +429,7 @@ public struct GameState: Sendable {
                 units[units.count - 1].skillBase = unit.skillPointBytes
             }
             units[units.count - 1].voice = unit.voice
+            if case .human = unit.owner, leftover { units[units.count - 1].freeRecord = true }
             if unit.owner == .computer {
                 units[units.count - 1].ai = AIOrders(order: unit.order, arg: unit.orderArgument, alertOrder: unit.alertOrder, alertArg: unit.alertArgument)
             }
@@ -532,7 +539,7 @@ public struct GameState: Sendable {
         return true
     }
 
-    public var squad: [Combatant] { units.filter(\.isHuman) }
+    public var squad: [Combatant] { units.filter { $0.isHuman && !$0.freeRecord } }
     /// The soldiers of the campaign's squad (not the map's own, like Casso), in the order the roster lists them.
     public var rosterSquad: [Combatant] { units.filter { $0.isHuman && !$0.fromMap } }
 

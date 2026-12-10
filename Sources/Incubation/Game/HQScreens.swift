@@ -82,7 +82,7 @@ final class RecruitScreen: MenuScreen {
 
     /// The soldier's figures: the block `0x474dd0` of the battle's unit panel, called by the row (`0x455d2b`) with the origin (x, y) and by the battle panel (`0x4757a4`) with (60, 415). Inside it the plate (`uicons.LIB` 11), the soldier
     /// (12), the fire points (at x + 0x35, y - 7: `0x47500b`) and the hit points `cur/max` (y + 0x20) stand where the battle panel has them, which was measured on screenshots of the real game, so what is at (88, 441) there is at
-    /// (x + 28, y + 26) here. The hit points are white above half of the maximum and red below (`0x47506c`). *Not drawn:* the armour lamps (`uicons.LIB` 9, 10) that block also draws, the weapon block `0x474220` (called with the origin
+    /// (x + 28, y + 26) here. The hit points are white above half of the maximum and red below (`0x47506c`). The armour lamps and the fire-point lamps (`drawProfileLamps`) are drawn. *Not drawn:* the weapon block `0x474220` (called with the origin
     /// (x + 90, y - 9) and an empty name) and the action points' badge `0x474af0` (at (x + 175, y - 5)): the places of their parts inside the row were not tied to the battle panel's pixels.
     private func drawFigures(of candidate: Roster.Candidate, x: Int, y: Int, on canvas: Canvas, small: SpriteLibrary) {
         let figures = RecruitUnits.figures(of: candidate, rules: rules)
@@ -95,6 +95,7 @@ final class RecruitScreen: MenuScreen {
         centred("uicons", 11, x + 28, y + 26)
         centred("uicons", 12, x + 33, y + 8)
         if figures.firePoints != 255 { canvas.draw(text: "\(figures.firePoints)", font: small, x: x + 53, y: y - 7, style: figures.firePoints <= 1 ? .alarm : .amber) }
+        canvas.drawProfileLamps(assets: assets, x: x, y: y, front: figures.frontArmour, rear: figures.rearArmour, firePoints: figures.firePoints)
         canvas.draw(text: "\(figures.hitPoints)/\(figures.hitPoints)", font: small, x: x + 1, y: y + 32, style: .bright)   // white above half of the maximum, red below (`0x47506c`)
     }
 

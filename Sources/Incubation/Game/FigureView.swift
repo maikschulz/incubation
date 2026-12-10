@@ -27,7 +27,9 @@ final class FigureView {
         self.model = model
         self.name = found
         showsBanner = banner
-        animation = ["P0_S0_\(found.dropFirst(3))", "P0_S0_000"].lazy.compactMap { try? data.loadCharacterAnimation($0) }.first
+        // The standing animation the executable names for the model (`CharacterCatalogue.humanStandNumbers`, `0x42ddf0`): `P0_S0_007` and `_004`, which drive bones the models lack, are never named.
+        let stand = CharacterCatalogue.humanStandNumbers[Int(found.dropFirst(3)) ?? 0] ?? 0
+        animation = [String(format: "P0_S0_%03d", stand), "P0_S0_000"].lazy.compactMap { try? data.loadCharacterAnimation($0) }.first { $0.fits(model) }
         let bind = model.mesh(objects: objects, animation: animation, frame: 0, showsBanner: banner)
         guard !bind.vertices.isEmpty else { return nil }
         textures = renderer.makeTextures(SceneLoader.textures(worldSet: worldSet, from: data, using: bind))

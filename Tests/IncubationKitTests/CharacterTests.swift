@@ -275,12 +275,20 @@ struct OriginalCharacterTests {
         SetUnitInfo (30, "Barrel", "A_BARAL1.3DI", 252, 0, 1, 255, 0, 0, 0, 12, 2, 0, 0, 20, "#");
         """)
     private let catalogue = CharacterCatalogue(models: ["P0_000", "P0_001", "P1_000", "P1_001", "P2_000", "P2_001", "PC_000", "PC_002"],
-                                               animations: ["P0_S0_000", "P0_S0_001", "P0_M0_000", "PC_S0_002", "PC_M0_000"])
+                                               animations: ["P0_S0_000", "P0_S0_001", "P0_S0_003", "P0_S0_008", "P0_M0_000", "PC_S0_002", "PC_M0_000"])
 
     private func unit(type: Int, owner: LevelMap.Owner, weapon: Int = 0) -> GameState.Combatant {
         GameState.Combatant(id: 0, name: "u", typeID: type, owner: owner, position: GridPoint(0, 0), facing: .north, maxActionPoints: 3,
                             actionPoints: 3, hitPoints: 5, maxHitPoints: 5, weaponID: weapon, ammunition: 7, frontArmour: 0, rearArmour: 0,
                             firePoints: 3, equipment: [])
+    }
+
+    @Test func aSecondModeHasTheModelTheExecutablesTableGivesIt() {
+        // `0x42d840`/`0x42d7d0`, read for every weapon: 40 -> 7, 41 -> 6, 42 -> 8 ... (the Flame Thrower's mode B held no model of its own: the user's screenshot showed a white polygon).
+        let all = CharacterCatalogue(models: (0...16).map { String(format: "P0_%03d", $0) }, animations: [])
+        for (weapon, model) in [(40, "P0_007"), (41, "P0_006"), (42, "P0_008"), (43, "P0_009"), (44, "P0_011"), (45, "P0_010"), (46, "P0_013"), (47, "P0_014"), (30, "P0_002"), (31, "P0_001"), (32, "P0_016"), (7, "P0_007")] {
+            #expect(all.modelName(for: unit(type: 0, owner: .human(player: 1), weapon: weapon), rules: rules) == model, "weapon \(weapon)")
+        }
     }
 
     @Test func humansUseTheirPlayersModelForTheirWeapon() {
@@ -293,6 +301,15 @@ struct OriginalCharacterTests {
         #expect(catalogue.modelName(for: unit(type: GameState.heroTypeID, owner: .human(player: 1), weapon: 1), rules: rules) == "P1_001")
         #expect(catalogue.modelName(for: unit(type: GameState.heroTypeID, owner: .human(player: 1), weapon: 9), rules: rules) == "P1_000")
         #expect(catalogue.modelName(for: unit(type: 0, owner: .human(player: 1), weapon: 1), rules: rules) == "P0_001", "the other soldiers stay red")
+    }
+
+    /// A family with no walking or fighting animation of its own uses the soldiers' `P0_M0_000` / `P0_F0_000` (the name routines `0x42da46` and `0x42e220` fall through to them for type 21): Dr. Reich's figure walked as a still model.
+    @Test func aModelWithoutWalkOrFightAnimationsUsesTheSoldiersDefaults() {
+        let catalogue = CharacterCatalogue(models: ["P0_000", "P5_000"], animations: ["P0_M0_000", "P0_F0_000", "P0_S0_000", "P5_S0_000"])
+        #expect(catalogue.animationNames(model: "P5_000", category: "M0") == ["P0_M0_000"])
+        #expect(catalogue.animationNames(model: "P5_000", category: "F0") == ["P0_F0_000"])
+        #expect(catalogue.animationNames(model: "P5_000", category: "S0").first == "P5_S0_000", "his own standing animation stays")
+        #expect(catalogue.animationNames(model: "P0_000", category: "M0").first == "P0_M0_000")
     }
 
     /// `0x42d070`: some unit types have a model of their own whoever owns them: Dr. Reich (21) `P5_000`, Cpt. Rutherford `P4_000`, the ComBot `P0_020`, the Scout `PS_031`, Major Rutherford a `PR_` model by his weapon.
@@ -314,8 +331,9 @@ struct OriginalCharacterTests {
     }
 
     @Test func animationsFollowTheFamilyAndFallBack() {
-        #expect(catalogue.animationName(model: "P0_001", category: "S0") == "P0_S0_001")
-        #expect(catalogue.animationName(model: "P2_001", category: "S0") == "P0_S0_001", "every human player shares the P0 animations")
+        #expect(catalogue.animationName(model: "P0_001", category: "S0") == "P0_S0_000", "the executable's namer `0x42ddf0` gives weapon 1 the 000 stand, never the file `P0_S0_001`")
+        #expect(catalogue.animationName(model: "P2_003", category: "S0") == "P0_S0_003", "every human player shares the P0 animations")
+        #expect(catalogue.animationName(model: "P0_013", category: "S0") == "P0_S0_008", "13 stands as 8")
         #expect(catalogue.animationName(model: "P0_001", category: "M0") == "P0_M0_000", "falls back to 000")
         #expect(catalogue.animationName(model: "PC_002", category: "S0") == "PC_S0_002")
         #expect(catalogue.animationName(model: "PC_002", category: "F0") == nil)

@@ -485,7 +485,9 @@ final class GameFlow {
             let rules = try data.loadRules()
             let map = try data.loadLevelMap("Missions/\(mission).lev")
             let places = map.deploymentCells.count
-            let ownSoldiers = GameState.defaultSquad(for: map, rules: rules).isEmpty
+            // In the first campaign the pool's soldiers deploy whatever the map holds: its soldier records of 0 hit points are free records in the executable (`GameState.init`), the Portal's six among them.
+            let poolDeploys = instant == nil && campaign == 1 && (roster?.count ?? 0) > 0
+            let ownSoldiers = GameState.defaultSquad(for: map, rules: rules).isEmpty && !poolDeploys
             let kept = ownSoldiers ? nil : roster
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer,
                                           squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
@@ -983,6 +985,7 @@ final class GameFlow {
         case .title: phase = .menu
         case .sequence, .supplyFlight: click(x: 0, y: 0)
         case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
+        case .upgrade(let screen, _): screen.key(characters, code: code)
         case .battle(let screen, _):
             if code == 53 { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
         default: break

@@ -636,10 +636,30 @@ enum GameShots {
             if let e = name.split(separator: ":").first(where: { $0.hasPrefix("skill=") }), let n = Int(e.dropFirst(6)) { roster.skillPoints = roster.types.map { _ in n } }
             if let e = name.split(separator: ":").first(where: { $0.hasPrefix("dec=") }), let n = Int(e.dropFirst(4)) { roster.record.commendations = n }
             if let e = name.split(separator: ":").first(where: { $0.hasPrefix("commended=") }), let n = Int(e.dropFirst(10)) { roster.commendationList = roster.types.map { _ in n } }
-            let screen = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: scene, tech: 0...0)
+            let techLevel = name.split(separator: ":").first(where: { $0.hasPrefix("tech=") }).flatMap { Int($0.dropFirst(5)) } ?? 0   // upgrade:<mission>:tech=<n> offers the items up to that tech level
+            let screen = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: scene, tech: 0...techLevel)
             roster.points = 100
             // upgrade:<mission>:equipment shows the equipment list
             if name.hasSuffix("equipment") { _ = screen.click(x: 240, y: 416) }
+            // upgrade:<mission>:steps=<letters>: n / p the item arrows, b Buy Item, u Undo, c Commend Unit, e Select Equipment (the window's state is printed after each)
+            if let e = name.split(separator: ":").first(where: { $0.hasPrefix("steps=") }) {
+                func centre(_ id: Int) -> (Int, Int)? {
+                    for element in assets.script("b")["UpGrade"] { if case .button(let bid, _, _, _, let x, let y, let width) = element, bid == id { let size = ScreenPainter.buttonSize(width: width); return (x + size.width / 2, y + size.height / 2) } }
+                    return nil
+                }
+                for letter in e.dropFirst(6) {
+                    switch letter {
+                    case "n": _ = screen.click(x: 575, y: 244)
+                    case "p": _ = screen.click(x: 575, y: 231)
+                    case "b": if let c = centre(0) { _ = screen.click(x: c.0, y: c.1) }
+                    case "u": if let c = centre(18) { _ = screen.click(x: c.0, y: c.1) }
+                    case "c": if let c = centre(5) { _ = screen.click(x: c.0, y: c.1) }
+                    case "r": if let c = centre(21) { _ = screen.click(x: c.0, y: c.1) }   // the next soldier
+                    default: break
+                    }
+                    print(letter, screen.debugState)
+                }
+            }
             // upgrade:<mission>:hover=<x>,<y> puts the pointer there
             if let h = name.split(separator: ":").first(where: { $0.hasPrefix("hover=") }) {
                 let c = h.dropFirst(6).split(separator: ",").compactMap { Int($0) }
@@ -767,7 +787,10 @@ enum GameShots {
             let mission = parts.count > 1 ? parts[1] : "_C_100"
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
-            let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene)
+            // battle:<m>:pool deploys the first campaign's three soldiers from the pool, as the game does (the map's own records of 0 hit points stay free)
+            let pool = parts.contains("pool")
+            let screen = pool ? try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene, squad: [23, 0, 0], loadouts: [Loadout(), Loadout(), Loadout()], names: ["Bratt", "West", "Maxon"])
+                              : try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene)
             // Deploy the squad and start, as a player would.
             // battle:<mission>:deploy stays in the deployment phase.
             // battle:<mission>:deploy:placed=<n> places the first n soldiers and stays in the deployment.

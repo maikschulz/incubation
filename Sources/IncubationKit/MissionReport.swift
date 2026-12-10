@@ -63,7 +63,7 @@ extension GameState {
         let lost = phase != .finished(.won)   // a mission given up counts as lost
         // A fallen soldier's record that the creator reused still stands in its place (`overwrittenSoldiers`).
         let listed = units.indices.compactMap { index -> Combatant? in
-            if units[index].isHuman { return units[index] }
+            if units[index].isHuman { return units[index].freeRecord ? nil : units[index] }
             return overwrittenSoldiers[index]
         }
         return MissionReport(soldiers: listed.map { soldier in
@@ -88,20 +88,20 @@ public struct CampaignRecord: Sendable, Equatable, Codable {
 }
 
 extension Roster {
-    /// Takes the results of a won mission into the squad: the equipment points found, skill points for the experience each soldier earned (*assumed:* one a point of
-    /// experience: the Result of 120 in a real report is 10 points of the code's 12 units), the totals, and the dead leave the squad.
+    /// Takes the results of a won mission into the squad: the equipment points found, the experience each soldier earned (the kills' gain in the code's units, which the record's skill points
+    /// +0x18 take as well, 12 to a level, `0x47b090`: `gainSkill`), the totals, and the dead leave the squad.
     public mutating func finish(_ report: MissionReport) {
         points += report.equipmentGained
         materializeExperience()
         // The report lists the map's own soldiers too (Casso stands first); the roster's slots are the campaign's squad in the order it was deployed.
         let squad = report.soldiers.filter { !$0.fromMap }
-        for (slot, soldier) in squad.enumerated() where slot < count { skillPoints[slot] += soldier.experience; experienceList?[slot] += soldier.experience }
+        for (slot, soldier) in squad.enumerated() where slot < count { gainSkill(slot: slot, units: soldier.experience); experienceList?[slot] += soldier.experience }
         record.kills += report.kills
         record.losses += report.losses
         record.commendations += report.decorations
         record.result += report.result
         for (slot, soldier) in squad.enumerated().reversed() where !soldier.survived && slot < count {
-            types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot); experienceList?.remove(at: slot); if commendationList?.indices.contains(slot) == true { commendationList?.remove(at: slot) }
+            types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot); experienceList?.remove(at: slot); if commendationList?.indices.contains(slot) == true { commendationList?.remove(at: slot) }; if skillRemainders?.indices.contains(slot) == true { skillRemainders?.remove(at: slot) }
         }
         // `0x478e50` takes every soldier of the player still on the field who carries the flag into the pool, at the first free slot: the map's named soldiers join the squad for good.
         for soldier in report.soldiers where soldier.fromMap {
@@ -111,6 +111,7 @@ extension Roster {
             loadouts.append(Loadout(weapon: joiner.weapon, equipment: joiner.equipment))
             experienceList?.append(joiner.experience)
             commendationList?.append(0)
+            skillRemainders?.append(0)
         }
     }
 }

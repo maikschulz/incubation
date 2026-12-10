@@ -25,6 +25,8 @@ public struct Roster: Sendable, Equatable, Codable {
     public var experienceList: [Int]?
     /// The commendations each soldier has (the byte at +0x38 of his record, shown as ribbons by the gauge); nil in a save from before they were kept.
     public var commendationList: [Int]?
+    /// The part of a skill level a soldier has earned (0...11 of the code's units, `+0x18` is in units of 12 to the level): `skillPoints` counts whole levels, a mission's gain is in units. nil in a save from before they were kept.
+    public var skillRemainders: [Int]?
     public static let heroStartExperience = 17, startExperience = 12
     public var loadouts: [Loadout]
     public var points: Int
@@ -37,7 +39,7 @@ public struct Roster: Sendable, Equatable, Codable {
     /// The tech levels of the weapons and equipment on offer: the range the upgrade place last visited sets (`[0x510c5c]` and `[0x510c5d]`, `CampaignTable.techRanges`). A campaign starts at 0...0 (a real item
     /// list at the first place shows only the Scan Module and the Light Armor, the two tech-0 items).
     public var techRange: ClosedRange<Int> = 0...0
-    /// Whether the Unit Menu offers "Recruit unit": the flag `[0x510c5e]` of the place last visited (`CampaignTable.recruitPlaces`); the executable destroys that button (`0x459bb1`) when it is 0.
+    /// Whether the Unit Menu offers "Recruit unit": the flag `[0x510c5e]`, set at place 8 and cleared at place 216 (`CampaignTable.recruitPlaces`); the executable destroys that button (`0x459bb1`) when it is 0.
     public var recruitAllowed = false
 
     /// What the code counts in for one skill level: 12 (the multiplier in 0x4756ab and 0x475658, 3 · 4). The windows show skill points in levels (a real upgrade window asks "Skill
@@ -80,7 +82,8 @@ public struct Roster: Sendable, Equatable, Codable {
     /// The squad visits an upgrade place (`LocationHandling` `0x45c7d0` sets the range of tech levels on offer there; the place's own number, `CampaignTable.Kind.upgrade`).
     public mutating func visitUpgradePlace(number: Int) {
         techRange = CampaignTable.techRanges[number] ?? 0...0
-        recruitAllowed = CampaignTable.recruitPlaces.contains(number)
+        // `[0x510c5e]` has two writers in `LocationHandling`: place 8 sets it (`0x45cae1`) and place 216 clears it (`0x45cde3`); every other place leaves it as it was, so "Recruit unit" stays once the squad has been to place 8.
+        if CampaignTable.recruitPlaces.contains(number) { recruitAllowed = true } else if CampaignTable.recruitClearingPlaces.contains(number) { recruitAllowed = false }
     }
 
     /// A battle place was won: it is done and the campaign moves one step on. Returns true when that was the last step of the campaign.
@@ -105,6 +108,17 @@ public struct Roster: Sendable, Equatable, Codable {
 
     /// The commendations of a soldier.
     public func commendations(of slot: Int) -> Int { commendationList.flatMap { $0.indices.contains(slot) ? $0[slot] : nil } ?? 0 }
+
+    /// Adds what a mission's experience gave a soldier to his skill points (`+0x18` takes the same gain as `+0x17`, `0x47b090`, in units of 12 to the level, capped at 144): whole levels go to `skillPoints`, the rest is kept.
+    mutating func gainSkill(slot: Int, units gain: Int) {
+        if skillRemainders?.count != types.count { skillRemainders = types.indices.map { skillRemainders?.indices.contains($0) == true ? skillRemainders![$0] : 0 } }
+        let total = skillRemainders![slot] + max(gain, 0)
+        skillPoints[slot] += total / Self.pointsPerSkillLevel
+        skillRemainders![slot] = total % Self.pointsPerSkillLevel
+        if skillPoints[slot] * Self.pointsPerSkillLevel + skillRemainders![slot] > Self.skillUnitCap { skillPoints[slot] = Self.skillUnitCap / Self.pointsPerSkillLevel; skillRemainders![slot] = 0 }
+    }
+    /// The most skill units a record holds (a kill's gain is cut at 144, `0x47b090`).
+    public static let skillUnitCap = 144
 
     /// A soldier's rank (`0x475550`): 0 below 40 experience, 1 from 40, 2 from 60, 3 from 100. It limits his commendations.
     public static func rank(experience: Int) -> Int { experience >= 100 ? 3 : experience >= 60 ? 2 : experience >= 40 ? 1 : 0 }
@@ -135,6 +149,7 @@ public struct Roster: Sendable, Equatable, Codable {
         materializeExperience()
         experienceList?.append(Self.startExperience)
         if commendationList != nil { commendationList?.append(0) }
+        skillRemainders?.append(0)
         types.append(type); names.append(name); skills.append(newSkills); skillPoints.append(0); loadouts.append(loadout)
     }
 
@@ -226,6 +241,7 @@ public struct Roster: Sendable, Equatable, Codable {
         materializeExperience()
         experienceList?.append(candidate.experience)
         if commendationList != nil { commendationList?.append(0) }
+        skillRemainders?.append(0)
         types.append(candidate.type); names.append(name); skills.append(candidate.skills); skillPoints.append(candidate.skillPoints)
         loadouts.append(Loadout(weapon: candidate.weapon, equipment: candidate.equipment))
         return true
@@ -249,6 +265,7 @@ public struct Roster: Sendable, Equatable, Codable {
         materializeExperience()
         experienceList?.append(levels * Self.pointsPerSkillLevel)
         if commendationList != nil { commendationList?.append(0) }
+        skillRemainders?.append(0)
         types.append(player); names.append("Soldier \(number)"); skills.append(Skills()); skillPoints.append(levels); loadouts.append(Loadout())
         return true
     }

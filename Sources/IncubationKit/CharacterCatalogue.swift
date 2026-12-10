@@ -39,6 +39,11 @@ public struct CharacterCatalogue: Sendable {
 
     /// The models the executable gives some unit types whoever owns them (`0x42d070`: a switch on the type, the byte table at `0x42d788`): the ComBot `P0_020`, Dr. Reich `P5_000` (his own textures), Cpt. Rutherford `P4_000`, the Spider
     /// `PS_024`, the Scout `PS_031`, and Major Rutherford a `PR_` model by his weapon (the table at `0x42da10`; a weapon outside it gets none). nil for the other types, which the rules below handle.
+    /// The model number the executable gives a weapon (the byte table at `0x42d840`, the jumps at `0x42d7d0`; read for all 48 weapons): the weapon's own number for 0...11 and 13...16, and for the others 30 -> 2, 31 -> 1, 32 -> 16 and the second modes
+    /// 40 -> 7, 41 -> 6, 42 -> 8, 43 -> 9, 44 -> 11, 45 -> 10, 46 -> 13, 47 -> 14 (a mode B keeps the model of its mode A). Weapons 12, 17...29 and 33...39 have none: the routine answers 0. Human soldiers (`P0`...`P3`) and Major Rutherford (`PR`) use the same numbers.
+    static let weaponModelNumbers: [Int: Int] = [0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 13: 13, 14: 14, 15: 15, 16: 16,
+                                                 30: 2, 31: 1, 32: 16, 40: 7, 41: 6, 42: 8, 43: 9, 44: 11, 45: 10, 46: 13, 47: 14]
+
     static func fixedModel(forType type: Int, weapon: Int) -> (name: String?, fixed: Bool) {
         switch type {
         case 20: return ("P0_020", true)
@@ -47,12 +52,14 @@ public struct CharacterCatalogue: Sendable {
         case 24: return ("PS_024", true)
         case 25: return ("PS_031", true)
         case 26:
-            let numbers: [Int: Int] = [0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 13: 13, 14: 14, 15: 15, 16: 16,
-                                       30: 2, 31: 1, 32: 16, 40: 7, 41: 6, 42: 8, 43: 9, 44: 11, 45: 10, 46: 13, 47: 14]
-            return (numbers[weapon].map { String(format: "PR_%03d", $0) }, true)
+            return (weaponModelNumbers[weapon].map { String(format: "PR_%03d", $0) }, true)
         default: return (nil, false)
         }
     }
+
+    /// The standing animation number of a soldier's model (the executable's namer `0x42ddf0`, run for every weapon): the models 3, 5, 6, 8...11 and 15 stand as their own number, 13 as 8 and 14 as 10, and 0, 1, 2, 4, 7 and 16 as `000`. The executable
+    /// never names `P0_S0_001`, `_002`, `_004` or `_007` (those files are not used; the last two drive bones the models lack). Mode B weapons (40...47) follow their mode A's model.
+    public static let humanStandNumbers: [Int: Int] = [0: 0, 1: 0, 2: 0, 3: 3, 4: 0, 5: 5, 6: 6, 7: 0, 8: 8, 9: 9, 10: 10, 11: 11, 13: 8, 14: 10, 15: 15, 16: 0]
 
     public func modelName(for unit: GameState.Combatant, rules: GameRules) -> String? {
         switch unit.owner {
@@ -65,7 +72,9 @@ public struct CharacterCatalogue: Sendable {
         case .human(let player):
             // Sergeant Bratt, the squad leader, wears the silver armour (`P1`, which has the same bodies and weapons in another picture); the other soldiers are red (`P0`).
             let family = unit.typeID == GameState.heroTypeID ? Self.heroFamily : "P\(max(0, min(3, player - 1)))"
-            for candidate in ["\(family)_\(number(unit.weaponID))", "\(family)_000"] where models.contains(candidate) { return candidate }
+            // The executable's table (`weaponModelNumbers`): a second mode (the Flame Thrower's 40) has no model of its own, it is the first mode's (7). A weapon the table lacks gets the plain model here (the executable's routine answers 0 for it; what its caller does then was not read).
+            let modelNumber = Self.weaponModelNumbers[unit.weaponID] ?? 0
+            for candidate in ["\(family)_\(number(modelNumber))", "\(family)_000"] where models.contains(candidate) { return candidate }
             return nil
         case .computer:
             return alienModelName(forType: unit.typeID, rules: rules)
@@ -97,10 +106,17 @@ public struct CharacterCatalogue: Sendable {
         let parts = model.split(separator: "_")
         guard parts.count == 2 else { return [] }
         let family = parts[0] == "P1" || parts[0] == "P2" || parts[0] == "P3" ? "P0" : String(parts[0])
-        let own = "\(family)_\(category)_\(parts[1])"
+        var number = String(parts[1])
+        if family == "P0", category == "S0", let model = Int(number) { number = String(format: "%03d", Self.humanStandNumbers[model] ?? 0) }
+        let own = "\(family)_\(category)_\(number)"
         if exact { return animations.contains(own) ? [own] : [] }
         let preferred = [own, "\(family)_\(category)_000"].filter { animations.contains($0) }
         let others = animations.sorted().filter { $0.hasPrefix("\(family)_\(category)_") && !preferred.contains($0) }
+        // A family with no animation of the category walks and fights as the soldiers do: the executable's name routines (`0x42da46` for the walk, `0x42e220` for the fight) fall through to `P0_M0_000` / `P0_F0_000` for the unit types
+        // they have no case of their own for (Dr. Reich, type 21, `P5_000`, has only his standing `P5_S0_000`: without this he slid across the floor).
+        if preferred.isEmpty, others.isEmpty, family != "P0", category != "S0" {
+            return ["P0_\(category)_000"].filter { animations.contains($0) }
+        }
         return preferred + others
     }
 

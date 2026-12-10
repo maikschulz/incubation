@@ -91,9 +91,19 @@ final class BattleScreen {
         else if let own = session.state.units.first(where: { $0.isHuman && $0.fromMap && $0.position != nil }), let cell = own.position {
             enterFreeView(lookingAt: SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize)
         } else {
+            // `0x452420` first looks for a placement field (a cell of type 70-73, which the loader gives the deployment cells: the overlay `0x417f93` draws `mp1.LIB` 18 on them) and puts the eye over the first one in cell order
+            // (`0x404c40` of its cell number, then `0x403560`); only a map without one gets the middle. *Not read:* the eye's height over the field (the project keeps the middle of the limits).
+            var eye = start.eye, aim = start.aim
+            let fields = session.state.deploymentCells
+            if !fields.isEmpty {
+                // Centred on the middle of the placement fields (the user: the view must be centred on the cell with the deployment markers; the executable's first field is only its starting point, the group is what the player places on).
+                let (x, z) = (Float(fields.map(\.x).reduce(0, +)) / Float(fields.count) * Battlefield.cellSize, Float(fields.map(\.y).reduce(0, +)) / Float(fields.count) * Battlefield.cellSize)
+                eye = SIMD3(x, eye.y, z)
+                aim = SIMD3(x, aim.y, z + 100)
+            }
             viewMode = .free
             camera.fixed = nil
-            setOrbit(eye: start.eye, target: start.aim)
+            setOrbit(eye: eye, target: aim)
             compassYaw = 0
         }
         focusOnSelection()
@@ -1152,8 +1162,9 @@ final class BattleScreen {
             let sprite = library.sprites[button.sprite + (lit == button.name || hoveredButton == button.name || button.isOn?(self) == true || (button.name == "grid" && showGrid) ? 1 : 0)]
             if button.library == "mi" { canvas.draw(sprite, palette: palette, x: button.rect.x, y: button.rect.y) }
             else {
-                // The hand's picture sits off-centre in its sprite: nudged so that it is in the middle of its mold.
-                let nudge = button.name == "use" ? (-3, -1) : (0, 0)
+                // The hand's picture sits off-centre in its sprite: nudged so that it is in the middle of its mold. The stimulant's pill does too: the sprite's top seven rows are empty, so its visible part (rows 7...21 of 22) lies
+                // 3.5 pixels below the middle (the user: the pill is not vertically centred in its mold); the other pictures are within 1.5 and stay.
+                let nudge = button.name == "use" ? (-3, -1) : button.name == "stimulant" ? (0, -3) : (0, 0)
                 canvas.draw(sprite, palette: palette, x: button.rect.x + (button.rect.width - sprite.width) / 2 + nudge.0, y: button.rect.y + (button.rect.height - sprite.height) / 2 + nudge.1)
             }
         }
@@ -1203,6 +1214,8 @@ final class BattleScreen {
         // plate, soldier, fire points, hit points, gauge
         centred("uicons", 11, 88, 441)
         centred("uicons", 12, 93, 423)
+        let baseFire = state.rules.unitTypes[unit.typeID]?.firePoints == 255 ? nil : max(3, unit.experienceTotal / Roster.pointsPerSkillLevel)
+        canvas.drawProfileLamps(assets: assets, x: 60, y: 415, front: unit.frontArmour, rear: unit.rearArmour, firePoints: baseFire)   // the plate's top left is the block's origin (60, 415), `0x4757a4`
         canvas.draw(text: "\(unit.firePoints)", font: small, x: 113, y: 408, style: unit.firePoints <= 1 ? .alarm : .amber)   // `0x474dd0`: red (0xf800 on 0x5800) at 0 or 1, yellow otherwise
         canvas.draw(text: "\(unit.hitPoints)/\(unit.maxHitPoints)", font: small, x: 61, y: 447, style: .bright)
         canvas.drawGauge(assets: assets, x: 134, y: 405, experience: unit.experienceTotal, skillLevels: unit.skillBase / Roster.pointsPerSkillLevel, commendations: unit.commendations)

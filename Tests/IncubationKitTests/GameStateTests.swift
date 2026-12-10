@@ -205,6 +205,19 @@ struct OriginalGameStateTests {
         }
     }
 
+    /// The Portal (`_C_104`) holds six soldier records of 0 hit points, four on red cells (the two off them are left out altogether): with the campaign's squad they are free records, the squad stands unplaced under its own names, and no index moves.
+    @Test func thePortalsOwnSoldierRecordsAreFreeWhenThePoolDeploys() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_104.lev")
+        let rules = try data.loadRules()
+        let own = GameState(map: map, rules: rules)
+        #expect(own.squad.count == 4 && own.squad.allSatisfy { $0.position != nil }, "without a pool the records stand for the squad")
+        let game = GameState(map: map, rules: rules, squad: [23, 0, 0], names: ["Bratt", "West", "Maxon"])
+        #expect(game.units.count == own.units.count + 3 && game.units[12].owner == .computer, "the records keep their indexes")
+        #expect(game.squad.map(\.name) == ["Bratt", "West", "Maxon"] && game.squad.allSatisfy { $0.position == nil }, "nobody is deployed yet")
+        #expect(game.units.filter { $0.freeRecord }.count == 4 && game.units.filter { $0.freeRecord }.allSatisfy { !$0.isAlive && $0.position == nil })
+    }
+
     @Test func wallCellsOfEveryMissionAreImpassable() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules()

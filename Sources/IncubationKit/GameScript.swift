@@ -582,6 +582,8 @@ extension GameState {
         let origin = platformShifts.first { $0.key &+ $0.value == centre }?.key ?? centre
         platformShifts[origin] = (platformShifts[origin] ?? .zero) &+ shift
         var carried: [Int] = []
+        // Where each rider stands as the slide starts: every unit on the platform is drawn all the way, whether or not the squad has seen it (the figure stage makes the ones it has no figure for on these cells).
+        var starts: [Int: GridPoint] = [:]
         let sources = (-1...1).flatMap { dy in (-1...1).map { dx in centre &+ GridPoint(dx, dy) } }.filter(contains)
         let classes = sources.map { terrain[$0.y * width + $0.x] }
         for source in sources { terrain[source.y * width + source.x] = 4 }
@@ -593,7 +595,10 @@ extension GameState {
         for index in units.indices where units[index].isAlive {
             guard let position = units[index].position, sources.contains(position) else { continue }
             let landing = position &+ shift
-            if contains(landing) { units[index].position = landing; carried.append(index) }
+            if contains(landing) {
+                starts[index] = position
+                units[index].position = landing; carried.append(index)
+            }
         }
         // The cell's ground object goes with it: after the slide `0x412ec1`...`0x413087` copies each cell's bytes +0xd (class), +0xe (phase), +0xf (the object's slot) and +0x10 (state: 1 fire, 2 mine, 3 shield) to the cell it lands on and
         // clears the source (class 4, state 0xff), and the loop at `0x412d8e`, which `0x404c00` serves, moves the objects' models with the platform. *Not moved:* the glows (cell bytes +0x12/+0x13, not copied) and a destroyed entry point's fire (it is the cell's code).
@@ -608,7 +613,7 @@ extension GameState {
         for index in mines.indices { mines[index].cell = moved(mines[index].cell) }
         for index in fields.indices { fields[index].cell = moved(fields[index].cell) }
         for index in fires.indices { fires[index].cell = moved(fires[index].cell) }
-        happenings.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
+        happenings.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects, starts: starts))
     }
 
     // MARK: Units appearing

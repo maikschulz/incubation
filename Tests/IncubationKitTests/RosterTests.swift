@@ -217,7 +217,13 @@ import Testing
         roster.visitUpgradePlace(number: 216)
         #expect(roster.techRange == 0...9 && !roster.recruitAllowed)
         roster.visitUpgradePlace(number: 6)
-        #expect(roster.recruitAllowed, "places 2, 6 and 8 keep the Unit Menu's Recruit unit button")
+        #expect(!roster.recruitAllowed, "no place but 8 sets the flag")
+        roster.visitUpgradePlace(number: 8)
+        #expect(roster.recruitAllowed, "place 8 sets the flag of the Unit Menu's Recruit unit button")
+        roster.visitUpgradePlace(number: 3)
+        #expect(roster.recruitAllowed, "and the other places leave it as it was")
+        roster.visitUpgradePlace(number: 216)
+        #expect(!roster.recruitAllowed, "only place 216 clears it")
     }
 
     @Test func atTechLevelZeroOnlyTheScanModuleAndTheLightArmourAreOnOffer() throws {
@@ -243,6 +249,27 @@ import Testing
         #expect((0..<3).map { roster.experience(of: $0) } == [17, 12, 12], "a list from before the figure was kept falls back to the starting values")
         roster.finish(MissionReport(soldiers: [.init(name: "A", kills: 2, experience: 5, survived: true), .init(name: "B", kills: 0, experience: 0, survived: false), .init(name: "C", kills: 1, experience: 3, survived: true)], equipmentGained: 0))
         #expect(roster.count == 2 && roster.experience(of: 0) == 22 && roster.experience(of: 1) == 15, "the dead soldier's figure leaves with him: \(roster.count) \(String(describing: roster.experienceList))")
+    }
+}
+
+@Suite struct MissionSkillGainTests {
+    /// A mission's experience is in the code's units (`+0x17` and `+0x18` take the same kill gain, `0x47b090`): the skill points to spend are `+0x18 / 12`, so 30 units are two levels and 6 left over, not 30 levels (which kept
+    /// "Commend Unit" away: it needs fewer than 120 units).
+    @Test func aMissionsExperienceGivesTwelfthsAsSkillLevels() {
+        var roster = Roster(squad: [0, 0])
+        roster.experienceList = [60, 60]
+        roster.record.commendations = 2
+        roster.finish(MissionReport(soldiers: [.init(name: "A", kills: 5, experience: 30, survived: true), .init(name: "B", kills: 0, experience: 5, survived: true)], equipmentGained: 0))
+        #expect(roster.skillPoints == [2, 0] && roster.experience(of: 0) == 90)
+        roster.finish(MissionReport(soldiers: [.init(name: "A", kills: 1, experience: 6, survived: true), .init(name: "B", kills: 0, experience: 7, survived: true)], equipmentGained: 0))
+        #expect(roster.skillPoints == [3, 1], "the remainders (6 + 6, 5 + 7) are kept")
+        #expect(roster.canCommend(slot: 0) && roster.canCommend(slot: 1))
+    }
+
+    @Test func theSkillPointsStopAt144Units() {
+        var roster = Roster(squad: [0])
+        roster.finish(MissionReport(soldiers: [.init(name: "A", kills: 9, experience: 500, survived: true)], equipmentGained: 0))
+        #expect(roster.skillPoints == [12])
     }
 }
 

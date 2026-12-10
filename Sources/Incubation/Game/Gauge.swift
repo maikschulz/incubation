@@ -23,3 +23,22 @@ extension Canvas {
         for i in 0..<Roster.rank(experience: experience) { draw(lib.sprites[16 - i], palette: palette, x: x + 23, y: y + height - 24 - 7 * i) }
     }
 }
+
+/// The lamps of the soldier's profile block (`0x474dd0`, `uicons.LIB` 9 and 10), drawn over the plate whose top left is (x, y): the **rear** armour as a column of amber lamps (sprite 9, 5x2) at (x + 14, y + 2) and the **front** armour as one at
+/// (x + 42, y + 23), each going up from there, 3 pixels apart (2 when there are more than ten, and then only ten are drawn); and a row of red lamps (sprite 10, 4x4), one for each of the soldier's fire points as `0x475120` gives them
+/// (a twelfth of the experience, 3 at least), at (x + 48 - 4 i, y + 28). The armour is what `0x4754f0` (rear) and `0x475490` (front) give; `firePoints` is nil for a type whose own are 255 (the executable would draw 255 lamps).
+@MainActor
+extension Canvas {
+    func drawProfileLamps(assets: GameAssets, x: Int, y: Int, front: Int, rear: Int, firePoints: Int?) {
+        guard let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(10) else { return }
+        func column(_ count: Int, x: Int, y: Int) {
+            let step = count > 10 ? 2 : 3
+            for i in 0..<min(max(count, 0), 10) { draw(lib.sprites[9], palette: palette, x: x, y: y - step * i) }
+        }
+        column(rear, x: x + 14, y: y + 2)
+        column(front, x: x + 42, y: y + 23)
+        if let firePoints, firePoints != 255 {
+            for i in 0..<max(firePoints, 0) { draw(lib.sprites[10], palette: palette, x: x + 48 - 4 * i, y: y + 28) }
+        }
+    }
+}

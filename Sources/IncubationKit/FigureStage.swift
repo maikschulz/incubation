@@ -269,8 +269,8 @@ public final class FigureStage {
         for unit in state.units {
             if let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil { modelNames[unit.id] = (name, unit.equipment.contains(Loadout.Item.banner), Self.idlePhase(of: unit.id)) }
         }
-        for unit in state.units where unit.isAlive && !hidden.contains(unit.id) {
-            guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
+        for unit in state.units where unit.isAlive && (!hidden.contains(unit.id) || riderStarts[unit.id] != nil) {
+            guard let position = riderStarts[unit.id] ?? unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
             seen.insert(unit.id)
             if playing, pendingAppearances.contains(unit.id) { continue }   // its moment in the script's sequence has not come: `.appear` makes the figure
             if playing, figures[unit.id] != nil { continue }
@@ -321,6 +321,8 @@ public final class FigureStage {
         walkFocus = nil
         pendingBlasts = [:]
         pendingAppearances = []
+        riderStarts = [:]
+        riders = []
         appearCells = [:]
         hiddenOrigins = [:]
     }
@@ -379,10 +381,14 @@ public final class FigureStage {
                     pushed[unit] = (model: model, position: SIMD3(x, ground(x, z), z))
                     queue.append(.push(unit: unit, pusher: pusher, from: from, path: path, fell: fell))
                 }
-            case .platform(let origin, let centre, let step, let distance, let carried, let objects):
-                // A unit the squad did not see before the slide has no figure to carry: the executable draws only the units it flagged visible, and refreshes the flags once the sequence is over (`0x4130e6` calls `0x4798c0` at its end), so
-                // such a unit is not drawn while the platform slides and appears, if it is seen then, where the platform has put it. (Without this the reconcile made its figure at the landing cell at once and the slide then carried it on.)
-                for unit in carried where figures[unit] == nil { pendingAppearances.insert(unit) }
+            case .platform(let origin, let centre, let step, let distance, let carried, let objects, let starts):
+                // Every unit on the platform is drawn all the way, the aliens the squad has not seen too, and none of them is marked with the detected spike while it rides: the executable's slide loop (`0x412cee`...`0x412e25`) moves the models
+                // of the carried units with `0x4050a0` and reads no sight flag, and the sight is refreshed only after it (`0x4130e6`). *Not derived from the binary:* why the flags it leaves on the riders do not hide or mark them is not clear from the
+                // loop; that the real game shows them all, with no spike, on a moving platform is from watching it (`_C_107`'s second platform). A rider with no figure (the battle's own sight did not show it) gets one on the cell it rode from (`riderStarts`,
+                // used by `reconcile`); without a recorded start it appears where the platform has put it, once its slide is over (`pendingAppearances`; otherwise the reconcile made its figure at the landing cell at once and the slide then carried it on).
+                for (unit, cell) in starts where figures[unit] == nil { riderStarts[unit] = cell }
+                for unit in carried where figures[unit] == nil && riderStarts[unit] == nil { pendingAppearances.insert(unit) }
+                riders.formUnion(carried)
                 registerPlatform(origin: origin, centre: centre, delta: step, distance: distance, objects: objects)
                 queue.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
             case .bridgeFall(let centre, let frames, let units):
@@ -1227,10 +1233,12 @@ public final class FigureStage {
             eventMessage = nil
             eventView = nil
         case .platform(let origin, _, _, _, let carried, let objects):
+            for unit in carried where !queue.contains(where: { if case .platform(_, _, _, _, let later, _) = $0 { later.contains(unit) } else { false } }) { riderStarts[unit] = nil; riders.remove(unit) }
             // The loop is stopped when the slide ends and `platform2.wav` plays once (`0x412ec1`...).
             // The sight is refreshed at the end of each slide (`0x4130e6`): a unit that was not drawn while it rode is made now, unless a later slide of the same script carries it on.
             var shown = false
             for unit in carried where !queue.contains(where: { if case .platform(_, _, _, _, let later, _) = $0 { later.contains(unit) } else { false } }) { if pendingAppearances.remove(unit) != nil { shown = true } }
+            if !carried.isEmpty { shown = true }   // the spikes of the riders the squad still does not see, and the figures of those it no longer sees, come back / go with this refresh
             if shown { onSightRefresh?() }
             platformLag[origin] = nil
             platformSlide = nil
@@ -1289,6 +1297,10 @@ public final class FigureStage {
     /// The units the script inserted whose moment in the sequence has not come yet.
     /// The units the script inserts whose moment in the sequence has not come: they have no figure yet and must not be drawn as the overlay's stand-in box either.
     public private(set) var pendingAppearances: Set<Int> = []
+    /// The cell a platform's rider that the squad saw as the slide started (but whose figure was not made) stands on until its slide begins.
+    private var riderStarts: [Int: GridPoint] = [:]
+    /// The units a queued or running slide carries: no detected spike is drawn for them until their slide is over.
+    private var riders: Set<Int> = []
     /// Where a computer unit the squad could not see stood before its next walk (`GameState.Happening.stood`).
     private var hiddenOrigins: [Int: GridPoint] = [:]
     /// Where the script inserted each unit that has not had a step of its own yet (`.appear`).
@@ -1599,7 +1611,9 @@ public final class FigureStage {
 
     /// The cells of the aliens no soldier sees but a scanner detects. Each shows the model `A_BLIB.3DI`, which turns: a detected unit's character is switched to the blip (`0x479370` sets its draw mode 3) and the loop at `0x407160`
     /// adds 50 angle units (of 4096 to a turn) to its rotation every frame (20 a second).
-    public var hiddenMarkers: [GridPoint] = []
+    public var hiddenMarkers: [GridPoint] { markedUnits.filter { !riders.contains($0.key) }.map(\.value) }
+    /// The detected aliens and the cells they stand on in the state (`PlaySession.refresh`).
+    public var markedUnits: [Int: GridPoint] = [:]
 
     /// The script's warning lights (`CreateBGB` type 2): `A_FLIGHT.3DI` turning about the vertical by `step` of 4096 each draw (`0x41e55a`), its flat beam (a glowing polygon, black see-through) sweeping round.
     public var beacons: [GameState.Beacon] = []

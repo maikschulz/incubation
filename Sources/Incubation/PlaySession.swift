@@ -479,7 +479,7 @@ final class PlaySession {
         // Aliens none of the soldiers sees are not drawn; the ones near enough are marked on the floor.
         let unseen = state.unseenUnits, marked = state.markedUnits
         if let stage {
-            stage.hiddenMarkers = marked.compactMap { state.units[$0].position }
+            stage.markedUnits = Dictionary(uniqueKeysWithValues: marked.compactMap { id in state.units[id].position.map { (id, $0) } })
             stage.beacons = state.beacons
             stage.reconcile(state, catalogue: catalogue, hiding: unseen)
             drawn = Set(stage.figures.keys)
@@ -903,7 +903,7 @@ final class PlaySession {
         if !state.units[selected].isAlive || state.units[selected].actionPoints == 0 { reselectPending = true }
     }
 
-    /// `0x477ec0`: of the living soldiers with action points left, the one nearest (straight distance between cells, the first of equals) to the one who is done; with none the selected stays if he is alive.
+    /// `0x477ec0`: of the living soldiers with action points left, the one nearest (the straight distance between cells cut to a whole number, `0x44ae10`; the first, lowest index, of equals) to the one who is done; with none the selected stays if he is alive.
     private func performReselect() {
         reselectPending = false
         guard state.phase == .playing, state.side == .human else { return }
@@ -912,7 +912,11 @@ final class PlaySession {
         var best: (id: Int, distance: Double)?
         for unit in candidates {
             let p = unit.position!
-            let distance = here.map { (Double(($0.x - p.x) * ($0.x - p.x) + ($0.y - p.y) * ($0.y - p.y))).squareRoot() } ?? 0
+            var distance = 0.0
+            if let here {
+                let dx = here.x - p.x, dy = here.y - p.y
+                distance = Double(Int(Double(dx * dx + dy * dy).squareRoot()))   // `0x44ae10` truncates the root to a whole number, so soldiers 2.0 and 2.9 away tie and the lower index wins
+            }
             if distance < (best?.distance ?? .infinity) { best = (unit.id, distance) }
         }
         guard let pick = best?.id else { return }

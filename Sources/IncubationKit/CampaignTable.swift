@@ -33,8 +33,10 @@ public struct CampaignTable: Sendable {
         210: 0...0, 211: 0...1, 212: 0...2, 213: 0...3, 214: 3...3, 215: 0...4, 216: 0...9,
     ]
 
-    /// The places whose case in `LocationHandling` sets `[0x510c5e]` to 1 (the others set 0): at these the Unit Menu keeps its "Recruit unit" button (gadget 27 of `SelectUnits`), elsewhere the executable removes it (`0x459bb1`).
-    public static let recruitPlaces: Set<Int> = [2, 6, 8]
+    /// The place whose case in `LocationHandling` sets `[0x510c5e]` to 1 (`0x45cae1`, the case of place 8, found through the jump table `0x45cf2c` and the index bytes `0x45cf8c`): the Unit Menu keeps its "Recruit unit" button (gadget 27 of
+    /// `SelectUnits`) while the flag is set, and the executable removes it (`0x459bb1`) when it is 0. Only place 216 clears it again (`0x45cde3`); no other place writes it, so it stays set through the places after 8 (and is 0 at the start of a campaign).
+    public static let recruitPlaces: Set<Int> = [8]
+    public static let recruitClearingPlaces: Set<Int> = [216]
 
     public static let firstStep = [1: 1, 2: 40]
     /// The step after which a campaign is over: 34 ends the first (the spaceport), 79 the second.

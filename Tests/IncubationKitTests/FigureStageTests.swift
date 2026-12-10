@@ -584,7 +584,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let stage = try stage()
         stage.reconcile(game, catalogue: catalogue)
         let size = Battlefield.cellSize
-        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [], objects: [])])
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [], objects: [], starts: [:])])
         #expect(stage.platformLag[GridPoint(1, 0)] == SIMD2(-3 * size, 0), "the model stands at its start from the moment the move is queued, not at its landing")
         #expect(!stage.isInScriptSequence)
         #expect(stage.advance(now: 0))
@@ -610,7 +610,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         stage.reconcile(game, catalogue: catalogue)
         let soldier = game.squad[0].id
         #expect(stage.cellOnPlatformStart(of: soldier) == nil, "no platform queued")
-        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [soldier], objects: [])])
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [soldier], objects: [], starts: [:])])
         let figure = try #require(stage.figures[soldier])
         #expect(stage.cellOnPlatformStart(of: soldier) == GridPoint(Int((figure.x / Battlefield.cellSize).rounded()), Int((figure.z / Battlefield.cellSize).rounded())))
     }
@@ -626,12 +626,34 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.figures[unit] == nil)
         var refreshed = 0
         stage.onSightRefresh = { refreshed += 1 }
-        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [])])
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [], starts: [:])])
         stage.reconcile(game, catalogue: catalogue)   // the picture refreshes while the slide is queued: the figure must not appear at the landing cell
         #expect(stage.figures[unit] == nil && stage.pendingAppearances.contains(unit))
         var now = 0.0
         while stage.advance(now: now) && now < 60 { now += 0.04 }
         #expect(!stage.pendingAppearances.contains(unit) && refreshed == 1, "the slide is over: the picture is refreshed")
+    }
+
+    /// Every rider is drawn all the way, even when the sight did not show it and the picture made no figure: it is made on the cell it rides from, not at the landing cell the state already has it on, and no detected spike
+    /// stands on the landing cell while it rides.
+    @Test func anAlienRidesFromItsStartCellWithoutASpike() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        let hidden = game.units.filter { $0.owner == .computer }.map(\.id)
+        stage.reconcile(game, catalogue: catalogue, hiding: Set(hidden))
+        let unit = try #require(hidden.first)
+        let landing = try #require(game.units[unit].position)
+        let start = GridPoint(landing.x - 3, landing.y)
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [], starts: [unit: start])])
+        stage.reconcile(game, catalogue: catalogue)
+        let figure = try #require(stage.figures[unit])
+        #expect(!stage.pendingAppearances.contains(unit))
+        #expect(Int((figure.x / Battlefield.cellSize).rounded()) == start.x && Int((figure.z / Battlefield.cellSize).rounded()) == start.y)
+        stage.markedUnits = [unit: landing]
+        #expect(stage.hiddenMarkers.isEmpty, "no spike while it rides")
+        var now = 0.0
+        while stage.advance(now: now) && now < 60 { now += 0.04 }
+        #expect(stage.hiddenMarkers == [landing], "the spike is back when the slide is over and the squad still does not see it")
     }
 
     @Test func aBridgeDropsAndTurnsWithItsUnitsThenTheyAreGone() throws {
