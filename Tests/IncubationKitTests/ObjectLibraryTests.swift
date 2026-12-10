@@ -257,6 +257,19 @@ struct OriginalObjectTests {
         }
     }
 
+    /// `L109EX00`, the wall lever: its handle is the one moving part (`0x416ad0` turns the word +0x26 by 80 a draw for 10 draws), not a retracted door leaf.
+    @Test func theWallLeverHasAHandleThatTurnsAboutItsHinge() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let lever = try data.loadObjectLibrary(worldSet: "E00").prototype(named: "L109EX00.3DI")
+        #expect(lever.isLever && lever.closedVertices == nil && lever.leaves.isEmpty)
+        let part = try #require(lever.part)
+        #expect(part.firstVertex == 16 && part.offset == SIMD3<Int32>(0, -400, 2400))
+        let up = lever.leverPose(0), down = lever.leverPose(1)
+        #expect(Array(up.vertices[..<16]) == Array(lever.vertices[..<16]) && Array(down.vertices[..<16]) == Array(lever.vertices[..<16]), "the console stands still")
+        #expect(up.vertices[16...] != down.vertices[16...], "the handle moves")
+        #expect(lever.blended(0.5).vertices != up.vertices && lever.blended(0.5).vertices != down.vertices)
+    }
+
     @Test func doorsHaveAClosedPoseWhoseLeavesFillTheBoundingBox() throws {
         let data = try GameData(root: GameData.defaultRoot)
         for (world, name) in [("A00", "L100EA00.3DI"), ("A00", "L100EX00.3DI"), ("D00", "L108EX00.3DI")] {

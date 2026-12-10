@@ -132,6 +132,8 @@ public final class FigureStage {
         case moveWorld(eye: SIMD3<Float>, target: SIMD3<Float>, frames: Int, step: SIMD3<Float>)
         /// A box was opened (`0x410780`): its message window shows while the lid lifts, 5 + 20 + 15 frames, then closes.
         case found(unit: Int, message: Int, cell: GridPoint)
+        /// A lever was pulled (`0x416ad0`): the camera glides to the eye at the soldier's cell, 3,200 above the lever's floor, looking at the lever, the lever sounds for 10 draws, and the camera glides back to what it kept.
+        case lever(unit: Int, cell: GridPoint, down: Bool)
         /// An explosion pack went off on an entry point (`0x416cf0`): a fire explosion fills the cell and the game draws until the effect is gone.
         case planted(unit: Int, cell: GridPoint)
         /// A glow burst at a turn start (`0x4157b0`): the sparks and `gfire.wav` on the cell, the camera to the first victim or the glow.
@@ -283,7 +285,7 @@ public final class FigureStage {
     /// reads the mouse and the keys but whose only reader of the "pressed" flag (`[0x4fcbdc]`, at `0x4173c3`) is the opening's city flight: these loops are not interruptible, and a click during them does nothing.
     public var isInScriptSequence: Bool {
         switch active?.step {
-        case .platform, .bridge, .moveWorld, .found, .cameraCircle, .paraBombs, .rise: true
+        case .platform, .bridge, .moveWorld, .found, .lever, .cameraCircle, .paraBombs, .rise: true
         default: false
         }
     }
@@ -350,6 +352,9 @@ public final class FigureStage {
             case .poisoned(let unit): queue.append(.poison(unit: unit))
             case .moveWorld(let eye, let target, let frames, let step): queue.append(.moveWorld(eye: eye, target: target, frames: frames, step: step))
             case .found(let unit, let message, let cell): queue.append(.found(unit: unit, message: message, cell: cell))
+            case .levered(let unit, let cell, let down):
+                if doorPoses[cell] == nil { doorPoses[cell] = down ? 0 : 1 }     // the handle stays as it was until its turn comes
+                queue.append(.lever(unit: unit, cell: cell, down: down))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
             case .glowBurst(let cell, let victims, let first): queue.append(.glowBurst(cell: cell, victims: victims, first: first))
             case .transformed(let unit, _): queue.append(.transform(unit: unit))
@@ -682,6 +687,15 @@ public final class FigureStage {
                 cameraRequest = CameraRequest(eye: SIMD3(figure.x, ground(figure.x, figure.z) + 4000, figure.z), target: SIMD3(box.x, ground(box.x, box.y) + 800, box.y), remember: true)
             }
             return Active(step: step, started: now, last: now)
+        case .lever(let unit, let cell, _):
+            // `0x416ad0`: the camera is kept, then glides (`0x40eee0`) to the eye over the soldier's cell at the height of the lever's mount (its floor + 3,200), looking at the lever at that height; the lever sounds and turns for 10 draws,
+            // and the camera glides back to what it kept. The handle (the part's word +0x26, 80 a draw) turns through the 10 draws.
+            let size = Battlefield.cellSize
+            let target = SIMD2(Float(cell.x) * size, Float(cell.y) * size)
+            let height = ground(target.x, target.y) + 3200
+            let eye = figures[unit].map { SIMD2($0.x, $0.z) } ?? target
+            cameraRequest = CameraRequest(eye: SIMD3(eye.x, height, eye.y), target: SIMD3(target.x, height, target.y), remember: true)
+            return Active(step: step, started: now, last: now)
         }
     }
 
@@ -788,6 +802,22 @@ public final class FigureStage {
                 if (now - shown) * Self.drawsPerSecond < Double(Self.cinematicFrames) { return true }
                 active.foundBack = now
                 eventMessage = nil
+                cameraRequest = CameraRequest(eye: nil, target: nil, restore: true)
+            }
+            return now - (active.foundBack ?? now) < 0.1 || cameraIsMoving()   // the glide back
+        case .lever(_, let cell, let down):
+            guard let shown = active.foundStart else {
+                if now - active.started < 0.1 || cameraIsMoving() { return true }   // the glide to the lever
+                active.foundStart = now
+                onSound?("lever")
+                return true
+            }
+            if active.foundBack == nil {
+                let turned = Float(min((now - shown) * Self.drawsPerSecond / 10, 1))
+                doorPoses[cell] = down ? turned : 1 - turned
+                if turned < 1 { return true }   // the 10 draws of the turn
+                doorPoses[cell] = nil
+                active.foundBack = now
                 cameraRequest = CameraRequest(eye: nil, target: nil, restore: true)
             }
             return now - (active.foundBack ?? now) < 0.1 || cameraIsMoving()   // the glide back
@@ -1217,7 +1247,7 @@ public final class FigureStage {
         case .rise(let unit, _, let spot, _, _):
             // Cut short, the alien stands on its cell.
             figures[unit]?.x = Float(spot.x) * Battlefield.cellSize; figures[unit]?.z = Float(spot.y) * Battlefield.cellSize; figures[unit]?.lift = 0
-        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide:
+        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .lever:
             break
         case .hurt(let unit, let killed, _):
             if killed { figures[unit] = nil }

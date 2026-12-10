@@ -32,14 +32,34 @@ final class PointerSprites {
             let color = palette.colors[Int(value)]
             small[i * 4] = color.r; small[i * 4 + 1] = color.g; small[i * 4 + 2] = color.b; small[i * 4 + 3] = 255
         }
+        // The real game draws the pointer into its frame, and the frame is scaled with a bilinear filter, so its edge ramps over one picture pixel: the same is done here by hand, bilinearly in premultiplied colours with transparent
+        // pixels all round (Core Graphics' own "high" interpolation sharpens the staircase of the picture's edge instead).
+        var scaledBytes = [UInt8](repeating: 0, count: width * height * 4)
+        func texel(_ x: Int, _ y: Int) -> (Float, Float, Float, Float) {
+            guard x >= 0, y >= 0, x < sprite.width, y < sprite.height else { return (0, 0, 0, 0) }
+            let i = (y * sprite.width + x) * 4
+            return (Float(small[i]), Float(small[i + 1]), Float(small[i + 2]), Float(small[i + 3]))
+        }
+        for y in 0..<height {
+            let sy = (Float(y) + 0.5) / Float(exact) - 0.5
+            let y0 = Int(sy.rounded(.down)), fy = sy - Float(y0)
+            for x in 0..<width {
+                let sx = (Float(x) + 0.5) / Float(exact) - 0.5
+                let x0 = Int(sx.rounded(.down)), fx = sx - Float(x0)
+                var sum: (Float, Float, Float, Float) = (0, 0, 0, 0)
+                for (dx, dy, weight) in [(0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)] {
+                    let t = texel(x0 + dx, y0 + dy)
+                    // premultiplied: the colour counts as much as the picture pixel's coverage (255 or 0)
+                    sum.0 += t.0 * t.3 / 255 * weight; sum.1 += t.1 * t.3 / 255 * weight; sum.2 += t.2 * t.3 / 255 * weight; sum.3 += t.3 * weight
+                }
+                let o = (y * width + x) * 4
+                scaledBytes[o] = UInt8(min(255, sum.0.rounded())); scaledBytes[o + 1] = UInt8(min(255, sum.1.rounded())); scaledBytes[o + 2] = UInt8(min(255, sum.2.rounded())); scaledBytes[o + 3] = UInt8(min(255, sum.3.rounded()))
+            }
+        }
         let space = CGColorSpaceCreateDeviceRGB()
         let info = CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let source = small.withUnsafeMutableBytes({ buffer in
-                  CGContext(data: buffer.baseAddress, width: sprite.width, height: sprite.height, bitsPerComponent: 8, bytesPerRow: sprite.width * 4, space: space, bitmapInfo: info)?.makeImage() }),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) else { return NSCursor.arrow }
-        context.interpolationQuality = .high
-        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let scaled = context.makeImage() else { return NSCursor.arrow }
+        guard let scaled = scaledBytes.withUnsafeMutableBytes({ buffer in
+            CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: info)?.makeImage() }) else { return NSCursor.arrow }
         let image = NSImage(cgImage: scaled, size: NSSize(width: CGFloat(width) / backing, height: CGFloat(height) / backing))
         let hotSpot = NSPoint(x: CGFloat(sprite.anchorX) * exact / backing, y: CGFloat(sprite.anchorY) * exact / backing)
         let cursor = NSCursor(image: image, hotSpot: hotSpot)

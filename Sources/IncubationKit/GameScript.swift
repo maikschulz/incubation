@@ -740,9 +740,9 @@ extension GameState {
             soundCues.append("explosion2")
         }
         toggleDoor(at: cell)
-        toggleLever(at: cell)
+        toggleLever(at: cell, by: id)
         openSupplyBox(at: cell, by: id, using: &generator)
-        if (36...37).contains(Int(cellPoints[cell.y * width + cell.x])) || (34...35).contains(Int(cellPoints[cell.y * width + cell.x])) { soundCues.append("lever") }
+        if (34...35).contains(Int(cellPoints[cell.y * width + cell.x])) { soundCues.append("lever") }
         fire(.use(x: cell.x, y: cell.y, cellPoints: Int(cellPoints[cell.y * width + cell.x])))
         resolveOutcome()
     }
@@ -776,13 +776,16 @@ extension GameState {
 
     /// Using a lever (36 up, 37 down; `ExecuteUse` cases 9 and 10, `0x46e046` and `0x46e084`) turns it the other way before the script's `Use` handler is asked, which then sees the new code (`_C_107`, `_C_115`, `_C_154`
     /// test both).
-    mutating func toggleLever(at cell: GridPoint) {
+    /// The lever animation `0x416ad0` follows (a close-up from the soldier's cell, `FigureStage`'s `.lever` step), as a happening ahead of whatever the script's handler then does.
+    mutating func toggleLever(at cell: GridPoint, by id: Int) {
         let index = cell.y * width + cell.x
+        let down: Bool
         switch cellPoints[index] {
-        case 36: cellPoints[index] = 37
-        case 37: cellPoints[index] = 36
-        default: break
+        case 36: cellPoints[index] = 37; down = true     // `0x46e046`: the handle turns -80 a draw
+        case 37: cellPoints[index] = 36; down = false    // `0x46e084`: +80 a draw
+        default: return
         }
+        happenings.append(.levered(unit: id, cell: cell, down: down))
     }
 
     /// A supply box is a cell whose action points are 10...18 (`ExecuteUse` 0x46dc60, with the editor's list of codes): 10 is a random

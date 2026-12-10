@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import simd
 import IncubationKit
@@ -47,6 +48,21 @@ enum GameShots {
                 for i in 0..<(texture.width * texture.height) { bytes[i * 4] = rgba[i * 4 + 2]; bytes[i * 4 + 1] = rgba[i * 4 + 1]; bytes[i * 4 + 2] = rgba[i * 4]; bytes[i * 4 + 3] = 255 }
                 if y + texture.height <= 480 { canvas.draw(bgra: bytes, width: texture.width, height: texture.height, x: x, y: y) }
                 x += texture.width + 2; rowHeight = max(rowHeight, texture.height)
+            }
+        case "cursor":
+            // cursor:<scale> draws the pointer's hand as the system cursor made for that scale (backing 1), on a grey ground.
+            let scale = CGFloat(name.split(separator: ":").dropFirst().first.flatMap { Double($0) } ?? 2.6)
+            if let pointer = PointerSprites(assets: assets), let image = pointer.cursor(0, scale: scale, backing: 1).image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                canvas.fill(x: 0, y: 0, width: 640, height: 480, RGBA8(r: 90, g: 90, b: 90))
+                var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+                if let context = CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                }
+                for y in 0..<min(image.height, 200) { for x in 0..<min(image.width, 200) {
+                    let i = (y * image.width + x) * 4
+                    let a = Int(bytes[i + 3])
+                    canvas.fill(x: 20 + x, y: 20 + y, width: 1, height: 1, RGBA8(r: UInt8((Int(bytes[i]) + 90 * (255 - a) / 255)), g: UInt8((Int(bytes[i + 1]) + 90 * (255 - a) / 255)), b: UInt8((Int(bytes[i + 2]) + 90 * (255 - a) / 255))))
+                } }
             }
         case "libdump":
             // libdump:<library>:<first>:<last> draws sprites of a library side by side on a grey ground, numbered in the log.
@@ -296,6 +312,9 @@ enum GameShots {
             }
             // INCUBATION_DUMPMODEL=<model file> also prints that model's polygons (type, colour word, picture, extent in z, first corners' texture coordinates).
             if let dump = ProcessInfo.processInfo.environment["INCUBATION_DUMPMODEL"], let model = try? objects.prototype(named: dump) {
+                print("vertices", model.vertices.count, "leaves", model.leaves.count, "part", String(describing: model.part))
+                if let closed = model.closedVertices { let moved = model.vertices.indices.filter { closed[$0] != model.vertices[$0] }; print("closed differs at", moved.first ?? -1, "...", moved.last ?? -1, "count", moved.count, "example", moved.first.map { "\(model.vertices[$0]) -> \(closed[$0])" } ?? "") }
+                for (i, v) in model.vertices.enumerated() { print("v", i, v) }
                 for (i, polygon) in model.polygons.enumerated() {
                     let zs = polygon.vertexIndices.map { model.vertices[$0].z }
                     let xs = polygon.vertexIndices.map { model.vertices[$0].x }, ys = polygon.vertexIndices.map { model.vertices[$0].y }
@@ -1085,6 +1104,15 @@ enum GameShots {
                     screen.camera.target = focus
                     screen.camera.distance = zoom * Battlefield.cellSize
                     screen.camera.pitch = pitch
+                    screen.cancelGlides()
+                }
+            }
+            // battle:<mission>:look=<cellx>,<celly>,<height>,<distance>,<pitch>,<yaw> puts the camera that far from a point (a look at a prop).
+            if let part = parts.first(where: { $0.hasPrefix("look=") }) {
+                let n = part.dropFirst(5).split(separator: ",").compactMap { Float($0) }
+                if n.count == 6 {
+                    screen.camera.target = SIMD3(n[0] * Battlefield.cellSize, n[2], n[1] * Battlefield.cellSize)
+                    screen.camera.distance = n[3]; screen.camera.pitch = n[4]; screen.camera.yaw = n[5]
                     screen.cancelGlides()
                 }
             }

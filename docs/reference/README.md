@@ -12,7 +12,7 @@ The current description of the original game (*Battle Isle 4: Incubation*, 1997,
 | [`scripts.md`](scripts.md) | The mission script language and every command |
 | [`battle-view.md`](battle-view.md) | Battle window, camera modes and gestures, buttons, panels, overlays, messages |
 | [`effects.md`](effects.md) | The blob engine and every weapon's effect |
-| [`rendering.md`](rendering.md) | What the engine draws and how, and where the project's own choices are |
+| [`rendering.md`](rendering.md) | What the engine draws and how, how the executable loads and calls the engine (export table by ordinal), and where the project's own choices are |
 | [`screens.md`](screens.md) | Menus, windows, the campaign map, briefing, upgrade/unit/recruit, options, load/save |
 | [`cut-scenes.md`](cut-scenes.md) | The `Video/` folders, camera, timing, the opening screens |
 | [`audio.md`](audio.md) | Sounds, music, speech |

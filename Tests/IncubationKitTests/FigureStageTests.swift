@@ -558,6 +558,26 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(!stage.advance(now: 2.4))
     }
 
+    /// `0x416ad0`: the camera is kept and glides to the soldier's cell looking at the lever, the lever sounds for 10 draws, then the camera glides back.
+    @Test func aLeverPullGlidesToItSoundsForTenDrawsAndGlidesBack() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        var sounds: [String] = []
+        stage.onSound = { sounds.append($0) }
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[0].id
+        stage.enqueue([.levered(unit: soldier, cell: GridPoint(2, 0), down: true)])
+        #expect(stage.advance(now: 0))
+        let request = try #require(stage.cameraRequest)
+        #expect(request.remember && request.eye != nil && request.target != nil && request.eye?.y == request.target?.y, "a level look from the soldier's cell at the lever")
+        #expect(stage.isInScriptSequence && sounds.isEmpty, "the sound waits for the glide")
+        stage.cameraRequest = nil
+        #expect(stage.advance(now: 0.15) && sounds == ["lever"])
+        #expect(stage.advance(now: 0.5), "10 draws are half a second")
+        #expect(stage.advance(now: 0.7) && stage.cameraRequest?.restore == true, "then the camera glides back")
+        #expect(!stage.advance(now: 0.9))
+    }
+
     /// `Platform` (`0x412a00`): the camera glides onto the platform once, then every draw of the slide puts it (`SetCamera`, no glide) on the eye it had, looking at the platform where it has got to.
     @Test func aPlatformSlideSetsTheCameraOnTheModelEveryDrawAfterTheGlide() throws {
         let game = try started(units: [alien(x: 4, y: 0)])

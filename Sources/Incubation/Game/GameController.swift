@@ -299,7 +299,8 @@ final class GameFlow {
             dirty = true
             let length = kind == .threeDfx ? (splash3dfx?.duration ?? 3) : Self.blueByteSeconds
             if now - started >= length {
-                if kind == .threeDfx { phase = .splash(.blueByte, started: now) } else { phase = .title; sounds.playMusic(program: Self.menuProgram) }
+                if kind == .threeDfx { phase = .splash(.blueByte, started: now); sounds.playMusic(program: Self.menuProgram) }     // the music starts with the Blue Byte picture (the user's observation of the real game) and runs on into the title
+                else { phase = .title }
             }
         case .briefing(let mission, let page):
             // The text is typed: a word more each draw, the beep of `textbeep.wav` for the new ones (a Play on a buffer that is still sounding does nothing, so it runs on in 0.116 s pieces).
@@ -332,7 +333,7 @@ final class GameFlow {
         renderPhase(now: now)
         // The options bar shows over every window while the pointer is at the bottom edge.
         switch phase {
-        case .splash, .title, .sequence, .loading: break
+        case .splash, .sequence, .loading: break
         default: options.draw(on: canvas, assets: assets, pointer: pointer)
         }
     }
@@ -545,7 +546,7 @@ final class GameFlow {
         if case .sequence(_, _, let after) = phase { if sequenceHoldUntil == nil { endSequence(after) }; return }
         guard let button = OptionsBar.button(atX: x, y: y) else { return }
         switch phase {
-        case .splash, .title, .sequence, .loading: return
+        case .splash, .sequence, .loading: return
         default:
             options.click(button, reverse: true, inBattle: { if case .battle = phase { true } else { false } }())
             applyOptions()
@@ -567,7 +568,7 @@ final class GameFlow {
         // A click on the options bar (shown while the pointer is at the bottom edge) steps that setting and goes no further.
         if let button = OptionsBar.button(atX: x, y: y) {
             switch phase {
-            case .splash, .title, .sequence, .loading: break
+            case .splash, .sequence, .loading: break
             default:
                 options.click(button, inBattle: { if case .battle = phase { true } else { false } }())
                 applyOptions()

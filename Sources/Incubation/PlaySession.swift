@@ -501,10 +501,13 @@ final class PlaySession {
             return state.terrain[cell.y * state.width + cell.x] != 2 || state.openedProps.contains(cell) ? 1 : 0
         }
         // A tube's lid (a model with a part and no leaves) is open only when a script opened it (`OpenTube`); a door's pose follows its cell.
-        let lidCells = Set(doorProps.filter { $0.prototype.closedVertices == nil }.map(\.prop.cell))
+        let leverCells = Set(doorProps.filter { $0.prototype.isLever }.map(\.prop.cell))
+        let lidCells = Set(doorProps.filter { $0.prototype.closedVertices == nil && !$0.prototype.isLever }.map(\.prop.cell))
         var mesh = Battlefield.doors(doorCells, map: map, pose: { poses[$0] ?? stateOpen($0) }, groundHeights: groundHeights)
         mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, pose: { prop in
             let cell = prop.cell
+            // A wall lever's handle is up for the code 36 and turned down for 37, or where the stage's turn has got to.
+            if leverCells.contains(cell) { return poses[cell] ?? (state.cellPoints[cell.y * state.width + cell.x] == 37 ? 1 : 0) }
             if lidCells.contains(cell) { return poses[cell] ?? (state.openedProps.contains(cell) ? 1 : 0) }
             // A front door a script opened (`OpenFrontDoor`) swings the other way from a door opened by its cell's code.
             if state.openedProps.contains(cell) { return -(poses[cell] ?? 1) }
@@ -516,7 +519,7 @@ final class PlaySession {
         platforms.append(Battlefield.bridgeMesh(bridgeProps, falls: stage?.bridgeFalls ?? [:], fallen: { [state, map] cell in state.terrain[cell.y * map.width + cell.x] == 4 }))
         platformsDraw = platforms.vertices.isEmpty ? nil : try? renderer.upload(platforms, sharing: field.textures)
         platformsDraw?.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
-        updateRayDoors(stateOpen: stateOpen, lidCells: lidCells)
+        updateRayDoors(stateOpen: stateOpen, lidCells: lidCells.union(leverCells))
     }
     private var doorsDraw: GPUMesh?
     /// The platform models, one-sided like the scenery they were cut from.
@@ -637,6 +640,7 @@ final class PlaySession {
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .levered: if stage == nil { onSound?("lever") }
         case .bridgeFall: if stage == nil { onSound?("bridge2") }   // with a stage it starts with the fall
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
         case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }

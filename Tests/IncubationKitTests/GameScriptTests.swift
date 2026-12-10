@@ -394,6 +394,18 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.cellPoints[1] == 36)
     }
 
+    @Test func pullingALeverMakesAHappeningForTheCloseUpBeforeTheScriptsOwn() throws {
+        // `ExecuteUse` calls the lever animation `0x416ad0` before the script's handler runs, so its happening comes first.
+        let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,37);\nSetVarNum(_G,9);\n<")
+        var game = try started(["DS........"], squad: [0], script: handler)
+        let id = game.squad[0].id
+        game.setCellPoints(GridPoint(1, 0), to: 36)
+        try game.turn(id, to: .east)
+        game.happenings.removeAll()
+        try game.use(id)
+        #expect(game.happenings.first == .levered(unit: id, cell: GridPoint(1, 0), down: true), "\(game.happenings)")
+    }
+
     @Test func groupsAreCountedAndTestedByPosition() throws {
         let counting = script(next: "GetUnitsInGroup(_L,5);\nGetUnitsInArea(_M,255,0,0,10,5);\n>GroupOnField(5,4,1);\nSetVarNum(_N,1);\n<")
         var game = try started(far, units: [alien(x: 4, y: 1, group: 5), alien(x: 29, y: 1)], squad: [0], script: counting)

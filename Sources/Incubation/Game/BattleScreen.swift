@@ -87,7 +87,10 @@ final class BattleScreen {
         let start = UserView.deploymentCamera(width: session.state.width, height: session.state.height, highest: session.state.cameraHeight)
         // The view setter that follows (`0x450f60`) goes to the soldier on the place (0, 0) when the map has one (`_O_055` only), in the free view; otherwise it leaves the camera.
         if session.state.units.contains(where: { $0.position?.x == 0 && $0.position?.y == 0 }) { enterFreeView(lookingAt: .zero) }
-        else {
+        // *Inferred, not read:* a map that places a soldier of its own next to the deployment cells (Dr. Reich in Escort Dr. Reich) starts in the free view over him, so the places are in view; the executable's start camera stays over the middle of the map.
+        else if let own = session.state.units.first(where: { $0.isHuman && $0.fromMap && $0.position != nil }), let cell = own.position {
+            enterFreeView(lookingAt: SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize)
+        } else {
             viewMode = .free
             camera.fixed = nil
             setOrbit(eye: start.eye, target: start.aim)
@@ -920,10 +923,16 @@ final class BattleScreen {
             let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
             guard let p = view.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
             let x = left + Int(p.x.rounded()), y = top + Int(p.y.rounded())
-            let sprite: Sprite? = unit.isHuman ? library.sprites[0] : (unit.owner == .computer ? (!unseen.contains(unit.id) ? library.sprites[4] : marked.contains(unit.id) ? library.sprites[6] : nil) : nil)
+            let sprite: Sprite? = unit.isHuman ? library.sprites[Self.overviewIcon(of: unit)] : (unit.owner == .computer ? (!unseen.contains(unit.id) ? library.sprites[4] : marked.contains(unit.id) ? library.sprites[6] : nil) : nil)
             if let sprite { canvas.draw(sprite, palette: palette, x: x - sprite.width / 2, y: y - sprite.height / 2) }
         }
         drawVictoryPoints(view: view, left: left, top: top, on: canvas)
+    }
+
+    /// A soldier's icon on the overview (`0x418449`, state 0: `map.LIB` 0...3 for the owner byte `+0x45` 0...3, 4 for the computer): the squad of the player at the keyboard is 0, a soldier the map placed for another player (Dr. Reich is player 1) has the next colour.
+    private static func overviewIcon(of unit: GameState.Combatant) -> Int {
+        if case .human(let player) = unit.owner { return min(max(player, 0), 3) }
+        return 0
     }
 
     /// The victory points on the overview map (`0x417e70`: the cell overlay draws them only while the camera is 96,000 or more up, `cmp [esp+0x40], 0x17700` at `0x418345`; the overview's eye is 146,000 up). A cell

@@ -224,6 +224,20 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(!state.units[bratt].defending, "the mode ends with the turn")
     }
 
+    @Test func aDefenderWithABayonetAnswersAnAdjacentAlienWithItAndSpendsNoAmmunition() throws {
+        var state = try game(units: [alien(x: 3, y: 0)])
+        state.units[0].hitPoints = 99
+        let soldier = state.squad[2].id
+        state.units[soldier].weaponID = 2
+        state.units[soldier].ammunition = 10
+        state.units[soldier].facing = .east
+        try state.defend(soldier)
+        var rng = Seeded(state: 4)
+        state.reactionFire(against: 0, using: &rng)
+        #expect(state.eventLog.contains { $0.contains("fires in defense") }, "\(state.eventLog)")
+        #expect(state.units[soldier].ammunition == 10 && state.units[soldier].defending, "the bayonet takes no ammunition")
+    }
+
     @Test func defendersFireInTheOrderTheyWentIntoDefenceOnceEachAndForNoPoints() throws {
         // `0x46cca0` walks the defenders by `+0x59` (the count `0x478500` made), one shot each, and takes no action points.
         var state = try game(units: [alien(x: 8, y: 1)])

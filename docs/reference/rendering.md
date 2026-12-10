@@ -16,6 +16,58 @@
   keeps the scene when it is not the ground. The long beams crossing the sky of *Way to the Power Station* are the props `L070EE00` (198,000 long) and `L071EE00`, modelled objects.
 * **Exposure**: the battle draws at 1.0 (measured against a real screenshot) and so do the cut-scenes (the same Glide paths); the viewer and main map keep 1.6 (*not compared*), the briefing backdrops 1.55 (measured on the white spike surfaces of `upgrade_1`). The overview and the units' panels are in [`battle-view.md`](battle-view.md).
 
+## How the executable calls the engine (*read*)
+
+The executable does not import the engine (its import table has no `Eng3d`/`ENG3DFX` entry). The start-up calls the loader `0x401000` with the name of the engine DLL: `ENG3DFX.DLL` (the Glide driver) when `[0x50dc24]` is 3, `ENG3D.DLL` (the software driver) otherwise (`0x449e2c`...`0x449e9c`; what sets `[0x50dc24]` was not read). The loader (`a3DEngine.cpp`, the source path the error messages carry) `LoadLibraryA`s it and then resolves **every export by ordinal** — `atoi` of the decimal export name, `GetProcAddress` — keeping each pointer in a global slot; a missing export is an error and the DLL is freed again. Of the 88 exports it takes 86; only `_E3DCARD_set_texture_page_size` (87) and `_E3D_decode_picture_halve_size` (88) are unresolved. Both DLLs carry the same ordinal→name table (compared: identical, `Eng3d.dll` having one extra export `_E3D_get_engine_version` at 89, which the executable does not resolve). The slots:
+
+| ord | export | slot | | ord | export | slot |
+|--|--|--|--|--|--|--|
+| 1 | `_E3D_init_3d_engine` | `0x4fa4e8` | | 44 | `_E3D_set_back_clipping_border` | `0x4fa4c8` |
+| 2 | `_E3D_get_number_of_prototyp_name` | `0x4fa488` | | 45 | `_E3D_object_3d_check_in_with_linear_clone_list` | `0x4fa4bc` |
+| 3 | `_E3D_init_3d_screen` | `0x4f9f14` | | 46 | `_E3D_flush_transparent_polygons` | `0x4fa470` |
+| 4 | `_E3D_exit_3d_engine_sys` | `0x4fa4c4` | | 47 | `_E3D_flush_masked_polygons` | `0x4fa4b8` |
+| 5 | `_E3D_init_frame_rendering` | `0x4f9f30` | | 48 | `_E3D_calc_size_of_vector` | `0x4f84e0` |
+| 6 | `_E3D_exit_frame_rendering` | `0x4f84f0` | | 49 | `_E3D_pre_load_textures` | `0x4fa50c` |
+| 7 | `_E3D_change_distance_methode_switch_table` | `0x4f852c` | | 50 | `_E3D_set_collision_vector` | `0x4f9f48` |
+| 8 | `_E3D_reset_object_list` | `0x4fa518` | | 51 | `_E3D_get_sbuffer` | `0x4f8534` |
+| 9 | `_E3D_object_3d_check_in` | `0x4fa510` | | 52 | `_E3D_test_y3d_coord_visible` | `0x4fa410` |
+| 10 | `_E3D_draw_sorted_objects` | `0x4fa46c` | | 53 | `_E3D_init_vision` | `0x4fa484` |
+| 11 | `_E3D_draw_unsorted_objects` | `0x4fa4c0` | | 54 | `_E3D_decode_picture` | `0x4fa498` |
+| 12 | `_E3D_set_camera` | `0x4fa4b0` | | 55 | `_E3D_get_number_of_sub_objects` | `0x4fa474` |
+| 13 | `_E3D_init_matrix_RzRxRy` | `0x4fa4e4` | | 56 | `_E3D_add_sub_object` | `0x4fa504` |
+| 14 | `_E3D_init_matrix_RyRxRz` | `0x4fa4a0` | | 57 | `_E3D_replace_sub_object` | `0x4f9f44` |
+| 15 | `_E3D_c_rotate_coordinate` | `0x4f84d4` | | 58 | `_E3D_remove_sub_object` | `0x4f8528` |
+| 16 | `_E3D_c_rotate_and_project_coord` | `0x4f9f24` | | 59 | `_E3D_get_object_joint_data_ptr` | `0x4fa40c` |
+| 17 | `_E3D_get_part_info` | `0x4fa48c` | | 60 | `_E3D_hide_object` | `0x4fa4cc` |
+| 18 | `_E3D_get_clone_height` | `0x4fa49c` | | 61 | `_E3D_unhide_object` | `0x4fa4a8` |
+| 19 | `_E3D_set_collision_main_object` | `0x4f8538` | | 62 | `_E3D_set_sbuffer_tolerance_values` | `0x4fa414` |
+| 20 | `_E3D_bisearch_check_collision_with_linear_clone_list` | `0x4f84e8` | | 63 | `_E3D_draw_zoom_bob_alpha_plus` | `0x4f9f20` |
+| 21 | `_E3D_check_collision_with_linear_clone_list` | `0x4f9f10` | | 64 | `_E3D_draw_zoom_bob_alpha_minus` | `0x4f84d0` |
+| 22 | `_E3D_check_collision` | `0x4f8530` | | 65 | `_E3D_draw_zoom_bob_masked` | `0x4f9f2c` |
+| 23 | `_E3D_get_face_equation_of_collided_faces` | `0x4fa4fc` | | 66 | `_E3D_get_texture_index_of_texture_name` | `0x4fa4ec` |
+| 24 | `_E3D_get_projection_on_face` | `0x4f9f40` | | 67 | `_E3DCARD_open_3dcard_screen` | `0x4fa514` |
+| 25 | `_E3D_make_horizontal_direction_matrix` | `0x4f9f08` | | 68 | `_E3DCARD_reset_screen` | `0x4fa4f8` |
+| 26 | `_E3D_norm_matrix_xy_axe_given` | `0x4fa4d4` | | 69 | `_E3DCARD_swap_buffers` | `0x4f9f3c` |
+| 27 | `_E3D_calc_angle_dx_dy` | `0x4fa4e0` | | 70 | `_E3DCARD_fog_enable` | `0x4f9f0c` |
+| 28 | `_E3D_fsin` | `0x4f84d8` | | 71 | `_E3DCARD_fog_disable` | `0x4fa47c` |
+| 29 | `_E3D_fcos` | `0x4fa4dc` | | 72 | `_E3DCARD_set_fogging_linear` | `0x4fa478` |
+| 30 | `_E3D_fsin_high` | `0x4fa4f4` | | 73 | `_E3DCARD_zbuffering_enable` | `0x4f9f34` |
+| 31 | `_E3D_fcos_high` | `0x4f9f4c` | | 74 | `_E3DCARD_zbuffering_disable` | `0x4fa418` |
+| 32 | `_E3D_calc_sqrt` | `0x4fa4a4` | | 75 | `_E3DCARD_get_screen_write_access` | `0x4fa420` |
+| 33 | `_E3D_c_draw_polygon` | `0x4fa4ac` | | 76 | `_E3DCARD_unget_screen_write_access` | `0x4f84e4` |
+| 34 | `_E3D_c_draw_polygon_transparent` | `0x4fa480` | | 77 | `_E3DCARD_get_screen_read_access` | `0x4fa4d8` |
+| 35 | `_E3D_c_draw_gouraud_polygon` | `0x4fa088` | | 78 | `_E3DCARD_unget_screen_read_access` | `0x4f84e4` |
+| 36 | `_E3D_c_draw_texture_polygon` | `0x4f8524` | | 79 | `_E3DCARD_get_zbuffer_access` | `0x4fa494` |
+| 37 | `_E3D_c_draw_perspective_texture_polygon` | `0x4f9f28` | | 80 | `_E3DCARD_unget_zbuffer_access` | `0x4fa4b4` |
+| 38 | `_E3D_c_draw_texture_polygon_transparent` | `0x4fa4d0` | | 81 | `_E3DCARD_disable_3dcard_screen` | `0x4f84dc` |
+| 39 | `_E3D_c_draw_texture_polygon_masked` | `0x4fa090` | | 82 | `_E3DCARD_enable_3dcard_screen` | `0x4f9f1c` |
+| 40 | `_E3D_get_polygon_count` | `0x4f9f18` | | 83 | `_E3D_pre_load_texture_by_name` | `0x4fa4f0` |
+| 41 | `_E3D_error_box_on` | `0x4fa508` | | 84 | `_E3D_convert_picblock_from_64kcolor_to_32kcolor` | `0x4f84ec` |
+| 42 | `_E3D_error_box_off` | `0x4fa424` | | 85 | `_E3D_get_prototype_collision_radius` | `0x4f9f38` |
+| 43 | `_E3D_set_viewing_box` | `0x4f8520` | | 86 | `_E3DCARD_exit_3dcard_hardware` | `0x4fa41c` |
+
+The engine's **joint-data API** (`_E3D_get_object_joint_data_ptr`, 59) is resolved but has **no caller** in the code (a byte-scan of the whole text section for the slot address; an indirect call cannot be ruled out). The **sub-object and hide APIs** are called by the engine's C++ object wrapper: `0x4a6114` adds a sub-object (`[0x4fa504]`), `0x4a6180` removes one (`[0x4f8528]`), `0x4a61ec` hides or unhides the object (`[0x4fa4cc]` / `[0x4fa4a8]`, on the flag at `-0x94`); `_E3D_get_number_of_sub_objects` (55), `_E3D_replace_sub_object` (57), `_E3D_get_part_info` (17) and `_E3D_get_object_joint_data_ptr` (59) have no caller outside the loader. Whether a posed character (`.cho`) goes through that wrapper — the path a character would take if the engine drew it — is unread ([`characters.md`](characters.md)).
+
 ## What the project does where the engine is not read (*project*)
 
 * **Flat polygons** (a colour word only, no picture): the colour word as it is, no factor and no shading (as the Glide driver's constant colour; the one measurement, the roofs of *Way to the Power Station*: word 0x18A1 = (24, 20, 8) as 8-bit RGB, the real pixel (17...19, 20, 8...12), agrees at G and within a few levels at R and B).

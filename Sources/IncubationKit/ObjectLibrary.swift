@@ -66,6 +66,9 @@ public struct Prototype: Sendable, Equatable {
         public var offset: SIMD3<Int32>
     }
     public var part: Part? = nil
+    /// A wall lever (`L109EX00`, the console with the arrow display and the handle in front of it): its one moving part is the handle, which the lever animation (`0x416ad0`) turns 80 angle words a draw for 10 draws, 800 in all (70 degrees), about the x axis through the
+    /// part's origin; the code 36 (up) is the stored pose and 37 (down) is turned the whole way (`leverPose`). The file stores its vertices below the object's box, which the door reading takes for a retracted leaf.
+    public var isLever = false
     /// For an alien tube's grate (`L045EA00`, `_C_101`'s entry points): the polygons of the lid, which `withCapLid` adds as the moving part. The lid turns up like a tube's (the executable's `OpenTube`, 51 words a draw for 19 draws about
     /// x) and **stays where the swing ends** (969 words, 85 degrees: standing against the wall behind the tube; the user's screenshot of the real game, corrected: an earlier version took the lid away at the end of the swing).
     public var lidPolygons: Range<Int>? = nil
@@ -152,7 +155,23 @@ public struct Prototype: Sendable, Equatable {
         return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: moved, polygons: polygons)
     }
 
+    /// The lever's turn: `down` 0 is the handle as stored (code 36), 1 the handle turned by -800 words (code 37). A word turns a part by its negative, as for the lid.
+    public static let leverAngle: Float = 800 * 2 * .pi / 4096
+
+    public func leverPose(_ down: Float) -> Prototype {
+        guard let part else { return self }
+        let turn = down * Self.leverAngle
+        let (sine, cosine) = (sin(turn), cos(turn))
+        var moved = vertices
+        for i in part.firstVertex..<vertices.count {
+            let (y, z) = (Float(vertices[i].y), Float(vertices[i].z))
+            moved[i] = SIMD3(vertices[i].x + part.offset.x, part.offset.y + Int32((y * cosine - z * sine).rounded()), part.offset.z + Int32((y * sine + z * cosine).rounded()))
+        }
+        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: moved, polygons: polygons)
+    }
+
     public func blended(_ open: Float) -> Prototype {
+        if isLever { return leverPose(open) }
         if closedVertices == nil, part != nil { return lidPose(open) }
         guard let closedVertices else { return self }
         if open >= 1 { return self }
@@ -413,6 +432,20 @@ public struct ObjectLibrary: Sendable {
                 prototype = Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: open, polygons: polygons)
                 prototype.closedVertices = shut
                 prototype.leaves = leaves
+            }
+        }
+        if retracted, name.hasPrefix("L109"), prototype.leaves.isEmpty, blocks.count == 2 {
+            // The lever: the handle's block hangs below the box like a retracted leaf, but its part record (hinge x, y, z, first vertex, count, 0) says it turns about a point on the console.
+            var at = max(vertexEnd, bytes.count - 0x100)
+            while at + 24 <= bytes.count {
+                let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
+                if Int(s32(at + 12)) == blocks[1].lowerBound, (1...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
+                    prototype = Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: vertices, polygons: polygons)
+                    prototype.part = Prototype.Part(firstVertex: blocks[1].lowerBound, offset: SIMD3(x, y, z))
+                    prototype.isLever = true
+                    return prototype
+                }
+                at += 1
             }
         }
         if !retracted, blocks.count > 1, let last = blocks.last {

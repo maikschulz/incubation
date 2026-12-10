@@ -5,6 +5,8 @@ What works and what does not, as of the last commit. Rules and method: [`CLAUDE.
 
 ## What works
 
+**Latest changes (unreleased):** lever close-up (`0x416ad0`: glide to the lever, sound, glide back; the lever's own turn not drawn); the battle on `_C_107` starts over Dr. Reich's places; the music starts with the Blue Byte picture; the options bar (bottom edge) works on the title screen; the lever's handle turns (10 draws, `Prototype.leverPose`); a soldier the map placed for another player (Dr. Reich) has his own overview icon (`map.LIB` 1); the hand pointer is scaled bilinearly (`PointerSprites`); a test pins that a defender's bayonet answers an adjacent alien.
+
 **Data layer (decoded, tests against the real install)**
 - Sprite libraries (`.LIB`), BMP/PAL, WAV/Ogg, inverted `.lcl` text, GUI scripts (`Menu_a/b/c.lcl`), text modules (`Txtmod_*`).
 - `.lev` mission maps (grid, units, props, level struct incl. camera height and option defaults), mission scripts (all 153 parse; every command they use is handled).

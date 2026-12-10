@@ -317,6 +317,8 @@ public struct GameState: Sendable {
         case moveWorld(eye: SIMD3<Float>, target: SIMD3<Float>, frames: Int, step: SIMD3<Float>)
         /// A unit opened a box (`ExecuteUse` 0x46dc60): the window of `Events.txt` section `E<message>` ("Examine... Found ...") shows while the lid opens.
         case found(unit: Int, message: Int, cell: GridPoint)
+        /// A unit pulled a lever (`ExecuteUse` cases 9 and 10, the lever animation `0x416ad0`): the camera glides to a view of the lever from the soldier's cell, the lever sounds, and the camera glides back before the script's handler plays.
+        case levered(unit: Int, cell: GridPoint, down: Bool)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
         case planted(unit: Int, cell: GridPoint)
         /// A laser tower fired (`0x413560`, the beam `0x428990`): the beam of flares and pieces along `length` cells from the tower in `direction`; the deaths follow as `hurt`.
