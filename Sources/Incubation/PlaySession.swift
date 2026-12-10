@@ -176,7 +176,7 @@ final class PlaySession {
     /// Where the soldier is in the picture when a platform has yet to carry him to the cell the state has him on.
     func displayedCell(of unit: Int) -> GridPoint? { stage?.cellOnPlatformStart(of: unit) }
     /// The computer's units that have a figure, with where it is drawn (x, z in cells), for the headless pictures' `figures` option.
-    var debugAlienFigures: String { (stage?.figures ?? [:]).filter { state.units.indices.contains($0.key) && state.units[$0.key].owner == .computer }.sorted { $0.key < $1.key }.map { "\($0.key)@\(String(format: "%.1f,%.1f", $0.value.x / Battlefield.cellSize, $0.value.z / Battlefield.cellSize))" }.joined(separator: " ") + " pending " + (stage?.pendingAppearances.sorted().map(String.init).joined(separator: ",") ?? "") + " unseen " + state.unseenUnits.sorted().map(String.init).joined(separator: ",") }
+    var debugAlienFigures: String { (stage?.figures ?? [:]).filter { state.units.indices.contains($0.key) && state.units[$0.key].owner == .computer }.sorted { $0.key < $1.key }.map { "\($0.key)@\(String(format: "%.1f,%.1f", $0.value.x / Battlefield.cellSize, $0.value.z / Battlefield.cellSize))" }.joined(separator: " ") + " pending " + (stage?.pendingAppearances.sorted().map(String.init).joined(separator: ",") ?? "") + " unseen " + state.unseenUnits.sorted().map(String.init).joined(separator: ",") + " blips " + String(stage?.hiddenMarkers.count ?? 0) + "/" + String(stage?.markedUnits.count ?? 0) }
     var debugStaleFigures: [Int] { (stage?.figures.keys.filter { state.units.indices.contains($0) && !state.units[$0].isAlive } ?? []).sorted() }
     var debugEventLog: [String] { state.eventLog }
     var debugHappenings: [String] { state.happenings.map { "\($0)" } }
@@ -350,7 +350,7 @@ final class PlaySession {
         var pooled = built.mesh
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
         pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: floors))
-        pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { floors?[$0.y * built.map.width + $0.x] ?? 0 }, isShut: { _ in true }))
+        pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { _ in 0 }, isShut: { _ in true }))
         // The things the Use button pushes (barrels, a case, a block) are drawn by the stage while they roll: their pictures belong in the shared array too.
         if let objects {
             var pushables = RenderMesh()
@@ -504,7 +504,7 @@ final class PlaySession {
         let leverCells = Set(doorProps.filter { $0.prototype.isLever }.map(\.prop.cell))
         let lidCells = Set(doorProps.filter { $0.prototype.closedVertices == nil && !$0.prototype.isLever }.map(\.prop.cell))
         var mesh = Battlefield.doors(doorCells, map: map, pose: { poses[$0] ?? stateOpen($0) }, groundHeights: groundHeights)
-        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, pose: { prop in
+        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { _ in 0 }, pose: { prop in
             let cell = prop.cell
             // A wall lever's handle is up for the code 36 and turned down for 37, or where the stage's turn has got to.
             if leverCells.contains(cell) { return poses[cell] ?? (state.cellPoints[cell.y * state.width + cell.x] == 37 ? 1 : 0) }
@@ -534,7 +534,7 @@ final class PlaySession {
         rayDoorsShut = shut
         var mesh = baseMesh
         mesh.append(Battlefield.doors(doorCells, map: map, pose: { shut.contains($0) ? 0 : 1 }, groundHeights: groundHeights))
-        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }, pose: { prop in lidCells.contains(prop.cell) ? (state.openedProps.contains(prop.cell) ? 1 : 0) : (shut.contains(prop.cell) ? 0 : 1) }))
+        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { _ in 0 }, pose: { prop in lidCells.contains(prop.cell) ? (state.openedProps.contains(prop.cell) ? 1 : 0) : (shut.contains(prop.cell) ? 0 : 1) }))
         scene = RayScene(mesh)
     }
 

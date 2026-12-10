@@ -1055,7 +1055,7 @@ enum GameShots {
                 var now = 1000.0
                 var step = 0
                 if parts.contains("blobs") { print("after confirm: turn", screen.session.state.turn, "phase", screen.session.state.phase, "happenings", screen.session.state.happenings.map { "\($0)".prefix(40) }.prefix(8), "animating", screen.session.isAnimating) }
-                while now < 1000 + seconds { screen.advance(now: now); now += 0.05; step += 1; if parts.contains("blobs"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), "blobs", screen.session.blobSummary) }; if parts.contains("poses"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), screen.session.doorPoseSummary) } }
+                while now < 1000 + seconds { screen.advance(now: now); now += 0.05; step += 1; if parts.contains("blobs"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), "blobs", screen.session.blobSummary) }; if parts.contains("poses"), step % 10 == 0 { print(String(format: "%5.2f", now - 1000), screen.session.doorPoseSummary) }; if parts.contains("figs"), step % 5 == 0 { print(String(format: "%5.2f", now - 1000), screen.session.debugAlienFigures) } }
             }
             // battle:<mission>:use=<x>,<y> stands a soldier beside that cell and uses it, which runs the script's `Use` handler (a lever, a terminal, a door).
             // battle:<mission>:animate=<seconds> then plays the animation that long (0.04 s per draw) and shows the picture there.

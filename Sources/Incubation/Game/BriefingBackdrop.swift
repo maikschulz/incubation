@@ -89,7 +89,9 @@ final class BackdropScene {
         }
         self.objects = libraryObjects
         self.pieces = pieces
-        guard let field = try? renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled)) else { return nil }
+        guard var field = try? renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled)) else { return nil }
+        // The engine draws scenery one-sided (`rendering.md`, Culling): the flight's eye passes through the buildings of `upgrade_8` (inside the box of `L066EE00` from draw 105 to 150), and with the back faces drawn it saw their walls from inside.
+        field.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
         self.field = field
 
         var camera = OrbitCamera.framing(gridWidth: built.map.width, gridHeight: built.map.height)

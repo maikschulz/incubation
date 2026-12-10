@@ -91,20 +91,18 @@ final class BattleScreen {
         else if let own = session.state.units.first(where: { $0.isHuman && $0.fromMap && $0.position != nil }), let cell = own.position {
             enterFreeView(lookingAt: SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize)
         } else {
-            // `0x452420` first looks for a placement field (a cell of type 70-73, which the loader gives the deployment cells: the overlay `0x417f93` draws `mp1.LIB` 18 on them) and puts the eye over the first one in cell order
-            // (`0x404c40` of its cell number, then `0x403560`); only a map without one gets the middle. *Not read:* the eye's height over the field (the project keeps the middle of the limits).
-            var eye = start.eye, aim = start.aim
-            let fields = session.state.deploymentCells
-            if !fields.isEmpty {
-                // Centred on the middle of the placement fields (the user: the view must be centred on the cell with the deployment markers; the executable's first field is only its starting point, the group is what the player places on).
-                let (x, z) = (Float(fields.map(\.x).reduce(0, +)) / Float(fields.count) * Battlefield.cellSize, Float(fields.map(\.y).reduce(0, +)) / Float(fields.count) * Battlefield.cellSize)
-                eye = SIMD3(x, eye.y, z)
-                aim = SIMD3(x, aim.y, z + 100)
+            // `0x452420` first looks for a placement field and puts the eye over the first one in cell order (`0x404c40` of its cell number, then `0x403560`); only a map without one gets the middle.
+            // *Measured on a real screenshot of Advance to the Fort (2026-12-10), not read:* the real start view is the free view's (`enterFreeView`: the eye 24000 over the first field, the ground 3200 further looked at), not the
+            // middle of the eye limits and not the centre of all the fields (that map has a sixth field far off, (24, 12), which pulled the centroid out of view): the real picture has the first field's column in the middle of the
+            // view and the next row 12 pixels off its centre, at 0.68 of the project's former marker spacing (the eye 24000 high, not 16400).
+            if let first = session.state.deploymentCells.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }) {
+                enterFreeView(lookingAt: SIMD2(Float(first.x), Float(first.y)) * Battlefield.cellSize)
+            } else {
+                viewMode = .free
+                camera.fixed = nil
+                setOrbit(eye: start.eye, target: start.aim)
+                compassYaw = 0
             }
-            viewMode = .free
-            camera.fixed = nil
-            setOrbit(eye: eye, target: aim)
-            compassYaw = 0
         }
         focusOnSelection()
     }

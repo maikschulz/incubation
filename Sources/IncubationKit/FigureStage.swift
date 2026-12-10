@@ -263,7 +263,7 @@ public final class FigureStage {
     private var modelNames: [Int: (name: String, banner: Bool, phase: Double)] = [:]
     public func reconcile(_ state: GameState, catalogue: CharacterCatalogue, hiding hidden: Set<Int> = []) {
         let playing = isBusy
-        if !playing { pendingAppearances = []; appearCells = [:] }
+        if !playing { pendingAppearances = []; appearCells = [:]; insertedByScript = [] }
         var seen: Set<Int> = []
         // The models of every living unit, the hidden ones too: a jump shows its unit (`0x411460` makes it visible, `0x479370`) whether the squad saw it or not.
         for unit in state.units {
@@ -321,6 +321,7 @@ public final class FigureStage {
         walkFocus = nil
         pendingBlasts = [:]
         pendingAppearances = []
+        insertedByScript = []
         riderStarts = [:]
         riders = []
         appearCells = [:]
@@ -652,6 +653,7 @@ public final class FigureStage {
             figures[unit] = nil
             return nil
         case .appear(let unit, let cell):
+            insertedByScript.insert(unit)
             // The script's `InsertUnit` makes the unit; it is drawn from its own first step on (a walk, a shot, a jump: `revealAppeared`), not from here: two aliens a script inserts one after the other stood on the ground, gun in hand,
             // while the first one acted (the user's report of `_C_103`'s second jumper), and the original shows the alien where it starts when its own move begins. Until then it stays pending (not drawn); the reconcile after the playback decides for one that never acts.
             appearCells[unit] = cell
@@ -1306,6 +1308,8 @@ public final class FigureStage {
     /// Where the script inserted each unit that has not had a step of its own yet (`.appear`).
     private var appearCells: [Int: GridPoint] = [:]
     private var appearsAtOnce: Set<Int> = []
+    /// The units whose `InsertUnit` has had its turn in the playback: the executable refreshes the sight right after the creator (`0x4418c0` -> `0x4798c0`), so a detected one's blip stands from then, not before (the grate it comes out of opens first).
+    private var insertedByScript: Set<Int> = []
 
     /// The unit's own first step has come: it is drawn where the script put it, if the squad sees it there (an alien it does not see is left to the hidden-origin rules of the steps).
     private func revealAppeared(_ unit: Int) {
@@ -1611,7 +1615,7 @@ public final class FigureStage {
 
     /// The cells of the aliens no soldier sees but a scanner detects. Each shows the model `A_BLIB.3DI`, which turns: a detected unit's character is switched to the blip (`0x479370` sets its draw mode 3) and the loop at `0x407160`
     /// adds 50 angle units (of 4096 to a turn) to its rotation every frame (20 a second).
-    public var hiddenMarkers: [GridPoint] { markedUnits.filter { !riders.contains($0.key) }.map(\.value) }
+    public var hiddenMarkers: [GridPoint] { markedUnits.filter { !riders.contains($0.key) && (!pendingAppearances.contains($0.key) || insertedByScript.contains($0.key)) }.map(\.value) }
     /// The detected aliens and the cells they stand on in the state (`PlaySession.refresh`).
     public var markedUnits: [Int: GridPoint] = [:]
 
