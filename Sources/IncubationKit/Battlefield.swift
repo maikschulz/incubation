@@ -662,7 +662,7 @@ public enum Battlefield {
                 let (x, z, base) = (Float(cell.x) * size + jitter(1), Float(cell.y) * size + jitter(2), floor(cell))
                 let start = mesh.vertices.count
                 mesh.append(fire) { v in SIMD3(x + Float(v.x), base + Float(v.z), z + Float(v.y)) }
-                for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+                _ = start   // type 28 polygons: added to what lies behind (mode 6), left as `RenderMesh` marks them
             }
         }
         if let selected, state.units.indices.contains(selected) {
@@ -690,12 +690,12 @@ public enum Battlefield {
                 if name == "A_SHILD.3DI" { for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 } }
             }
         }
-        // The flame thrower's fires (`0x42f840`: the model by phase, 4 and up `A_FIRE1`, 2-3 `A_FIRE2`, 0-1 `A_FIRE3`, an effect model with its black see-through).
+        // The flame thrower's fires (`0x42f840`: the model by phase, 4 and up `A_FIRE1`, 2-3 `A_FIRE2`, 0-1 `A_FIRE3`; type 28 polygons, added to what lies behind).
         for fire in state.fires where !firesDrawnElsewhere {
             guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
             let start = mesh.vertices.count
             place(prototype, atCell: objectPlace(fire.cell), ground: floor(fire.cell), in: &mesh)
-            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
+            _ = start
         }
         // The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1) a little off the cell's middle. *Assumed:* drawn as the other effect models (black see-through).
         for glow in state.glows {

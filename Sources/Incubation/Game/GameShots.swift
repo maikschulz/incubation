@@ -910,6 +910,15 @@ enum GameShots {
                 let n = part.dropFirst(3).split(separator: ",").compactMap { Int($0) }
                 if n.count == 2 { screen.camera.target = SIMD3(Float(n[0]) * Battlefield.cellSize, screen.session.floorHeight(at: GridPoint(n[0], n[1])), Float(n[1]) * Battlefield.cellSize) }
             }
+            // battle:<mission>:burn=<x>,<y> makes that cell a destroyed entry point (code 71), so its fire stands there; `entrylist` prints the entry points' cells.
+            for part in parts where part.hasPrefix("burn=") {
+                let n = part.dropFirst(5).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { screen.session.setCellPoints(GridPoint(n[0], n[1]), to: GameState.destroyedEntryPoint) }
+            }
+            if parts.contains("entrylist") {
+                let state = screen.session.state
+                for index in state.cellPoints.indices where Int(state.cellPoints[index]) == GameState.entryPoint { print("entry point at", index % state.width, index / state.width) }
+            }
             for part in parts where part.hasPrefix("hover=") || part.hasPrefix("press=") {
                 var nums = part.dropFirst(6).split(separator: ",").compactMap { Int($0) }
                 if part.hasSuffix("=first"), let selected = screen.session.selected,

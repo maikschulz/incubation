@@ -1760,7 +1760,8 @@ public final class FigureStage {
             let shown = Prototype(name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax, vertices: turned, polygons: prototype.polygons)
             let start = mesh.vertices.count
             mesh.append(shown) { v in SIMD3(cx + Float(v.x), base + Float(v.z), cz + Float(v.y)) }
-            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }   // an effect model: its black is see-through
+            // The fire's polygons are type 28: `RenderMesh` already marks them added to what lies behind (mode 6), which is why a fire is brighter than the "see-through black" (mode 2) they were given before.
+            _ = start
         }
     }
 

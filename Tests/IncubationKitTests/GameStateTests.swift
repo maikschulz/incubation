@@ -497,8 +497,10 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
     }
 
     @Test func aDestroyedEntryPointBurnsAsAnEffectModel() throws {
-        // `0x42f840` puts the model `A_FIRE1.3DI` on the cell (see `Battlefield.overlay`); the model is drawn like the other effects (mode 2, black see-through).
-        let fire = makeObject(vertices: [SIMD3(-100, 0, 0), SIMD3(100, 0, 0), SIMD3(0, 0, 500)], polygons: [polygonRecord(indices: [0, 1, 2])])
+        // `0x42f840` puts the model `A_FIRE1.3DI` on the cell (see `Battlefield.overlay`); the model's polygons are type 28, drawn added to what lies behind (mode 6: brighter than the see-through black, mode 2, they had).
+        var glowing = polygonRecord(indices: [0, 1, 2])
+        glowing[0] = 28   // the record's type word
+        let fire = makeObject(vertices: [SIMD3(-100, 0, 0), SIMD3(100, 0, 0), SIMD3(0, 0, 500)], polygons: [glowing])
         let (directory, payload) = makeLibrary([("A_FIRE1.3DI", fire)])
         let library = try ObjectLibrary(directory: directory, payload: payload)
         var game = try started([".....", "....."])
@@ -509,7 +511,7 @@ private func enemy(_ typeID: Int, x: Int, y: Int, hitPoints: Int = 2, front: Int
         game.setCellPoints(cell, to: GameState.destroyedEntryPoint)
         let burning = Battlefield.overlay(state: game, selected: nil, objects: library).vertices
         #expect(burning.count == before + 3)
-        #expect(burning.suffix(3).allSatisfy { $0.clampsEdges == 2 })
+        #expect(burning.suffix(3).allSatisfy { $0.clampsEdges == 6 })
         // Within the game's jitter of 300 either way of the cell's centre.
         #expect(burning.suffix(3).allSatisfy { abs($0.position.x - 2 * Battlefield.cellSize) <= 400 && abs($0.position.z - Battlefield.cellSize) <= 400 })
     }
