@@ -112,8 +112,13 @@ def hook(uc, address, size, user):
         uc.mem_write(HEAP + 0x20, bytes.fromhex("D905") + struct.pack("<I", HEAP + 0x10) + b"\xC3")
         uc.reg_write(UC_X86_REG_EIP, HEAP + 0x20)
     elif address == 0x403aa0:
-        # the angles that turn a model from one point to another: not computed here (zeros)
-        for k in (7, 8): uc.mem_write(arg(k), struct.pack("<i", 0))
+        # the angles that turn a model from one point to another (`0x403aa0(x1, y1, z1, x2, y2, z2, 0, &pitch, &yaw)`): the yaw is `_E3D_calc_angle_dx_dy(x2 - x1, y2 - y1)`, which Eng3d.dll's
+        # table makes `atan2(dx, dy)` in 4096ths of a turn (0 along +y, 1024 along +x, read by running the function); the pitch (`0x4f84d4` over the turned line, less 0x400) is the elevation, 0 for a level line,
+        # and here is only computed for that case (a slope gives 0 as before).
+        import math
+        dx, dy = arg(3) - arg(0), arg(4) - arg(1)
+        yaw = int(round(math.atan2(dx, dy) * 4096 / (2 * math.pi))) % 4096
+        uc.mem_write(arg(7), struct.pack("<i", 0)); uc.mem_write(arg(8), struct.pack("<i", yaw))
         ret(1)
     elif address == 0x4039a0:
         # rotation of a vector by three angle words: the real one is in Eng3d.dll; here a turn about the third axis only

@@ -193,7 +193,7 @@ extension GameState {
             if mine.side == nil {
                 detonate(at: cell, by: id, using: &generator)
             } else if let weapon = rules.weapons[37] {
-                let result = hit(id, by: id, weapon: weapon, damage: weapon.damage, paralysing: false, using: &generator)
+                let result = hit(id, by: id, weapon: weapon, damage: weapon.damage, paralysing: false, directionless: true, using: &generator)
                 eventLog.append(result.killed ? "\(units[id].name) is killed by a mine" : "\(units[id].name) steps on a mine for \(result.damage)")
                 happenings.append(.hurt(unit: id, killed: result.killed, weapon: 37))
             }
@@ -206,7 +206,7 @@ extension GameState {
         happenings.append(.blast(cell: cell))   // the shock wave and the fire explosion on the cell
         for target in units.indices where units[target].isAlive {
             guard let position = units[target].position, abs(position.x - cell.x) <= 1, abs(position.y - cell.y) <= 1 else { continue }
-            let result = hit(target, by: target, weapon: weapon, damage: 30, paralysing: false, using: &generator)
+            let result = hit(target, by: target, weapon: weapon, damage: 30, paralysing: false, directionless: true, using: &generator)
             eventLog.append(result.killed ? "\(units[target].name) is killed by a mine" : "\(units[target].name) is hit by a mine for \(result.damage)")
             happenings.append(.hurt(unit: target, killed: result.killed, weapon: 36))
         }

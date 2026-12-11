@@ -153,7 +153,7 @@ public final class FigureStage {
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// `ParaBombs` (`0x4160f0`): the bombs fall while the camera watches the first one from the map's corner; the step lasts until every effect is gone.
-        case paraBombs(drops: [GameState.BombDrop])
+        case paraBombs(drops: [GameState.BombDrop], camera: Int, mines: [GridPoint])
         /// `Platform` (`0x412a00`): the model and the units on it slide `distance` cells, 320 units a draw, the camera on the model, `platform.wav` looping.
         case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint])
         /// `FootBridge` (`0x414a70`): the bridge model on `centre` falls and tilts for `frames` draws with the units on it, the camera on it, `bridge2.wav`.
@@ -192,6 +192,8 @@ public final class FigureStage {
         var foundBack: Double?
         /// The walk of an alien that comes into sight is shown from its own eyes (`0x46e41b`).
         var pov = false
+        /// The eyes' walk uses the wide lens (`0x4034e0 (4)`, `0x46e813`); a soldier's walk in the unit view (`0x46e8bc` with the view mode 1) keeps the normal one.
+        var wide = true
         /// The unit is in sight when it starts: the camera keeps its eye and looks at the walker each draw (`0x40ebb0`: `0x403560 (eye, the unit's position)` unless the view is the overview or the free one).
         var watch = false
         /// The shot's flying effects have been made; the hit lands at `impactAt` (seconds into the animation).
@@ -307,7 +309,7 @@ public final class FigureStage {
         if case .doorSlide = active?.step { onSound?("door-stop") }
         if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
         pushed = [:]
-        queue = []
+        queue = []; hiddenMineCells = []
         active = nil
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
         blobs.clear()
@@ -374,7 +376,9 @@ public final class FigureStage {
                 queue.append(.barrel(unit: unit, cell: cell, model: model))
             case .defused(let cell): queue.append(.effect(cell: cell, kind: 2))
             case .shielded(let cell): queue.append(.sparks(cell: cell))
-            case .paraBombs(let drops): queue.append(.paraBombs(drops: drops))
+            case .paraBombs(let drops, let camera, let mines):
+                hiddenMineCells.formUnion(mines)   // the bombs come first, the mines are laid after them (`0x470803`)
+                queue.append(.paraBombs(drops: drops, camera: camera, mines: mines))
             case .pushed(let unit, let pusher, let from, let path, let fell):
                 if let model = objectModels[unit] {
                     let size = Battlefield.cellSize
@@ -456,6 +460,12 @@ public final class FigureStage {
             hiddenOrigins[unit] = nil
             guard let figure = figures[unit], let actor = actors[figure.modelName] else { return nil }
             var active = Active(step: step, started: now, last: now)
+            // The step function `0x40ebb0` sets the camera each draw for every unit that walks, the player's too (the eye stays, the aim follows the walker's head); a computer unit's only when it is shown (below).
+            active.watch = !computerUnits.contains(unit)
+            if !computerUnits.contains(unit) {
+                active.pov = ownWalkLook.eyes; active.wide = ownWalkLook.wide; active.watch = !ownWalkLook.eyes
+                ownWalkLook = (false, false)
+            }
             active.waypoints = [SIMD2(figure.x, figure.z)] + path.map { SIMD2(Float($0.x) * Battlefield.cellSize, Float($0.y) * Battlefield.cellSize) }
             // The executable's rule for a computer unit's move (`0x46e220`): it is shown only while "Enemy Move" is on and the unit is in sight at the start or at the end; if it starts in sight the view stays as it is,
             // if it starts out of sight and ends in sight the camera goes into its eyes; every other move happens without being shown.
@@ -625,16 +635,20 @@ public final class FigureStage {
             blobs.advance(to: now)
             blobs.barrierBeam(x: x, z: z, floor: ground(x, z), step: [SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1), SIMD2(1, 0)][min(max(direction, 0), 3)], count: length)
             return Active(step: step, started: now, last: now)
-        case .paraBombs(let drops):
-            // `0x415e90` loads `bomber.wav`; the bombs are made (`0x42b070`), then the camera loop: `0x42b4b0` gives the first live blob's place and `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` looks at it from the corner of the map, a draw at a time until
-            // the first bomb lands (`[0x4fe63c]`); after that the picture is drawn until no blob is left, a landing playing `crush.wav` (three voices in turn).
-            let size = Battlefield.cellSize
+        case .paraBombs(let drops, let camera, _):
+            // `0x415e90`: the bomber is made (`0x42a8e0`) with `bomber.wav` looping, and the camera sits at (-16,000, 0) at 320,000 up (the script's camera 0; 80,000 for 1) looking at the first live blob a draw at a time until the bomber's life is out
+            // (`[0x4fe63c]`); then `0x4160f0` makes the bombs (`0x42b070`) and the camera loop of the bombs follows: `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` at the first live blob until a bomb has landed, after that the picture is drawn until no blob is left,
+            // a landing playing `crush.wav` (three voices in turn). *Assumed:* without the bomber's model (`L069EE00` is a model of world E00) the bombs come at once.
             blobs.advance(to: now)
-            onSound?("bomber")
-            for drop in drops { let (x, z) = (Float(drop.cell.x) * size, Float(drop.cell.y) * size); blobs.paraBomb(x: x, z: z, floor: ground(x, z), delay: drop.delay) }
-            paraBombLandings = blobs.landings
-            paraBombWatching = true
-            updateParaBombCamera()
+            paraBombPlan = (drops, camera)
+            if model("L069EE00.3DI") != nil {
+                blobs.bomber()
+                paraBombFlying = true
+                onSound?("push-loop")
+                updateParaBombCamera()
+            } else {
+                startParaBombs()
+            }
             return Active(step: step, started: now, last: now)
         case .sparks(let cell):
             let size = Battlefield.cellSize
@@ -747,12 +761,21 @@ public final class FigureStage {
     public struct PointOfView: Equatable {
         public var eye: SIMD3<Float>
         public var target: SIMD3<Float>
+        /// The wide lens (`0x4034e0 (4)`) goes with the walk of kind 2; the unit view's own walk has the normal one.
+        public var wide = true
+        /// One of the player's soldiers walks (shown whatever the "Enemy Move" option says).
+        public var own = false
     }
+    /// How the player's next walk is shown (set by the screen before the order is given, taken by the walk's first step): the walker's eyes (`0x40ea30`; the unit view, or the walk of kind 2) with the wide lens or the normal one;
+    /// otherwise the view follows him (`0x40ebb0`).
+    public var ownWalkLook: (eyes: Bool, wide: Bool) = (false, false)
     public private(set) var pointOfView: PointOfView?
     /// While a unit flies with the jet pack (`0x411460`) the camera keeps the eye it had and looks at the unit (`SetCamera(saved eye, unit position)` each draw; the saved camera comes back after the landing): the unit's place (its floor point plus the lift).
     public private(set) var flightFocus: SIMD3<Float>?
     /// While a computer unit that is in sight at the start of its move walks (and until the next step that is not part of the move), the camera keeps its eye and looks at the walker's head (`0x40ebb0`).
     public private(set) var walkFocus: SIMD3<Float>?
+    /// Whether the walker the view looks at is one of the player's soldiers (his own walk is followed whatever the "Enemy Move" option says).
+    public private(set) var walkFocusIsOwn = false
 
     /// The progress of the computer's move (`0x47da00`): how many of the steps of units that are not the player's are done and how many there are. The panel shows it as a bar of 22 cells,
     /// 1 + 21 * done / total of them lit (`vp.LIB` 0 lit, 1 dark), with the sound `progress.wav` each time the count changes.
@@ -855,7 +878,9 @@ public final class FigureStage {
             }
             blobs.advance(to: now)
             doorPoses[cell] = Float(min(Double(draw) / 19, 1))
-            return draw < 19
+            // After the swing a tube's command draws frames until no blob is left (`0x4110e5`...`0x4110f1`: `0x40b6f0`, `0x42b4a0`, round again), and only then frees its two sounds (`0x417750`) and lets the script go on, so the next
+            // thing (the camera to the next grate, the alien) waits for the whole smoke (up to 25 ticks after the tenth draw).
+            return draw < 19 || (tube && !blobs.isEmpty)
         case .effect, .barrel, .appear, .stood, .transform:
             blobs.advance(to: now)
             return !blobs.isEmpty
@@ -976,8 +1001,23 @@ public final class FigureStage {
             return true
         case .paraBombs:
             blobs.advance(to: now)
-            if blobs.landings > paraBombLandings { paraBombLandings = blobs.landings; paraBombWatching = false; onSound?("crush") }
+            if paraBombFlying {
+                if blobs.flightOver {
+                    // `0x4160b4` (`0x41e370`) frees every blob, the bomber's bombs with it.
+                    onSound?("push-stop")
+                    blobs.removeAll()
+                    startParaBombs()
+                } else { updateParaBombCamera() }
+                return true
+            }
+            if blobs.landings > paraBombLandings {
+                // Every landing is a flag for the loop (`0x42b480`): the first ends the camera loop (the picture is then drawn from the last place), each plays `crush.wav`.
+                paraBombWatching = false
+                paraBombLandings = blobs.landings
+                onSound?("crush-voice")   // three buffers in turn, a busy one stays silent (`0x416364`)
+            }
             if paraBombWatching { updateParaBombCamera() }
+            if blobs.isEmpty { onSound?("crush-stop") }   // the loop's end stops the three buffers (`0x4163bb`)
             return !blobs.isEmpty
         case .planted, .glowBurst:
             // `0x416cf0` (and `0x415b5d`) draws frames while the blob system still holds a blob (`0x42b4a0`).
@@ -1037,10 +1077,10 @@ public final class FigureStage {
                 if active.legTime >= Self.walkSecondsPerCell - 1e-9 { active.leg += 1; active.legTime = 0 }
             }
             figures[unit] = figure
-            if active.watch { walkFocus = SIMD3(figure.x, ground(figure.x, figure.z) + (traits[unit]?.height ?? 1600), figure.z) }
-            if active.pov, let height = eyeHeights[unit] {
+            if active.watch { walkFocus = SIMD3(figure.x, ground(figure.x, figure.z) + (traits[unit]?.height ?? 1600), figure.z); walkFocusIsOwn = !computerUnits.contains(unit) }
+            if active.pov, let height = eyeHeights[unit] ?? traits[unit]?.height {
                 let goal = active.waypoints[min(active.leg + 1, active.waypoints.count - 1)]
-                pointOfView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: SIMD3(goal.x, ground(goal.x, goal.y) + height - 160, goal.y))
+                pointOfView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: SIMD3(goal.x, ground(goal.x, goal.y) + height - 160, goal.y), wide: active.wide, own: !computerUnits.contains(unit))
             }
             return active.leg + 1 < active.waypoints.count
 
@@ -1210,10 +1250,31 @@ public final class FigureStage {
     /// The things being pushed: while one is listed the overlay does not draw it and the stage draws it here (at its first cell until its step runs, then where it rolls).
     public private(set) var pushed: [Int: (model: String, position: SIMD3<Float>)] = [:]
     public var pushedUnits: Set<Int> { Set(pushed.keys) }
-    private var paraBombLandings = 0, paraBombWatching = false
+    private var paraBombLandings = 0, paraBombWatching = false, paraBombFlying = false
+    /// The mines a `ParaBombs` lays after its bombs: not drawn until its sequence is over.
+    public private(set) var hiddenMineCells: Set<GridPoint> = []
+    private var paraBombPlan: (drops: [GameState.BombDrop], camera: Int) = ([], 0)
+
+    /// `0x4160f0`: the bombs are made where the script's loop found cells for them, and the camera loop of the bombs starts.
+    private func startParaBombs() {
+        paraBombFlying = false
+        let size = Battlefield.cellSize
+        for drop in paraBombPlan.drops { let (x, z) = (Float(drop.cell.x) * size, Float(drop.cell.y) * size); blobs.paraBomb(x: x, z: z, floor: ground(x, z), delay: drop.delay) }
+        paraBombLandings = blobs.landings
+        paraBombWatching = true
+        updateParaBombCamera()
+    }
     /// `0x42b4b0` and `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` of the bombs' loop (the engine's x, depth, height; here x, height, depth): the eye in the map's corner at 3,200 up, looking at the first blob that is alive.
     private func updateParaBombCamera() {
         guard let first = blobs.blobs.first else { return }
+        if paraBombFlying {
+            eventView = PointOfView(eye: SIMD3(-16000, paraBombPlan.camera == 1 ? 80000 : 320000, 0), target: first.position)   // `0x415fb4`, `0x416014`: the eye stays, the aim follows the first live blob (the bomber)
+            // `0x416019`...`0x416070`: the loop's sound volume (`0x436fd0(0, handle, v)`, DirectSound hundredths of a decibel) is minus the eye's distance to the blob over the ground (|dx| + |dy|) divided by 300 (`0x4160 magic 0xe4b17e4b`),
+            // not below -10,000 and not above the effects level.
+            let distance = abs(-16000 - first.position.x) + abs(first.position.z)
+            onSound?("push-volume:\(max(-10000, Int(-distance / 300)))")
+            return
+        }
         eventView = PointOfView(eye: SIMD3(0, 3200, 0), target: SIMD3(first.position.x, min(first.position.y, 8000), first.position.z))
     }
 
@@ -1231,9 +1292,10 @@ public final class FigureStage {
             if kind == 1 { figures[unit] = nil }   // the shooter is dead (`0x4779c0`)
         case .found:
             eventMessage = nil
-        case .paraBombs:
+        case .paraBombs(_, _, let mines):
             eventMessage = nil
             eventView = nil
+            hiddenMineCells.subtract(mines)
         case .platform(let origin, _, _, _, let carried, let objects):
             for unit in carried where !queue.contains(where: { if case .platform(_, _, _, _, let later, _) = $0 { later.contains(unit) } else { false } }) { riderStarts[unit] = nil; riders.remove(unit) }
             // The loop is stopped when the slide ends and `platform2.wav` plays once (`0x412ec1`...).
@@ -1557,8 +1619,15 @@ public final class FigureStage {
                 let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
                 let scale: Float = name.hasPrefix("A_BLUT") ? 0.6 : 1
                 mesh.append(prototype) { v in centre + right * Float(v.x) * scale + up * Float(v.z) * scale }
-            } else if blob.type == 6 || blob.type == 77 || blob.type == 29 {
-                // a grenade tumbles about its three axes
+            } else if blob.type == 52 {
+                // the bomber: banked about its long axis (the model's y) by the second angle word (+3 a tick, `0x41e63d`; *the direction of the bank is assumed*), then turned to its heading
+                let (cr, sr) = (cos(blob.tumble.z), sin(blob.tumble.z))
+                mesh.append(prototype) { v in
+                    let (x, y, z) = (Float(v.x) * cr + Float(v.z) * sr, Float(v.y), -Float(v.x) * sr + Float(v.z) * cr)
+                    return centre + SIMD3(x * c - y * s, z, x * s + y * c)
+                }
+            } else if blob.type == 6 || blob.type == 77 || blob.type == 29 || blob.type == 39 || blob.type == 5 {
+                // a grenade (and a bomb's splinter) tumbles about its three axes
                 let (sx, cx, sy, cy, sz, cz) = (sin(blob.tumble.x), cos(blob.tumble.x), sin(blob.tumble.y), cos(blob.tumble.y), sin(blob.tumble.z), cos(blob.tumble.z))
                 mesh.append(prototype) { v in
                     let p = SIMD3(Float(v.x), Float(v.y), Float(v.z))
@@ -1578,7 +1647,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 25 || blob.type == 39 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
+            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 25 || blob.type == 39 || blob.type == 52 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
             _ = start
@@ -1625,12 +1694,75 @@ public final class FigureStage {
     /// The detected aliens and the cells they stand on in the state (`PlaySession.refresh`).
     public var markedUnits: [Int: GridPoint] = [:]
 
-    /// The script's warning lights (`CreateBGB` type 2): `A_FLIGHT.3DI` turning about the vertical by `step` of 4096 each draw (`0x41e55a`), its flat beam (a glowing polygon, black see-through) sweeping round.
+    /// The script's warning lights (`CreateBGB` type 2): `A_FLIGHT.3DI` turning about the vertical by `step` of 4096 each draw (`0x41e55a`; a positive step turns clockwise seen from above, like a mine), its flat beam (a glowing polygon, black see-through) sweeping round.
     public var beacons: [GameState.Beacon] = []
 
     /// The half extents of the tower roof a warning light sits on (`L035EE00`, 4,222 x 3,702 at the height 5,280): in the real game the beam is cut off at the roof's edge (the user's screenshot from above: the pale wedge ends at the
     /// edge of the dark square). *How the engine cuts it is not known* (the beam hangs 160 over the roof and is added to what lies behind, so nothing in the scene would hide the part beyond); the project clips the wedge to the roof's rectangle.
     static let beaconRoof = SIMD2<Float>(2111, 1851)
+
+    /// The cells with a mine on them (`GameState.mines`); the stage draws them because they turn.
+    public var mineCells: [GridPoint] = []
+
+    /// The mines (`A_MINE.3DI`, a scene object of kind 2: `0x42fa70` pushes the kind 2): the scene-object loop of `0x407100` adds `0x33` (51 of 4,096) to the object's yaw word (+0x24, the turn about the vertical) with each draw
+    /// (`0x407199`, the draw's animate flag set), so a mine turns once in about four seconds (51 x 20 a second). The object is made with every angle word 0 (`0x42fb3d`: the creator's arguments are all 0 but the kind), so **each mine
+    /// starts at 0 on the draw it is made** (here: the first draw it is seen, after its bomb has landed, `hiddenMineCells`) and turns from there. The record's yaw word is the map record's: the sense is `Battlefield.propMapping`'s
+    /// (the word negated, which the crates' ring in `_C_126` fixes). It stands on its cell with the model's own origin over it (the five-cornered base is centred on it, not on its box).
+    private func appendMines(to mesh: inout RenderMesh, now: Double) {
+        mineBirth = mineBirth.filter { mineCells.contains($0.key) && !hiddenMineCells.contains($0.key) }
+        guard !mineCells.isEmpty, let mine = model("A_MINE.3DI"), !mine.polygons.isEmpty else { return }
+        let draws = Int((now * Self.drawsPerSecond).rounded(.down))
+        let size = Battlefield.cellSize, low = Float(mine.boundsMin.z)
+        for cell in mineCells where !hiddenMineCells.contains(cell) {
+            let born = mineBirth[cell] ?? draws
+            mineBirth[cell] = born
+            let angle = -Float((max(0, draws - born) * 51) % 4096) * 2 * .pi / 4096
+            let (c, s) = (cos(angle), sin(angle))
+            let lag = groundObjectLag[cell] ?? .zero
+            let (cx, cz) = (Float(cell.x) * size + lag.x, Float(cell.y) * size + lag.y)
+            let base = ground(cx, cz)
+            mesh.append(mine) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z) - low, cz + Float(v.x) * s + Float(v.y) * c) }
+        }
+    }
+    /// The draw each mine was first drawn on (its own turn starts there).
+    private var mineBirth: [GridPoint: Int] = [:]
+
+    /// The fires on the ground (`0x42f840`: a flame thrower's, an explosion pack's on an alien tube's grate): the model by phase (4 and up `A_FIRE1`, 2-3 `A_FIRE2`, 0-1 `A_FIRE3`), a scene object of kind 1 at the cell object's position moved by `rand(-300, 600)`
+    /// along both axes. The scene-object loop (`0x407179`, kind 1 at `0x4071af`, the draw's animate flag set) gives the **second angle word of each of the model's two parts (+0x2a and +0x30, the turn about the vertical) a new random value 0...4095
+    /// every draw**, 20 a second: the flame cards of each part (two crossed ones, `A_FIRE1`'s vertices 4...11 and 12...19) jump to a new heading each draw, which is the flicker; the glow on the floor (vertices 0...3) stays. The part records give the pivot
+    /// (the glow's height) the cards' vertices are relative to. *Inferred:* that the first part runs from its first vertex to the next part's (the counts in the records, 1 and 3, are not understood); the random values here come from a hash of the cell and the draw (the
+    /// executable's random state is not known), the same for every picture of one draw.
+    public var fireObjects: [(cell: GridPoint, phase: Int)] = []
+    private func appendFires(to mesh: inout RenderMesh, now: Double) {
+        guard !fireObjects.isEmpty else { return }
+        let draws = Int((now * Self.drawsPerSecond).rounded(.down))
+        let size = Battlefield.cellSize
+        for fire in fireObjects {
+            guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
+            let cell = fire.cell
+            // The place within the cell is rolled once when the fire is made (the game's random state is not known: a hash of the cell stands in, so it is the same every time).
+            func jitter(_ salt: Int) -> Float { Float(((cell.x &* 7919 &+ cell.y &* 104729 &+ salt &* 15485863) % 601 + 601) % 601 - 300) }
+            let lag = groundObjectLag[cell] ?? .zero
+            let (cx, cz) = (Float(cell.x) * size + jitter(1) + lag.x, Float(cell.y) * size + jitter(2) + lag.y)
+            let base = ground(cx, cz)
+            var turned = prototype.vertices
+            for (index, part) in prototype.turningParts.enumerated() {
+                // A word of 0...4095 a draw, a new one each (`0x4071c6`: `rand(0, 0x1000)`).
+                var hash = UInt64(truncatingIfNeeded: cell.x &* 73856093 ^ cell.y &* 19349663 ^ draws &* 83492791 ^ (index + 1) &* 2654435761)
+                hash = (hash ^ (hash >> 13)) &* 0x5bd1e995; hash ^= hash >> 15
+                let angle = Float(hash % 4096) * 2 * .pi / 4096
+                let (c, s) = (cos(angle), sin(angle))
+                for i in part.vertices {
+                    let v = prototype.vertices[i]
+                    turned[i] = SIMD3(part.pivot.x + Int32((Float(v.x) * c - Float(v.y) * s).rounded()), part.pivot.y + Int32((Float(v.x) * s + Float(v.y) * c).rounded()), part.pivot.z + v.z)
+                }
+            }
+            let shown = Prototype(name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax, vertices: turned, polygons: prototype.polygons)
+            let start = mesh.vertices.count
+            mesh.append(shown) { v in SIMD3(cx + Float(v.x), base + Float(v.z), cz + Float(v.y)) }
+            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }   // an effect model: its black is see-through
+        }
+    }
 
     private func appendBeacons(to mesh: inout RenderMesh, now: Double) {
         guard !beacons.isEmpty, let lamp = model("A_FLIGHT.3DI"), !lamp.polygons.isEmpty else { return }
@@ -1639,7 +1771,8 @@ public final class FigureStage {
         let beams = lamp.polygons.filter { $0.kind == 28 }
         for beacon in beacons {
             let turn = (draws * beacon.step) % 4096
-            let angle = Float(turn) * 2 * .pi / 4096
+            // The word is the blob's yaw (+0x28 of the record = +0x24 of the scene object it embeds), turned by the same matrix as a prop's: the sense of `Battlefield.propMapping` (the word negated).
+            let angle = -Float(turn) * 2 * .pi / 4096
             let (c, s) = (cos(angle), sin(angle))
             let origin = beacon.position
             func place(_ v: SIMD3<Int32>) -> SIMD3<Float> { SIMD3(origin.x + Float(v.x) * c - Float(v.y) * s, origin.y + Float(v.z), origin.z + Float(v.x) * s + Float(v.y) * c) }
@@ -1684,6 +1817,8 @@ public final class FigureStage {
 
     private func appendHiddenMarkers(to mesh: inout RenderMesh, now: Double) {
         appendBeacons(to: &mesh, now: now)
+        appendMines(to: &mesh, now: now)
+        appendFires(to: &mesh, now: now)
         guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
         let angle = Float((now * Self.drawsPerSecond).rounded(.down)) * 50 * 2 * .pi / 4096
         let (c, s) = (cos(angle), sin(angle))

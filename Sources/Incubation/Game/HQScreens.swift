@@ -281,6 +281,16 @@ final class UnitMenuScreen: MenuScreen {
         Loadout.Item.jetPack: (10, 2, 1), Loadout.Item.explosionPack: (11, 3, 1),
     ]
 
+    /// The same pieces in the battle panel (`0x475a60` called by `0x4757e0` with mode 0, x = the panel's 60 + 275, y = its 415): the grid is 18 by 18, and the stack variables the mode sets (read the same way as above) give each piece
+    /// its place: scanners (0, 0), target system (1, 0), servo system (2, 0), the stimulants (0 across, 1 down), ammo pack (1, 1), medic kits (2, 1), jet pack (0, 2), explosion pack (1, 2), crowbar (2, 2).
+    static let battleInventoryPlaces: [Int: (sprite: Int, across: Int, down: Int)] = [
+        Loadout.Item.scanModule: (0, 0, 0), Loadout.Item.longRangeScan: (1, 0, 0),
+        Loadout.Item.targetSystem: (2, 1, 0), Loadout.Item.servoSystem: (4, 2, 0),
+        Loadout.Item.lightStimulant: (6, 0, 1), Loadout.Item.heavyStimulant: (7, 0, 1), Loadout.Item.crowbar: (5, 2, 2),
+        Loadout.Item.ammoPack: (3, 1, 1), Loadout.Item.smallMedicKit: (8, 2, 1), Loadout.Item.largeMedicKit: (9, 2, 1),
+        Loadout.Item.jetPack: (10, 0, 2), Loadout.Item.explosionPack: (11, 1, 2),
+    ]
+
     private func row(atX x: Int, y: Int) -> Int? {
         guard x >= Self.left, x < Self.left + Self.width, y >= Self.top, y < Self.top + Self.rows * Self.pitch else { return nil }
         let position = offset + (y - Self.top) / Self.pitch

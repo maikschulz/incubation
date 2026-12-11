@@ -240,8 +240,9 @@ extension GameState {
                     break
                 }
             }
-            if !drops.isEmpty { happenings.append(.paraBombs(drops: drops)) }
+            let minesBefore = mines.count
             dropMines(x: number(command, 0), y: number(command, 1), w: number(command, 2), h: number(command, 3), using: &generator)
+            happenings.append(.paraBombs(drops: drops, camera: number(command, 5), mines: mines[minesBefore...].map(\.cell)))   // the bomber's flight (`0x415e90`) is made whatever the bombs
 
         case "LinkChrWithGroup":
             // `LinkChrWithGroup (group, voice)` (`0x440cc0`): byte +0x55 of every living unit of the group (the voice of `Speech`).
@@ -391,9 +392,9 @@ extension GameState {
             // `CreateBGB (id, type, x, y, z, live, random, gamma)` (`0x41df10`, the positions shifted left by 4): type 2 is the warning light (`0x42a4c0`: `A_FLIGHT.3DI`, turning one way or the other); the other
             // types (3 a computer light, 4 fire, 5 the spotlight `A_SPOTL`, 6 `L049`, 7 the main map's fire) are not drawn here.
             if number(command, 1) == 2 {
-                // The creator rolls its own coin for the direction (`0x42a4c0`: 5 or -5 as the divisor) and starts the angle at 0 for every light, so two lights with the same coin would turn in step. The original's two lights
-                // do not (the user asked that they not circle in step): each light here turns the other way from the one made before it (the first by a coin).
-                let step = beacons.last.map { $0.step > 0 ? -102 : 102 } ?? (Bool.random() ? 102 : -102)
+                // Each light rolls its own coin (`0x42a4c0`: `rand(0, 100) >= 50` makes the divisor 5, else -5, so +102 or -102 a tick) and starts at angle 0, so two lights turn in step when their coins agree and against
+                // each other when they do not: the real game's random state is not known, so the coin is a fair one each.
+                let step = Bool.random() ? 102 : -102
                 beacons.append(Beacon(position: SIMD3(Float(number(command, 2)) * 16, Float(number(command, 4)) * 16, Float(number(command, 3)) * 16), step: step))
             } else {
                 runtime.skipped[command.name, default: 0] += 1

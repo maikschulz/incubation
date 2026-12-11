@@ -36,6 +36,10 @@ final class GameSounds {
     private var platformVoice: Int?
     private var doorVoice: Int?
     private var pushVoice: Int?
+    /// `ParaBombs` loads `crush.wav` into three DirectSound buffers (`0x416270`) and plays them in turn, one per landing (`0x416364`: `0x417710(buffer[i], 0)`, `i` stepping 0, 1, 2, 0 ...). `Play` on a buffer that is still playing
+    /// does nothing, so a landing whose buffer is still sounding is silent; the three are stopped when the sequence ends (`0x4163bb`, `0x417750`).
+    private var crushVoices: [Int?] = [nil, nil, nil]
+    private var crushNext = 0
     func pan(pointerX x: Int) -> Int { (320 - x) * speaker * 10 }
 
     /// Plays an interface sound (the tick and the click of the buttons) panned by the pointer's place, as the executable does before it plays them; `pan` overrides (the speaker button's own click is
@@ -52,6 +56,26 @@ final class GameSounds {
         // `MoveWorld` (`0x40f230`): `platform.wav` is played with DirectSound's looping flag (`0x417710(handle, 1)`) for the slide and stopped after it (`0x417750`).
         if name == "platform-stop" { if let voice = platformVoice { audio.stopVoice(voice) }; platformVoice = nil; return }
         if name == "door-stop" { if let voice = doorVoice { audio.stopVoice(voice) }; doorVoice = nil; return }
+        // The bomber's loop is louder or fainter with the plane's distance (`0x436fd0`): `push-volume:<hundredths of a decibel>`, at most the effects level it started at (`min (volume, effects level)`).
+        if name.hasPrefix("push-volume:") {
+            if let voice = pushVoice, let value = Int(name.dropFirst("push-volume:".count)) {
+                let master = audio.effectsScale > 0 ? Int(2000 * log10(Double(audio.effectsScale))) : -10000
+                audio.setVoiceVolume(voice, gain: Float(pow(10.0, Double(min(0, value - master)) / 2000)))
+            }
+            return
+        }
+        if name == "crush-voice" {
+            let slot = crushNext
+            crushNext = (crushNext + 1) % 3
+            if let voice = crushVoices[slot], audio.isBusy(voice) { return }
+            if let path = waves["crush"], let url = try? data.url(for: path) { crushVoices[slot] = (try? audio.playSound(at: url)) ?? nil }
+            return
+        }
+        if name == "crush-stop" {
+            for voice in crushVoices { if let voice, audio.isBusy(voice) { audio.stopVoice(voice) } }
+            crushVoices = [nil, nil, nil]; crushNext = 0
+            return
+        }
         if name == "push-stop" { if let voice = pushVoice { audio.stopVoice(voice) }; pushVoice = nil; return }
         let pushLoop = name == "push-loop"
         let doorLoop = name == "door-loop"

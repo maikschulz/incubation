@@ -74,6 +74,11 @@ extension CutScene {
         }
     }
 
+    /// Whether a folder's pictures fill the screen (640 x 480) or sit in the framed window (`plate_7.bmp`, 518 x 306 at 65, 57). *Read* in `0x456fc0` (the start of a sequence): it clears the full-screen flag `[0x510dc0]` and sets
+    /// it only on the two paths that take no id: the opening (`[0x510c58]` is 1 and `[0x510d48]` set: id 0) and the closing (`[0x510c58]` 0xff: id 1). **Every sequence a place starts by its id (2, 3, 7, 14, 15: the dialogues) is
+    /// framed**, in either campaign (an earlier note said full screen in campaign 1; the user's screenshot of "Visit Urelis' Office" in campaign 1 shows the frame).
+    public static func isFullScreen(folder: String) -> Bool { folder.hasPrefix("Seq_") || folder == "Extro" }
+
     /// The commands an animation event's text holds (the sequence player's handler `0x480300`): the text is cut into words at spaces, commas, tabs and line feeds (`strtok` with `" ,\t\n"`; a carriage return stays on its word),
     /// a word that begins with `Soundstart`, `Soundstop`, `Switch` or `Focus` takes the next word as its number and `Fade` the next two (the numbers are read with `atoi`: leading digits only, so `43..0` is 43). One event can hold
     /// several commands (`Switch 4` and `Focus 50.0` on two lines), done in order.

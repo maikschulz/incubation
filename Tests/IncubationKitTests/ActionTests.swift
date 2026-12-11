@@ -505,6 +505,20 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.happenings.contains { if case .blast(let cell) = $0 { cell == mine } else { false } })
     }
 
+    @Test func aMineBlastAlwaysMeetsTheFrontArmour() throws {
+        // `ExecuteBomb` (`0x4704b6`) gives the damage roll the direction 0xff, which matches neither rear facing of the victim, so a Gore'Ther (armour 100 in front, 0 behind) is never hurt by a mine
+        // whichever way it faces (the project passed the victim's own facing, which always counted as "from behind": the Gore'Thers of "Way to the Fort A" died on the mines).
+        var rng = Seeded(state: 5)
+        for facing in Facing.allCases {
+            var state = try game(units: [alien(x: 9, y: 1)])
+            state.units[0].frontArmour = 100; state.units[0].rearArmour = 0; state.units[0].hitPoints = 4; state.units[0].facing = facing
+            let cell = state.units[0].position!
+            state.mines = [GameState.Mine(cell: cell, side: nil)]
+            state.triggerMines(of: 0, along: [cell], using: &rng)
+            #expect(state.units[0].isAlive && state.units[0].hitPoints == 4, "facing \(facing)")
+        }
+    }
+
     @Test func aFlameThrowersMarkLeavesNineFiresThatCloseTheirCellsToEveryoneAndReplaceMines() throws {
         // `0x42f840` called nine times round the aim (phase 4 centre, 3 ring); the move map closes a cell on fire to every unit (`0x430cd5`).
         // The field is two rows high, so the ring is cut by its edges: the aim in the top row leaves 6 cells.

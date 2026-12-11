@@ -130,7 +130,7 @@ final class UpgradeScreen {
         painter.draw(screen: "UpGrade", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiding)
         // The name stands in its field (a screenshot of the real menu: centred, green; the lit field with a caret while it is typed).
         if hasUnit, let field = nameField {
-            if let nameDraft { painter.field(on: canvas, text: "", x: field.x, y: field.y, width: field.width, style: field.style, font: field.font, focused: true) }
+            if nameDraft != nil { painter.field(on: canvas, text: "", x: field.x, y: field.y, width: field.width, style: field.style, font: field.font, focused: true) }
             if let face = assets.font(field.font) {
                 let text = nameDraft.map { $0 + "_" } ?? roster.name(of: slot, rules: rules)
                 canvas.draw(text: text, font: face, x: field.x + field.width * ScreenPainter.fieldTile / 2, y: field.y + 10, align: .center, style: .green)
@@ -280,7 +280,6 @@ final class UpgradeScreen {
 
     /// The button under (x, y) among the ones shown now (Buy Item or Undo only when they apply).
     func buttonID(atX x: Int, y: Int) -> Int? {
-        let owned = selected.map(owns) ?? false
         let hidden = hiddenButtons
         for element in assets.script("b")["UpGrade"] {
             guard case .button(let id, _, _, _, let bx, let by, let width) = element, !hidden.contains(id) else { continue }

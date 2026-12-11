@@ -358,6 +358,56 @@ struct OriginalBattlefieldTests {
 
     /// `FootBridge2` (`0x415110`) drops one model: the prop nearest the first cell with the code, found within 500 x 500 x 12,800 of the point 160 beside and 4,800 below the cell's object (at the cell's corner, height 0), or the
     /// second cell's. In `_C_163` each code names two cells side by side and the floor piece `L069` stands on the second, so the first has none in its box.
+    /// The mines turn: the scene-object loop of `0x407100` adds 51 of 4,096 to a kind 2 object's yaw each draw (`0x407199`), 20 draws a second, and nothing is drawn for a mine whose bomb has not landed.
+    @Test func aMineTurnsAbout51UnitsADraw() throws {
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")
+        let stage = FigureStage(actors: [:], objects: objects)
+        stage.mineCells = [GridPoint(3, 3)]
+        func corners(at now: Double) -> [SIMD3<Float>] { stage.mesh(now: now).vertices.map(\.position) }
+        let (start, later, wrapped) = (corners(at: 0), corners(at: 0.05), corners(at: 4096.0 / 51 / 20))
+        #expect(!start.isEmpty)
+        #expect(start != later, "one draw on, the mine has turned")
+        let centre = SIMD3<Float>(3 * Battlefield.cellSize, 0, 3 * Battlefield.cellSize)
+        let radii = { (points: [SIMD3<Float>]) in points.map { simd_length(SIMD2($0.x - centre.x, $0.z - centre.z)) } }
+        #expect(zip(radii(start), radii(later)).allSatisfy { abs($0 - $1) < 0.5 }, "about the vertical through its origin over the cell")
+        let east = start.indices.max { start[$0].x < start[$1].x }!
+        #expect(later[east].z < start[east].z, "the record's yaw word grows, the sense of `propMapping` (the word negated): a point to the right swings to smaller z")
+        #expect(abs(simd_length(SIMD2(later[east].x - start[east].x, later[east].z - start[east].z)) - 2 * 350 * sin(51.0 * .pi / 4096)) < 15, "51 of 4,096 a draw")
+        #expect(zip(start, wrapped).allSatisfy { simd_length($0 - $1) < 30 }, "a whole turn takes 4,096 / 51 draws")
+    }
+
+    /// A fire flickers: the scene-object loop (`0x4071af`, kind 1) gives each of the fire model's two parts a new random z angle every draw, so the flame cards jump to new headings 20 times a second, and the glow on the floor stays.
+    @Test func aFireFlickersByTurningItsFlameCardsEveryDraw() throws {
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")
+        let fire = try objects.prototype(named: "A_FIRE1.3DI")
+        #expect(fire.turningParts.map(\.vertices) == [4..<12, 12..<20], "the two parts' records")
+        let stage = FigureStage(actors: [:], objects: objects)
+        stage.fireObjects = [(GridPoint(3, 3), 6)]
+        func corners(at now: Double) -> [SIMD3<Float>] { stage.mesh(now: now).vertices.map(\.position) }
+        let (first, same, next, third) = (corners(at: 0), corners(at: 0.01), corners(at: 0.05), corners(at: 0.10))
+        #expect(!first.isEmpty)
+        #expect(first == same, "within one draw the picture is the same")
+        #expect(first != next && next != third, "every draw the cards have new headings")
+        // The glow quad (the polygon of vertices 0...3, four of the mesh's vertices at the pivot's height) does not move; the polygons are 4-cornered and added in the model's order, the last being the glow.
+        #expect(Set(first.suffix(4)) == Set(next.suffix(4)), "the glow on the floor stays")
+    }
+
+    /// The warning light's third angle word (`0x41e55a`: +512 / 5, so 102 a draw) is the blob's yaw, the same word a mine's record turns by 51: both go the sense of `propMapping`, so a positive step swings the lamp's right side to smaller z.
+    @Test func aWarningLightTurnsTheSameWayAsAMineForAPositiveStep() throws {
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")
+        let centre = SIMD3<Float>(30_000, 5_000, 30_000)
+        func swing(step: Int) -> Float {
+            let stage = FigureStage(actors: [:], objects: objects)
+            stage.beacons = [GameState.Beacon(position: centre, step: step)]
+            let (a, b) = (stage.mesh(now: 0).vertices.map(\.position), stage.mesh(now: 0.05).vertices.map(\.position))
+            guard a.count == b.count, !a.isEmpty else { return 0 }
+            // The sum of the cross products about the light's axis: negative is a turn that takes +x toward -z.
+            return zip(a, b).reduce(0) { $0 + ($1.0.x - centre.x) * ($1.1.z - centre.z) - ($1.0.z - centre.z) * ($1.1.x - centre.x) }
+        }
+        #expect(swing(step: 102) < 0, "a positive word turns the way a mine's does")
+        #expect(swing(step: -102) > 0)
+    }
+
     /// A combat kill of an alien throws the chunks of `0x4216d0` at every gore level the aliens get the full effect at (3, and the shipped 2; `0x421dbe`), and only level 1 turns the kill into the fountain (`0x421c50`).
     @Test func anAliensKillThrowsItsChunksAtGoreLevelTwoToo() throws {
         let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")

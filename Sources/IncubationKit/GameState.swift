@@ -329,8 +329,8 @@ public struct GameState: Sendable {
         case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint], starts: [Int: GridPoint])
         /// A footbridge fell (`FootBridge`, `0x414a70`): the bridge model on `centre` drops and tilts for `frames` draws and the `units` on its nine cells fall with it, the camera on the model (they are dead in the state; nothing burns).
         case bridgeFall(centre: GridPoint, frames: Int, units: [Int])
-        /// The script's `ParaBombs` (`0x470790`: `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris.
-        case paraBombs(drops: [BombDrop])
+        /// The script's `ParaBombs` (`0x470790`: `0x415e90` the bomber's flight with the camera on it (`camera` is the script's sixth number: 0 or 1 the eye's height), `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris. `mines` are the cells the script's last loop (`0x470803`) lays mines on after the bombs: the picture shows them only when the sequence is over.
+        case paraBombs(drops: [BombDrop], camera: Int, mines: [GridPoint])
         /// A ParaBomb's blast (weapon 36, `ExecuteBomb`): the shock wave and the fire explosion.
         case blast(cell: GridPoint)
         /// A barrel (special 12) blew up on `cell` (the kill dispatcher, `0x40db08`...`0x40dc50`: `0x429700` throws the barrel's own model `model` up, spinning, for 10 draws, `0x429a80` makes the fire explosion, and the explosion sound plays).
@@ -570,7 +570,17 @@ public struct GameState: Sendable {
         if let occupant = unit(at: point), occupant.id != id { throw Failure.occupied(point) }
         let wasPlaced = units[id].position != nil
         units[id].position = point
+        units[id].facing = Self.deploymentFacing(at: point, width: width, height: height)
         if !wasPlaced { fillFigureSlots(); assignFigureSlot(id) }   // the soldier's model is made when he is put on the map
+    }
+
+    /// The way a soldier faces when the player puts him on a cell (the deployment click handler `0x4633a0`, read; it calls `0x478d10(player, pool unit, x, y, direction)`): towards the middle of the map along a diagonal, by the quadrant of the cell.
+    /// The code compares **x with half the map's rows and y with half its columns** (`0x419a50` is the height, `0x419a60` the width, `0x42eb70`; the same for a square map): x below it, y at or above it: direction 4 (south-east), y below: 6 (north-east);
+    /// x at or above it, y at or above: 7 (south-west), y below: 5 (north-west). A soldier taken back and put on again gets the direction anew. (The turn buttons still work on the map afterwards.)
+    static func deploymentFacing(at cell: GridPoint, width: Int, height: Int) -> Facing {
+        let upper = cell.y >= width / 2
+        let code = cell.x < height / 2 ? (upper ? 4 : 6) : (upper ? 7 : 5)
+        return Facing(engineCode: code) ?? .north
     }
 
     /// Takes a squad member back off the map.

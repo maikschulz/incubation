@@ -133,6 +133,18 @@ import Testing
         #expect(abs((slowed.x * slowed.x + slowed.z * slowed.z).squareRoot() - 912) < 2, "a twentieth gone")
     }
 
+    /// `Explosion2` (`0x4295d0`, `0x4202c8`): fifteen pieces with each angle word `rand(0, 4096)`, which all three gain 100 a tick.
+    @Test func theBlastsPiecesTurnAboutAllThreeAxes() {
+        var system = BlobSystem(seed: 4)
+        system.explosion2(x: 0, z: 0, floor: 0)
+        let before = system.blobs
+        #expect(before.count == 15 && before.allSatisfy { $0.type == 5 && ($0.tumble.x != 0 || $0.tumble.y != 0 || $0.tumble.z != 0) })
+        system.advance(to: 0)
+        system.advance(to: BlobSystem.tick * 1.01)
+        let turned = (system.blobs[0].tumble - before[0].tumble) * 4096 / (2 * .pi)
+        #expect(abs(turned.x - 100) < 0.01 && abs(turned.y - 100) < 0.01 && abs(turned.z - 100) < 0.01, "turned \(turned)")
+    }
+
     @Test func aDefusedMineMakesThreeRoundsOfPuffs() {
         var system = BlobSystem(seed: 2)
         system.mineDefuse(x: 0, z: 0, floor: 0)
@@ -483,6 +495,70 @@ import Testing
         #expect(seconds >= Double(40 + 44) * BlobSystem.tick - 0.001, "the delay, then the fall")
         let pieces = system.blobs.filter { $0.type == 39 }
         #expect(pieces.count == 20 && pieces.allSatisfy { $0.life == 50 && $0.kind == .model("A_DEBRIS.3DI") && abs($0.position.y) < 1 && $0.velocity.y >= 40 && $0.velocity.y < 1440 })
+        // `0x41fe6c` turns a piece about all three axes (+128, +102, +128 of 4096 a tick); its first angle words are the three random numbers.
+        var later = system
+        later.advance(to: seconds + BlobSystem.tick * 10)
+        let after = later.blobs.filter { $0.type == 39 }
+        func turn(_ t: SIMD3<Float>) -> SIMD3<Float> { t * 4096 / (2 * .pi) }
+        // (the pieces that fell below the floor are gone, so each survivor is matched to the piece it came from by the turn it must have made)
+        let matched = after.filter { piece in
+            pieces.contains { before in
+                let turned = turn(piece.tumble - before.tumble)
+                let ticks = (turned.x / 128).rounded()
+                return ticks >= 5 && ticks <= 12 && abs(turned.x - 128 * ticks) < 1 && abs(turned.y - 102 * ticks) < 1 && abs(turned.z - 128 * ticks) < 1
+            }
+        }
+        #expect(!after.isEmpty && matched.count == after.count, "\(matched.count) of \(after.count)")
+    }
+
+    /// `0x41e725`: the heading changes by +85 or -85 of 4096 every tick, the sign by the parity of the record's slot, so a parachute turns round one way for good (the project swung it to and fro by the tick's parity).
+    @Test func aParachuteTurnsOneWayForGood() {
+        var system = BlobSystem(seed: 2)
+        for index in 0..<4 { system.paraBomb(x: Float(index) * 3200, z: 0, floor: 0, delay: 0) }
+        system.advance(to: 0)
+        var turns: [[Float]] = Array(repeating: [], count: 4)
+        var last = system.blobs.map(\.spin)
+        for step in 1...6 {
+            system.advance(to: Double(step) * BlobSystem.tick)
+            for (index, blob) in system.blobs.enumerated() { turns[index].append(blob.spin - last[index]); last[index] = blob.spin }
+        }
+        for deltas in turns {
+            // (a draw may run no tick or two, the clock being a float: the steps are whole multiples of 85)
+            let moving = deltas.filter { abs($0) > 1e-6 }
+            #expect(moving.count >= 4 && moving.allSatisfy { abs(abs($0) / (85 * 2 * .pi / 4096) - (abs($0) / (85 * 2 * .pi / 4096)).rounded()) < 1e-3 } && Set(moving.map { $0 > 0 }).count == 1, "\(deltas)")
+        }
+        #expect(Set(turns.map { $0.first { abs($0) > 1e-6 }! > 0 }).count == 2, "neighbouring slots turn opposite ways")
+    }
+
+    /// `Blob_CreateBomber` (`0x42a8e0`) and its tick (`0x41e631`), run in an emulator and read: the plane flies 150 ticks, speeding up 50 a tick along x and depth, and one tick in eight lets a bomb fall (`0x42b150`: type 25, life 200, falling 800).
+    @Test func theBomberFliesForOneHundredAndFiftyTicksDroppingBombs() {
+        var system = BlobSystem(seed: 9)
+        system.bomber()
+        let plane = system.blobs[0]
+        #expect(plane.type == 52 && plane.kind == .model("L069EE00.3DI") && plane.position == SIMD3(-320_000, 320_000, -320_000) && plane.velocity == SIMD3(3200, 0, 3200) && plane.life == 150)
+        system.advance(to: 0)
+        var ticks = 0
+        while !system.flightOver, ticks < 400 { ticks += 1; system.advance(to: Double(ticks) * BlobSystem.tick) }
+        #expect(ticks == 150, "the flag is set by the tick the life runs out")
+        let bombs = system.blobs.filter { $0.type == 25 && $0.life > 0 && $0.velocity.y == -800 }
+        #expect(!bombs.isEmpty && bombs.count < 60, "about one tick in eight: \(bombs.count)")
+        #expect(bombs.allSatisfy { $0.kind == .model("A_PARAB1.3DI") && abs($0.velocity.x) <= 500 && abs($0.velocity.z) <= 500 })
+        #expect(system.blobs.first { $0.type == 52 }.map { $0.position.y == 320_000 && $0.velocity.x > 3200 } == true, "level flight, speeding up")
+    }
+
+    /// `0x4160b4` calls `0x41e370` once the flight is over: every blob is freed, so the bomber's bombs (life 200 against the flight's 150) never burst.
+    @Test func theEndOfTheFlightFreesEveryBlob() {
+        var system = BlobSystem(seed: 9)
+        system.bomber()
+        system.advance(to: 0)
+        var ticks = 0
+        while !system.flightOver, ticks < 400 { ticks += 1; system.advance(to: Double(ticks) * BlobSystem.tick) }
+        #expect(system.blobs.contains { $0.type == 25 })
+        let landings = system.landings
+        system.removeAll()
+        #expect(system.blobs.isEmpty)
+        system.advance(to: Double(ticks + 100) * BlobSystem.tick)
+        #expect(system.landings == landings && system.blobs.isEmpty)
     }
 
     /// `0x428990` run in an emulator for a tower at (10, 10), direction 1 (west) and six cells: three flares half a cell out, then six columns of three `A_LASERG.3DI` pieces (type 1, life 9), 3,200 apart from one cell out, stacked 800 apart from 2,400 under the floor.

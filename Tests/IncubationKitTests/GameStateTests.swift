@@ -69,6 +69,26 @@ private func started(_ rows: [String], units: [LevelMap.Unit] = []) throws -> Ga
         #expect(game.unit(at: GridPoint(2, 1))?.name == "Ray'Ther")
     }
 
+    /// The click handler of the deployment (`0x4633a0`): the soldier put on a cell faces the middle of the map along a diagonal (4 south-east, 6 north-east, 7 south-west, 5 north-west by the quadrant; x is compared with half the
+    /// rows and y with half the columns, as the executable does).
+    @Test func aDeployedSoldierFacesTheMiddleOfTheMap() throws {
+        let rows = ["........", "........", "........", "........", "........", "........", "D......D", "D......D"]   // the last rows are y = 0 (the map text is drawn with row 0 at the bottom)
+        var game = GameState(map: map(rows), rules: rules)
+        #expect(game.deploymentCells.count == 4)
+        // the cells at the four corners, one soldier on each in turn (the squad here is shorter than the cells, so a soldier is put on again)
+        for cell in game.deploymentCells {
+            let id = game.squad[0].id
+            try game.place(id, at: cell)
+            let soldier = game.units[id]
+            let expected: Facing = cell.x < 4 ? (cell.y >= 4 ? .southEast : .northEast) : (cell.y >= 4 ? .southWest : .northWest)
+            #expect(soldier.facing == expected, "\(cell)")
+        }
+        #expect(GameState.deploymentFacing(at: GridPoint(0, 0), width: 8, height: 8) == .northEast, "the engine's code 6")
+        #expect(GameState.deploymentFacing(at: GridPoint(7, 0), width: 8, height: 8) == .northWest, "5")
+        #expect(GameState.deploymentFacing(at: GridPoint(0, 7), width: 8, height: 8) == .southEast, "4")
+        #expect(GameState.deploymentFacing(at: GridPoint(7, 7), width: 8, height: 8) == .southWest, "7")
+    }
+
     @Test func deploymentOnlyOnDeploymentCellsAndNotOnOccupiedOnes() throws {
         var game = GameState(map: map(["....", "DD.."]), rules: rules)
         let first = game.squad[0].id, second = game.squad[1].id

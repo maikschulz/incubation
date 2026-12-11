@@ -70,11 +70,29 @@ To check that the setup is right without opening a window:
 
 ### 4. Make a double-clickable app
 
-    scripts/package                                    # dist/Incubation.app and a .dmg (with this README), ad-hoc signed: runs on this Mac
+`scripts/package` builds the release binary and wraps it into `dist/Incubation.app` and `dist/Incubation-<version>.dmg` (the app, an Applications link, this README and the licence). It needs the Command Line Tools only. `dist/` is not committed.
 
-For a build to hand to others, sign with your Developer ID and notarize (once: `xcrun notarytool store-credentials incubation-notary --apple-id <id> --team-id <TEAMID> --password <app-specific password>`):
+    scripts/package                                    # ad-hoc signed: runs on this Mac, not for handing out
+
+What it does, in order: `swift build -c release`, assemble the bundle (the icon is drawn by `tools/package/make-icon.swift`; `Info.plist` is written by the script), sign it, optionally notarize and staple it, build the disk image, sign, notarize and staple that too.
+
+For a build to hand to others, sign with your Developer ID and notarize. Store the notarization credentials once (an app-specific password from appleid.apple.com):
+
+    xcrun notarytool store-credentials incubation-notary --apple-id <id> --team-id <TEAMID> --password <app-specific password>
+
+then run
 
     SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=incubation-notary scripts/package
+
+The script reads these settings from the environment:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `SIGN_IDENTITY` | the codesigning identity | the first "Developer ID Application" identity in the keychain, else ad-hoc (`-`) |
+| `NOTARY_PROFILE` | the `notarytool` keychain profile; without it nothing is notarized | unset |
+| `VERSION` | the version in `Info.plist` and the disk image's name | the latest git tag without its `v`, else `0.1.0` |
+
+The build number is the number of commits. To release a version: commit, tag it (`git tag v0.1.2`), run the script as above (the tag sets the version), push the commit and the tag, and attach `dist/Incubation-<version>.dmg` to a GitHub release. A signed build uses the hardened runtime; the program needs no entitlements.
 
 The app contains the program only, never the game's files. Started from Finder it uses the folder it remembers, then `~/Games/incubation-original/app`, and otherwise asks for the folder with `Incubation.exe`; "Choose Game Folder…" in the app menu changes it for the next start. `--data` and `INCUBATION_DATA` still win when given. Saves live in `~/Library/Application Support/Incubation`.
 

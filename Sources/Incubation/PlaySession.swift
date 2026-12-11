@@ -109,6 +109,9 @@ final class PlaySession {
     var pointOfView: FigureStage.PointOfView? { stage?.pointOfView }
     var flightFocus: SIMD3<Float>? { stage?.flightFocus }
     var walkFocus: SIMD3<Float>? { stage?.walkFocus }
+    var walkFocusIsOwn: Bool { stage?.walkFocusIsOwn ?? false }
+    /// How the next walk of the player's soldier is shown (`FigureStage.ownWalkLook`).
+    var ownWalkLook: (eyes: Bool, wide: Bool) { get { stage?.ownWalkLook ?? (false, false) } set { stage?.ownWalkLook = newValue } }
     /// The option "Enemy Move" (`Txtmod_h` 54): whether the computer's moves are shown at all.
     var enemyMoves = true { didSet { stage?.enemyMoveShown = enemyMoves } }
     /// Who earned experience with the latest attack, and how many points (nil when it earned none).
@@ -449,7 +452,7 @@ final class PlaySession {
     /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.
     var isAnimating: Bool { stage?.isBusy ?? false }
     /// True while hidden aliens' markers are on the field: they turn, so the picture is redrawn every frame.
-    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) || !(stage?.beacons.isEmpty ?? true) }
+    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) || !(stage?.beacons.isEmpty ?? true) || !(stage?.mineCells.isEmpty ?? true) || !(stage?.fireObjects.isEmpty ?? true) }
     /// True after an `advance` that drew a new frame of the standing figures' idle animation (about 20 times a second): the screen has to be drawn again.
     private(set) var idleRedrawn = false
     private var lastIdleDraw = -1
@@ -481,11 +484,13 @@ final class PlaySession {
         if let stage {
             stage.markedUnits = Dictionary(uniqueKeysWithValues: marked.compactMap { id in state.units[id].position.map { (id, $0) } })
             stage.beacons = state.beacons
+            stage.mineCells = state.mines.map(\.cell)
+            stage.fireObjects = Battlefield.fireObjects(state: state)
             stage.reconcile(state, catalogue: catalogue, hiding: unseen)
             drawn = Set(stage.figures.keys)
         }
         // While figures are still walking, the plates would describe a place they have not reached.
-        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)).union(stage?.pendingAppearances ?? []).union(stage?.pushedUnits ?? []), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells, groundObjectLag: stage?.groundObjectLag ?? [:])
+        var mesh = Battlefield.overlay(state: state, selected: isAnimating ? nil : selected, objects: objects, skippingUnits: drawn.union(unseen.subtracting(marked)).union(stage?.pendingAppearances ?? []).union(stage?.pushedUnits ?? []), hiddenUnits: marked, unseenUnits: unseen, lingeringUnits: Set(stage?.pendingBlasts.keys ?? [:].keys), groundHeights: groundHeights, cellPlates: plateCells, groundObjectLag: stage?.groundObjectLag ?? [:], hiddenMines: stage == nil ? [] : Set(state.mines.map(\.cell)), firesDrawnElsewhere: stage != nil)
         mesh.append(Battlefield.holeMesh(state.holes, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
@@ -521,7 +526,7 @@ final class PlaySession {
         platformsDraw?.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
         updateRayDoors(stateOpen: stateOpen, lidCells: lidCells.union(leverCells))
     }
-    private var doorsDraw: GPUMesh?
+    private(set) var doorsDraw: GPUMesh?
     /// The platform models, one-sided like the scenery they were cut from.
     private var platformsDraw: GPUMesh?
 
@@ -551,7 +556,7 @@ final class PlaySession {
         if stage.onSightRefresh == nil { stage.onSightRefresh = { [weak self] in self?.overlayStale = true } }   // not tied to the sound callback: the headless pictures have none
         if reselectPending, !stage.isBusy, computerProgress == nil { performReselect() }
         guard stage.isBusy else {
-            if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
+            if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty || !stage.mineCells.isEmpty || !stage.fireObjects.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
             else if stage.hasIdleFigures {
                 // The standing figures play their stand animation: a new picture with each of the frame function's draws.
                 let draw = Int((now * FigureStage.idleDrawsPerSecond).rounded(.down))
@@ -893,7 +898,12 @@ final class PlaySession {
 
     /// Set when the selection changed by itself (next soldier, or the one who gave way): the screen sets the camera for its view mode again (`0x4533d0`).
     private var cameraRefreshRequested = false
-    func takeCameraRefresh() -> Bool { defer { cameraRefreshRequested = false }; return cameraRefreshRequested }
+    /// The refresh waits until the order's picture has ended: the executable sets the camera for its mode after the order has been carried out (`0x471c42`, `0x471cfb`: `0x4533d0`), the walk's own camera work before that.
+    func takeCameraRefresh() -> Bool {
+        guard cameraRefreshRequested, !isAnimating else { return false }
+        cameraRefreshRequested = false
+        return true
+    }
 
     /// An order has been carried out: when the soldier has no points left (or is dead) the next one is selected once the picture has stopped (`0x471cb6`: action points 0, the computer not moving, then `0x471e00(0)` and `0x4533d0`;
     /// the same tail follows the other orders, `0x4717ba`).

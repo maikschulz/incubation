@@ -26,6 +26,13 @@ enum GameShots {
             // modelinfo:<world>:<model>[:<model>...] prints the polygon count and bounds of models of a world's object library.
             let parts = name.split(separator: ":").map(String.init)
             let library = try data.loadObjectLibrary(worldSet: parts.count > 1 ? parts[1] : "A00")
+            for model in parts.dropFirst(2) { if let p = try? library.prototype(named: model) {
+                let glow = p.polygons.filter { $0.kind == 28 }.flatMap { $0.vertexIndices.map { p.vertices[$0] } }
+                if !glow.isEmpty { print("  glow polygons: centroid", glow.reduce(SIMD3<Int>.zero) { $0 &+ SIMD3(Int($1.x), Int($1.y), Int($1.z)) } / glow.count, "count", glow.count) }
+                let uvs = p.polygons.filter { $0.kind == 16 }.flatMap { $0.textureCoordinates.map { (Int($0.u) * 256 / 32768, Int($0.v) * 256 / 32768) } }
+                print("  kind 16 uv range u", uvs.map(\.0).min() as Any, uvs.map(\.0).max() as Any, "v", uvs.map(\.1).min() as Any, uvs.map(\.1).max() as Any)
+                print("  materials", Dictionary(grouping: p.polygons, by: { "kind \($0.kind) material \($0.material) colour \($0.color)" }).mapValues(\.count))
+            } }
             for model in parts.dropFirst(2) { if let p = try? library.prototype(named: model) { print(model, "polys", p.polygons.count, "verts", p.vertices.count, "min", p.boundsMin, "max", p.boundsMax)
                 if p.vertices.count <= 32 { print("  vertices", p.vertices); print("  kinds", p.polygons.map { $0.kind }); print("  polygons", p.polygons.map { ($0.vertexIndices, $0.material, $0.color, $0.textureCoordinates.map { c in "(\(Int(c.u) * 256 / 32768),\(Int(c.v) * 256 / 32768))" }) }) } } else { print(model, "missing") } }
         case "objnames":
@@ -1063,8 +1070,10 @@ enum GameShots {
             // battle:<mission>:go=<x>,<y> (or go=far: the farthest reachable cell) orders the selected soldier to walk there, to be played with `animate=`.
             if let part = parts.first(where: { $0.hasPrefix("go=") }) {
                 let n = part.dropFirst(3).split(separator: ",").compactMap { Int($0) }
-                if n.count == 2 { screen.session.click(cell: GridPoint(n[0], n[1])) }
-                else if part == "go=far", let selected = screen.session.selected, let far = screen.session.state.reachableCells(for: selected).max(by: { ($0.value, $0.key.x, $0.key.y) < ($1.value, $1.key.x, $1.key.y) }) { screen.session.click(cell: far.key) }
+                // `kind2` is the release far from a mark (`BattleScreen.carryOutOrder`): the walk is shown from the soldier's eyes.
+                let kind2 = parts.contains("kind2")
+                if n.count == 2 { screen.carryOutOrder(to: GridPoint(n[0], n[1]), facing: nil, kind2: kind2) }
+                else if part == "go=far", let selected = screen.session.selected, let far = screen.session.state.reachableCells(for: selected).max(by: { ($0.value, $0.key.x, $0.key.y) < ($1.value, $1.key.x, $1.key.y) }) { screen.carryOutOrder(to: far.key, facing: nil, kind2: kind2) }
             }
             // battle:<mission>:collapse=<x>,<y> puts two soldiers on the bridge centred there and runs the script's move handler (a `FootBridge` collapses); to be played with `animate=`.
             if let part = parts.first(where: { $0.hasPrefix("collapse=") }) {
@@ -1106,13 +1115,15 @@ enum GameShots {
                     screen.finishGlide()
                 }
             }
+            // battle:<mission>:log prints the whole event log after the turns and orders above.
+            if parts.contains("log") { for line in screen.session.state.eventLog { print("log:", line) } }
             // battle:<mission>:campos prints the camera after the turns and orders above (before `animate=`).
             if parts.contains("campos") { print("camera eye", screen.camera.eye, "target", screen.camera.target, "yaw", screen.camera.yaw, "pitch", screen.camera.pitch, "view", screen.viewMode, "selected at", screen.session.selected.flatMap { screen.session.state.units[$0].position }.map { "\($0.x),\($0.y) = \($0.x * 3200),\($0.y * 3200)" } ?? "-") }
             if let seconds = parts.first(where: { $0.hasPrefix("animate=") }).flatMap({ Double($0.dropFirst(8)) }) {
                 var now = clock
                 while now < clock + seconds {
                     screen.advance(now: now); now += 0.04
-                    if parts.contains("eyes") { print(String(format: "%5.2f", now - 1000), "eye", screen.camera.eye, "target", screen.camera.target, "busy", screen.session.isAnimating) }
+                    if parts.contains("eyes") { print(String(format: "%5.2f", now - 1000), "eye", screen.camera.eye, "target", screen.camera.target, "fixed", screen.camera.fixed.map { "\($0.eye) -> \($0.target)" } ?? "-", "busy", screen.session.isAnimating) }
                     if parts.contains("blobtypes"), Int(((now - 1000) * 100).rounded()) % 20 == 4 { print(String(format: "%5.2f", now - 1000), "blob types:\n" + screen.session.debugBlobTypes) }
                     if parts.contains("figures"), Int(((now - 1000) * 100).rounded()) % 20 == 4 { print(String(format: "%5.2f", now - 1000), "alien figures", screen.session.debugAlienFigures) }
                     if parts.contains("blobs") { print(String(format: "%5.2f", now - 1000), "sprite blobs", screen.session.spriteBlobs.count, "lag", screen.session.platformLagSummary) }
@@ -1188,10 +1199,14 @@ enum GameShots {
             let renderer = try PaletteRenderer()
             let player = SequencePlayer(scene: scene, renderer: try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat))
             if scene.shots.indices.contains(shotNumber - 1) { for earlier in frames.dropLast() { _ = player.render(shot: scene.shots[shotNumber - 1], frame: earlier, width: Canvas.width, height: Canvas.height) } }
+            // A fifth part `framed` draws it in the dialogues' window (518 x 306 on `plate_7`).
+            let framed = parts.count > 4 && parts[4] == "framed"
+            let (width, height) = framed ? (518, 306) : (Canvas.width, Canvas.height)
             guard scene.shots.indices.contains(shotNumber - 1),
-                  let bytes = player.render(shot: scene.shots[shotNumber - 1], frame: frame, width: Canvas.width, height: Canvas.height)
+                  let bytes = player.render(shot: scene.shots[shotNumber - 1], frame: frame, width: width, height: height)
             else { throw UsageError(description: "nothing to draw in \(name)") }
-            canvas.draw(bgra: bytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
+            if framed, let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) }
+            canvas.draw(bgra: bytes, width: width, height: height, x: framed ? 65 : 0, y: framed ? 57 : 0)
         case "viewseq":
             // viewseq:<folder>:<seconds> draws what the viewer's cut-scene section shows that many seconds into the folder (the sequence's earlier parts' lens carried), and prints the text the viewer puts on the picture.
             let parts = name.split(separator: ":").map(String.init)

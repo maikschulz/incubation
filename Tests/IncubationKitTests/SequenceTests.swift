@@ -165,4 +165,10 @@ struct CutSceneTests {
         let before = try #require(shot.camera(at: 245)), after = try #require(shot.camera(at: 247))
         #expect(simd_distance(before.eye, after.eye) > 1, "another camera, not the next step of the same one")
     }
+
+    /// `0x456fc0`: only the opening and the closing take the whole screen; the dialogues are framed (518 x 306 on `plate_7`) in either campaign.
+    @Test func onlyTheOpeningAndTheClosingFillTheScreen() {
+        for folder in CutScene.folders(forSequence: 0) + CutScene.folders(forSequence: 1) { #expect(CutScene.isFullScreen(folder: folder), "\(folder)") }
+        for id in [2, 3, 7, 14, 15] { for folder in CutScene.folders(forSequence: id) { #expect(!CutScene.isFullScreen(folder: folder), "\(folder)") } }
+    }
 }

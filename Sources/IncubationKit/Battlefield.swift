@@ -49,6 +49,15 @@ public enum Battlefield {
         SIMD2(Float(x) * cellSize, Float(y) * cellSize)
     }
 
+    /// The fires the stage draws each draw (`FigureStage.appendFires`): an alien tube's grate an explosion pack destroyed burns at phase 6 (`A_FIRE1`) for the rest of the mission, a flame thrower's fire at its phase.
+    public static func fireObjects(state: GameState) -> [(cell: GridPoint, phase: Int)] {
+        var result: [(cell: GridPoint, phase: Int)] = []
+        for index in state.cellPoints.indices where Int(state.cellPoints[index]) == GameState.destroyedEntryPoint {
+            result.append((GridPoint(index % state.width, index / state.width), 6))
+        }
+        return result + state.fires.map { ($0.cell, $0.phase) }
+    }
+
     /// The L-number file name for a cell object number, e.g. 10 in world "D00" -> "L010ED00.3DI".
     public static func objectName(number: Int, worldSet: String) -> String {
         "L" + String(repeating: "0", count: max(0, 3 - String(number).count)) + String(number) + "E\(worldSet).3DI"
@@ -594,7 +603,7 @@ public enum Battlefield {
     /// selected unit can reach (bluer and darker the more action points the step costs) and, while the
     /// squad is deployed, the deployment cells. Heights are the floor's: the real ground is the level scene.
     public static func overlay(state: GameState, selected: Int?, objects: ObjectLibrary?, skippingUnits drawnElsewhere: Set<Int> = [], hiddenUnits hidden: Set<Int> = [], unseenUnits unseen: Set<Int> = [], lingeringUnits lingering: Set<Int> = [],
-                               groundHeights: [Float?]? = nil, cellPlates: Bool = true, groundObjectLag: [GridPoint: SIMD2<Float>] = [:]) -> RenderMesh {
+                               groundHeights: [Float?]? = nil, cellPlates: Bool = true, groundObjectLag: [GridPoint: SIMD2<Float>] = [:], hiddenMines: Set<GridPoint> = [], firesDrawnElsewhere: Bool = false) -> RenderMesh {
         var mesh = RenderMesh()
         let size = cellSize
         /// Where a ground object stands: its cell's middle, less the part of a platform's slide still to come.
@@ -642,10 +651,10 @@ public enum Battlefield {
             place(marker, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
         }
         // An entry point an explosion pack destroyed (cell code 71) burns for the rest of the mission. `0x42f840`, called with kind 6 from `ExecuteUse` case 16 (`0x46e0bf`), copies the name `A_FIRE1.3DI` (kinds 0-1 take
-        // `A_FIRE3`, 2-3 `A_FIRE2`, the rest `A_FIRE1`), creates a scene object (`0x4069c0`, in a table of 80 records of 66 bytes) at the position of the cell's own object record (x, y, height) moved by a random -300...300 along x and y,
-        // and notes the fire in the cell (+0x0e the kind, +0x0f the object, +0x10 a one). The per-frame loop (`0x407179`) only turns objects of kinds 1-5, so the fire stands still: 8 crossed flame strips and a glow on the floor,
-        // drawn like the other effect models (black see-through). (There is no sink by 160: that value is only the height the cell's own may differ from, by under 1,600; the earlier reading of it was wrong.)
-        if let fire = model("A_FIRE1.3DI") {
+        // `A_FIRE3`, 2-3 `A_FIRE2`, the rest `A_FIRE1`), creates a scene object of kind 1 (`0x4069c0`, in a table of 80 records of 66 bytes) at the position of the cell's own object record (x, y, height) moved by a random -300...300 along x and y,
+        // and notes the fire in the cell (+0x0e the kind, +0x0f the object, +0x10 a one). **The fire flickers** (2026-12-11): the per-draw loop (`0x407179`) gives a kind 1 object's two parts a new random z angle every draw (`0x4071af`);
+        // that is drawn by `FigureStage.appendFires`. This static picture (one frame: the parts as stored) only serves where there is no stage (`firesDrawnElsewhere` false).
+        if !firesDrawnElsewhere, let fire = model("A_FIRE1.3DI") {
             for index in state.cellPoints.indices where Int(state.cellPoints[index]) == GameState.destroyedEntryPoint {
                 let cell = GridPoint(index % state.width, index / state.width)
                 // The game draws the jitter at random when the pack goes off; a hash of the cell stands in, so the picture is the same every time.
@@ -672,7 +681,7 @@ public enum Battlefield {
         }
 
         // The ground objects of the cells (`0x42fa70`, `0x42fb90`): a mine is `A_MINE.3DI` on its cell, a shield `A_SHILD.3DI`.
-        for (name, cells) in [("A_MINE.3DI", state.mines.map(\.cell)), ("A_SHILD.3DI", state.fields.map(\.cell))] {
+        for (name, cells) in [("A_MINE.3DI", state.mines.map(\.cell).filter { !hiddenMines.contains($0) }), ("A_SHILD.3DI", state.fields.map(\.cell))] {
             guard let prototype = model(name) else { continue }
             for cell in cells {
                 let start = mesh.vertices.count
@@ -682,7 +691,7 @@ public enum Battlefield {
             }
         }
         // The flame thrower's fires (`0x42f840`: the model by phase, 4 and up `A_FIRE1`, 2-3 `A_FIRE2`, 0-1 `A_FIRE3`, an effect model with its black see-through).
-        for fire in state.fires {
+        for fire in state.fires where !firesDrawnElsewhere {
             guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
             let start = mesh.vertices.count
             place(prototype, atCell: objectPlace(fire.cell), ground: floor(fire.cell), in: &mesh)

@@ -27,6 +27,8 @@ public struct BlobSystem {
         public var pivot = SIMD3<Float>.zero   // type 37: the point it circles
         public var axis = SIMD3<Float>(0, 1, 0)   // type 1 (a beam piece): the way its long side lies
         public var tumble = SIMD3<Float>.zero     // type 6 (a grenade): the three turn words, radians
+        /// The record slot the executable would give it (the lowest free of the 450, taken when the first tick finds it); only a parachute's turning direction reads it (`0x41e725`).
+        public var slot = -1
     }
 
     /// A tick of the blob engine in seconds: one per frame of the battle's frame function, 20 a second (`0x47f2e0 (10, 20)` in `0x40b6f0`; the earlier guess was 25).
@@ -49,7 +51,7 @@ public struct BlobSystem {
     /// The number of effect records the executable has (`0x420950` takes a free one of 450 and gives up when none is left).
     public static let recordLimit = 450
     /// Every model a blob can be (all the `.model(...)` names below): their pictures must be in the shared texture array, or the piece is drawn as a plain grey one (the aliens' body pieces `A_50A`...`A_56C`, the cases, the debris, the sparks were missing).
-    public static let modelNames: [String] = ["A_50A.3DI", "A_50B.3DI", "A_50C.3DI", "A_51A.3DI", "A_51B.3DI", "A_51C.3DI", "A_56A.3DI", "A_56B.3DI", "A_56C.3DI", "A_ARROW.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_CASE.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_DEBRIS.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_EXPL05.3DI", "A_FUNKE.3DI", "A_LASER.3DI", "A_LASERG.3DI", "A_PARAB1.3DI", "A_LINE2.3DI", "A_LINE5.3DI", "A_LINE6.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_SKULL.3DI", "A_SPARK.3DI", "A_SPLAT5.3DI"]
+    public static let modelNames: [String] = ["A_50A.3DI", "A_50B.3DI", "A_50C.3DI", "A_51A.3DI", "A_51B.3DI", "A_51C.3DI", "A_56A.3DI", "A_56B.3DI", "A_56C.3DI", "A_ARROW.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_CASE.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_DEBRIS.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_EXPL05.3DI", "A_FUNKE.3DI", "A_LASER.3DI", "A_LASERG.3DI", "A_PARAB1.3DI", "L069EE00.3DI", "A_LINE2.3DI", "A_LINE5.3DI", "A_LINE6.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_SKULL.3DI", "A_SPARK.3DI", "A_SPLAT5.3DI"]
     public private(set) var blobs: [Blob] = []
     public private(set) var creators: [Creator] = []
     /// The length of a tick in seconds: the battle's 20 a second, or the main map's 25 (`0x454596` limits the menu's frame to 25 a second).
@@ -245,8 +247,10 @@ public struct BlobSystem {
     /// rising `rand(500, 500)`, turning from a random angle (the angles are not drawn).
     public mutating func caseDebris(x: Float, z: Float, floor: Float) {
         for index in 0..<10 {
-            blobs.append(Blob(kind: .model(index % 2 == 0 ? "A_BDEBI1.3DI" : "A_BDEBI0.3DI"), type: 5, position: SIMD3(x, floor, z),
-                              velocity: SIMD3(random(-500, 1000), random(500, 500), random(-500, 1000)), life: 100))
+            var piece = Blob(kind: .model(index % 2 == 0 ? "A_BDEBI1.3DI" : "A_BDEBI0.3DI"), type: 5, position: SIMD3(x, floor, z),
+                             velocity: SIMD3(random(-500, 1000), random(500, 500), random(-500, 1000)), life: 100)
+            piece.tumble = SIMD3(random(0, 4096), random(0, 4096), random(0, 4096)) * 2 * .pi / 4096
+            blobs.append(piece)
         }
     }
 
@@ -413,12 +417,14 @@ public struct BlobSystem {
         }
     }
 
-    /// `Explosion2` (`0x4295d0`, read): fifteen `A_DEBRIS.3DI` pieces (type 5, life 100) from the prop on the cell, with sideways speeds `rand(-300, 600)` twice and a rising speed `rand(600, 700)`; the tick (`0x4202c8`) moves them
-    /// by their speed, takes 90 off the rising speed (gravity) and turns them 100 units a tick on all three axes (one here).
+    /// `Explosion2` (`0x4295d0`, read): fifteen `A_DEBRIS.3DI` pieces (type 5, life 100) from the prop on the cell, with sideways speeds `rand(-300, 600)` twice and a rising speed `rand(600, 700)`, and each of the three angle words
+    /// `rand(0, 0x1000)`; the tick (`0x4202c8`) moves them by their speed, takes 90 off the rising speed (gravity) and turns them 100 of 4096 a tick on all three axes.
     public mutating func explosion2(x: Float, z: Float, floor: Float) {
         for _ in 0..<15 {
-            blobs.append(Blob(kind: .model("A_DEBRIS.3DI"), type: 5, position: SIMD3(x, floor, z),
-                              velocity: SIMD3(random(-300, 600), random(600, 700), random(-300, 600)), life: 100))
+            let velocity = SIMD3<Float>(random(-300, 600), random(600, 700), random(-300, 600))
+            var piece = Blob(kind: .model("A_DEBRIS.3DI"), type: 5, position: SIMD3(x, floor, z), velocity: velocity, life: 100)
+            piece.tumble = SIMD3(random(0, 4096), random(0, 4096), random(0, 4096)) * 2 * .pi / 4096
+            blobs.append(piece)
         }
     }
 
@@ -462,12 +468,16 @@ public struct BlobSystem {
         }
     }
 
-    /// The smoke a tube lets out as it opens (`0x423770`, read; `OpenTube` calls it at the tenth draw of the swing): 15 sprite blobs of `anim` row 4 (grey smoke), type 10, size 20 x 160 (3,200 across), life 10, each waiting its own number in ticks, flung with sideways speeds
-    /// `rand(-48, 96)` on both axes and rising at `rand(320, 160)` a tick; the type-10 tick (`0x41f08c`) moves it and shows frame 7 - life / 2 once the life is under 9.
+    /// The smoke a tube lets out as it opens (`0x423770`, read; `OpenTube` calls it at the tenth draw of the swing): for each of 15 numbers (the delay in ticks) **two** sprite blobs of `anim` row 4 (grey smoke), type 10, **life 20**,
+    /// size 10 x 160 (1,600 across), 30 in all, each with its own roll (the routine rolls the three numbers, makes one, rolls them again, makes the second): sideways speeds `rand(-48, 96)` on both axes and rising at `rand(320, 160)` a tick;
+    /// the type-10 tick (`0x41f08c`) moves it and shows frame 7 - life / 2 once the life is under 9. (An earlier reading had 15 blobs of life 10 and size 20: the creator's life and size arguments swapped, one blob where two are made;
+    /// the real plume is denser, brighter and twice as high, as the user's screenshots of `_C_110` show.)
     public mutating func tubeSmoke(x: Float, z: Float, floor: Float) {
         for index in 0..<15 {
-            let sideways = SIMD2(random(-48, 96), random(-48, 96))
-            blobs.append(Blob(kind: .sprite, type: 10, position: SIMD3(x, floor, z), velocity: SIMD3(sideways.x, random(320, 160), sideways.y), row: 4, size: 20 * 160, life: 10, delay: index))
+            for _ in 0..<2 {
+                let sideways = SIMD2(random(-48, 96), random(-48, 96))
+                blobs.append(Blob(kind: .sprite, type: 10, position: SIMD3(x, floor, z), velocity: SIMD3(sideways.x, random(320, 160), sideways.y), row: 4, size: 10 * 160, life: 20, delay: index))
+            }
         }
     }
 
@@ -784,19 +794,45 @@ public struct BlobSystem {
         blobs.append(bomb)
     }
 
+    /// `Blob_CreateBomber` (`0x42a8e0(-320,000, -320,000, 320,000, 48,000, 48,000, 320,000)`, run in an emulator): the model `L069EE00.3DI` (a world model of E00) of type 52 at that place (x, depth, height), moving 3,200 a tick along x and depth
+    /// at the same height, its life 150 ticks. `ParaBombs` (`0x415e90`) makes it, with `bomber.wav` looping, and watches it until its life is out (`flightOver`).
+    public mutating func bomber() {
+        flightOver = false
+        var plane = Blob(kind: .model("L069EE00.3DI"), type: 52, position: SIMD3(-320_000, 320_000, -320_000), velocity: SIMD3(3200, 0, 3200), life: 150)
+        plane.spin = -.pi / 4   // the third angle word is 512 (`0x403aa0` over the two points: yaw = `atan2(dx, dy)` in 4096ths, run in the emulator): the nose, the model's +y (the exhaust glow lies at y = -16,284), turns to (sin, cos) of it; the project's spin is the negative
+        blobs.append(plane)
+    }
+
+    /// Set when the bomber's life is out (`0x4204dd`: `[0x4fe63c]` = 1), which ends the flight sequence of `ParaBombs`.
+    public private(set) var flightOver = false
+
+    /// What the bomber drops (`0x42b150`, run in an emulator): an `A_PARAB1.3DI` of type 25 at its place, tilted 256 and turned `rand(0, 4096)`, drifting `rand(-500, 1000)` sideways both ways, falling 800 a tick, life 200.
+    private mutating func bomberDrop(at position: SIMD3<Float>, into spawned: inout [Blob]) {
+        guard blobs.count + spawned.count < Self.recordLimit else { return }
+        let (a, b) = (random(-500, 1000), random(-500, 1000))
+        var bomb = Blob(kind: .model("A_PARAB1.3DI"), type: 25, position: position, velocity: SIMD3(a, -800, b), life: 200)
+        bomb.spin = random(0, 4096) * 2 * .pi / 4096
+        spawned.append(bomb)
+    }
+
     /// `0x42b300(x, y, z)`, the bomb's landing (its tick, `0x41e725`, calls it with the height less 12,800 when the life ends): twenty `A_DEBRIS.3DI` pieces (type 39, life 50), each `rand(0, 6)` ticks late, thrown sideways `rand(-600, 1200)`
-    /// in both directions and up `rand(40, 1400)` (the same three numbers are also the piece's first angle words); the tick (`0x41fe6c`) moves a piece, turns it, and takes 100 off its rising speed.
+    /// in both directions and up `rand(40, 1400)` (the same three numbers are also the piece's three first angle words); the tick (`0x41fe6c`) moves a piece, turns it about all three axes (+128, +102 and +128 of 4096 a tick on the words +0x24, +0x26, +0x28), and takes 100 off its rising speed.
     private mutating func paraBombLanding(at position: SIMD3<Float>, into spawned: inout [Blob]) {
         for _ in 0..<20 where blobs.count + spawned.count < Self.recordLimit {
             let (a, b, c) = (random(-600, 1200), random(-600, 1200), random(40, 1400))
             var piece = Blob(kind: .model("A_DEBRIS.3DI"), type: 39, position: position, velocity: SIMD3(a, c, b), life: 50, delay: Int(random(0, 6)))
-            piece.spin = a * 2 * .pi / 4096
+            piece.tumble = SIMD3(a, b, c) * 2 * .pi / 4096
             spawned.append(piece)
         }
     }
 
     /// How many bombs have landed so far (the executable's flag `[0x4fe63c]`, which the script's camera loop reads).
     public private(set) var landings = 0
+
+    /// `0x41e370`, which `ParaBombs` calls when the bomber's flight is over: every blob is freed (the bomber's own bombs, 200 ticks of life against the flight's 150, have not burst yet and vanish unburst).
+    public mutating func removeAll() {
+        blobs.removeAll()
+    }
 
     // MARK: Time
 
@@ -841,15 +877,32 @@ public struct BlobSystem {
         runCreators()
         var kept: [Blob] = []
         var spawned: [Blob] = []
+        // The records' slots (`0x420950` takes the lowest free one): a new blob gets the lowest number no live blob has.
+        var usedSlots = Set(blobs.compactMap { $0.slot >= 0 ? $0.slot : nil })
+        for index in blobs.indices where blobs[index].slot < 0 {
+            var slot = 0
+            while usedSlots.contains(slot) { slot += 1 }
+            blobs[index].slot = slot
+            usedSlots.insert(slot)
+        }
         for var blob in blobs {
             if blob.delay > 0 { blob.delay -= 1; kept.append(blob); continue }
             if blob.life == 0 || blob.position.y < floorLevel { continue }
             blob.life -= 1
             switch blob.type {
-            case 25:
-                // `0x41e725`: moves by its velocity and swings its heading 85 units one way and the other on alternate ticks (`add word [+0x28], +-0x55`); when the life ends it has landed: the flag is set and the debris flies from the floor under it.
+            case 52:
+                // `0x41e631`: the bomber rolls (the third angle word +3), moves by its velocity (which grows 50 a tick along x and depth), and one tick in eight (`rand(0, 8)` is 0) drops a bomb (`0x42b150`);
+                // with its life out the flag is set (`0x4204dd`) and the next tick removes it.
                 blob.position += blob.velocity
-                blob.spin += (ticks & 1 == 1 ? 85 : -85) * 2 * .pi / 4096
+                blob.tumble.z += 3 * 2 * .pi / 4096
+                blob.velocity.x += 50; blob.velocity.z += 50
+                if Int(random(0, 8)) == 0 { bomberDrop(at: blob.position, into: &spawned) }
+                if blob.life == 0 { flightOver = true }
+            case 25:
+                // `0x41e725`: moves by its velocity and turns its heading 85 units a tick (`add word [+0x28], +-0x55`), the way by the parity of the record's slot (the dispatcher's first argument, `test al, 1`): an odd slot
+                // turns one way, an even one the other, every tick, so a parachute spins round (it does not swing to and fro); when the life ends it has landed: the flag is set and the debris flies from the floor under it.
+                blob.position += blob.velocity
+                blob.spin += (blob.slot & 1 == 1 ? 85 : -85) * 2 * .pi / 4096
                 if blob.life == 0 {
                     landings += 1
                     paraBombLanding(at: SIMD3(blob.position.x, blob.position.y - 12800, blob.position.z), into: &spawned)
@@ -860,9 +913,9 @@ public struct BlobSystem {
                 blob.tumble = SIMD3(random(0, 4096), random(0, 4096), random(0, 4096)) * 2 * .pi / 4096
                 blob.velocity.y -= 10
             case 39:
-                // `0x41fe6c`: moves, turns, and loses 100 of its rising speed.
+                // `0x41fe6c`: moves, turns about all three axes (+128, +102, +128 on the words +0x24, +0x26, +0x28), and loses 100 of its rising speed.
                 blob.position += blob.velocity
-                blob.spin += 128 * 2 * .pi / 4096
+                blob.tumble += SIMD3(128, 102, 128) * 2 * .pi / 4096
                 blob.velocity.y -= 100
             case 60:
                 blob.frame = 7 - blob.life
@@ -933,7 +986,7 @@ public struct BlobSystem {
             case 5:
                 blob.position += blob.velocity
                 blob.velocity.y -= 90
-                blob.spin += 100 * 2 * .pi / 4096
+                blob.tumble += SIMD3(100, 100, 100) * 2 * .pi / 4096
             case 58:
                 // `0x41f0ac`: moves by its velocity, grows one size step (160) a tick, and shows frame 7 - life / 2 once its life is under 9 (frame 0 before).
                 blob.position += blob.velocity

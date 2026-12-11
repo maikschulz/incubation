@@ -209,3 +209,5 @@ A soldier record with 0 hit points off the red cells is a placeholder and is lef
 
 *These were found while reading the routines named elsewhere; an address here with no reading note is only a pointer for the next reader.*
 
+
+* **A blast has no direction** (`ExecuteBomb` `0x4702c0`, the barrel blast, mines of both kinds): the damage roll `0x46c960` gets the attack direction **0xff** (`0x4704b6`...`0x4704c9`), which never equals the victim's facing or its two neighbours, so the **front armour** always counts. The project passed the victim's own facing (every mine hit "from behind"), so a Gore'Ther (armour 100 front, 0 behind) died on a mine in "Way to the Fort A"; fixed (`hit(directionless:)`, 2026-12-11, a user report).

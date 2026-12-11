@@ -101,6 +101,16 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.scriptGameControl[0] == 0 && game.scriptGameControl[4] == 0)
     }
 
+    /// `ParaBombs` (`0x470790`): the bombs first, the mines after them (`0x470803`); the happening names the mine cells so the picture can show them when the bombs are done.
+    @Test func paraBombsNamesTheMinesItLays() throws {
+        let rows = [String(repeating: ".", count: 30), "D" + String(repeating: ".", count: 29), String(repeating: ".", count: 30), String(repeating: ".", count: 30)]
+        var game = try started(rows, units: [alien(x: 29, y: 1)], squad: [0], script: script(next: ">EnvVarCmpNum(_B,2);\nParaBombs(5,2,20,2,3,0);\n<"))
+        try game.endTurn()
+        let laid = game.happenings.compactMap { happening -> [GridPoint]? in if case .paraBombs(_, _, let mines) = happening { mines } else { nil } }
+        #expect(laid.count == 1)
+        #expect(Set(laid[0]) == Set(game.mines.map(\.cell)) && !laid[0].isEmpty)
+    }
+
     @Test func noComputerUnitsLeftWinsTheMission() throws {
         var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: script())
         game.units[1].hitPoints = 0   // the alien (unit 0) is the first unit; unit 1 is the soldier -> kill unit 0 instead
@@ -137,14 +147,14 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(added.name == "Ray'Ther" && added.position == GridPoint(20, 1))
     }
 
-    /// `CreateBGB` type 2 is the warning light (`0x42a4c0`): the numbers times 16 are its place (x, height, y), it turns 102 of 4096 a tick one way or the other, and two lights never turn in step.
-    @Test func warningLightsTurnAgainstEachOther() throws {
+    /// `CreateBGB` type 2 is the warning light (`0x42a4c0`): the numbers times 16 are its place (x, height, y), it turns 102 of 4096 a tick one way or the other, each light by its own coin.
+    @Test func warningLightsTurnByTheirOwnCoins() throws {
         let lights = script(next: "CreateBGB(1,2,3000,1600,340,0,0,0);\nCreateBGB(2,2,2400,1600,340,0,0,0);\nCreateBGB(3,7,100,100,10,0,0,0);")
         var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: lights)
         try game.endTurn()
         #expect(game.beacons.count >= 2 && game.beacons.count % 2 == 0, "two lights a run of the handler; the fire (type 7) is not a warning light")
         #expect(game.beacons[0].position == SIMD3(48_000, 5_440, 25_600) && game.beacons[1].position == SIMD3(38_400, 5_440, 25_600))
-        #expect(abs(game.beacons[0].step) == 102 && zip(game.beacons, game.beacons.dropFirst()).allSatisfy { $0.step == -$1.step })
+        #expect(game.beacons.allSatisfy { abs($0.step) == 102 })
     }
 
     /// `0x4418c0`: the last number of `InsertUnit` is the most units that come, not a facing: none for a 1 at difficulty 0 or 1 (`rand() % 1`), one to three for a 3 at difficulty 2 (`rand() % 3 + 1`), and none onto a destroyed entry point (71).

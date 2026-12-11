@@ -53,6 +53,31 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
     return now - start
 }
 
+@Suite struct TubeOpeningTests {
+    /// `OpenTube` (`0x410f10`) draws on after the 19 draws of the lid until its smoke is gone (`0x4110e5`...), so what follows (the camera to the next grate) waits: 0.95 s of swing, the smoke from the tenth draw for up to 34 ticks (delay 0...14, life 20).
+    @Test func aTubeWaitsForItsSmokeAndADoorDoesNot() throws {
+        let tube = try stage()
+        tube.enqueue([.opened(cell: GridPoint(4, 1), tube: true, sound: "tube")])
+        let tubeTime = play(tube)
+        #expect(tubeTime > 1.9 && tubeTime < 2.8, "swing 0.95 s + smoke to about 2.2 s: \(tubeTime)")
+        let door = try stage()
+        door.enqueue([.opened(cell: GridPoint(4, 1), tube: false, sound: "door")])
+        #expect(play(door) < 1.2)
+    }
+}
+
+@Suite struct ParaBombSequenceTests {
+    /// `ParaBombs` lays its mines after the bombs (`0x470803`, once `0x4160f0` has no blob left): the picture hides them until the sequence is over.
+    @Test func theMinesShowOnlyWhenTheBombsAreDone() throws {
+        let stage = try stage()
+        stage.enqueue([.paraBombs(drops: [GameState.BombDrop(cell: GridPoint(3, 1), delay: 0)], camera: 0, mines: [GridPoint(5, 1), GridPoint(6, 1)])])
+        #expect(stage.hiddenMineCells == [GridPoint(5, 1), GridPoint(6, 1)])
+        var seen = false
+        play(stage) { if stage.hiddenMineCells.count == 2 { seen = true } }
+        #expect(seen && stage.hiddenMineCells.isEmpty && !stage.isBusy)
+    }
+}
+
 @Suite struct MoveWorldTests {
     @Test func theUnitsFallBehindTheSlidingSceneryOneStepADrawAndThenItStandsStill() throws {
         let stage = try stage()
@@ -83,6 +108,45 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let target = GridPoint(start.x + 2, start.y)
         try game.move(soldier, to: target)
         #expect(game.happenings == [.moved(unit: soldier, path: [GridPoint(start.x + 1, start.y), target])])
+    }
+
+    /// The step function of the walk (`0x40ebb0`) sets the camera each draw for every unit that walks: the view looks at the player's soldier as he goes, whatever the "Enemy Move" option says.
+    @Test func theViewFollowsTheSoldierOnHisOwnWalk() throws {
+        let game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[2].id
+        let start = game.units[soldier].position!
+        stage.enqueue([.moved(unit: soldier, path: [GridPoint(start.x + 1, start.y), GridPoint(start.x + 2, start.y)])])
+        var now = 0.0, seen: [SIMD3<Float>] = []
+        while stage.advance(now: now) && now < 10 {
+            if let focus = stage.walkFocus { seen.append(focus); #expect(stage.walkFocusIsOwn) }
+            now += 1.0 / 20
+        }
+        #expect(seen.count > 5, "the aim is set on every draw of the walk")
+        #expect(seen.last!.x > seen.first!.x + Battlefield.cellSize / 2, "and goes along with the walker")
+    }
+
+    /// A walk of kind 2 (`0x46e813`) and the unit view's own walk (`0x46e8bc` in the mode 1) go through the walker's eyes (`0x40ea30`): the point of view stands on him, looks where he goes, and has the wide lens only for the kind 2.
+    @Test func aSoldiersWalkCanBeShownFromHisEyes() throws {
+        for wide in [true, false] {
+            let game = try started()
+            let stage = try stage()
+            stage.reconcile(game, catalogue: catalogue)
+            let soldier = game.squad[2].id
+            let start = game.units[soldier].position!
+            stage.traits = [soldier: (large: false, species: 1, height: 1600)]
+            stage.ownWalkLook = (eyes: true, wide: wide)
+            stage.enqueue([.moved(unit: soldier, path: [GridPoint(start.x + 1, start.y), GridPoint(start.x + 2, start.y)])])
+            var now = 0.0, views: [FigureStage.PointOfView] = []
+            while stage.advance(now: now) && now < 10 {
+                if let view = stage.pointOfView { views.append(view) }
+                now += 1.0 / 20
+            }
+            #expect(views.count > 5 && views.allSatisfy { $0.own && $0.wide == wide }, "the eyes of the soldier, wide lens: \(wide)")
+            #expect(stage.walkFocus == nil, "no follow camera while the eyes are on")
+            #expect(views.last!.eye.x > views.first!.eye.x + Battlefield.cellSize / 2, "the eye goes with him")
+        }
     }
 
     @Test func aShotIsRecordedWithItsOutcome() throws {

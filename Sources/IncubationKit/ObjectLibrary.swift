@@ -66,6 +66,14 @@ public struct Prototype: Sendable, Equatable {
         public var offset: SIMD3<Int32>
     }
     public var part: Part? = nil
+    /// A fire model's flame cards (`A_FIRE1`...`A_FIRE3`): the part records at the end of the file (s32 x, y, z, first vertex, count, 0, one for each moving part; the engine turns a part by the three angle words of the scene object's record, +0x26... for the
+    /// first, +0x2c... for the second), each part running from its first vertex to the next part's. Their vertices are relative to the part's origin (the glow quad stands at the pivot's height: 80, 120 and 200 in the three models), the
+    /// scene-object loop of `0x407100` gives the fire's two parts a new random z angle every draw (kind 1, `0x4071af`), which is the flicker. Empty for every other model.
+    public struct TurningPart: Sendable, Equatable {
+        public var vertices: Range<Int>
+        public var pivot: SIMD3<Int32>
+    }
+    public var turningParts: [TurningPart] = []
     /// A wall lever (`L109EX00`, the console with the arrow display and the handle in front of it): its one moving part is the handle, which the lever animation (`0x416ad0`) turns 80 angle words a draw for 10 draws, 800 in all (70 degrees), about the x axis through the
     /// part's origin; the code 36 (up) is the stored pose and 37 (down) is turned the whole way (`leverPose`). The file stores its vertices below the object's box, which the door reading takes for a retracted leaf.
     public var isLever = false
@@ -458,6 +466,20 @@ public struct ObjectLibrary: Sendable {
                     break
                 }
                 at += 1
+            }
+        }
+        if name.hasPrefix("A_FIRE"), blocks.count > 1 {
+            var starts: [(first: Int, pivot: SIMD3<Int32>)] = []
+            var at = max(vertexEnd, bytes.count - 0x100)
+            while at + 24 <= bytes.count {
+                let (x, y, z, first, count) = (s32(at), s32(at + 4), s32(at + 8), Int(s32(at + 12)), Int(s32(at + 16)))
+                if (1..<vertices.count).contains(first), (1...12).contains(count), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), first > (starts.last?.first ?? 0) {
+                    starts.append((first, SIMD3(x, y, z)))
+                    at += 24
+                } else { at += 1 }
+            }
+            for (index, start) in starts.enumerated() {
+                prototype.turningParts.append(Prototype.TurningPart(vertices: start.first..<(index + 1 < starts.count ? starts[index + 1].first : vertices.count), pivot: start.pivot))
             }
         }
         return prototype

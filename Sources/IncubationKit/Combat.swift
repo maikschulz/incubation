@@ -368,12 +368,13 @@ extension GameState {
 
     /// One unit takes a hit of `damage` (after armour and a damage absorber, `0x46bd73`...): a hit of none does nothing but, for the paralysing kind, takes the victim's action points and
     /// (unless an absorber is up) holds him for the turn; the Mega Laser's second mode then takes over a survivor without an absorber left (`0x46bdad`). Returns the damage dealt and whether it killed.
-    mutating func hit<G: RandomNumberGenerator>(_ victim: Int, by id: Int, weapon: GameRules.Weapon, damage: Int, paralysing: Bool, using generator: inout G) -> (damage: Int, killed: Bool) {
+    /// `directionless`: a blast (a mine, a barrel) passes the direction 0xff to the damage roll (`0x4704b6`...`0x4704c9`), which matches neither of the victim's rear facings, so **the front armour always counts**.
+    mutating func hit<G: RandomNumberGenerator>(_ victim: Int, by id: Int, weapon: GameRules.Weapon, damage: Int, paralysing: Bool, directionless: Bool = false, using generator: inout G) -> (damage: Int, killed: Bool) {
         var dealt: (damage: Int, killed: Bool) = (0, false)
         var absorbed = false
         if inField(victim) { return (0, false) }   // the energy field shields from every attack
         if damage > 0 {
-            dealt = Self.resolveDamage(weapon: weapon.damaging(damage), attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, using: &generator)
+            dealt = Self.resolveDamage(weapon: weapon.damaging(damage), attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, directionless: directionless, using: &generator)
             // A damage absorber takes a hit that would do damage and wears down by one point (`0x46bd8a`).
             if (dealt.damage > 0 || dealt.killed), units[victim].absorberPoints > 0 {
                 units[victim].absorberPoints -= 1
@@ -451,7 +452,7 @@ extension GameState {
                 let neighbour = cell &+ GridPoint(dx, dy)
                 guard contains(neighbour), let victim = units.firstIndex(where: { $0.isAlive && $0.position == neighbour }) else { continue }
                 guard units[victim].typeID != 35 else { continue }   // concrete blocks take nothing
-                let dealt = Self.resolveDamage(weapon: Self.explosion, attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, using: &generator)
+                let dealt = Self.resolveDamage(weapon: Self.explosion, attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, directionless: true, using: &generator)
                 if dealt.killed || units[victim].hitPoints - dealt.damage <= 0 {
                     units[victim].hitPoints = 0
                 } else {
@@ -472,12 +473,12 @@ extension GameState {
     ///   * (the roll's top is widened by the difficulty setting 0, 1 or 2, as in the original;)
     ///   * base damage 254 means "force" two hit points; otherwise a roll in [(d + 1) / 2, d];
     ///   * defenders with fire points 0 or 1 take extra rolls of 0...d+1 (two, one);
-    ///   * armour (front, or rear when the attacker faces within 45 degrees of the defender's own facing)
+    ///   * armour (front, or rear when the attacker faces within 45 degrees of the defender's own facing; a blast has no direction and always meets the front armour)
     ///     takes a roll in [a / 2, a] off the damage;
     ///   * concrete blocks (type 35) take nothing, "only explosive or energy" units (special 10) take
     ///     damage only from weapon types 2 and 3, and special 12/13 units die on any hit.
     static func resolveDamage<G: RandomNumberGenerator>(weapon: GameRules.Weapon, attacker: Combatant, defender: Combatant,
-                                                        rules: GameRules, difficulty: Int = 0, using generator: inout G) -> (damage: Int, killed: Bool) {
+                                                        rules: GameRules, difficulty: Int = 0, directionless: Bool = false, using generator: inout G) -> (damage: Int, killed: Bool) {
         guard defender.typeID != 35 else { return (0, false) }
         let special = rules.unitTypes[defender.typeID]?.special ?? 0
         if special == 10, weapon.type != 2, weapon.type != 3 { return (0, false) }
@@ -497,7 +498,7 @@ extension GameState {
         default: break
         }
 
-        let fromBehind = attacker.facing.isWithinOneStep(of: defender.facing)
+        let fromBehind = !directionless && attacker.facing.isWithinOneStep(of: defender.facing)
         let armour = fromBehind ? defender.rearArmour : defender.frontArmour
         let absorbed = armour > 0 ? armour / 2 + Int.random(in: 0..<armour, using: &generator) : 0   // `random(a / 2, a)`: a / 2 ... a / 2 + a - 1
         damage = absorbed > damage ? 0 : damage - absorbed

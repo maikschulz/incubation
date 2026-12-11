@@ -25,7 +25,7 @@ public enum UserView {
     public static let attempts = 70
 
     /// The eye's offset from the point looked at for a view direction (0 (+, +), 1 (+, -), 2 (-, -), 3 (-, +)), in this project's axes (x, height, depth).
-    public static func offset(direction: Int) -> SIMD3<Float> {
+    public static func offset(direction: Int, level: Float = UserView.level, heightLevel: Float = UserView.heightLevel) -> SIMD3<Float> {
         SIMD3((level + 6) * 1600 * (direction <= 1 ? 1 : -1), (heightLevel + 3) * 1600, level * 1600 * (direction == 0 || direction == 3 ? 1 : -1))
     }
 
@@ -45,8 +45,8 @@ public enum UserView {
     }
 
     /// The eye for a soldier whose point looked at is `aim` (his base plus his body height), standing on a floor `floor` high, in a map of `width` x `height` cells.
-    public static func eye(aim: SIMD3<Float>, floor: Float, direction: Int, width: Int, height: Int, highest: Float = UserView.highest, scene: RayScene) -> SIMD3<Float> {
-        var eye = clamp(aim + offset(direction: direction), width: width, height: height, highest: highest)
+    public static func eye(aim: SIMD3<Float>, floor: Float, direction: Int, width: Int, height: Int, highest: Float = UserView.highest, scene: RayScene, level: Float = UserView.level, heightLevel: Float = UserView.heightLevel) -> SIMD3<Float> {
+        var eye = clamp(aim + offset(direction: direction, level: level, heightLevel: heightLevel), width: width, height: height, highest: highest)
         let dx = abs(eye.x - aim.x), dz = abs(eye.z - aim.z)
         if dx < 9600 || dz < 9600 { eye.y += dx - 12800 }
 

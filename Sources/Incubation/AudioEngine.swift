@@ -92,6 +92,17 @@ final class AudioEngine {
         return copy
     }
 
+    /// Sets the level of a voice that is playing (DirectSound's `SetVolume` on a playing buffer): `gain` 0...1 on top of the level it started at.
+    func setVoiceVolume(_ index: Int, gain: Float) {
+        guard voices.indices.contains(index) else { return }
+        voices[index].volume = max(0, min(1, gain))
+    }
+
+    /// Whether a voice is still playing what it was given (its sound has not run out).
+    func isBusy(_ index: Int) -> Bool {
+        busyUntil.indices.contains(index) && busyUntil[index] > Date.timeIntervalSinceReferenceDate
+    }
+
     /// Stops one voice (what releasing a DirectSound buffer does to it).
     func stopVoice(_ index: Int) {
         guard voices.indices.contains(index) else { return }

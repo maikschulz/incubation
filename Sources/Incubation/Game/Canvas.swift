@@ -127,8 +127,8 @@ final class Canvas {
     }
 
     /// Adds a square picture (RGBA, `size` pixels across, a `cell` of `cellSize` pixels at (cellX, cellY) of it) to the screen, scaled to `pixels` across and centred on (x, y), keeping
-    /// everything inside the clip rectangle. Black adds nothing, so the pictures of fires and flashes need no mask.
-    func addCell(of rgba: [UInt8], sheetWidth: Int, cellX: Int, cellY: Int, cellSize: Int, centreX: Int, centreY: Int, pixels across: Int, clip: (x: Int, y: Int, width: Int, height: Int)) {
+    /// everything inside the clip rectangle (and not where `skipping` says a nearer thing covers it). Black adds nothing, so the pictures of fires and flashes need no mask.
+    func addCell(of rgba: [UInt8], sheetWidth: Int, cellX: Int, cellY: Int, cellSize: Int, centreX: Int, centreY: Int, pixels across: Int, clip: (x: Int, y: Int, width: Int, height: Int), skipping: ((Int, Int) -> Bool)? = nil) {
         guard across > 0 else { return }
         let left = centreX - across / 2, top = centreY - across / 2
         for dy in 0..<across {
@@ -138,6 +138,7 @@ final class Canvas {
             for dx in 0..<across {
                 let xx = left + dx
                 guard xx >= clip.x, xx < clip.x + clip.width else { continue }
+                if let skipping, skipping(xx, yy) { continue }
                 let sx = cellX + dx * cellSize / across
                 let source = (sy * sheetWidth + sx) * 4
                 let target = (yy * Self.width + xx) * 4

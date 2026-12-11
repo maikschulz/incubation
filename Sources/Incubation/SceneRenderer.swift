@@ -33,6 +33,8 @@ struct OrbitCamera {
     var fixedUp: SIMD3<Float>?
     /// Clipping distances for a fixed camera, fitted to the scene it sees (see `fitClipping`).
     var clip: (near: Float, far: Float)?
+    /// A back plane nearer than the scene's: only what lies in front of this depth is drawn (the test of a sprite against the lid that is in front of it).
+    var farLimit: Float?
 
     /// A cut-scene shot's camera.
     init(shot: ShotCamera) {
@@ -89,12 +91,18 @@ struct OrbitCamera {
         // The engine's front clip is 256 (`Eng3d.dll` `[0x414fe8]`) and its back clip the largest integer (`0x7fffffff`, set by the exe, `0x402f6b`); a near plane of 1% of the scene's radius cut away everything near the eye
         // as soon as a huge backdrop (`L096EE00`, 2.3 million wide) was in the scene, so the camera saw black.
         let near = clip?.near ?? min(max(distance - sceneRadius * 1.5, sceneRadius * 0.01), 256)
-        let far = ProcessInfo.processInfo.environment["INCUBATION_FAR"].flatMap { Float($0) } ?? clip?.far ?? distance + sceneRadius * 1.5
+        var far = ProcessInfo.processInfo.environment["INCUBATION_FAR"].flatMap { Float($0) } ?? clip?.far ?? distance + sceneRadius * 1.5
+        if let farLimit { far = max(min(far, farLimit), near + 1) }
         let f = 1 / tan(fieldOfView / 2)
         let projection = float4x4(columns: (
             SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0),
             SIMD4(0, 0, far / (far - near), 1), SIMD4(0, 0, -near * far / (far - near), 0)))
         return projection * view
+    }
+
+    /// How far in front of the eye (along the view direction) a world point lies.
+    func viewDepth(of point: SIMD3<Float>) -> Float {
+        simd_dot(point - eye, simd_normalize((fixed?.target ?? target) - eye))
     }
 
     /// Where a world point lands in a viewport of `width` x `height` pixels (nil behind the camera).
