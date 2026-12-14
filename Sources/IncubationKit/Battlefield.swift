@@ -684,25 +684,18 @@ public enum Battlefield {
         for (name, cells) in [("A_MINE.3DI", state.mines.map(\.cell).filter { !hiddenMines.contains($0) }), ("A_SHILD.3DI", state.fields.map(\.cell))] {
             guard let prototype = model(name) else { continue }
             for cell in cells {
-                let start = mesh.vertices.count
-                place(prototype, atCell: objectPlace(cell), ground: floor(cell), in: &mesh)
-                // The shield is an effect model: its picture is drawn on black, which is see-through (mode 2) as for the fire and the alien's marker.
-                if name == "A_SHILD.3DI" { for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 } }
+                place(prototype, atCell: objectPlace(cell), ground: floor(cell), in: &mesh)   // the shield's polygons are type 28: added to what lies behind
             }
         }
         // The flame thrower's fires (`0x42f840`: the model by phase, 4 and up `A_FIRE1`, 2-3 `A_FIRE2`, 0-1 `A_FIRE3`; type 28 polygons, added to what lies behind).
         for fire in state.fires where !firesDrawnElsewhere {
             guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
-            let start = mesh.vertices.count
             place(prototype, atCell: objectPlace(fire.cell), ground: floor(fire.cell), in: &mesh)
-            _ = start
         }
-        // The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1) a little off the cell's middle. *Assumed:* drawn as the other effect models (black see-through).
+        // The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1) a little off the cell's middle. Type 28 polygons, like the fires: added to what lies behind.
         for glow in state.glows {
             guard let prototype = model(glow.model) else { continue }
-            let start = mesh.vertices.count
             place(prototype, atCell: SIMD2(Float(glow.cell.x) * size, Float(glow.cell.y) * size) + glow.offset, ground: floor(glow.cell), in: &mesh)
-            for i in start..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 2 }
         }
         for unit in state.units where (unit.isAlive || lingering.contains(unit.id)) && !drawnElsewhere.contains(unit.id) {
             guard let position = unit.position else { continue }

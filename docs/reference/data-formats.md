@@ -103,8 +103,8 @@ weapon, heavy weapon, technical, medical, leadership), `+33..+52` equipment flag
 The stat bytes are per-unit copies of the type's stats, which a mission may change (Pyr'Coo 6/4 against the type's 5/3).
 
 Byte `+70` takes 0...7 and is the start facing in the engine's own numbering (a permutation of the compass; ring order 4, 2, 7, 1, 5, 0, 6, 3 from
-the neighbour tables `0x46a930` / `0x46a9a0`); human facing is the player's choice and not mission data. Bytes +23/+24, +60, +62, +64..65
-and +71..+90 are undecoded (run-time values or padding: experience, commendations, current hit points and weapon heat are not in the file).
+the neighbour tables `0x46a930` / `0x46a9a0`); human facing is the player's choice and not mission data. The other bytes hold run-time values
+(+23 experience, +24 skill points, +56 commendations, +62 heat, ...): see [`rules.md`](rules.md).
 
 **Deployment cells**: cells with action points exactly 1 form the area where the player places the squad (`_C_100` has three, (11,9), (11,10),
 (12,10), matching the real deployment screen with row 0 at the bottom edge); 19 maps have none. **The squad is not in the map** (it comes from the
@@ -147,7 +147,7 @@ equipment (`L010ED00.3DI`), effects and the parts of character models (`P0_003_O
   (cx, cy) is centred at (3,200 cx, 3,200 cy), so a 20-cell grid spans -1,600...62,400.
 * The polygon's **trailer is its texture index**, the 0-based position of its picture in the world's `Textures/texture.dir`; `(u, v)` are 15-bit
   fixed point (32768 = the full 256 pixels), never beyond one picture.
-* The **colour** word is RGB565. For flat polygons it is the colour drawn (how bright is the project's own choice, see [`rendering.md`](rendering.md)). Colour 0 on a textured
+* The **colour** word is RGB565. For flat polygons it is the colour drawn, as it is ([`rendering.md`](rendering.md)). Colour 0 on a textured
   polygon means "no tint". A textured polygon's word is **not** applied as a tint (verified on three real cases: the docks of *Enter the Power
   Station*, the facades of *Way to the Power Station*, the tube lid).
 * The **type word** (8, 16, 20, 28, 32) selects the engine's draw path: 16 perspective-textured, 20 masked (a black texel is skipped:

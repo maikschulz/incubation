@@ -446,7 +446,7 @@ final class GameFlow {
         switch after {
         case .briefing(let mission): startBriefing(mission)
         case .menu: sounds.playMusic(program: Self.menuProgram); phase = .menu
-        case .slideShow: phase = .screen(SlideShowScreen(assets: assets), role: .slideShow, back: .menu)
+        case .slideShow: sounds.playSlideShow(); phase = .screen(SlideShowScreen(assets: assets), role: .slideShow, back: .menu)
         case .mainMap: openMainMap()
         }
         dirty = true
@@ -822,7 +822,7 @@ final class GameFlow {
             else if command.hasPrefix("enter:"), let location = Int(command.dropFirst(6)) { enter(location: location, from: phase) }
         case (.commendation, .ok): phase = back
         case (.confirmExit, .ok): sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu
-        case (.slideShow, .ok): sounds.playMusic(program: [8]); phase = .screen(CreditsScreen(assets: assets, now: CACurrentMediaTime()), role: .credits, back: .menu)
+        case (.slideShow, .ok): sounds.stopSlideShow(); sounds.playMusic(program: [8]); phase = .screen(CreditsScreen(assets: assets, now: CACurrentMediaTime()), role: .credits, back: .menu)
         case (.credits, .custom("exit")): onQuit?()
         case (.recruit(let mission), .back):
             if let screen = screen as? RecruitScreen { roster = screen.roster }

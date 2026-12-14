@@ -56,4 +56,4 @@ height, aim where it goes 160 lower, engine view mode 4 `0x4034e0`) for the walk
 
 ## Not implemented / assumed
 
-* The 3/4 damage reduction under a handicap (`0x43b700`) is not copied; the **defence mode's firing** during the computer's turn (45 degrees) is assumed from the manual.
+* The 3/4 damage reduction under a handicap (`0x43b700`) is not copied.

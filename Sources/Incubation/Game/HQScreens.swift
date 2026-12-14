@@ -28,7 +28,7 @@ final class MapScreen: MenuScreen {
 /// **The rows are the executable's** (`0x455c00`, called by `0x4565f3` with x = 65 and y = 85 + 60 row; the unit types, names, equipment and prices are `RecruitUnits`): the name (`Txtmod_h` 140...163) at (x + 66, y - 14), the
 /// carried items as small pictures (`0x475a60` at x + 210, y: the same places as the Unit Menu's), "Cost:" (`Txtmod_b` 92 and `"%s:"`) at (x + 280, y - 12) and the price at (x + 330, y - 12), white when the points reach it and red
 /// when not, the `$` icon (`buttons.LIB` 54, the script's gadget) only while they reach it (`0x43ab30` shows the gadget, `0x43aaf0` hides it), and two lines 295 wide at x = 100, y + 31 and y + 32 under every row but the last.
-/// *Not drawn:* the soldier's figures of the row (the numbers and lamps `0x474dd0`, `0x474220`, `0x474af0` draw at x + 90 and x + 175; they were not decoded).
+/// *Not drawn:* the row's weapon block and badge (`0x474220`, `0x474af0`); the figures of `0x474dd0` are drawn.
 @MainActor
 final class RecruitScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Recruit", "b") }

@@ -107,6 +107,19 @@ final class GameSounds {
         for path in candidates { if let url = try? data.url(for: path) { _ = try? audio.playSound(at: url); return } }
     }
 
+    private var slideShowVoice: Int?
+
+    /// The sound of the slide show after the closing cut-scene (`Briefing/extro.wav`): played once at the effects volume (`0x4574c7`-`0x45750e`) and released when the slide show is left (`0x45bd4a`).
+    func playSlideShow() {
+        guard !isMuted, let audio, let url = try? data.url(for: "Briefing/extro.wav") else { return }
+        slideShowVoice = (try? audio.playSound(at: url)) ?? nil
+    }
+
+    func stopSlideShow() {
+        if let voice = slideShowVoice { audio?.stopVoice(voice) }
+        slideShowVoice = nil
+    }
+
     func playMusic(program: [Int]) {
         guard !isMuted, let audio else { return }
         let urls = program.compactMap { try? data.url(for: String(format: "music/Track%02d.ogg", $0)) }
