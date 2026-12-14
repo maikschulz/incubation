@@ -69,8 +69,8 @@ extension GameState {
             case .command(let command):
                 if perform(command, script: script, depth: depth) { return true }
             case .rule(let rule):
-                guard holds(rule.conditions) else { continue }
-                for action in rule.actions where perform(action, script: script, depth: depth) { return true }
+                let actions = holds(rule.conditions) ? rule.actions : rule.elseActions
+                for action in actions where perform(action, script: script, depth: depth) { return true }
             }
         }
         return false
@@ -254,7 +254,7 @@ extension GameState {
 
         case "InsertUnit":
             // `0x4418c0`: the last number is **not a facing** but the most units that come: 0 is exactly one; otherwise the difficulty (`0x460450`) picks `rand() % (n - 1)` (difficulty 0 with n over 2), `rand() % n` (difficulty 0
-            // with n of 1 or 2, and 1), or `rand() % n + 1` (difficulty 2); each is made by the unit creator `0x479cf0` (the same cell each time: the nearest free one). A cell whose action points are 71 (an entry point an
+            // with n of 1 or 2, and 1), or `rand() % n + 1` (difficulty 2); each is made by the unit creator `0x479cf0` (`insertUnit`, the same cell asked for each time). A cell whose action points are 71 (an entry point an
             // explosion pack destroyed) gets none (`0x4418f5`: `cmp byte [cell + 0xb], 0x47`). The unit's facing is the creator's own (the call passes 0).
             let cell = GridPoint(number(command, 5), number(command, 6))
             if contains(cell), Int(cellPoints[cell.y * width + cell.x]) == Self.destroyedEntryPoint { break }
@@ -365,7 +365,6 @@ extension GameState {
             let spot = GridPoint(number(command, 0), number(command, 1))
             if isFreeNonWall(spot) { _ = insertUnit(player: 255, typeID: number(command, 3), name: "", at: spot, facing: .north, group: 0) }
         case "Elevator":
-            soundCues.append("elevator")
             moveElevator(at: GridPoint(number(command, 0), number(command, 1)), state: number(command, 2), steps: number(command, 3))
         case "FootBridge":
             // `0x442650 (x, y, frames, limit)`: when more than `limit` units stand on the 3 x 3 cells around (x, y) (`0x46fba0` counts them) the bridge collapses (`0x414a70`).
@@ -528,15 +527,22 @@ extension GameState {
         for slot in grown { terrain[slot] = 2 }
     }
 
-    /// `0x479c60`: a cell in the map with no unit on it and not a wall (a delay of 255).
-    private func isFreeNonWall(_ point: GridPoint) -> Bool { contains(point) && unit(at: point) == nil && delay(at: point) < 255 }
+    /// `0x479c60`: a cell in the map with no unit on it, not a wall (a delay of 255) and with neither a fire nor a mine on it (the ground state 1 and 2; a shield, 3, does not count).
+    private func isFreeNonWall(_ point: GridPoint) -> Bool {
+        contains(point) && unit(at: point) == nil && delay(at: point) < 255 && !fires.contains { $0.cell == point } && !mines.contains { $0.cell == point }
+    }
 
-    /// `Elevator (x, y, state, steps)` (`0x4125d0`, read): the platform on the cell moves 800 units a step, up for state 0 and down for state 1 (anything else stays), for `steps` steps; the cell's object word (its height) changes
-    /// with it, so the 1,600-per-level rule of the move map sees the new height, and the unit standing on it rides along. *Not read:* the sound's timing and the camera move.
+    /// `Elevator (x, y, state, steps)` (`0x4125d0`, read): the platform on the cell moves 800 units a step, up for state 0 and down for state 1 (anything else stays), for `steps` steps. The cell's height (its record's word +1) changes with
+    /// it, so the move map and the line of sight see the new height, and the model, the unit and the ground object on the cell move along. The sight is refreshed at the end (`0x4128f7` -> `0x4798c0`). The executable does nothing
+    /// without a model within 5,000 of the cell; every call in the shipped scripts has one, so that is not tested.
     mutating func moveElevator(at cell: GridPoint, state: Int, steps: Int) {
         guard contains(cell), objectHeights.indices.contains(cell.y * width + cell.x), steps > 0 else { return }
-        let direction = state == 0 ? 1 : (state == 1 ? -1 : 0)
-        objectHeights[cell.y * width + cell.x] += direction * 800 * steps
+        let delta = (state == 0 ? 1 : (state == 1 ? -1 : 0)) * 800 * steps
+        guard delta != 0 else { return }
+        objectHeights[cell.y * width + cell.x] += delta
+        elevatorShifts[cell, default: 0] += delta
+        happenings.append(.elevator(cell: cell, delta: delta))
+        wakeSeenAliens()
     }
 
     /// A footbridge falls (`0x414a70`, `0x415110`): each cell becomes a deep hole (terrain class 4), loses the ground object on it (a fire or a mine, state 0xff) and, for `FootBridge2`, its action points; every unit on it
@@ -619,21 +625,15 @@ extension GameState {
 
     // MARK: Units appearing
 
-    /// Puts a new unit on the map at, or as near as possible to, `point`. Returns its id, nil if there is
-    /// no free cell within three steps.
+    /// The cell itself and its eight neighbours, in the order the unit creator tries them (`0x479cf0`: the directions 0...7 of `0x4308c0`, emulated).
+    private static let creatorCells = [(0, 0), (0, 1), (-1, 0), (0, -1), (1, 0), (1, -1), (-1, 1), (1, 1), (-1, -1)].map { GridPoint($0.0, $0.1) }
+
+    /// The unit creator (`0x479cf0`): a new unit on `point` or, when that cell is not free (`isFreeNonWall`), on the first free one of its eight neighbours; with none, no unit comes and the result is nil. So fires round an entry point
+    /// narrow or shut it. `forced` (the call's eighth argument, 1 only for the Squee'Ther that takes a Squee'Coo's place, `0x46f33f`) puts it on the cell whatever is there.
     @discardableResult
-    mutating func insertUnit(player: Int, typeID: Int, name: String, at point: GridPoint, facing: Facing, group: Int) -> Int? {
+    mutating func insertUnit(player: Int, typeID: Int, name: String, at point: GridPoint, facing: Facing, group: Int, forced: Bool = false) -> Int? {
         guard let type = rules.unitTypes[typeID] else { return nil }
-        var spot: GridPoint?
-        search: for radius in 0...3 {
-            for dy in -radius...radius {
-                for dx in -radius...radius where max(abs(dx), abs(dy)) == radius {
-                    let candidate = point &+ GridPoint(dx, dy)
-                    if contains(candidate), isPassableTerrain(candidate), unit(at: candidate) == nil { spot = candidate; break search }
-                }
-            }
-        }
-        guard let spot else { return nil }
+        guard let spot = forced ? point : Self.creatorCells.lazy.map({ point &+ $0 }).first(where: { isFreeNonWall($0) }) else { return nil }
         let weapon = rules.weapons[type.defaultWeapon]
         let armour = { (value: Int) in value == 255 ? 0 : value }
         guard let slot = freeRecord() else { return nil }

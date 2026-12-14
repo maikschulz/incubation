@@ -448,15 +448,14 @@ final class BattleScreen {
         }
         // The flame thrower's second mode marks the cells it reaches (`flameTargets`) in the place of the move numbers: a press on one is the shot, with or without a unit on it.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.units[selected].weaponID == GameState.flameWeapon,
-           session.state.unit(at: cell) == nil, session.state.flameTargets(for: selected).contains(cell) {
-            session.click(cell: cell)
-            focusOnSelection()
+           session.state.unit(centredOn: cell) == nil, session.state.flameTargets(for: selected).contains(cell) {
+            if !session.click(cell: cell) { focusOnSelection() }
             return
         }
         // A press on a cell the selected soldier can walk to starts the choice of the direction he will face there; the move happens when the button is released. His own cell is one of them (the move map gives it the type 10 too,
         // `0x430afa`, and the press tests the type before it asks for a unit, `0x471668`): choosing a direction there turns him on the spot, which costs nothing (the walk has no step, `0x472d40`).
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman,
-           session.state.unit(at: cell) == nil && session.state.reachableCells(for: selected)[cell] != nil || session.state.units[selected].position == cell {
+           (session.state.unit(at: cell)?.id ?? selected) == selected && session.state.reachableCells(for: selected)[cell] != nil || session.state.units[selected].position == cell {
             facingCell = cell; facingChoice = nil; facingCancels = false
             updateFacing(x: x, y: y)
             return
@@ -468,8 +467,8 @@ final class BattleScreen {
             focusOnSelection()
             return
         }
-        session.click(cell: cell)
-        focusOnSelection()
+        // A shot leaves the camera where it is while the soldier has points left.
+        if !session.click(cell: cell) { focusOnSelection() }
     }
 
     /// The mouse button went up: the move is made, facing the chosen direction. The nearest of the nine marks wins (`0x406ca0`, the release handler `0x471b2a`); when that is the X in the middle (index 8) the
@@ -532,12 +531,17 @@ final class BattleScreen {
         return x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height
     }
 
-    /// The map cell under a screen position, nil outside the picture.
+    /// The cell a screen position means, nil outside the picture: of the cells with a mark or a unit, the one drawn nearest the pointer (`CellPicker`), whatever stands in front of it.
     private func cell(atX x: Int, y: Int) -> GridPoint? {
         guard inViewport(x, y) else { return nil }
-        let v = Self.viewport
-        let ndc = SIMD2(Float(x - v.x) / Float(v.width) * 2 - 1, 1 - Float(y - v.y) / Float(v.height) * 2)
-        return session.pickCell(camera: overview ? overviewCamera : camera, ndc: ndc, aspect: Float(v.width) / Float(v.height)).flatMap { session.state.contains($0) ? $0 : nil }
+        let v = Self.viewport, view = overview ? overviewCamera : camera
+        let points = session.state.pointerCells(selected: session.selected, marks: !session.isAnimating).compactMap { cell -> (cell: GridPoint, x: Int, y: Int)? in
+            let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
+            guard let p = view.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { return nil }
+            let (px, py) = (v.x + Int(p.x.rounded()), v.y + Int(p.y.rounded()))
+            return inViewport(px, py) ? (cell, px, py) : nil
+        }
+        return CellPicker.nearest(x: x, y: y, among: points)
     }
 
     /// A Cmd+key, the Mac's Ctrl: the executable's key code of it (`ControlKey`) goes through the same switch (`0x41c0fc`). Returns whether the key was used.
@@ -912,27 +916,14 @@ final class BattleScreen {
         return (v.x + Int(point.x.rounded()), v.y + Int(point.y.rounded()))
     }
 
-    /// The free deployment cells (those without a soldier on them).
-    private var freeSpots: [GridPoint] {
-        session.state.deploymentCells.filter { spot in !session.state.units.contains { $0.isHuman && $0.position == spot } }
-    }
-
-    /// The mouse moved to (x, y): the red spot within reach of it gets the yellow arrows and starts to blink.
+    /// The mouse moved to (x, y): the cell it means gets the yellow arrows, and its mark starts to blink.
     func hover(x: Int, y: Int) {
         pointer = (x, y)
         hoveredButton = buttons.first { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height && slotAvailable($0.name) }?.name
         hoveredCell = session.state.phase == .playing && !overview && facingCell == nil ? cell(atX: x, y: y) : nil
         if facingCell != nil { updateFacing(x: x, y: y) }
-        if overview, isDeploying {
-            // The cell under the pointer in the overview (the overlay's arrows and the blink are the same as in the normal view).
-            hoveredSpot = cell(atX: x, y: y).flatMap { session.state.deploymentCells.contains($0) ? $0 : nil }
-            return
-        }
-        guard isDeploying, !overview else { hoveredSpot = nil; return }
-        hoveredSpot = freeSpots.first { spot in
-            guard let p = spotPosition(spot) else { return false }
-            return abs(p.x - x) <= 14 && abs(p.y - y) <= 14
-        }
+        // The placement field under the pointer, in the normal view and in the overview alike (the same arrows and blink).
+        hoveredSpot = isDeploying ? cell(atX: x, y: y).flatMap { session.state.deploymentCells.contains($0) ? $0 : nil } : nil
     }
 
     /// The red spots of the cells to deploy on (`mp1.LIB` 18); the one under the pointer blinks on and off (100 ms each) inside four converging yellow arrows (`mp.LIB` 48).
@@ -1262,8 +1253,14 @@ final class BattleScreen {
         let note = CACurrentMediaTime() < noticeUntil ? notice : ""
         // The top bar names the button under the pointer (`Txtmod_h` 24-46); a notice or a message of the rules takes its place for a while.
         let tip = hoveredButton.flatMap { Self.tooltips[$0] }.flatMap { assets.textModule("h")[$0 == 32 && magnifier ? 33 : $0] } ?? ""
-        canvas.draw(text: !note.isEmpty ? note : tip, font: font, x: 60, y: 8, style: .bright)
-        if !isDeploying { canvas.draw(text: "\(session.state.turn)", font: font, x: 554, y: 8, align: .center, style: .bright) }     // centred in the box at the bar's right end (screenshots)
+        // Both stand with their baseline at y = 22 (the tooltip `0x45187c`, `0x4720d1` at x = 60; the counter `0x41b21b`, ending at x = 560): 10 above that for `Canvas.draw(text:)`.
+        canvas.draw(text: !note.isEmpty ? note : tip, font: font, x: 60, y: 12, style: .bright)
+        guard !isDeploying else { return }
+        // On a mission with a turn limit (`SetTurnControl`) the counter reads "turn/limit", red when fewer than 3 turns lie between them (`0x41b1bc`...`0x41b1f2`).
+        let turn = session.state.turn
+        let limit = session.state.turnLimit
+        let last = limit.map { abs($0 - turn) < 3 } ?? false
+        canvas.draw(text: limit.map { "\(turn)/\($0)" } ?? "\(turn)", font: font, x: 560, y: 12, align: .right, style: last ? TextStyle(main: RGBA8(r: 255, g: 0, b: 0), edge: RGBA8(r: 0, g: 0, b: 0)) : .bright)
     }
 
     /// The unit panel (bottom left; sprites of `uicons.LIB`, positions from screenshots): the name with its status after it (`Txtmod_h` 72 "- Weapon is hot" in orange, 73 "- Out of
@@ -1334,13 +1331,7 @@ final class BattleScreen {
         }
         centred("uicons", 17, 314, 446)
         canvas.draw(text: "\(unit.actionPoints)", font: small, x: 314, y: 439, align: .center, style: .bright)
-        // What he carries, apart from weapons and armour (`0x475a60` in mode 0: small pictures of `Inv.LIB` in a grid 18 by 18 from (335, 415), each less its own origin).
-        if unit.hitPoints > 0, let (inventory, palette) = assets.library("inv") {
-            for item in unit.equipment {
-                guard let place = UnitMenuScreen.battleInventoryPlaces[item], place.sprite < inventory.sprites.count else { continue }
-                canvas.draw(inventory.sprites[place.sprite], palette: palette, x: 335 + 18 * place.across, y: 415 + 18 * place.down, anchored: true)
-            }
-        }
+        if unit.hitPoints > 0 { canvas.drawCarried(assets: assets, equipment: unit.equipment, x: 335, y: 415) }
     }
 
     /// The picture of a weapon in `uweapons.LIB` (the fifth column of `SetWeaponInfo2`; it equals the weapon's number for the weapons of the first missions).
@@ -1500,8 +1491,7 @@ final class BattleScreen {
             if let p = markerPoint(cell, lift: 300) { draw("dir", facingCancels ? 11 : 5, at: p) }
             return
         }
-        // The target marks (`0x42ff30`, run when the soldier is selected and after every order: it writes the cell types 30...34 on the cell of **every** unit of another owner he can hit, the barrels and cases too, and a mine's cell
-        // is a target like a unit): the overlay draws the reticle (`mp.LIB` 43...47) of each, all the time and **steady**. Only the picture in `edi` (`mp1`: the move number, the weapon's mark, the red zero) is dropped on the odd
+        // The target marks (`0x42ff30`, run when the soldier is selected and after every order: it writes the cell types 30...34 on the cell of **every** unit of another owner he can hit, the barrels and cases too, but no concrete block): the overlay draws the reticle (`mp.LIB` 43...47) of each, all the time and **steady**. Only the picture in `edi` (`mp1`: the move number, the weapon's mark, the red zero) is dropped on the odd
         // 100 ms ticks (`0x418329`), and only on the cell under the pointer; the reticle, the arrows and the corners are other pictures (`mp.LIB`, `[esp+0x10]`, `[esp+0x24]`) and never blink.
         var marked: Set<GridPoint> = []
         for target in state.units where target.isAlive && target.owner != state.units[selected].owner && !state.unseenUnits.contains(target.id) {

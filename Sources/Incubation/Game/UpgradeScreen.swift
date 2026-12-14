@@ -191,6 +191,7 @@ final class UpgradeScreen {
             // changes the armour lamps on his portrait instead (`0x474dd0`), not this number.
             let fire = max(3, roster.experience(of: slot) / 12)
             let points = GameState.actionPointLimit(base: type?.movementPoints ?? 0, equipment: roster.loadouts[slot].equipment, firePoints: fire)
+            canvas.drawCarried(assets: assets, equipment: roster.loadouts[slot].equipment, x: 182, y: 290)
             canvas.draw(icons.sprites[17], palette: palette, x: 236, y: 289)
             canvas.draw(text: String(points), font: small, x: 247, y: 293, align: .center, style: .bright)   // in the middle of the badge (measured on a zoomed picture)
             canvas.drawGauge(assets: assets, x: 276, y: 280, experience: roster.experience(of: slot), skillLevels: roster.skillPoints[slot], commendations: roster.commendations(of: slot))

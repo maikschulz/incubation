@@ -334,6 +334,8 @@ struct OriginalCharacterTests {
         #expect(catalogue.animationName(model: "P0_001", category: "S0") == "P0_S0_000", "the executable's namer `0x42ddf0` gives weapon 1 the 000 stand, never the file `P0_S0_001`")
         #expect(catalogue.animationName(model: "P2_003", category: "S0") == "P0_S0_003", "every human player shares the P0 animations")
         #expect(catalogue.animationName(model: "P0_013", category: "S0") == "P0_S0_008", "13 stands as 8")
+        #expect(CharacterCatalogue(models: ["P0_020"], animations: ["P0_S0_000", "P0_S0_020"]).animationName(model: "P0_020", category: "S0") == "P0_S0_020", "the ComBot stands in its own pose")
+        #expect(CharacterCatalogue(models: ["P4_000"], animations: ["P4_S1_000"]).animationName(model: "P4_000", category: "S0") == "P4_S1_000", "Cpt. Rutherford has no S0 file")
         #expect(catalogue.animationName(model: "P0_001", category: "M0") == "P0_M0_000", "falls back to 000")
         #expect(catalogue.animationName(model: "PC_002", category: "S0") == "PC_S0_002")
         #expect(catalogue.animationName(model: "PC_002", category: "F0") == nil)

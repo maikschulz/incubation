@@ -82,12 +82,11 @@ final class PlaySession {
     var doorPoseSummary: String { (stage?.doorPoses ?? [:]).sorted { ($0.key.y, $0.key.x) < ($1.key.y, $1.key.x) }.map { "(\($0.key.x),\($0.key.y))=\(String(format: "%.2f", $0.value))" }.joined(separator: " ") }
     private let objects: ObjectLibrary?
     private let map: LevelMap
-    /// The floor under each cell: the scenery's (`baseGroundHeights`) with the platforms' tops where they stand now.
+    /// The floor under each cell: the scenery's and the cells' heights (`baseGroundHeights`, `updateFloors`), with the platforms' tops where they stand now.
     private final class FloorBox { var heights: [Float?]? }
     private let floorBox = FloorBox()
     private var groundHeights: [Float?]? { get { floorBox.heights } set { floorBox.heights = newValue } }
     private var baseGroundHeights: [Float?]?
-    private var platformFloorsFor: [GridPoint: GridPoint]?
     private let doorCells: [(index: Int, prototype: Prototype)]
     /// For headless checks: the doors of the map, by cell, with their model's name and number of hinged leaves.
     var doorList: [String] {
@@ -97,6 +96,8 @@ final class PlaySession {
     private let doorProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     /// The platform models (the scenery leaves them out): drawn where `Platform` commands have moved them.
     private let platformProps: [(prop: LevelMap.Prop, prototype: Prototype)]
+    /// The elevator models (`Elevator`), drawn apart from the scenery because they ride.
+    private let elevatorProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     /// The models of the footbridges the script lets collapse (`FootBridge`): drawn where they stand until the fall, which `Battlefield.bridgeMesh` shows.
     private let bridgeProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     private let renderer: SceneRenderer
@@ -306,7 +307,7 @@ final class PlaySession {
         let script = try? data.loadMissionScript(forMap: mapPath)
         // The models a `FootBridge2` drops are single props found by the executable's own search (`MissionScript.footBridge2Props`), so the map is read once ahead to name them.
         let fallingProps = (script?.footBridge2Props(in: try data.loadLevelMap(mapPath))) ?? []
-        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true, movable: (script?.platformCentres ?? []).union(script?.footBridgeCentres ?? []).union(fallingProps.map(\.cell)))
+        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true, movable: (script?.platformCentres ?? []).union(script?.elevatorCells ?? []).union(script?.footBridgeCentres ?? []).union(fallingProps.map(\.cell)))
         worldSet = built.map.worldSet
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
         let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints, script: script)
@@ -322,17 +323,16 @@ final class PlaySession {
             let tops = Battlefield.groundHeights(of: Battlefield.bridgeMesh(bridges, falls: [:], fallen: { _ in false }), map: built.map, minimumArea: Battlefield.floorMinimumArea / 4, below: Battlefield.floorCeiling)
             for index in tops.indices { if let top = tops[index], (floors?[index] ?? 0) < top - 20000 { floors?[index] = top } }
         }
-        // The executable puts a unit on its cell's object, 160 above that object's height (`0x47af25`, which the unit start uses), and the cell's height word is that height: the Cy'Coo of Find Dr. Reich starts on the cell (24, 28) of a
-        // 9,600 high building and sits on its roof. The scenery's floors leave out roofs (`Battlefield.floorCeiling`), so a unit that starts on a cell whose height word is well above the floor found there stands at the word's height.
+        // The executable stands everything on its cell's object, at the height in the cell's record (`0x47af25`, the walk `0x40ea30`): the floors of the cells a unit can be on are those heights (`cellFloors`). The scenery's floors, which
+        // stop at `Battlefield.floorCeiling`, stay under walls and holes. The cells a platform covers keep the scenery's too: once it has left, the shaft is under them.
+        let platforms = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.platformCentres ?? [])
         if floors != nil {
-            for unit in state.units {
-                guard let cell = unit.position, state.contains(cell) else { continue }
-                let index = cell.y * built.map.width + cell.x, word = state.debugObjectWord(at: cell)
-                if word > 0, state.terrain[index] != 2, Float(word - 1) > (floors?[index] ?? 0) + Battlefield.cellSize / 2 { floors?[index] = Float(word - 1) }
-            }
+            var underPlatforms: Set<GridPoint> = []
+            for (prop, _) in platforms { for dy in -1...1 { for dx in -1...1 { underPlatforms.insert(prop.cell &+ GridPoint(dx, dy)) } } }
+            Self.cellFloors(&floors!, state: state, excluding: underPlatforms)
         }
-        self.floorBox.heights = floors
         self.baseGroundHeights = floors
+        self.floorBox.heights = floors
         // A door model stands where something can work it: a cell whose action points are a door's (30...33, the Use button) or one the script opens by name. The other door-numbered cells of the cell table (`_C_101`: (10, 5), (19, 5), (10, 15),
         // (19, 15) and the border cells (0, 11)...(0, 13), all with 0 action points and named by no command) are not doors anyone can use, and showed as strays.
         let workable = (try? data.loadMissionScript(forMap: mapPath))?.openTargets ?? []
@@ -343,7 +343,8 @@ final class PlaySession {
             return (30...33).contains(Int(built.map.cells[cell.index].actionPoints)) || workable.contains(point)
         }
         self.doorProps = Battlefield.propDoors(map: built.map, objects: objects)
-        self.platformProps = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.platformCentres ?? [])
+        self.platformProps = platforms
+        self.elevatorProps = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.elevatorCells ?? [])
         self.bridgeProps = bridges
         let catalogue = try data.loadCharacterCatalogue()
         self.catalogue = catalogue
@@ -363,6 +364,7 @@ final class PlaySession {
             pooled.append(pushables)
         }
         pooled.append(Battlefield.platformMesh(platformProps, map: built.map, shifts: [:]))
+        pooled.append(Battlefield.elevatorMesh(elevatorProps, rise: { _ in 0 }))
         pooled.append(Battlefield.bridgeMesh(bridgeProps, falls: [:], fallen: { _ in false }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
         // Every effect model of the world (`A_*.3DI`: the splatters, the blood, the debris, the hits, the barrels' pieces ...) brings its pictures: a model that was not named below was drawn without its texture.
@@ -459,13 +461,27 @@ final class PlaySession {
 
     /// Units with a character model are drawn as that character; the rest (scenery, models that did not
     /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
-    /// A platform is its own floor: the scenery has none where the shaft is (the map's floor there is the bottom of the shaft, -360,000 in `_C_105`), so the cells a platform covers (its 3 x 3 block, the cell it stands on now and
-    /// the eight round it) get the height of its top, the prop's `z` (absolute, as `Battlefield.platformMesh` draws it). **Checked against the level files:** the cells a platform covers at the start are walkable (class 1) and their
-    /// object word (the cell's height) is the same number: 0 in `_C_105`, 11,200 in `_C_165` (prop z 11,200; one edge cell 11,359). The executable's slide copies the cell bytes +0xd...+0x10 but not that word (`0x413011`), so the
-    /// cells' own heights stay where they were, as `GameState.movePlatform` leaves `objectHeights`; only the picture's floor follows the platform.
-    private func updatePlatformFloors() {
-        guard !platformProps.isEmpty, var heights = baseGroundHeights, platformFloorsFor != state.platformShifts else { return }
-        platformFloorsFor = state.platformShifts
+    /// Gives every cell a unit can be on the height in its record (`GameState`, which `Elevator`, `SetHeight` and the doors change). A wall or a hole keeps what `floors` has, as do the few cells whose word is no height.
+    private static func cellFloors(_ floors: inout [Float?], state: GameState, excluding: Set<GridPoint> = []) {
+        let occupied = Set(state.units.filter(\.isAlive).compactMap(\.position))
+        for y in 0..<state.height {
+            for x in 0..<state.width {
+                let cell = GridPoint(x, y), index = y * state.width + x
+                guard !excluding.contains(cell), state.isPassableTerrain(cell) || occupied.contains(cell) && state.terrain[index] != 2 else { continue }
+                let word = state.debugObjectWord(at: cell)
+                if word != -1, abs(word) <= 64000 { floors[index] = Float(word) }
+            }
+        }
+    }
+
+    /// The floors as they are now: the cells' heights, the platforms' tops where they have got to, and the part of an elevator's ride still to come.
+    ///
+    /// A platform is its own floor: the cells it covers (its 3 x 3 block, the cell it stands on now and the eight round it) get the height of its top, the prop's `z` (absolute, as `Battlefield.platformMesh` draws it). **Checked
+    /// against the level files:** the cells a platform covers at the start are walkable (class 1) and their height is the same number: 0 in `_C_105`, 11,200 in `_C_165` (prop z 11,200; one edge cell 11,359). The executable's slide
+    /// copies the cell bytes +0xd...+0x10 but not the height (`0x413011`), so the cells' own heights stay where they were, as `GameState.movePlatform` leaves them; only the picture's floor follows the platform.
+    private func updateFloors() {
+        guard var heights = baseGroundHeights else { return }
+        Self.cellFloors(&heights, state: state)
         for (prop, _) in platformProps {
             let centre = prop.cell &+ (state.platformShifts[prop.cell] ?? .zero)
             for dy in -1...1 { for dx in -1...1 {
@@ -473,11 +489,12 @@ final class PlaySession {
                 if state.contains(cell) { heights[cell.y * state.width + cell.x] = Float(prop.z) }
             } }
         }
+        for (cell, lag) in stage?.elevatorLag ?? [:] where state.contains(cell) { heights[cell.y * state.width + cell.x]? += lag }
         groundHeights = heights
     }
 
     private func refresh() {
-        updatePlatformFloors()
+        updateFloors()
         var drawn: Set<Int> = []
         // Aliens none of the soldiers sees are not drawn; the ones near enough are marked on the floor.
         let unseen = state.unseenUnits, marked = state.markedUnits
@@ -521,6 +538,7 @@ final class PlaySession {
         doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
         var platforms = Battlefield.platformMesh(platformProps, map: map, shifts: state.platformShifts, lag: stage?.platformLag ?? [:])
         // A collapsed bridge (its centre cell a deep hole) is gone; one that is falling is drawn by the stage's numbers.
+        platforms.append(Battlefield.elevatorMesh(elevatorProps, rise: { [state, stage] cell in Float(state.elevatorShifts[cell] ?? 0) + (stage?.elevatorLag[cell] ?? 0) }))
         platforms.append(Battlefield.bridgeMesh(bridgeProps, falls: stage?.bridgeFalls ?? [:], fallen: { [state, map] cell in state.terrain[cell.y * map.width + cell.x] == 4 }))
         platformsDraw = platforms.vertices.isEmpty ? nil : try? renderer.upload(platforms, sharing: field.textures)
         platformsDraw?.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
@@ -559,6 +577,10 @@ final class PlaySession {
         guard let stage else { return false }
         if stage.onSightRefresh == nil { stage.onSightRefresh = { [weak self] in self?.overlayStale = true } }   // not tied to the sound callback: the headless pictures have none
         if reselectPending, !stage.isBusy, computerProgress == nil { performReselect() }
+        if endTurnDue, !stage.isBusy, computerProgress == nil {
+            endTurnDue = false
+            if isSquadSpent { confirm() }
+        }
         guard stage.isBusy else {
             if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty || !stage.mineCells.isEmpty || !stage.fireObjects.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
             else if stage.hasIdleFigures {
@@ -571,7 +593,8 @@ final class PlaySession {
         let moving = stage.advance(now: now)
         if overlayStale { overlayStale = false; refresh() }   // a barrel went up: its model leaves the picture
         if moving {
-            if !stage.doorPoses.isEmpty || !stage.platformLag.isEmpty || !stage.bridgeFalls.isEmpty { redrawDoors() }
+            if !stage.elevatorLag.isEmpty { updateFloors() }
+            if !stage.doorPoses.isEmpty || !stage.platformLag.isEmpty || !stage.elevatorLag.isEmpty || !stage.bridgeFalls.isEmpty { redrawDoors() }
             redrawFigures(now: now)
             return true
         }
@@ -600,6 +623,7 @@ final class PlaySession {
         stage.objectModels = Dictionary(uniqueKeysWithValues: state.units.compactMap { unit in
             GameState.pushableTypes.contains(unit.typeID) ? state.rules.unitTypes[unit.typeID].map { (unit.id, $0.modelFile) } : nil
         })
+        stage.elevatorHeight = { [elevatorProps, state] cell in Float((elevatorProps.first { $0.prop.cell == cell }?.prop.z ?? 0) + (state.elevatorShifts[cell] ?? 0)) }
         stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
         stage.seenAt = { [state] id, cell in state.isSeen(id, at: cell) }
         stage.cameraSees = cameraSees
@@ -648,7 +672,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .damageNumber, .defenceFire, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
         case .levered: if stage == nil { onSound?("lever") }
         case .bridgeFall: if stage == nil { onSound?("bridge2") }   // with a stage it starts with the fall
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
@@ -741,37 +765,47 @@ final class PlaySession {
 
     // MARK: Input
 
-    /// A click on a map cell (nil: outside the map).
-    func click(cell: GridPoint?, facing: Facing? = nil) {
-        if interruptsAnimation() { return }
+    /// A click on a map cell (nil: outside the map). Returns true when the camera is to stay where it is: a weapon was used and the soldier still has points, or the order was refused.
+    ///
+    /// After a shot the executable sets the camera for its view mode again only when the shooter has no action points left, with the next soldier (`0x4717ba`...`0x4717e8`: `0x471e00(0)`, `0x4533d0`); with points left
+    /// it recomputes the marks and returns (`0x4717f7`...`0x47185c`), so the player can take the next shot from the same view.
+    @discardableResult
+    func click(cell: GridPoint?, facing: Facing? = nil) -> Bool {
+        if interruptsAnimation() { return false }
         let mark = state.happenings.count
-        var orderMade = false
-        defer { play(from: mark); refresh(); if orderMade { cameraRefreshRequested = true; noteOrderMade() } }
-        guard let cell, state.contains(cell) else { selected = nil; return }
+        var orderMade = false, weaponUsed = false
+        defer {
+            play(from: mark); refresh(); endTurnDue = true
+            if orderMade { noteOrderMade(); if !weaponUsed || reselectPending { cameraRefreshRequested = true } }
+        }
+        guard let cell, state.contains(cell) else { selected = nil; return false }
 
         // The order on the selected soldier's own cell (the move map's origin is a cell of type 10 like the others): he turns to the chosen direction and no points are spent.
         if state.phase == .playing, state.side == .human, let selected, state.units[selected].isHuman, state.units[selected].position == cell, let facing {
             try? state.turn(selected, to: facing)
             orderMade = true
-            return
+            return false
         }
         // While the squad is placed, a click on a soldier standing on a red cell takes him back off the map and selects him, so that the next click puts him on another cell.
         if state.phase == .deployment, let unit = state.unit(at: cell), unit.isHuman, state.deploymentCells.contains(cell), state.squad.contains(where: { $0.id == unit.id }) {
             try? state.unplace(unit.id)
             selected = unit.id
-            return
+            return false
         }
-        if let unit = state.unit(at: cell), unit.isHuman {
+        // A large soldier's own surroundings carry its number too (`0x47a240`): a move number there comes first (the click handler tests the cell's type before its occupant, `0x471668`), and without one the press is no order.
+        let ownSurroundings = state.phase == .playing && selected != nil && state.unit(at: cell)?.id == selected && state.unit(centredOn: cell) == nil
+        if ownSurroundings, let selected, state.reachableCells(for: selected)[cell] == nil { return true }
+        if !ownSurroundings, let unit = state.unit(at: cell), unit.isHuman {
             // A soldier with no action points left is not selected at all (`0x4714b0`).
-            if state.phase == .playing, unit.actionPoints == 0 { return }
+            if state.phase == .playing, unit.actionPoints == 0 { return false }
             selected = unit.id
             speakOnSelect(unit.id, byClick: true)
-            return
+            return false
         }
         do {
             switch state.phase {
             case .deployment:
-                guard state.deploymentCells.contains(cell) else { return }
+                guard state.deploymentCells.contains(cell) else { return false }
                 // A soldier who stands on the map outside the red cells (the map's own) is not moved by the placement: the next soldier to be placed takes the cell.
                 let chosen = selected.flatMap { id -> Int? in
                     guard state.units[id].isHuman else { return nil }
@@ -779,40 +813,46 @@ final class PlaySession {
                     return id
                 }
                 let target = chosen ?? state.squad.first { $0.position == nil }?.id
-                guard let target else { return }
+                guard let target else { return false }
                 try state.place(target, at: cell)
                 // The real deployment screen with nobody left to place shows no soldier at all (empty unit panel and buttons, "No Units To Deploy!"): the selection is the next soldier to place, or none.
                 selected = state.squad.first { $0.position == nil }?.id
             case .finished:
-                return
+                return false
             case .playing:
-                guard let selected else { return }
-                orderMade = true
+                guard let selected else { return false }
                 if state.placementTargets(for: selected).contains(cell) {
                     var generator = SystemRandomNumberGenerator()
                     try state.place(selected, at: cell, using: &generator)
-                } else if state.units[selected].weaponID == GameState.flameWeapon, state.unit(at: cell)?.id == nil, state.flameTargets(for: selected).contains(cell) {
-                    // The flame thrower's second mode at a marked cell with no unit on it.
+                    orderMade = true; weaponUsed = true
+                } else if state.units[selected].weaponID == GameState.flameWeapon, state.unit(centredOn: cell) == nil, state.flameTargets(for: selected).contains(cell) {
+                    // The flame thrower's second mode at a marked cell with no unit on it, or beside a large unit's own cell (a flame mark is not moved to the occupant's cell, `0x4716d1`).
                     var generator = SystemRandomNumberGenerator()
                     try state.attack(selected, atCell: cell, using: &generator)
-                } else if let target = state.unit(at: cell) {
-                    guard !state.unseenUnits.contains(target.id) else { return }
+                    orderMade = true; weaponUsed = true
+                } else if let target = state.unit(at: cell), target.id != selected {
+                    guard !state.unseenUnits.contains(target.id) else { return true }
                     var generator = SystemRandomNumberGenerator()
                     let result = try state.attack(selected, target: target.id, using: &generator)
+                    orderMade = true; weaponUsed = true
                     // A kill (the attack's loop sets a flag when a target died; the attacker says it, `0x46c15e`).
                     if state.happenings[mark...].contains(where: { if case .shot(let attacker, _, _, true, _, _, _, _) = $0 { attacker == selected } else if case .hurt(_, true, _) = $0 { true } else { false } }) { speak(selected, .kill) }
                     _ = result   // the executable shows no such text: the damage numbers float up from the cells instead
                 } else if state.jumpTargets(for: selected).contains(cell) {
                     try state.jump(selected, to: cell)
+                    orderMade = true
                 } else {
                     try state.move(selected, to: cell, facing: facing)
+                    orderMade = true
                     // The order is carried out: the soldier stands on the clicked cell and still has points: he says so (`0x471cf3`).
                     if state.units[selected].position == cell, state.units[selected].actionPoints > 0 { speak(selected, .order) }
                 }
             }
         } catch {
             // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
+            return true
         }
+        return weaponUsed && !reselectPending
     }
 
     /// D, R, P, H: defense mode, rest, take a stimulant, first aid.
@@ -825,7 +865,7 @@ final class PlaySession {
             // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
         }
         // What the action made (the heal's circle and message, the skill-ups...) is played like any other step's.
-        play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade()
+        play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade(); endTurnDue = true
     }
 
     func defend() { act({ try $0.defend($1) }, done: "defense mode on") }
@@ -844,7 +884,7 @@ final class PlaySession {
     func use() {
         guard !interruptsAnimation(), let selected else { return }
         let mark = state.happenings.count
-        defer { play(from: mark); refresh() }
+        defer { play(from: mark); refresh(); endTurnDue = true }
         do {
             try state.use(selected)
             speak(selected, .use)
@@ -904,6 +944,13 @@ final class PlaySession {
         guard cameraRefreshRequested, !isAnimating else { return false }
         cameraRefreshRequested = false
         return true
+    }
+
+    /// The turn ends by itself once no soldier has an action point left. After a press or a release the executable counts the player's living units with action points (`0x478180`); with none, the turn counter running and
+    /// one human player, its battle loop issues "next player" (`0x41be7c` and `0x41bf9e` -> `0x41d9d0`, command 0x10). Due after a click or an order, looked at once the picture has stopped.
+    private var endTurnDue = false
+    private var isSquadSpent: Bool {
+        state.phase == .playing && state.side == .human && !state.units.contains { $0.owner == .human(player: 1) && $0.isAlive && $0.position != nil && $0.actionPoints > 0 }
     }
 
     /// An order has been carried out: when the soldier has no points left (or is dead) the next one is selected once the picture has stopped (`0x471cb6`: action points 0, the computer not moving, then `0x471e00(0)` and `0x4533d0`;

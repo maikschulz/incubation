@@ -29,6 +29,16 @@ extension Canvas {
 /// (a twelfth of the experience, 3 at least), at (x + 48 - 4 i, y + 28). The armour is what `0x4754f0` (rear) and `0x475490` (front) give; `firePoints` is nil for a type whose own are 255 (the executable would draw 255 lamps).
 @MainActor
 extension Canvas {
+    /// What a soldier carries, apart from weapons and armour (`0x475a60` in mode 0: small pictures of `Inv.LIB` in a grid 18 by 18 from (x, y), each less its own origin). The battle panel draws it from (335, 415)
+    /// (`0x4758d6`), the Upgrade menu from (182, 290), between the weapon and the action points' badge (`0x45925f`).
+    func drawCarried(assets: GameAssets, equipment: [Int], x: Int, y: Int) {
+        guard let (inventory, palette) = assets.library("inv") else { return }
+        for item in equipment {
+            guard let place = UnitMenuScreen.battleInventoryPlaces[item], place.sprite < inventory.sprites.count else { continue }
+            draw(inventory.sprites[place.sprite], palette: palette, x: x + 18 * place.across, y: y + 18 * place.down, anchored: true)
+        }
+    }
+
     func drawProfileLamps(assets: GameAssets, x: Int, y: Int, front: Int, rear: Int, firePoints: Int?) {
         guard let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(10) else { return }
         func column(_ count: Int, x: Int, y: Int) {

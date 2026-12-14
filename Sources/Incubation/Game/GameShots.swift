@@ -528,6 +528,7 @@ enum GameShots {
                     case .rule(let rule):
                         print("  IF", rule.conditions.map { $0.command.source }.joined(separator: " & "))
                         for a in rule.actions { print("     ->", a.source) }
+                        for a in rule.elseActions { print("     else", a.source) }
                     case .command(let c): print("  ", c.source)
                     }
                 }

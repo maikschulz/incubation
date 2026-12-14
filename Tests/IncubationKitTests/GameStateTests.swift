@@ -197,6 +197,25 @@ private func started(_ rows: [String], units: [LevelMap.Unit] = []) throws -> Ga
         #expect(withField.vertices.contains { $0.color == SIMD3(0.2, 1, 0.3) })
     }
 
+    /// The pointer lands only on a cell with a mark or a unit (`0x406d70`), the nearest one drawn: what stands in front of it in the picture does not count.
+    @Test func thePointerTakesTheNearestMarkedOrOccupiedCell() throws {
+        let waiting = GameState(map: map(["....", "DD.."]), rules: rules)
+        #expect(waiting.pointerCells(selected: nil) == [GridPoint(0, 0), GridPoint(1, 0)], "the placement field while the squad is placed")
+
+        let game = try started(["........", "........", "D......."], units: [alien(x: 7, y: 2)])
+        let soldier = try #require(game.squad.first)
+        let cells = game.pointerCells(selected: soldier.id)
+        #expect(Set(cells) == Set(game.reachableCells(for: soldier.id).keys).union([GridPoint(0, 0), GridPoint(7, 2)]), "the move numbers, his own cell and the alien's")
+        #expect(cells == cells.sorted { ($0.y, $0.x) < ($1.y, $1.x) })
+        #expect(game.pointerCells(selected: soldier.id, marks: false) == [GridPoint(0, 0), GridPoint(7, 2)], "no marks while something moves")
+
+        let points = [(cell: GridPoint(1, 0), x: 100, y: 100), (cell: GridPoint(2, 0), x: 130, y: 100), (cell: GridPoint(3, 0), x: 112, y: 118)]
+        #expect(CellPicker.nearest(x: 112, y: 101, among: points) == GridPoint(1, 0), "12 + 1 is less than 18 + 1 and than 0 + 17")
+        #expect(CellPicker.nearest(x: 115, y: 100, among: points) == GridPoint(1, 0), "of equals the first")
+        #expect(CellPicker.nearest(x: 0, y: 600, among: points) == GridPoint(3, 0), "however far away the pointer is (100 + 500, 130 + 500, 112 + 482)")
+        #expect(CellPicker.nearest(x: 0, y: 0, among: []) == nil)
+    }
+
     @Test func facingsTurnInEighths() {
         #expect(Facing.north.turned(by: 1) == .northEast)
         #expect(Facing.north.turned(by: -1) == .northWest)
@@ -727,5 +746,50 @@ struct ItemInfoTextTests {
         game.units[0].firePoints = 5; game.units[0].hitPoints = 1
         let kill = game.hit(0, by: 1, weapon: gun, damage: 10, paralysing: false, using: &rng)
         #expect(kill.killed && game.units[0].firePoints == 5, "a kill leaves it as it was")
+    }
+}
+
+/// Large units (size 1: the ComBot, the Al'Coo, the Tr'Yn...) cover nine cells.
+@Suite struct LargeUnitTests {
+    private let field = [".............", ".............", ".............", "D............", ".............", ".............", "............."]
+
+    @Test func aLargeUnitsNineCellsBlockTheOthersButNotItself() throws {
+        let game = try started(field, units: [enemy(58, x: 6, y: 3, hitPoints: 200)])
+        let soldier = try #require(game.moveMap(for: game.squad[0].id, budget: 30))
+        for y in 2...4 { for x in 5...7 { #expect(!soldier.isReached(GridPoint(x, y)), "(\(x), \(y)) is under the large unit") } }
+        #expect(soldier.isReached(GridPoint(4, 3)))
+        let large = try #require(game.moveMap(for: 0, budget: 10))
+        #expect(large.isReached(GridPoint(7, 3)) && large.isReached(GridPoint(5, 3)), "its own cells are free to it")
+    }
+
+    /// The standing-cell picker looks two steps from the target for a large unit (`0x40ae72`); one step would find no cell it fits on, and it stood still.
+    @Test func aLargeAlienWalksUpToASoldierAndStrikes() throws {
+        var game = try started(field, units: [enemy(58, x: 7, y: 3, hitPoints: 200)])
+        let soldier = game.squad[0].id
+        let target = try #require(game.units[soldier].position)
+        var generator = Seeded(state: 1)
+        try game.endTurn(using: &generator)
+        let alien = try #require(game.units[0].position)
+        #expect(max(abs(alien.x - target.x), abs(alien.y - target.y)) == 2, "its nine cells end beside the soldier, not on them")
+        #expect(game.eventLog.contains { $0.hasPrefix("Enemy hits") || $0.hasPrefix("Enemy misses") })
+    }
+
+    /// The occupant word of all nine cells holds the large unit's number (`0x47a240`): it is found, picked and aimed at on any of them.
+    @Test func aLargeUnitIsFoundAndPickedOnAllItsCells() throws {
+        var game = try started(field, units: [enemy(58, x: 4, y: 3, hitPoints: 200)])
+        for y in 2...4 {
+            for x in 3...5 {
+                #expect(game.unit(at: GridPoint(x, y))?.id == 0, "(\(x), \(y))")
+                #expect(game.pointerCells(selected: nil).contains(GridPoint(x, y)), "(\(x), \(y))")
+            }
+        }
+        #expect(game.unit(at: GridPoint(2, 3)) == nil && game.unit(at: GridPoint(6, 3)) == nil)
+        #expect(game.unit(centredOn: GridPoint(3, 3)) == nil && game.unit(centredOn: GridPoint(4, 3))?.id == 0)
+        var generator = Seeded(state: 1)
+        let corner = try #require(game.unit(at: GridPoint(3, 2)))
+        game.units[game.squad[0].id].weaponID = 0
+        game.units[game.squad[0].id].ammunition = 15
+        _ = try game.attack(game.squad[0].id, target: corner.id, using: &generator)
+        #expect(game.units[game.squad[0].id].facing == .east, "the shot goes at its middle cell (`0x4716c7`)")
     }
 }

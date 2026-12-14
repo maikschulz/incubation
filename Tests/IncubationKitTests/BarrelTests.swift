@@ -14,6 +14,7 @@ private let rules = GameRules(script: """
     SetUnitInfo (0, "Human Soldier (1)", "A.3DI", 0, 3, 5, 3, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (30, "Barrel", "A_BARAL1.3DI", 252, 0, 1, 255, 0, 0, 0, 12, 2, 0, 0, 20, "#");
     SetUnitInfo (32, "Case", "A_BOX.3DI", 252, 0, 1, 255, 0, 0, 0, 13, 2, 0, 0, 20, "#");
+    SetUnitInfo (35, "Concrete Block", "L084EE00.3DI", 252, 0, 1, 255, 0, 0, 0, 0, 2, 0, 0, 20, "#");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
     """)
 
@@ -35,6 +36,19 @@ private func field(units: [LevelMap.Unit], classes: [Int: Int] = [:]) -> LevelMa
 }
 
 @Suite struct BarrelTests {
+    /// The attack map (`0x42ff30`) leaves unit type 35 out (`0x4301ee`): no reticle on a concrete block and no shot at it; a barrel in the same place is a target.
+    @Test func aConcreteBlockIsNoTarget() throws {
+        for (type, offered) in [(30, true), (35, false)] {
+            var game = GameState(map: field(units: [scenery(type, x: 6, y: 1), alien(x: 11, y: 0)]), rules: rules, squad: [0])
+            try game.place(game.squad[0].id, at: GridPoint(0, 0))
+            try game.startMission()
+            let thing = game.units.firstIndex { $0.typeID == type }!, soldier = game.squad[0].id
+            game.units[soldier].position = GridPoint(3, 1)
+            game.units[soldier].actionPoints = 3
+            #expect((game.attackPreview(attacker: soldier, target: thing) != nil) == offered, "type \(type)")
+        }
+    }
+
     @Test func aBarrelShotAtExplodesAndHurtsWhatStandsNextToIt() throws {
         // The barrel at x = 6, an alien next to it at x = 7, the soldier at x = 3 (the barrel is the unit with the lowest index of its owner).
         var game = GameState(map: field(units: [scenery(30, x: 6, y: 1), alien(x: 7, y: 1)]), rules: rules, squad: [0])

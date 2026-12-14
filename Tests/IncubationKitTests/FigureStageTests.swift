@@ -78,6 +78,23 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
     }
 }
 
+@Suite struct PushSequenceTests {
+    /// `0x46d530` shows a pushed thing at 0, 1/3, 2/3 and the whole of each cell's way. When it has stopped, the picture of the things is asked to take it back at once, while the dust still plays (it was drawn by neither until the dust had gone).
+    @Test func aPushedThingStopsOnItsCellAndIsHandedBack() throws {
+        let stage = try stage()
+        stage.objectModels = [3: "BLOCK.3DI"]
+        var handedBack = false, stillBusy = false
+        stage.onSightRefresh = { if stage.pushed.isEmpty { handedBack = true; stillBusy = stage.isBusy } }
+        stage.enqueue([.pushed(unit: 3, pusher: 0, from: GridPoint(2, 1), path: [GridPoint(3, 1), GridPoint(4, 1)], fell: false)])
+        var places: [Float] = []
+        play(stage) { if let thing = stage.pushed[3] { places.append(thing.position.x / Battlefield.cellSize) } }
+        #expect(places.first == 2)
+        #expect(places.allSatisfy { $0 <= 4 }, "never past the cell it stops on: \(places.max() ?? 0)")
+        #expect(places.allSatisfy { abs($0 * 3 - ($0 * 3).rounded()) < 0.001 })
+        #expect(handedBack && stillBusy)
+    }
+}
+
 @Suite struct MoveWorldTests {
     @Test func theUnitsFallBehindTheSlidingSceneryOneStepADrawAndThenItStandsStill() throws {
         let stage = try stage()
@@ -282,6 +299,31 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             now += 1.0 / 60
         }
         #expect(goneAt != nil && impactAt != nil && goneAt! - impactAt! < 0.1, "gone at \(String(describing: goneAt)), the splatter at \(String(describing: impactAt))")
+    }
+
+    /// An area weapon's victims are worked through in one pass with the unit aimed at (`0x40da75`...`0x40e0b1`), a blast's in one call (`0x4702c0` to `0x40bd70`): they die at the same moment, not one after the other.
+    @Test func everythingOneShotOrBlastKillsGoesAtOnce() throws {
+        let game = try started(units: [alien(x: 4, y: 0), alien(x: 5, y: 0), alien(x: 6, y: 0)])
+        let aliens = game.units.indices.filter { !game.units[$0].isHuman }
+        let shooter = game.squad[2].id, cell = GridPoint(4, 0)
+        let cases: [[GameState.Happening]] = [
+            [.shot(attacker: shooter, target: aliens[0], hit: true, killed: true, melee: false),
+             .damageNumber(cell: cell, kind: .missed),
+             .hurt(unit: aliens[1], killed: true, weapon: 12), .hurt(unit: aliens[2], killed: true, weapon: 12)],
+            [.blast(cell: cell), .hurt(unit: aliens[0], killed: true, weapon: 36), .hurt(unit: aliens[1], killed: true, weapon: 36), .hurt(unit: aliens[2], killed: true, weapon: 36)],
+        ]
+        for happenings in cases {
+            let stage = try stage()
+            stage.reconcile(game, catalogue: catalogue)
+            stage.computerUnits = Set(aliens)
+            stage.enqueue(happenings)
+            var goneAt: [Int: Double] = [:], now = 0.0
+            while stage.advance(now: now) && now < 20 {
+                for unit in aliens where goneAt[unit] == nil && stage.figures[unit] == nil { goneAt[unit] = now }
+                now += 1.0 / 60
+            }
+            #expect(goneAt.count == 3 && Set(goneAt.values).count == 1, "gone at \(goneAt)")
+        }
     }
 
     @Test func theExperienceMessageComesWithTheFightAnimationNotWhileTheShooterTurns() throws {
@@ -677,6 +719,28 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [soldier], objects: [], starts: [:])])
         let figure = try #require(stage.figures[soldier])
         #expect(stage.cellOnPlatformStart(of: soldier) == GridPoint(Int((figure.x / Battlefield.cellSize).rounded()), Int((figure.z / Battlefield.cellSize).rounded())))
+    }
+
+    /// `Elevator` (`0x4125d0`): the cell is drawn at its old height until the ride runs, then moves 800 a draw with the camera on it; a second ride of the same cell stays where it is until the first is over.
+    @Test func anElevatorRidesFromItsOldHeight() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        var sounds: [String] = []
+        stage.onSound = { sounds.append($0) }
+        let cell = GridPoint(1, 0)
+        stage.enqueue([.elevator(cell: cell, delta: -1600), .elevator(cell: cell, delta: 800)])
+        #expect(stage.elevatorLag[cell] == 800, "both rides are still to come: the cell is drawn where it started")
+        var seen: [Float] = []
+        var now = 0.0
+        while stage.advance(now: now) && now < 10 {
+            #expect(stage.isInScriptSequence)
+            if let lag = stage.elevatorLag[cell], lag != seen.last { seen.append(lag) }
+            now += 0.05
+        }
+        #expect(seen == [800, 0, -800], "down 800 a draw past the middle height to its foot, then up again")
+        #expect(stage.elevatorLag.isEmpty)
+        #expect(sounds == ["elevator-loop", "elevator-stop", "elevator2", "elevator-loop", "elevator-stop", "elevator2"])
     }
 
     /// An alien the squad did not see before a slide has no figure while the platform carries it (the executable draws the units it flagged visible and refreshes the flags when the sequence ends, `0x4130e6`): it is made when

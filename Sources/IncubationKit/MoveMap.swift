@@ -7,7 +7,8 @@ import Foundation
 /// comes from has more points than the neighbour's terrain delay (`Info.lcl`); it then holds *points - delay - 1* and joins the next wave. A diagonal cell is therefore two steps away, which is the manual's
 /// "a diagonal costs 2". Because the first wave to reach a cell keeps it, a cell reached by fewer steps over debris is not improved by a longer way round; a cell left with 0 points counts as unvisited again.
 ///
-/// Cells with another unit on them block, unless the map is made for the 30-point class (`passFriends`), where a unit of the same owner does not. A large unit (size 1) needs the cell and its eight neighbours
+/// Cells with another unit on them block, unless the map is made for the 30-point class (`passFriends`), where a unit of the same owner does not. A large unit (size 1) covers nine cells, its own and the
+/// eight round it, which block the others; to step on a cell it needs that one and its eight neighbours
 /// free, of terrain class 0 or 1 and of the same height (`0x47a410`). Two cells whose heights differ by 2 x 1600 or more are not connected; a ladder cell next to a ladder cell adds the unit's movement allowance less one
 /// (`0x475160`, the same number as its maximum action points: a climb takes all of them). The jump targets that `0x430ee0` adds for the bouncing alien (special 15) and the jet pack are `GameState.jumpTargets`.
 struct MoveMap {
@@ -102,6 +103,14 @@ extension GameState {
         var occupant = [Int](repeating: -1, count: count)
         for y in 0..<height { for x in 0..<width { delays[y * width + x] = delay(at: GridPoint(x, y)) } }
         for other in units where other.isAlive { if let p = other.position, contains(p) { occupant[p.y * width + p.x] = other.id } }
+        // A large unit stands on nine cells: `0x47a240` writes its number into its eight neighbours too.
+        for other in units where other.isAlive && rules.unitTypes[other.typeID]?.size == 1 {
+            guard let p = other.position else { continue }
+            for delta in MoveMap.eight {
+                let near = p &+ delta
+                if contains(near), occupant[near.y * width + near.x] < 0 { occupant[near.y * width + near.x] = other.id }
+            }
+        }
         // `0x430ceb`: a mine cell is closed to every unit but the computer's (the move map of a soldier does not reach it; the aliens walk onto mines).
         if unit.owner != .computer { for mine in mines where contains(mine.cell) { delays[mine.cell.y * width + mine.cell.x] = 255 } }
         // `0x430cd5`: a cell on fire (ground object state 1) is closed to every unit.
@@ -125,7 +134,7 @@ extension GameState {
                     guard map.contains(near) else { continue }
                     let s = map.slot(near)
                     guard map.left[s] == 0 else { continue }
-                    if let other = map.occupant[s] >= 0 ? units[map.occupant[s]] : nil {
+                    if let other = map.occupant[s] >= 0 && map.occupant[s] != id ? units[map.occupant[s]] : nil {   // a large unit's own cells are free to it (`0x430c84`)
                         guard passFriends, other.owner == unit.owner else { continue }
                     }
                     if large, !fits(large: id, at: near, map: map) { continue }
@@ -151,7 +160,7 @@ extension GameState {
     }
 
     /// `0x47a410`: a large unit may stand on a cell when it and its eight neighbours are inside the map, free of other units, terrain class 0 or 1, of the cell's own height.
-    private func fits(large id: Int, at center: GridPoint, map: MoveMap) -> Bool {
+    func fits(large id: Int, at center: GridPoint, map: MoveMap) -> Bool {
         for delta in [GridPoint(0, 0)] + MoveMap.eight {
             let p = center &+ delta
             guard map.contains(p) else { return false }

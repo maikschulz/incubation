@@ -19,7 +19,7 @@ extension GameState {
             units[victim].hitPoints = 0        // taken off the map (`0x4779c0`)
             countedDeaths.insert(victim)      // neither a kill nor a loss
             happenings.append(.transformed(unit: victim, cell: cell))
-            insertUnit(player: 255, typeID: Self.squeeTherTypeID, name: "", at: cell, facing: .north, group: group)
+            insertUnit(player: 255, typeID: Self.squeeTherTypeID, name: "", at: cell, facing: .north, group: group, forced: true)
         }
     }
 }

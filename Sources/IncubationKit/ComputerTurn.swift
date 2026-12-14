@@ -283,14 +283,30 @@ extension GameState {
                     continue
                 }
                 if goal == 11 { guard cellPoints[slot] == 31 else { continue } }
-                else { guard occupant[slot] >= 0, qualifies(units[occupant[slot]]) else { continue } }
+                else { guard occupant[slot] >= 0, occupant[slot] != index, qualifies(units[occupant[slot]]) else { continue } }
+                // The standing cell is no more than two levels above or below the target's (`0x40aedb`: the height difference / 1600).
+                func level(_ cell: GridPoint) -> Bool { map.heights.isEmpty || abs(map.heights[map.slot(cell)] - map.heights[slot]) / 1600 <= 2 }
+                if large {
+                    // A large unit covers a cell each way round its own, so the picker looks **two** steps from the target (`0x40ae72`...: the eight neighbours of each of the eight neighbours). One of the unit's own nine
+                    // cells among them means it has arrived: that cell is taken at once, above every other (`0x40afcb`: 10,000 points).
+                    ring: for first in Self.neighbourOrder {
+                        for second in Self.neighbourOrder {
+                            let near = here &+ first.delta &+ second.delta
+                            guard contains(near) else { continue }
+                            let nearSlot = near.y * width + near.x
+                            if occupant[nearSlot] == index { offer(near, remaining: 10_000); break ring }
+                            if map.reached[nearSlot], occupant[nearSlot] < 0, level(near) { offer(near, remaining: map.left[nearSlot]) }
+                        }
+                    }
+                    continue
+                }
                 for direction in Self.neighbourOrder {
                     let near = here &+ direction.delta
                     guard contains(near) else { continue }
                     if near == start { offer(near, remaining: map.points); continue }
                     let nearSlot = near.y * width + near.x
-                    if map.reached[nearSlot], occupant[nearSlot] < 0 { offer(near, remaining: map.left[nearSlot]) }
-                    else if jumps.contains(near), tieTaken { offer(near, remaining: 0) }
+                    if map.reached[nearSlot], occupant[nearSlot] < 0, level(near) { offer(near, remaining: map.left[nearSlot]) }
+                    else if jumps.contains(near), tieTaken, level(near) { offer(near, remaining: 0) }
                 }
             }
         }
@@ -313,7 +329,10 @@ extension GameState {
             return
         }
 
-        let walked = map.walk(pathStoppingAtMine(traced.path), points: units[index].actionPoints)   // a step onto a mine ends the walk (`0x46d8a0`)
+        // The walk checks every step (`0x46e6cc`...`0x46e716`): a large unit stops before the first cell it does not fit on, which the path back from a cell beside its own middle can lead over.
+        var path = pathStoppingAtMine(traced.path)   // a step onto a mine ends the walk (`0x46d8a0`)
+        if large { path = Array(path.prefix { fits(large: index, at: $0, map: map) }) }
+        let walked = map.walk(path, points: units[index].actionPoints)
         let unseenBefore = unseenUnits.contains(index)
         var here = start
         for next in walked.cells {

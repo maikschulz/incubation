@@ -22,7 +22,7 @@ Confidence words as in [`data-formats.md`](data-formats.md).
 | Weapon (id) | Shot creator | Impact |
 |---|---|---|
 | Standard Assault Rifle 2, Sniper 3, Heavy MG 5, Rapid Fire 6, combat guns 0/1 | `Blob_CreateTracerBullet` `0x4247c0` | - |
-| Combot Weapon 12 | two tracer shots | area at 0x50/0x51 |
+| Combot Weapon 12 | two tracer shots at once, one from each gun (model nodes `M` and `MM`, `0x40d20d` / `0x40d23d`) | area at 0x50/0x51 |
 | Rapid Fire burst 41 | tracers, random count | - |
 | Double Fire 4 | `Blob_CreateDoubleFire` `0x424d20` | - |
 | Flame Throwers 7, 40 | `Blob_CreateFlameStream` `0x427c80` (4 or 10) | **7 lays one fire** on the target's cell (`0x42f840(x, y, 3, height)`, `0x40d927`); **40 nine** (`0x40d93d`: phase 4 for the middle, 3 round it) |
@@ -53,6 +53,7 @@ A hit that leaves the unit alive (`0x40e01d`; every species but 2) is a spray of
   for the special types 50, 51 and 56 it throws 30-tick chunks of type 18 with three velocities of 500-1000. Gore pieces use material 12 (the red blood splashes of the effect sheet) drawn black-transparent.
 * **FireDeath** (`0x42b1d0`): twenty puffs of `anim` row 4 (smoke), type 60, life 8, 20 units higher each, sideways `rand(-480, 960)` twice, rising `rand(160, 1600)`, `rand(5, 20)` ticks late, size growing with the number (`BlobSystem.fireDeath`).
 * **FireExplosion** (`0x429a80`, cell, size): 9 steps (counter 0, 2 ... 16) of 3 sprite blobs each (type 50, life 8, row 0 for the first five steps, then row 2), at the cell's centre + random -1,600...3,200 sideways, 960 higher with every step + random 0...1,600, delay 5...15 + the counter.
+* **Several units hit at once.** The shot's results are one list, worked through in one loop with no draw between (`0x40da75`...`0x40e0b1`): every unit an area weapon reaches bleeds, bursts or falls at the same moment. `ExecuteBomb` (`0x4702c0`: barrels and mines) collects its list and hands it to a single call (`0x40bd70`), so a blast's victims go together too.
 * **Tracer bullets** (`0x4247c0`): per bullet a model blob `A_LINE5.3DI` (a rod 1,600 long, type 15), a spent case `A_CASE.3DI` (type 11, life 20, vertical velocity -100, spin +10) and an orange puff at the muzzle (`0x423720`: row 0, size 10, 8 ticks). Count 10 for the rifles, 9 for the Combot weapon, 5 for the combat guns; the shot function sets `ebx` = 1 so bullets are a tick apart.
   Speed per axis `2240 x direction + rand` (double at `0x4b1280` = -2240; rand -160...320 horizontal, -80...160 vertical); life = the larger horizontal difference / 2240 - 1; the rod calls `0x423720` once on its last tick (row 1, size `rand(5, 15)`, life 8). The case is thrown to the **right of the line** at `(direction.depth, -direction.x) x 128` and up 320 + rand(0, 160) from a third of a bullet's velocity behind. The burst fires at the shot's `BREAK` frame; the hit lands when the first bullet arrives.
 * **Double Fire** (`0x424d20`): two `A_LINE5` rods and two `A_CASE` per bullet, speed ~2,400 (`0x4b1278`, steps distance / 2,397), scatter -200...400 sideways, -100...200 up. **Laser** (`0x426f90`): `A_LASERG.3DI` rods 3,200 long every 2,400 along the line for (distance - 3,200) / 2,397 pieces, type 1, life 4; `0x427410` `A_BLASER.3DI` (a flat square 1,200 wide, type 38, life 5); `0x428200`/`0x428570` sprite blobs (types 70, 71, 63, life 20, row 5).

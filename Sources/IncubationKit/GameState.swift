@@ -254,6 +254,8 @@ public struct GameState: Sendable {
     /// The unit types the script will put on the map later.
     public var scriptedUnitTypes: Set<Int> { (script?.createdUnitTypes ?? []).union([Self.squeeTherTypeID]) }   // the Squee'Coo's hits make a Squee'Ther (`Specials.swift`)
     var runtime = ScriptRuntime()
+    /// The mission's turn limit (`SetTurnControl`), for the counter at the top; nil without one.
+    public var turnLimit: Int? { runtime.turnLimit }
     /// What happened, in order: moves of the computer, script messages. The interface reads from here.
     public internal(set) var eventLog: [String] = []
     /// The mines laid and the energy fields up (`Placements.swift`).
@@ -327,6 +329,8 @@ public struct GameState: Sendable {
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// A platform slid (`Platform`, `0x412a00`): the model that stood on `origin` at the start now moves `distance` cells by `step` (it was on `centre` before), carrying the units `carried` and the ground objects (mines, shields, fires) that now stand on the cells `objects`, at 320 units a draw.
         case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint], starts: [Int: GridPoint])
+        /// An elevator ran (`Elevator`, `0x4125d0`): the cell's height changed by `delta`, with its model, the unit and the ground object on it, 800 a draw.
+        case elevator(cell: GridPoint, delta: Int)
         /// A footbridge fell (`FootBridge`, `0x414a70`): the bridge model on `centre` drops and tilts for `frames` draws and the `units` on its nine cells fall with it, the camera on the model (they are dead in the state; nothing burns).
         case bridgeFall(centre: GridPoint, frames: Int, units: [Int])
         /// The script's `ParaBombs` (`0x470790`: `0x415e90` the bomber's flight with the camera on it (`camera` is the script's sixth number: 0 or 1 the eye's height), `0x4160f0` places the bombs, `0x470803`... the mines): the bombs fall from the sky over the cells while the camera watches the first of them from the map's corner, each landing crushes and throws debris. `mines` are the cells the script's last loop (`0x470803`) lays mines on after the bombs: the picture shows them only when the sequence is over.
@@ -513,15 +517,19 @@ public struct GameState: Sendable {
         var statistics: MissionStatistics? = nil
         var countedDeaths: [Int]? = nil
         var platformShifts: [GridPoint: GridPoint]? = nil
+        var elevatorShifts: [GridPoint: Int]? = nil
     }
 
     /// Where each platform model has got to: the cell it stood on at the start (a `Platform` centre of the script) to the cells it has moved.
     public internal(set) var platformShifts: [GridPoint: GridPoint] = [:]
+    /// How far the elevator model on a cell has moved up from where the map put it (`Elevator`).
+    public internal(set) var elevatorShifts: [GridPoint: Int] = [:]
 
     public var snapshot: Snapshot {
         var made = Snapshot(missionID: missionID, terrain: terrain, cellPoints: cellPoints, objectHeights: objectHeights, units: units, phase: phase, side: side, turn: turn, difficulty: difficulty,
                  runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires, glows: glows, statistics: statistics, countedDeaths: countedDeaths.sorted())
         made.platformShifts = platformShifts.isEmpty ? nil : platformShifts
+        made.elevatorShifts = elevatorShifts.isEmpty ? nil : elevatorShifts
         return made
     }
 
@@ -534,6 +542,7 @@ public struct GameState: Sendable {
         runtime = snapshot.runtime; equipmentPoints = snapshot.equipmentPoints
         mines = snapshot.mines ?? []; fields = snapshot.fields ?? []; fires = snapshot.fires ?? []; glows = snapshot.glows ?? []
         platformShifts = snapshot.platformShifts ?? [:]
+        elevatorShifts = snapshot.elevatorShifts ?? [:]
         statistics = snapshot.statistics ?? MissionStatistics(); countedDeaths = Set(snapshot.countedDeaths ?? [])
         happenings = []; soundCues = []
         return true
@@ -547,10 +556,22 @@ public struct GameState: Sendable {
         (0..<width).contains(point.x) && (0..<height).contains(point.y)
     }
 
-    /// The living unit standing on a cell.
+    /// The living unit on a cell: the occupant word of the cell's record (+7). A large unit's number stands in all nine cells it covers (`0x47a240`), so it is found on any of them: pointing, selecting, the magnifier, first aid and the
+    /// free-cell tests all read this word.
     public func unit(at point: GridPoint) -> Combatant? {
+        unit(centredOn: point) ?? units.first { unit in
+            guard unit.isAlive, isLarge(unit), let at = unit.position else { return false }
+            return abs(at.x - point.x) <= 1 && abs(at.y - point.y) <= 1
+        }
+    }
+
+    /// The living unit whose own cell (the middle one of a large unit) this is.
+    public func unit(centredOn point: GridPoint) -> Combatant? {
         units.first { $0.isAlive && $0.position == point }
     }
+
+    /// Size 1 of the unit type (the Commando-Bot, the Al'Coo, the Tr'Yn...): the unit covers three cells by three.
+    public func isLarge(_ unit: Combatant) -> Bool { rules.unitTypes[unit.typeID]?.size == 1 }
 
     /// Terrain delay of a cell: 0 open, 1 debris, 255 impassable.
     public func delay(at point: GridPoint) -> Int {

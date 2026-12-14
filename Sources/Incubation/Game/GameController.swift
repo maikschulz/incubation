@@ -482,12 +482,9 @@ final class GameFlow {
     private func loadBattle(_ mission: String) {
         do {
             // The roster follows the campaign; a map with fewer grid positions takes the first soldiers, and a map that places its own soldiers takes none.
-            let rules = try data.loadRules()
             let map = try data.loadLevelMap("Missions/\(mission).lev")
             let places = map.deploymentCells.count
-            // In the first campaign the pool's soldiers deploy whatever the map holds: its soldier records of 0 hit points are free records in the executable (`GameState.init`), the Portal's six among them.
-            let poolDeploys = instant == nil && campaign == 1 && (roster?.count ?? 0) > 0
-            let ownSoldiers = GameState.defaultSquad(for: map, rules: rules).isEmpty && !poolDeploys
+            let ownSoldiers = ownSoldiers(mission)
             let kept = ownSoldiers ? nil : roster
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer,
                                           squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
@@ -661,7 +658,11 @@ final class GameFlow {
 
     // MARK: Windows
 
+    /// Whether the mission is fought with the map's own soldiers and not with the campaign's squad. The one rule for deploying the squad and for taking the results into it.
+    ///
+    /// In the first campaign the pool's soldiers deploy whatever the map holds: its soldier records of 0 hit points are free records in the executable (`GameState.init`), the Portal's six among them.
     private func ownSoldiers(_ mission: String) -> Bool {
+        if instant == nil, campaign == 1, (roster?.count ?? 0) > 0 { return false }
         guard let rules = try? data.loadRules(), let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return false }
         return GameState.defaultSquad(for: map, rules: rules).isEmpty
     }

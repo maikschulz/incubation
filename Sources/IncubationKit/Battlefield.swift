@@ -501,6 +501,15 @@ public enum Battlefield {
         return mesh
     }
 
+    /// The elevator models (`Elevator`), each raised by `rise` of its cell from where the map put it.
+    public static func elevatorMesh(_ elevators: [(prop: LevelMap.Prop, prototype: Prototype)], rise: (GridPoint) -> Float) -> RenderMesh {
+        var mesh = RenderMesh()
+        for (prop, prototype) in elevators {
+            mesh.append(prototype, mapping: propMapping(prop, ground: rise(prop.cell)))
+        }
+        return mesh
+    }
+
     /// The footbridge models (`FootBridge`): each stands where its prop is, one that has fallen (`fallen`, by its centre cell) is left out, one that is falling (`falls`) is dropped by `drop` and turned by `yaw` more about the vertical and
     /// tilted by `tiltY` (the angle words +0x24 and +0x22 of its record, 4,096 to a turn, which `0x414d5b` and `0x414d5f` add to every draw; the engine's matrix turns the model about the vertical first and then about the world's depth axis, `E3D_init_matrix_RzRxRy`).
     public static func bridgeMesh(_ bridges: [(prop: LevelMap.Prop, prototype: Prototype)], falls: [GridPoint: FigureStage.BridgeFall], fallen: (GridPoint) -> Bool) -> RenderMesh {

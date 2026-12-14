@@ -17,7 +17,7 @@ private let sample = """
     SetGameControl (0,0);
     [END]
     :NextTurn:
-    # SetActPt (disabled,1,100);
+    * SetActPt (disabled,1,100);
     >EnvVarGreaterNum (_B,1);
     InsertUnit (255,50,"",2,0,19,29,7);
     <
@@ -61,9 +61,21 @@ private let sample = """
         #expect(use.allActions.map(\.name) == ["MoveCamera", "SetActPt", "SetGameControl"])
     }
 
-    @Test func treatsHashAndStarLinesAsComments() throws {
-        let nextTurn = try #require(MissionScript(text: sample).section(named: "NextTurn"))
-        #expect(nextTurn.allActions.map(\.name) == ["InsertUnit", "SetVarNum"])
+    @Test func aHashTurnsTheRulesVerdictRound() throws {
+        let section = try #require(MissionScript(text: """
+            :MoveUnit:
+            >NoUnitOnField (6,15);
+             |NoUnitOnField (12,7);
+              SetActPt (0,1,101);
+            # SetActPt (0,1,100);
+            <
+            SetGameControl (0,0);
+            [END]
+            """).section(named: "MoveUnit"))
+        #expect(section.rules.count == 1)
+        #expect(section.rules[0].actions.map { $0.number(at: 2) } == [101])
+        #expect(section.rules[0].elseActions.map { $0.number(at: 2) } == [100])
+        #expect(section.commands.map(\.name) == ["SetGameControl"], "the rule ends at '<'")
     }
 
     @Test func closesARuleThatIsMissingItsTerminator() throws {
@@ -138,6 +150,19 @@ struct OriginalMissionScriptTests {
         #expect(conditions.count == 12, "\(conditions.count) condition kinds")
         #expect(actions.isSuperset(of: ["InsertUnit", "SetGameControl", "EnterNameOfNextMap", "CDTrackProgram", "MoveCamera"]))
         #expect(conditions.isSuperset(of: ["EnvVarCmpNum", "VarCmpNum", "UnitOnField", "HeroKilled"]))
+    }
+
+    /// Way to the Fort B's script opens its three grates with no camera command; the loader adds one before each (`MissionScript.addedGrateViews`).
+    @Test func theGratesOfWayToTheFortBAreFramed() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let actions = try #require(try data.loadMissionScript(forMap: "Missions/_C_111.lev").section(named: "NextTurn")).allActions
+        let openings = actions.indices.filter { actions[$0].name == "OpenTube" }
+        #expect(openings.count == 3)
+        for index in openings {
+            let camera = try #require(index > 0 ? actions[index - 1] : nil)
+            #expect(camera.name == "MoveCamera")
+            #expect(camera.number(at: 2) == actions[index].number(at: 0) && camera.number(at: 3) == actions[index].number(at: 1), "\(camera.source) aims at another cell than \(actions[index].source)")
+        }
     }
 
     @Test func everyGotoPointsAtASectionOfTheSameScript() throws {

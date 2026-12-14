@@ -54,7 +54,7 @@ final class GameSounds {
         guard !isMuted, let audio else { return }
         if name == "drop", let voice = jumpVoice { audio.stopVoice(voice); jumpVoice = nil }
         // `MoveWorld` (`0x40f230`): `platform.wav` is played with DirectSound's looping flag (`0x417710(handle, 1)`) for the slide and stopped after it (`0x417750`).
-        if name == "platform-stop" { if let voice = platformVoice { audio.stopVoice(voice) }; platformVoice = nil; return }
+        if name == "platform-stop" || name == "elevator-stop" { if let voice = platformVoice { audio.stopVoice(voice) }; platformVoice = nil; return }
         if name == "door-stop" { if let voice = doorVoice { audio.stopVoice(voice) }; doorVoice = nil; return }
         // The bomber's loop is louder or fainter with the plane's distance (`0x436fd0`): `push-volume:<hundredths of a decibel>`, at most the effects level it started at (`min (volume, effects level)`).
         if name.hasPrefix("push-volume:") {
@@ -79,8 +79,8 @@ final class GameSounds {
         if name == "push-stop" { if let voice = pushVoice { audio.stopVoice(voice) }; pushVoice = nil; return }
         let pushLoop = name == "push-loop"
         let doorLoop = name == "door-loop"
-        let looped = name == "platform-loop" || doorLoop || pushLoop   // `door.wav` too is played with the looping flag, and stopped after the slide (`0x410a20`)
-        guard let path = waves[(name == "platform-loop" ? "platform" : doorLoop ? "door" : pushLoop ? "bomber" : name).lowercased()], let url = try? data.url(for: path) else { return }
+        let looped = name == "platform-loop" || name == "elevator-loop" || doorLoop || pushLoop   // `door.wav` too is played with the looping flag, and stopped after the slide (`0x410a20`)
+        guard let path = waves[(name == "platform-loop" ? "platform" : name == "elevator-loop" ? "elevator" : doorLoop ? "door" : pushLoop ? "bomber" : name).lowercased()], let url = try? data.url(for: path) else { return }
         let voice = try? audio.playSound(at: url, pan: pan.map(Self.pan(fromDirectSound:)) ?? 0, loops: looped)
         if name == "jump" { jumpVoice = voice ?? nil }
         if pushLoop { pushVoice = voice ?? nil } else if doorLoop { doorVoice = voice ?? nil } else if looped { platformVoice = voice ?? nil }

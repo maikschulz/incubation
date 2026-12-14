@@ -112,6 +112,13 @@ extension GameState {
 
     /// Whether the weapon can be fired now and with what chance, nil if not (out of range, line blocked).
     public func attackPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
+        // The attack map (`0x42ff30`), which marks what can be shot at, leaves a concrete block out (`0x4301ee`): it gets no reticle and no shot is aimed at it. A blast that reaches one still asks `shotPreview`.
+        guard units.indices.contains(targetID), units[targetID].typeID != 35 else { return nil }
+        return shotPreview(attacker: id, target: targetID)
+    }
+
+    /// The shot test itself (`0x46a270`), for any unit on a cell.
+    func shotPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
         guard units.indices.contains(id), units.indices.contains(targetID), id != targetID else { return nil }
         let attacker = units[id], defender = units[targetID]
         guard !Self.placesOnCell(weapon: attacker.weaponID) else { return nil }   // mines, the spider and the field are placed on a cell (`place`)
@@ -295,7 +302,7 @@ extension GameState {
             guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id || [17, 22].contains(weapon.id) else { continue }
             let aimed = victim == targetID
             // A unit that stands on the cell aimed at without being the target (the Spore Cannon's shell lands where the target stood) gets the roll of the shot at itself (`0x46ba75`: `0x46a270` for the unit on the cell).
-            let chance = aimed ? preview.hitChance : (aimedPositionDiffers ? (attackPreview(attacker: id, target: victim)?.hitChance ?? min(weapon.accuracy, 100)) : areaHitChance(attacker: id, victim: victim, weapon: weapon))
+            let chance = aimed ? preview.hitChance : (aimedPositionDiffers ? (shotPreview(attacker: id, target: victim)?.hitChance ?? min(weapon.accuracy, 100)) : areaHitChance(attacker: id, victim: victim, weapon: weapon))
             let sure = strike.kind >= Strike.field   // kinds 0x54 and 0x55 always hit
             // The roll (`0x46ba5b`, `0x46bd12`): `random(0, 100)` is 0...99, and the shot misses when the chance **plus 10** is below it: a chance of 40 hits on 0...50, 51 of 100 rolls; 90 and above never miss.
             guard sure || Int.random(in: 0...99, using: &generator) <= chance + 10 else {

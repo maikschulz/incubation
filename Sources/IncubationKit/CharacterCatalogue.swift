@@ -57,9 +57,10 @@ public struct CharacterCatalogue: Sendable {
         }
     }
 
-    /// The standing animation number of a soldier's model (the executable's namer `0x42ddf0`, run for every weapon): the models 3, 5, 6, 8...11 and 15 stand as their own number, 13 as 8 and 14 as 10, and 0, 1, 2, 4, 7 and 16 as `000`. The executable
+    /// The standing animation number of a soldier's model (the executable's namer `0x42ddf0`, run for every weapon): the models 3, 5, 6, 8...11 and 15 stand as their own number, 13 as 8 and 14 as 10, and 0, 1, 2, 4, 7 and 16 as `000`. The ComBot's
+    /// `P0_020` (unit type 20, the namer's own case) stands as 20: a soldier's pose twists its skeleton. The executable
     /// never names `P0_S0_001`, `_002`, `_004` or `_007` (those files are not used; the last two drive bones the models lack). Mode B weapons (40...47) follow their mode A's model.
-    public static let humanStandNumbers: [Int: Int] = [0: 0, 1: 0, 2: 0, 3: 3, 4: 0, 5: 5, 6: 6, 7: 0, 8: 8, 9: 9, 10: 10, 11: 11, 13: 8, 14: 10, 15: 15, 16: 0]
+    public static let humanStandNumbers: [Int: Int] = [0: 0, 1: 0, 2: 0, 3: 3, 4: 0, 5: 5, 6: 6, 7: 0, 8: 8, 9: 9, 10: 10, 11: 11, 13: 8, 14: 10, 15: 15, 16: 0, 20: 20]
 
     public func modelName(for unit: GameState.Combatant, rules: GameRules) -> String? {
         switch unit.owner {
@@ -108,6 +109,8 @@ public struct CharacterCatalogue: Sendable {
         let family = parts[0] == "P1" || parts[0] == "P2" || parts[0] == "P3" ? "P0" : String(parts[0])
         var number = String(parts[1])
         if family == "P0", category == "S0", let model = Int(number) { number = String(format: "%03d", Self.humanStandNumbers[model] ?? 0) }
+        // Cpt. Rutherford (type 22, `P4_000`) has no `S0` file: the namer (`0x42ddf0`) stands him with `P4_S1_000`.
+        if family == "P4", category == "S0", !exact { return animations.contains("P4_S1_000") ? ["P4_S1_000"] : [] }
         let own = "\(family)_\(category)_\(number)"
         if exact { return animations.contains(own) ? [own] : [] }
         let preferred = [own, "\(family)_\(category)_000"].filter { animations.contains($0) }

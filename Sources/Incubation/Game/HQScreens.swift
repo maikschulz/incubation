@@ -281,7 +281,7 @@ final class UnitMenuScreen: MenuScreen {
         Loadout.Item.jetPack: (10, 2, 1), Loadout.Item.explosionPack: (11, 3, 1),
     ]
 
-    /// The same pieces in the battle panel (`0x475a60` called by `0x4757e0` with mode 0, x = the panel's 60 + 275, y = its 415): the grid is 18 by 18, and the stack variables the mode sets (read the same way as above) give each piece
+    /// The same pieces in the battle panel and the Upgrade menu (`0x475a60` with mode 0; the panel's x = its 60 + 275, y = its 415): the grid is 18 by 18, and the stack variables the mode sets (read the same way as above) give each piece
     /// its place: scanners (0, 0), target system (1, 0), servo system (2, 0), the stimulants (0 across, 1 down), ammo pack (1, 1), medic kits (2, 1), jet pack (0, 2), explosion pack (1, 2), crowbar (2, 2).
     static let battleInventoryPlaces: [Int: (sprite: Int, across: Int, down: Int)] = [
         Loadout.Item.scanModule: (0, 0, 0), Loadout.Item.longRangeScan: (1, 0, 0),

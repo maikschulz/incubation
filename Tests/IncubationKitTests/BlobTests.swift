@@ -230,9 +230,28 @@ import Testing
         #expect(system.blobs.count == 8 && system.blobs.allSatisfy { $0.type == 37 && $0.life == 40 })
         let radius = { (b: BlobSystem.Blob) in simd_length(SIMD2(b.position.x - 1000, b.position.z - 2000)) }
         #expect(system.blobs.allSatisfy { abs(radius($0) - 1600) < 1 && $0.position.y == 800 })
+        // each faces away from the soldier: the model's y axis goes to (-sin, cos) of its spin
+        #expect(system.blobs.allSatisfy { -sin($0.spin) * ($0.position.x - 1000) + cos($0.spin) * ($0.position.z - 2000) > 1599 })
         system.advance(to: 0)
         system.advance(to: BlobSystem.tick * 42)
         #expect(system.isEmpty, "forty ticks of life and it is over")
+    }
+
+    @Test func aSeeThroughFlatPolygonIsAddedOnceToThePicture() {
+        let corners = [SIMD3<Int32>(-300, 0, 0), SIMD3(300, 0, 0), SIMD3(300, 0, 600), SIMD3(-300, 0, 600)]
+        func flat(_ kind: Int, _ indices: [Int], _ color: UInt16) -> Polygon {
+            Polygon(planeID: 1, planeDistance: 0, kind: kind, color: color, material: -1, vertexIndices: indices, textureCoordinates: Array(repeating: TextureCoordinate(u: 0, v: 0), count: indices.count))
+        }
+        func mesh(_ kind: Int) -> RenderMesh {
+            var mesh = RenderMesh()
+            let polygons = [flat(kind, [0, 1, 2, 3], 0xB861), flat(kind, [3, 2, 1, 0], 0xB861)]   // back to back, as in the cross models
+            mesh.append(Prototype(name: "CROSS", radius: 700, boundsMin: corners[0], boundsMax: corners[2], vertices: corners, polygons: polygons))
+            return mesh
+        }
+        let seeThrough = mesh(12), solid = mesh(0)
+        #expect(seeThrough.vertices.count == 4 && seeThrough.vertices.allSatisfy { $0.clampsEdges == 6 }, "one side, added to the picture")
+        #expect(solid.vertices.count == 8 && solid.vertices.allSatisfy { $0.clampsEdges == 0 })
+        #expect(seeThrough.vertices.allSatisfy { $0.color.x > 0.7 && $0.color.y < 0.1 && $0.color.z < 0.1 }, "red, as the colour word says")
     }
 
     @Test func theOtherHumanWeaponsMakeTheirEffects() {

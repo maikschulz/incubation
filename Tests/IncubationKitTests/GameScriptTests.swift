@@ -135,6 +135,36 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(hero.phase == .finished(.lost), "Bratt dead, a soldier alive")
     }
 
+    @Test func theElseBranchRunsWhenTheConditionsDoNotHold() throws {
+        // Under-city's linked elevators: variable E is 1 while one of the two cells is free and 0 with both taken.
+        let lock = """
+            >NoUnitOnField(0,0);
+            |NoUnitOnField(1,0);
+            SetVarNum(_E,1);
+            # SetVarNum(_E,0);
+            <
+            >VarCmpNum(_E,0);
+            SetGameControl(9,1);
+            <
+            """
+        let free = try started(["..."], units: [alien(x: 0, y: 0)], script: script(next: lock))
+        #expect(free.scriptGameControl[9] == nil)
+        let taken = try started(["..."], units: [alien(x: 0, y: 0), alien(x: 1, y: 0)], script: script(next: lock))
+        #expect(taken.scriptGameControl[9] == 1)
+    }
+
+    @Test func theTurnLimitTheScriptSetsIsShownByTheCounter() throws {
+        let limited = try started([".."], script: MissionScript(text: """
+            [LCL]
+            >EnvVarCmpNum(_A_Calltype,6); Goto(InitMap); <
+            :InitMap;
+            SetTurnControl(20);
+            [END]
+            """))
+        #expect(limited.turnLimit == 20)
+        #expect(try started([".."], script: script()).turnLimit == nil)
+    }
+
     @Test func nextTurnHandlersInsertUnitsOnTheirTurn() throws {
         let inserting = script(next: ">EnvVarCmpNum(_B,3);\nInsertUnit(255,50,\"\",0,0,20,1,0);\n<")
         var game = try started(far, units: [alien(x: 29, y: 1)], squad: [0], script: inserting)
@@ -258,6 +288,9 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.objectHeights[2] == 1600)
         game.moveElevator(at: GridPoint(2, 0), state: 1, steps: 1)
         #expect(game.objectHeights[2] == 800)
+        #expect(game.elevatorShifts[GridPoint(2, 0)] == 800 && game.happenings.suffix(2) == [.elevator(cell: GridPoint(2, 0), delta: 1600), .elevator(cell: GridPoint(2, 0), delta: -800)])
+        game.moveElevator(at: GridPoint(2, 0), state: 2, steps: 3)
+        #expect(game.objectHeights[2] == 800, "only the states 0 and 1 move it")
         let walker = try #require(game.units.firstIndex { $0.position == GridPoint(4, 0) })
         game.collapse(cells: [GridPoint(4, 0)])
         #expect(game.terrain[4] == 4 && !game.units[walker].isAlive)
@@ -360,6 +393,20 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(max(abs(p.x - 20), abs(p.y - 1)) == 1)
     }
 
+    /// The creator's test (`0x479c60`) refuses a burning or mined cell and it looks no further than the eight neighbours (`0x479cf0`): fires round an entry point narrow it, and shut it when they cover them all.
+    @Test func firesRoundAnEntryPointNarrowAndShutIt() throws {
+        var game = try started(["..........", "..........", "..........", "D........."], units: [alien(x: 9, y: 3)], squad: [0], script: nil)
+        let entry = GridPoint(5, 1)
+        game.terrain[entry.y * game.width + entry.x] = 2   // a grate is a wall: nothing comes out onto it
+        func arrive() -> GridPoint? { game.insertUnit(player: 255, typeID: 50, name: "", at: entry, facing: .north, group: 0).map { game.units[$0].position! } }
+        #expect(arrive() == GridPoint(5, 2), "the first neighbour of `0x4308c0`")
+        game.ignite(around: GridPoint(4, 1), single: true)
+        #expect(arrive() == GridPoint(5, 0), "(4, 1) burns, (5, 2) is taken")
+        for x in 4...6 { for y in 0...2 where GridPoint(x, y) != entry { game.ignite(around: GridPoint(x, y), single: true) } }
+        let count = game.units.count
+        #expect(arrive() == nil && game.units.count == count, "all eight taken or burning")
+    }
+
     @Test func opensChangeTerrainAndActionPointsAreReadAndWritten() throws {
         let opening = script(next: ">EnvVarCmpNum(_B,2);\nOpenTube(2,1);\nSetCtrlMapType(3,1,1);\nSetActPt(5,0,77);\nGetActPt(_C_x,5,0);\n<")
         var game = try started(["..#####...", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: opening)
@@ -374,8 +421,10 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         let opening = script(next: ">EnvVarCmpNum(_B,2);\nOpenTube(2,1);\nOpenDoor(3,1);\nPlatform(5,1,3,1);\nElevator(1,1,1,1,1);\n<")
         var game = try started(["..#####...", "D........."], units: [alien(x: 9, y: 1)], squad: [0], script: opening)
         #expect(game.soundCues.isEmpty)
+        game.objectHeights = Array(repeating: 0, count: game.width * game.height)   // the test map has no height table
         try game.endTurn()
-        #expect(game.soundCues.contains("elevator") && !game.soundCues.contains("platform"), "the platform's loop and its landing are the stage's; the command itself plays nothing (`0x412a00`)")
+        #expect(game.soundCues.isEmpty, "the loops and landings of the platform and the elevator are the stage's; the commands themselves play nothing (`0x412a00`, `0x4125d0`)")
+        #expect(game.happenings.contains { if case .elevator = $0 { true } else { false } })
         #expect(game.happenings.contains { if case .doorMoved = $0 { true } else { false } })
     }
 

@@ -78,8 +78,13 @@ public struct RenderMesh: Sendable, Equatable {
         // building facades of `Way to the Power Station` (L064/L066EE00, 0x18A1, 0x10C2, 0x20C2) show their windows, where the multiplying tint drew them as flat brown; the real tube lid is not the dark red its 0x3800 would give. About one
         // textured polygon in ten carries such a word. Flat polygons (kind 0) still show it.
         let untinted = SIMD3<Float>(repeating: 0.5)
+        var added = Set<[Int]>()
         for entry in kept {
             let polygon = entry.polygon, points = entry.points
+            // Type 12 is the engine's see-through flat polygon (`MT_poly_transp`, class 1 of the flush): its colour is added to what lies behind (`ENG3DFX.DLL` `0x4028e8`: `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`,
+            // no depth write). The engine draws only the side that faces the eye, so of two polygons back to back one is kept here: both would add the colour twice.
+            let seeThrough = polygon.kind == 12 && polygon.material < 0 && polygon.color != 0
+            if seeThrough, !added.insert(polygon.vertexIndices.sorted()).inserted { continue }
             let color = polygon.color == 0 || polygon.kind == 16 || (polygon.material != 0 && Self.textureOnlyKinds.contains(polygon.kind)) ? untinted : Self.color(fromRGB565: polygon.kind == 28 ? 0x7BEF : polygon.color)   // a glowing polygon shows its picture as it is
             let first = UInt32(vertices.count)
             // Textured polygons (colour word 0) name their picture in `material` and store texture
@@ -93,7 +98,7 @@ public struct RenderMesh: Sendable, Equatable {
                 let length = simd_length(smooth)
                 vertices.append(MeshVertex(position: point, normal: length > 0 ? smooth / length : entry.normal, color: color, uv: uv, texture: texture))
                 // The polygon record's type word 28 marks the glowing ones (the `licht` sheet's light strips, beams and flames on black, every polygon of `L049`, the beam cones): drawn unlit and added to what lies behind (mode 6, the engine's `alpha_plus`: Glide `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`, `ENG3DFX.DLL` `0x402901`).
-                if polygon.kind == 28 { vertices[vertices.count - 1].clampsEdges = 6 }
+                if polygon.kind == 28 || seeThrough { vertices[vertices.count - 1].clampsEdges = 6 }
                 // Type 20 is the engine's masked draw (black texels are skipped, `ENG3DFX.DLL`'s masked list `0x40c7ab`).
                 if polygon.kind == 20 { vertices[vertices.count - 1].clampsEdges = 7 }
                 // Type 32 is the engine's `alpha_minus` (class 3 of the flush, `ENG3DFX.DLL` `0x40ba3c`): the picture inverted and multiplied into what lies behind, last of all and without writing depth (mode 8).

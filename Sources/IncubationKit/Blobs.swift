@@ -289,7 +289,8 @@ public struct BlobSystem {
     }
 
     /// `Blob_CreateFlashCircle` (`0x423030`): crosses (`A_CROSS3`, `A_CROSS2`, `A_CROSS1`, `A_CROSS`, one pair each) ring a healed unit: eight in all, a pair on opposite sides at every 30 degrees from the first, 1600 from him
-    /// (6400 for a large unit) at half his body height, type 37, life 40: each tick it turns 102 angle units about him (4096 to the turn, so once round in the 40 ticks), clockwise seen from above (the user's observation).
+    /// (6400 for a large unit) with their foot at half his body height, facing away from him, type 37, life 40: each tick they turn about him by 102 angle units (4096 to the turn, so once round in the 40 ticks), clockwise seen from above (the user's observation of the skulls, which share the tick).
+    /// The models are red pluses 1,800 wide and high: `A_CROSS` solid and leading, `A_CROSS1`...`A_CROSS3` see-through (added to the picture) and ever darker behind it.
     public mutating func healCircle(x: Float, z: Float, floor: Float, height: Float, large: Bool) {
         let radius: Float = large ? 6400 : 1600
         let centre = SIMD3(x, floor + height / 2, z)
@@ -297,7 +298,9 @@ public struct BlobSystem {
             let angle = Float(i + 1) * 341 / 4096 * 2 * .pi
             let offset = SIMD3(sin(angle) * radius, 0, cos(angle) * radius)
             for sign: Float in [1, -1] {
-                blobs.append(Blob(kind: .model(model), type: 37, position: centre + offset * sign, velocity: .zero, life: 40, pivot: centre))
+                var cross = Blob(kind: .model(model), type: 37, position: centre + offset * sign, velocity: .zero, life: 40, pivot: centre)
+                cross.spin = Self.outward(offset * sign)
+                blobs.append(cross)
             }
         }
     }
