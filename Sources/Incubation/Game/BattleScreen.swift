@@ -442,7 +442,7 @@ final class BattleScreen {
         guard let cell = cell(atX: x, y: y) else { if inViewport(x, y) { session.click(cell: nil); focusOnSelection() }; return }
         // A second mode that acts on a cell (a mine, the spider, the energy field) is placed with the click itself.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman,
-           session.state.placementTargets(for: selected).contains(cell) || session.state.mineTargets(for: selected).contains(cell) {
+           session.state.placementTargets(for: selected).contains(cell) {
             session.click(cell: cell)
             return
         }
@@ -1082,7 +1082,7 @@ final class BattleScreen {
         drawCellMarkers(on: canvas)
         drawDeployText(on: canvas)
         drawExperienceNotice(on: canvas)
-        drawFloatingNumbers(on: canvas, now: now)
+        drawFloatingNumbers(on: canvas)
         drawSkillNotice(on: canvas)
         drawEventWindow(on: canvas)
         drawInfoWindow(on: canvas)
@@ -1101,8 +1101,8 @@ final class BattleScreen {
 
     /// The words that float up from the cells a shot touched (`0x40bbc9`...: drawn while the fight loop runs, `[0x4fc0a0]` counting 15 down): "Missed", the damage, "0" for a hit that did nothing, "Paralyzed"; none for a kill. Each starts at the cell's
     /// point, rises 2 pixels a draw (20 a second) and, in its last 6 draws, fades from white to black (RGB565 grey of `count * 255 / 7`); the edge colour is 0x5acb. It is centred (`0x439610`'s last flag).
-    private func drawFloatingNumbers(on canvas: Canvas, now: Double) {
-        guard !overview, let font = assets.font(0) else { return }
+    private func drawFloatingNumbers(on canvas: Canvas) {
+        guard !overview, let font = assets.font(0), let now = session.stageNow else { return }
         let texts = assets.textModule("h")
         for number in session.floatingNumbers {
             let draw = Int(max(0, now - number.started) * FigureStage.drawsPerSecond) + 1
@@ -1470,7 +1470,7 @@ final class BattleScreen {
         var weaponMarks: [GridPoint: Int] = [:]
         switch unit.weaponID {
         case GameState.mineWeapon, GameState.spiderWeapon: for cell in state.placementTargets(for: selected) { weaponMarks[cell] = 21 }
-        case GameState.sparkWeapon: for cell in state.placementTargets(for: selected) where state.unit(at: cell).map({ $0.isAlive }) == true { weaponMarks[cell] = 19 }
+        case GameState.sparkWeapon: for cell in state.placementTargets(for: selected) { weaponMarks[cell] = 19 }
         case GameState.flameWeapon: for cell in state.flameTargets(for: selected) { weaponMarks[cell] = 20 }
         default: break
         }
@@ -1509,7 +1509,7 @@ final class BattleScreen {
             draw("mp", reticle, at: p)
             marked.insert(cell)
         }
-        // A mine's cell gets **no** reticle in the real game (the user's screenshots of `_C_110`, 2026-12-11: the mines lie unmarked in front of a soldier with a gun that reaches them); the shot at one still works.
+        // A mine's cell gets **no** reticle in the real game (the user's screenshots of `_C_110`, 2026-12-11: the mines lie unmarked in front of a soldier with a gun that reaches them), and it cannot be shot.
         guard let cell = hoveredCell else { return }
         // The yellow arrows (`mp.LIB` 48) of the cell under the pointer (`0x4182da`...`0x418334`): always for a cell of the types 10 (a move number) and 30-73 (the target reticles, the weapons' marks, the corners, the placement
         // fields); for any other cell only when a unit stands on it (word +7 of the record is not 0xffff) whose visibility byte (+0x4f, `0x477ae0`) is 0. So pointing at another soldier, or at the selected one, puts the arrows at

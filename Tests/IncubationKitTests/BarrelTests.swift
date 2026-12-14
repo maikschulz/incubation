@@ -226,7 +226,7 @@ struct OriginalVisibilityTests {
     @Test func theGroundObjectsOfTheCellsGoWithThePlatform() throws {
         // `0x412ec1`...: each cell's state byte (+0x10: 1 fire, 2 mine, 3 shield), its phase and object slot are copied to the cell it lands on and cleared on the source; the models follow the model (`0x412d9c`).
         var game = try game()
-        game.mines = [GameState.Mine(cell: GridPoint(0, 1), side: nil), GameState.Mine(cell: GridPoint(7, 7), side: nil)]
+        game.mines = [GameState.Mine(cell: GridPoint(0, 1)), GameState.Mine(cell: GridPoint(7, 7))]
         game.fires = [GameState.Fire(cell: GridPoint(2, 2), phase: 3)]
         game.fields = [GameState.EnergyField(cell: GridPoint(1, 1), side: .human, phase: 1)]
         game.movePlatform(centre: GridPoint(1, 1), direction: 3, distance: 4)
@@ -369,7 +369,7 @@ struct OriginalVisibilityTests {
 
     @Test func aMineSetsItOffAndAHoleTakesIt() throws {
         var (game, barrel, soldier) = try started(barrelAt: 2)
-        game.mines.append(GameState.Mine(cell: GridPoint(4, 1), side: nil))
+        game.mines.append(GameState.Mine(cell: GridPoint(4, 1)))
         try game.use(soldier)
         #expect(game.units[barrel].position == GridPoint(4, 1) || !game.units[barrel].isAlive, "it rolls onto the mine and ends there")
         #expect(game.mines.isEmpty)
@@ -388,7 +388,7 @@ struct OriginalVisibilityTests {
         game.place(soldier, at: GridPoint(3, 1), facing: .east)
         game.units[soldier].actionPoints = 3
         #expect(!game.isOffered(.use, to: soldier))
-        game.mines.append(GameState.Mine(cell: GridPoint(4, 1), side: .computer))
+        game.mines.append(GameState.Mine(cell: GridPoint(4, 1)))
         #expect(game.isOffered(.use, to: soldier))
         try game.use(soldier)
         #expect(game.mines.isEmpty)

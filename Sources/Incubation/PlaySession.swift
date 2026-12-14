@@ -495,7 +495,7 @@ final class PlaySession {
         mesh.append(Battlefield.growthMesh(state.growths, objects: objects, ground: { [groundHeights, map] in groundHeights?[$0.y * map.width + $0.x] ?? 0 }))
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawDoors()
-        redrawFigures(now: CACurrentMediaTime())
+        redrawFigures(now: stageNow ?? CACurrentMediaTime())
     }
 
     /// The doors, drawn at the pose the stage's steps give them (a slide or a swing in progress) or, with none, the state's: open when the cell is no wall or a script swung it open.
@@ -549,8 +549,12 @@ final class PlaySession {
         figures = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
     }
 
+    /// The stage's clock at the last `advance`. It stands still while the camera glides before a walk (`BattleScreen.stageClockShift`), so whatever is timed by the stage (a floating word's age) is measured against it, not against the screen's clock.
+    private(set) var stageNow: Double?
+
     /// Plays the animations on to `now`. Returns true while something is still moving.
     func advance(now: Double) -> Bool {
+        stageNow = now
         idleRedrawn = false
         guard let stage else { return false }
         if stage.onSightRefresh == nil { stage.onSightRefresh = { [weak self] in self?.overlayStale = true } }   // not tied to the sound callback: the headless pictures have none
@@ -784,10 +788,7 @@ final class PlaySession {
             case .playing:
                 guard let selected else { return }
                 orderMade = true
-                if state.mineTargets(for: selected).contains(cell) {
-                    try state.destroyMine(selected, at: cell)   // a shot at a mine takes it away (`mine.wav`)
-                    onSound?("mine")
-                } else if state.placementTargets(for: selected).contains(cell) {
+                if state.placementTargets(for: selected).contains(cell) {
                     var generator = SystemRandomNumberGenerator()
                     try state.place(selected, at: cell, using: &generator)
                 } else if state.units[selected].weaponID == GameState.flameWeapon, state.unit(at: cell)?.id == nil, state.flameTargets(for: selected).contains(cell) {

@@ -140,7 +140,7 @@ public final class FigureStage {
         case glowBurst(cell: GridPoint, victims: [Int], first: Bool)
         /// A Squee'Coo was taken off the map (`0x46f210`): its figure goes; the `appear` that follows puts the Squee'Ther.
         case transform(unit: Int)
-        /// 1: a ParaBomb's blast, 2: a mine shot away (the effects of `planted` differ).
+        /// 1: a ParaBomb's blast, 2: a mine defused (the effects of `planted` differ).
         case effect(cell: GridPoint, kind: Int)
         case barrel(unit: Int, cell: GridPoint, model: String)
         case appear(unit: Int, cell: GridPoint)
@@ -661,7 +661,7 @@ public final class FigureStage {
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
             blobs.advance(to: now)
             if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: ground(x, z)); blobs.shockWave(x: x, z: z, floor: ground(x, z), mode: 2) }
-            else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)) }
+            else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)); onSound?("mine") }   // `PlayDestroyMineSequence` (`0x416de0`) plays `mine.wav`
             return Active(step: step, started: now, last: now)
         case .transform(let unit):
             figures[unit] = nil
@@ -1259,7 +1259,13 @@ public final class FigureStage {
     private func startParaBombs() {
         paraBombFlying = false
         let size = Battlefield.cellSize
-        for drop in paraBombPlan.drops { let (x, z) = (Float(drop.cell.x) * size, Float(drop.cell.y) * size); blobs.paraBomb(x: x, z: z, floor: ground(x, z), delay: drop.delay) }
+        // The camera of the loop stands still until a bomb is nearly down: it looks at the first bomb's cell, 8,000 up.
+        let target = paraBombPlan.drops.first.map { SIMD3(Float($0.cell.x) * size, 8000, Float($0.cell.y) * size) }
+        for drop in paraBombPlan.drops {
+            let (x, z) = (Float(drop.cell.x) * size, Float(drop.cell.y) * size)
+            let lowest = target.map { Self.heightAboveView(x: x, z: z, eye: Self.paraBombEye, target: $0) } ?? 0
+            blobs.paraBomb(x: x, z: z, floor: ground(x, z), delay: drop.delay, lowestStart: lowest)
+        }
         paraBombLandings = blobs.landings
         paraBombWatching = true
         updateParaBombCamera()
@@ -1275,7 +1281,19 @@ public final class FigureStage {
             onSound?("push-volume:\(max(-10000, Int(-distance / 300)))")
             return
         }
-        eventView = PointOfView(eye: SIMD3(0, 3200, 0), target: SIMD3(first.position.x, min(first.position.y, 8000), first.position.z))
+        eventView = PointOfView(eye: Self.paraBombEye, target: SIMD3(first.position.x, min(first.position.y, 8000), first.position.z))
+    }
+    static let paraBombEye = SIMD3<Float>(0, 3200, 0)
+
+    /// The height a parachute's origin needs over (x, z) for all of it to stand above the top of the battle's picture: its model hangs 14,117 below the origin, and is tilted a little (15,000 here).
+    /// **Not the executable's**, which starts every bomb at 48,000 (`0x42b12e`): by its own camera and lens a bomb over a far cell then shows up well inside the picture, and in the real game the parachutes
+    /// glide in from the top (user's report). What makes that so there was not found.
+    static func heightAboveView(x: Float, z: Float, eye: SIMD3<Float>, target: SIMD3<Float>) -> Float {
+        let forward = simd_normalize(target - eye)
+        let up = simd_cross(simd_normalize(simd_cross(forward, SIMD3(0, 1, 0))), forward)
+        let edge = Float(BattleView.window.height) / 2 / BattleView.focalLength   // the top edge's rise for each unit of depth
+        let across = SIMD3(x - eye.x, 0, z - eye.z)
+        return eye.y + (edge * simd_dot(forward, across) - simd_dot(up, across)) / (up.y - edge * forward.y) + 15000
     }
 
     private func finish(_ active: Active) {

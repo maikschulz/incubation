@@ -6,18 +6,21 @@ import Foundation
 /// (`A_MINE.3DI`, put on a free cell of terrain class 0, 1, 6 or 8 by `0x42fa70`) and **3 a shield** (`A_SHILD.3DI`, `0x42fb90`; the Plasma Gun's second mode, impact `0x40d604`). The script command `ParaBombs (x1, y1, x2, y2, frames,
 /// camera)` (`0x470790`) turns the camera to the middle of the rectangle for `frames` draws and makes 60 tries at a random cell of it (`rand(x1, x2)`, `rand(y1, y2)`), laying a mine on each that is free of units and of ground objects.
 /// A unit that ends a step on a mine sets it off (`0x46d8a0`: the object goes, the walk ends) with `ExecuteBomb` (`0x4702c0`): weapon 36's blast (the cell and its eight neighbours) hurts every unit there with **30** damage
-/// through the damage roll (`0x46c960`), none for a unit on a shielded cell. The move map (`0x430ceb`) refuses a mine cell to every unit but the computer's: the player's soldiers cannot walk onto one, the aliens do. A mine cell is a valid
-/// target for a shot (`0x418bfc`, `0x46dd0e`): the shot takes the mine away (`PlayDestroyMineSequence`, `mine.wav`) without a blast. A shield on a cell makes the unit there take no damage (`0x46bbf8`, `0x4703cc`) and goes only when that
+/// through the damage roll (`0x46c960`), none for a unit on a shielded cell. The move map (`0x430ceb`) refuses a mine cell to every unit but the computer's: the player's soldiers cannot walk onto one, the aliens do. A mine cannot be shot: the
+/// attack map (`0x42ff30`) marks units, the cells of the flame thrower's second mode (whose fires replace a mine) and free cells to place on, and the click handler (`0x471740`) fires only on a marked cell. A blast does not set off or take
+/// away a mine beside it (`0x4702c0` damages units only). A soldier takes one away with *Use* from the cell next to it (`0x46db80`). A shield on a cell makes the unit there take no damage (`0x46bbf8`, `0x4703cc`) and goes only when that
 /// unit's weapon at its heat limit rolls 30 ("technical problems", `0x46d374` inside the malfunction roll `0x46d1b0`) or wears off with the turns (two turn starts, `0x42ed60`, `Glows.swift`); an ordinary shot leaves it.
 ///
-/// *From the manual, not from the executable:* what lays a mine from the Mine Thrower (42) and what the spider (46) does were not found; the Mine Thrower's mode B is "exact placement of mines", the Enhanced one's "a small
+/// The Mine Thrower's second mode (weapon 42) lays the same mine (its impact, `0x40d776`, calls `0x42fa70` with the cell alone: a mine has no owner). It and the Enhanced one's (46) are offered the free cells of the attack map's
+/// case `0x42fff9`.
+///
+/// *From the manual, not from the executable:* what the spider (46) does was not found; the Enhanced Mine Thrower's mode B is "a small
 /// robotic spider that you control in subsequent turns until detonating it"; the Plasma Gun's mode B "shields them from all manner of attack and revitalizes exhausted units. The units inside the energy field cannot move, but they
 /// can fire their weapons" (the executable's shield is one cell and goes only on a roll-30 malfunction of its unit's weapon; the revitalizing and the standing still are the manual's).
 extension GameState {
-    /// A mine on a cell. `side` nil: dropped by `ParaBombs`, it goes off under anyone; otherwise laid by that side with the Mine Thrower and it hurts the other side (weapon 37, damage 5, an explosive hit).
+    /// A mine on a cell, dropped by `ParaBombs` or laid with the Mine Thrower: it goes off under anyone (the executable records no owner).
     public struct Mine: Sendable, Equatable, Codable {
         public var cell: GridPoint
-        public var side: Side?
     }
 
     /// An energy field: **one cell** (`0x42fb90`), the unit on it takes no damage; it goes when that unit's weapon has technical problems (roll 30) and wears off with the turns: it is made with phase 2 (`0x42fb90`) and the turn start's
@@ -58,55 +61,62 @@ extension GameState {
     public static let spiderTypeID = 24
     static func placesOnCell(weapon id: Int) -> Bool { id == mineWeapon || id == sparkWeapon || id == spiderWeapon }
 
-    /// The cells the unit's weapon can be placed on now: within its range (the distance of `shotDistance`, 1...range), with a clear line (the ray of `LineOfSight`); a mine or a spider needs a free cell without a wall.
+    /// The cells the unit's weapon can be placed on now. A mine or a spider (the attack map's case `0x42fff9`): in reach (`reaches`), of terrain class 0, 1, 6 or 8, with no unit and no ground object (mine, fire, shield) on it.
+    /// The energy field (`0x4300e4`): only cells with a unit on them, of either side, that is small, not of type 61 and not a machine (species 3), and that the shot test `0x46a270` passes (the range of `shotDistance`, a clear line).
+    /// The detection state is not asked, so an unseen alien is offered too.
     public func placementTargets(for id: Int) -> Set<GridPoint> {
         guard units.indices.contains(id), units[id].isAlive, let from = units[id].position, Self.placesOnCell(weapon: units[id].weaponID),
               let weapon = rules.weapons[units[id].weaponID] else { return [] }
         var cells: Set<GridPoint> = []
+        if weapon.id == Self.sparkWeapon {
+            for unit in units where unit.isAlive {
+                guard let position = unit.position, let type = rules.unitTypes[unit.typeID], type.size == 0, unit.typeID != 61, type.species != 3,
+                      let distance = shotDistance(from: units[id], to: unit), distance >= weapon.rangeMin, distance <= weapon.rangeMax, shotCover(attacker: id, target: unit.id) == 0 else { continue }
+                cells.insert(position)
+            }
+            return cells
+        }
         for y in 0..<height {
             for x in 0..<width {
                 let cell = GridPoint(x, y)
-                let delta = cell &- from
-                let distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
-                guard cell != from, distance >= weapon.rangeMin, distance <= weapon.rangeMax, delay(at: cell) < 255 else { continue }
-                if weapon.id != Self.sparkWeapon, unit(at: cell) != nil { continue }
-                if !objectHeights.isEmpty {
-                    let z = aimHeight(of: units[id]) + floorHeight(at: from)
-                    guard lineCover(from: from, z1: z, to: cell, z2: floorHeight(at: cell) + 800, single: false) < 255 else { continue }
-                } else if cover(from: from, to: cell) == nil { continue }
+                guard [0, 1, 6, 8].contains(Int(terrain[y * width + x])), unit(at: cell) == nil, !mines.contains(where: { $0.cell == cell }),
+                      !fires.contains(where: { $0.cell == cell }), !fields.contains(where: { $0.cell == cell }), reaches(cell, from: id, with: weapon) else { continue }
                 cells.insert(cell)
             }
         }
         return cells
     }
 
-    /// The cells the Flame Thrower's second mode (weapon 40) marks with the flame (cell type 35, `mp1` 20): `0x42ff30`'s case `0x430077` takes every cell whose terrain class (`+0x0d`) is 0, 1, 6 or 8 (undefined, free place, poison,
-    /// ladder: not a wall, a hole, debris or an enormous obstacle) and that passes the reach test `0x46a4e0`:
+    /// The reach test `0x46a4e0` of the marks on cells:
     /// * a unit on the cell of the types 61 or 35 (`+0x4c`) is no target;
     /// * the distance is the cells' distance cut down to a whole number, one less for a large attacker (`[0x51c09b]` is 1), and `|difference| / 2,400` more when the cell's floor lies more than 2,400 *above* the attacker's;
     /// * it may not exceed the weapon's longest range (no shortest range is asked);
     /// * the line from the attacker's aim height on his floor (`0x47ad30`) to the **floor of the cell itself** must have no cover at all (`0x46c460`: the two rays, the single ray for the computer; a result of 0).
-    /// The attacker's own cell passes too. *Only the mark is made so far:* a shot at a marked cell with no unit on it is not an order the project knows.
+    private func reaches(_ cell: GridPoint, from id: Int, with weapon: GameRules.Weapon) -> Bool {
+        guard let from = units[id].position else { return false }
+        if let other = unit(at: cell), other.typeID == 61 || other.typeID == 35 { return false }
+        let delta = cell &- from
+        var distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
+        if rules.unitTypes[units[id].typeID]?.size == 1 { distance -= 1 }
+        let difference = abs(floorHeight(at: from) - floorHeight(at: cell))
+        if difference > 0x960, floorHeight(at: from) < floorHeight(at: cell) { distance += difference / 0x960 }
+        guard distance <= weapon.rangeMax else { return false }
+        // (A map without heights, a test field, falls back to the terrain classes' wall test, as `shotCover` does.)
+        let cover = objectHeights.isEmpty ? (self.cover(from: from, to: cell) == nil ? 255 : 0)
+            : lineCover(from: from, z1: aimHeight(of: units[id]) + floorHeight(at: from), to: cell, z2: floorHeight(at: cell), single: units[id].owner == .computer)
+        return cover == 0
+    }
+
+    /// The cells the Flame Thrower's second mode (weapon 40) marks with the flame (cell type 35, `mp1` 20): `0x42ff30`'s case `0x430077` takes every cell whose terrain class (`+0x0d`) is 0, 1, 6 or 8 (undefined, free place, poison,
+    /// ladder: not a wall, a hole, debris or an enormous obstacle) and that passes the reach test (`reaches`). The attacker's own cell passes too. *Only the mark is made so far:* a shot at a marked cell with no unit on it is not an order the project knows.
     public func flameTargets(for id: Int) -> Set<GridPoint> {
-        guard units.indices.contains(id), units[id].isAlive, units[id].weaponID == Self.flameWeapon, let from = units[id].position,
+        guard units.indices.contains(id), units[id].isAlive, units[id].weaponID == Self.flameWeapon, units[id].position != nil,
               let weapon = rules.weapons[units[id].weaponID] else { return [] }
-        let large = rules.unitTypes[units[id].typeID]?.size == 1
         var cells: Set<GridPoint> = []
         for y in 0..<height {
             for x in 0..<width {
                 let cell = GridPoint(x, y)
-                guard [0, 1, 6, 8].contains(Int(terrain[y * width + x])) else { continue }
-                if let other = unit(at: cell), other.typeID == 61 || other.typeID == 35 { continue }
-                let delta = cell &- from
-                var distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
-                if large { distance -= 1 }
-                let difference = abs(floorHeight(at: from) - floorHeight(at: cell))
-                if difference > 0x960, floorHeight(at: from) < floorHeight(at: cell) { distance += difference / 0x960 }
-                guard distance <= weapon.rangeMax else { continue }
-                // (A map without heights, a test field, falls back to the terrain classes' wall test, as `shotCover` does.)
-                let cover = objectHeights.isEmpty ? (self.cover(from: from, to: cell) == nil ? 255 : 0)
-                    : lineCover(from: from, z1: aimHeight(of: units[id]) + floorHeight(at: from), to: cell, z2: floorHeight(at: cell), single: units[id].owner == .computer)
-                guard cover == 0 else { continue }
+                guard [0, 1, 6, 8].contains(Int(terrain[y * width + x])), reaches(cell, from: id, with: weapon) else { continue }
                 cells.insert(cell)
             }
         }
@@ -125,7 +135,7 @@ extension GameState {
         if units[id].ammunition != 255 { units[id].ammunition -= 1 }
         switch weapon.id {
         case Self.mineWeapon:
-            mines.append(Mine(cell: cell, side: side))
+            mines.append(Mine(cell: cell))
             eventLog.append("\(units[id].name) lays a mine")
         case Self.spiderWeapon:
             let spider = rules.unitTypes[Self.spiderTypeID]
@@ -138,6 +148,7 @@ extension GameState {
             store(combatant)
             eventLog.append("\(units[id].name) launches a spider")
         default:
+            fields.removeAll { $0.cell == cell }   // a cell holds one ground object: a new shield takes the old one's place
             fields.append(EnergyField(cell: cell, side: side))
             happenings.append(.shielded(cell: cell))
             // "Revitalizes exhausted units" (the manual): the soldier on the cell gets his fighting strength back and his points for the turn.
@@ -188,15 +199,9 @@ extension GameState {
     /// A unit has ended a walk on `cells`: a mine under the last of them goes off (the walk was cut there by `pathStoppingAtMine`; for the jet pack the landing cell is the only one).
     mutating func triggerMines<G: RandomNumberGenerator>(of id: Int, along cells: [GridPoint], using generator: inout G) {
         for cell in cells {
-            guard units[id].isAlive, let index = mines.firstIndex(where: { $0.cell == cell && ($0.side == nil || ($0.side == .human) != units[id].isHuman) }) else { continue }
-            let mine = mines.remove(at: index)
-            if mine.side == nil {
-                detonate(at: cell, by: id, using: &generator)
-            } else if let weapon = rules.weapons[37] {
-                let result = hit(id, by: id, weapon: weapon, damage: weapon.damage, paralysing: false, directionless: true, using: &generator)
-                eventLog.append(result.killed ? "\(units[id].name) is killed by a mine" : "\(units[id].name) steps on a mine for \(result.damage)")
-                happenings.append(.hurt(unit: id, killed: result.killed, weapon: 37))
-            }
+            guard units[id].isAlive, let index = mines.firstIndex(where: { $0.cell == cell }) else { continue }
+            mines.remove(at: index)
+            detonate(at: cell, by: id, using: &generator)
         }
     }
 
@@ -219,40 +224,7 @@ extension GameState {
             let cell = GridPoint(EngineRandom.value(x, w, using: &generator), EngineRandom.value(y, h, using: &generator))
             guard contains(cell), unit(at: cell) == nil, !mines.contains(where: { $0.cell == cell }), !fields.contains(where: { $0.cell == cell }),
                   [0, 1, 6, 8].contains(Int(terrain[cell.y * width + cell.x])) else { continue }
-            mines.append(Mine(cell: cell, side: nil))
+            mines.append(Mine(cell: cell))
         }
-    }
-
-    /// The mine cells a shot can reach now: within the weapon's range with a clear line (`0x418bfc`: a cell without a unit but with a mine is a target like a unit).
-    public func mineTargets(for id: Int) -> Set<GridPoint> {
-        guard units.indices.contains(id), units[id].isAlive, let from = units[id].position, let weapon = rules.weapons[units[id].weaponID], weapon.damage > 0 || weapon.id == Self.mineWeapon else { return [] }
-        var cells: Set<GridPoint> = []
-        for mine in mines where mine.cell != from && unit(at: mine.cell) == nil {
-            let delta = mine.cell &- from
-            let distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
-            guard distance >= max(weapon.rangeMin, 1), distance <= weapon.rangeMax else { continue }
-            if !objectHeights.isEmpty {
-                let z = aimHeight(of: units[id]) + floorHeight(at: from)
-                guard lineCover(from: from, z1: z, to: mine.cell, z2: floorHeight(at: mine.cell) + 200, single: false) < 255 else { continue }
-            } else if cover(from: from, to: mine.cell) == nil { continue }
-            cells.insert(mine.cell)
-        }
-        return cells
-    }
-
-    /// A shot at a mine's cell (`PlayDestroyMineSequence`, `0x46db80`, `mine.wav`): costs what the weapon's shot costs and takes the mine away without a blast.
-    public mutating func destroyMine(_ id: Int, at cell: GridPoint) throws {
-        guard phase == .playing else { throw Failure.wrongPhase }
-        guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
-        guard mineTargets(for: id).contains(cell), let weapon = rules.weapons[units[id].weaponID], let from = units[id].position else { throw AttackFailure.outOfRange }
-        guard units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
-        guard units[id].actionPoints >= weapon.actionPoints else { throw AttackFailure.notEnoughActionPoints }
-        units[id].facing = Facing.nearest(to: cell &- from)
-        units[id].actionPoints -= weapon.actionPoints
-        if units[id].ammunition != 255 { units[id].ammunition -= 1 }
-        mines.removeAll { $0.cell == cell }
-        eventLog.append("\(units[id].name) destroys a mine")
-        happenings.append(.defused(cell: cell))
-        fire(.moveUnit(x: from.x, y: from.y, actionPoints: units[id].actionPoints, unit: id))
     }
 }

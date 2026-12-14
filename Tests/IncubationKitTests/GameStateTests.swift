@@ -656,7 +656,7 @@ struct ItemInfoTextTests {
     @Test func noOneLandsOnAMineOrAFire() throws {
         var game = try jetGame(["........", "D......."])
         let id = game.squad[0].id
-        game.mines.append(GameState.Mine(cell: GridPoint(5, 0), side: nil))
+        game.mines.append(GameState.Mine(cell: GridPoint(5, 0)))
         #expect(!game.jumpTargets(for: id).contains(GridPoint(5, 0)) && game.jumpTargets(for: id).contains(GridPoint(4, 1)))
     }
 

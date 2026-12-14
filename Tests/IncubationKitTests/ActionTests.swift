@@ -415,25 +415,30 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(GameState.experienceScore(after: 9, total: 140, difficulty: 0) == 144)
     }
 
-    @Test func aMineLaidOnACellHurtsTheFirstEnemyThatStepsOnIt() throws {
-        // From the manual: mode B of the Mine Thrower places mines. The Mine (weapon 37) does 5.
+    @Test func aLaidMineIsAMineLikeAnyOther() throws {
+        // The Mine Thrower's impact (`0x40d776`) calls `0x42fa70` with the cell alone: the mine has no owner, and `ExecuteBomb` goes off under whoever steps on it.
         var state = try game(units: [alien(x: 9, y: 1)])
-        let soldier = state.squad[0].id
+        let soldier = state.squad[0].id, other = state.squad[1].id
         state.units[soldier].weaponID = 42; state.units[soldier].ammunition = 5; state.units[soldier].facing = .east
         var rng = Seeded(state: 4)
-        try state.place(soldier, at: GridPoint(6, 1), using: &rng)
+        let cell = GridPoint(6, 1)
+        try state.place(soldier, at: cell, using: &rng)
         #expect(state.mines.count == 1 && state.units[soldier].ammunition == 4 && state.units[soldier].actionPoints == 0)
-        #expect(throws: GameState.AttackFailure.self) { try state.place(soldier, at: GridPoint(5, 1), using: &rng) }
-        // An enemy walking over it takes the damage and the mine is gone; one of the layer's own side would not.
-        state.units[0].hitPoints = 20
-        state.triggerMines(of: 0, along: [GridPoint(8, 1), GridPoint(7, 1), GridPoint(6, 1)], using: &rng)
-        #expect(state.mines.isEmpty && state.units[0].hitPoints < 20)
-        var own = try game()
-        let layer = own.squad[0].id
-        own.units[layer].weaponID = 42; own.units[layer].ammunition = 5
-        try own.place(layer, at: GridPoint(5, 1), using: &rng)
-        own.triggerMines(of: own.squad[1].id, along: [GridPoint(5, 1)], using: &rng)
-        #expect(own.mines.count == 1, "a mine does not go off under a soldier of the side that laid it")
+        #expect(!state.placementTargets(for: soldier).contains(cell), "only a cell with nothing on it")
+        state.units[0].position = GridPoint(7, 1)
+        state.units[0].hitPoints = 100
+        state.triggerMines(of: other, along: [cell], using: &rng)   // the layer's own side sets it off
+        #expect(state.mines.isEmpty && state.units[0].hitPoints < 100, "the blast reaches the cells round it")
+    }
+
+    @Test func theEnergyFieldIsOfferedOnUnitsOnly() throws {
+        // `0x4300e4`: the attack map marks units (of either side), never an empty cell; the shortest range is 1, so not the gunner's own.
+        var state = try game(units: [alien(x: 9, y: 1)])
+        let shooter = state.squad[0].id
+        state.units[shooter].weaponID = 43; state.units[shooter].ammunition = 2
+        let targets = state.placementTargets(for: shooter)
+        #expect(targets.contains(state.squad[1].position!) && targets.contains(GridPoint(9, 1)))
+        #expect(!targets.contains(state.units[shooter].position!) && targets.allSatisfy { state.unit(at: $0) != nil })
     }
 
     @Test func aSpiderLaunchedAtACellBecomesAUnitTheSquadControls() throws {
@@ -489,7 +494,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         var state = try game(units: [alien(x: 9, y: 1)])
         var rng = Seeded(state: 11)
         state.dropMines(x: 4, y: 0, w: 5, h: 2, using: &rng)
-        #expect(!state.mines.isEmpty && state.mines.count <= 60 && state.mines.allSatisfy { $0.side == nil && (4...8).contains($0.cell.x) && (0...1).contains($0.cell.y) }, "an area of 5 x 2 cells from (4, 0)")
+        #expect(!state.mines.isEmpty && state.mines.count <= 60 && state.mines.allSatisfy { (4...8).contains($0.cell.x) && (0...1).contains($0.cell.y) }, "an area of 5 x 2 cells from (4, 0)")
         #expect(Set(state.mines.map(\.cell)).count == state.mines.count, "one mine to a cell")
         #expect(!state.mines.contains { state.unit(at: $0.cell) != nil }, "never under a unit")
         // The soldiers' move map refuses a mine cell, the aliens' does not (`0x430ceb`).
@@ -513,7 +518,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
             var state = try game(units: [alien(x: 9, y: 1)])
             state.units[0].frontArmour = 100; state.units[0].rearArmour = 0; state.units[0].hitPoints = 4; state.units[0].facing = facing
             let cell = state.units[0].position!
-            state.mines = [GameState.Mine(cell: cell, side: nil)]
+            state.mines = [GameState.Mine(cell: cell)]
             state.triggerMines(of: 0, along: [cell], using: &rng)
             #expect(state.units[0].isAlive && state.units[0].hitPoints == 4, "facing \(facing)")
         }
@@ -524,7 +529,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         // The field is two rows high, so the ring is cut by its edges: the aim in the top row leaves 6 cells.
         var state = try game(units: [alien(x: 14, y: 0)])
         let aim = GridPoint(8, 0)
-        state.mines = [GameState.Mine(cell: GridPoint(9, 0), side: nil)]
+        state.mines = [GameState.Mine(cell: GridPoint(9, 0))]
         state.ignite(around: aim)
         #expect(state.fires.count == 6 && state.fires.first { $0.cell == aim }?.phase == 4 && state.fires.filter { $0.phase == 3 }.count == 5)
         #expect(state.mines.isEmpty, "the fire replaces a mine")
@@ -533,17 +538,14 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.moveMap(for: 0)?.isReached(aim) != true, "closed to the aliens as well")
     }
 
-    @Test func aShotAtAMineCellTakesTheMineAwayWithoutABlast() throws {
+    @Test func aMineGoingOffLeavesTheMineBesideIt() throws {
+        // `ExecuteBomb` (`0x4702c0`) damages units only: no chain.
         var state = try game(units: [alien(x: 14, y: 6)])
-        let soldier = state.squad[0].id
-        let from = state.units[soldier].position!
-        let cell = (2...8).map { GridPoint(from.x + $0, from.y) }.first { state.unit(at: $0) == nil && state.delay(at: $0) < 255 }!
-        state.mines = [GameState.Mine(cell: cell, side: nil)]
-        state.units[soldier].ammunition = 5
-        #expect(state.mineTargets(for: soldier).contains(cell))
-        let points = state.units[soldier].actionPoints
-        try state.destroyMine(soldier, at: cell)
-        #expect(state.mines.isEmpty && state.units[soldier].actionPoints < points && state.units[soldier].hitPoints == 5)
+        let target = state.units.first { !$0.isHuman }!.id
+        state.mines = [GameState.Mine(cell: GridPoint(8, 3)), GameState.Mine(cell: GridPoint(9, 3))]
+        var generator = SystemRandomNumberGenerator()
+        state.triggerMines(of: target, along: [GridPoint(8, 3)], using: &generator)
+        #expect(state.mines.map(\.cell) == [GridPoint(9, 3)])
     }
 
     @Test func explosivesBlowTheCarrierUpWithTheirTarget() throws {

@@ -717,7 +717,8 @@ extension GameState {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
         // `ExecuteUse` looks at the cell in front in this order: a unit on it (a barrel, a case or a block is pushed, `0x46d530`), a mine (`0x46db80`), then the cell's own action points.
-        guard let position = units[id].position else { throw Failure.nothingToUse }
+        // A machine (species 3) is not offered Use (`0x472570`); every other unit is, for a mine too.
+        guard let position = units[id].position, rules.unitTypes[units[id].typeID]?.species != 3 else { throw Failure.nothingToUse }
         let front = position &+ units[id].facing.delta
         let pushes = canPush(from: front, facing: units[id].facing)
         let mined = mines.contains { $0.cell == front }

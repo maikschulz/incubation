@@ -478,6 +478,23 @@ import Testing
         #expect(system.blobs.filter { $0.type == 23 }.count == 10)
     }
 
+    /// The project's higher start for a parachute that would show up inside the picture: whole ticks of the fall more, so it lands where it did; and the height asked for puts the bomb under it on the picture's top edge or above.
+    @Test func aFarParaBombStartsAboveThePicture() {
+        var system = BlobSystem(seed: 5)
+        system.paraBomb(x: 0, z: 0, floor: 0, delay: 0, lowestStart: 60000)
+        system.paraBomb(x: 0, z: 0, floor: 0, delay: 0, lowestStart: 20000)
+        #expect(system.blobs[0].position.y == 60000 && system.blobs[0].life == 59, "15 ticks more")
+        #expect(system.blobs[1].position.y == 48000 && system.blobs[1].life == 44, "never below the executable's 48,000")
+
+        let eye = SIMD3<Float>(0, 3200, 0), target = SIMD3<Float>(60800, 8000, 60800)
+        let height = FigureStage.heightAboveView(x: 80000, z: 80000, eye: eye, target: target)
+        // In line with the camera: the bottom of the model stands at least the half field of view above the camera's own pitch.
+        let distance = (2 * Float(80000) * 80000).squareRoot()
+        let pitch = atan((target.y - eye.y) / (2 * Float(60800) * 60800).squareRoot())
+        #expect(atan((height - 14117 - eye.y) / distance) >= pitch + BattleView.verticalFieldOfView / 2)
+        #expect(height > 48000)
+    }
+
     /// `Blob_CreateParaBomb` (`0x42b070`, run in an emulator): a type 25 model over the cell at 48,000 falling 800 a tick, its life the ticks to stand 12,800 over the floor (44 on level ground).
     @Test func aParaBombFallsAndThrowsDebrisWhereItLands() {
         var system = BlobSystem(seed: 5)

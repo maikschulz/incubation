@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Use button on what stands in front of the soldier (`ExecuteUse` `0x46dc60`, which tests the cell in front before it looks at the cell's action points): a barrel, a case or a block is pushed along (`0x46d530`), and a mine is
-/// taken away (`0x46db80`, the same sequence as a shot at a mine).
+/// taken away (`0x46db80`, `PlayDestroyMineSequence`).
 extension GameState {
     /// The unit types `0x47b250` lets be pushed: 30, 32, 33, 34 and 35 (the barrels, the case, the concrete block; not the ParaBomb, 31).
     public static let pushableTypes: Set<Int> = [30, 32, 33, 34, 35]

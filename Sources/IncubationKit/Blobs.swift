@@ -786,10 +786,13 @@ public struct BlobSystem {
 
     /// `Blob_CreateParaBomb` (`0x42b070(x, y, delay)`, run in an emulator, `creator_emulator.py`): one `A_PARAB1.3DI` (type 25) over the cell at **48,000**, falling 800 a tick, tilted 64 units and turned `rand(0, 4096)`; its life is the ticks the fall takes
     /// to stand 12,800 over the cell's floor (`(35,200 - floor) / 800`: 44 on level ground, computed as `0x42b0d3`...`0x42b0f7` does); it starts `delay` ticks late (the script's loop gives each bomb `rand(0, 200)`).
-    public mutating func paraBomb(x: Float, z: Float, floor: Float, delay: Int) {
+    ///
+    /// `lowestStart` raises the start by whole ticks of the fall (the speed and the landing place stay, the landing comes later): not the executable's, see `FigureStage.heightAboveView`.
+    public mutating func paraBomb(x: Float, z: Float, floor: Float, delay: Int, lowestStart: Float = 48000) {
         let product = Int64(35200 - Int(floor)) * -1_374_389_535
         let life = abs(Int((product >> 32) / 256))
-        var bomb = Blob(kind: .model("A_PARAB1.3DI"), type: 25, position: SIMD3(x, 48000, z), velocity: SIMD3(0, -800, 0), life: life, delay: delay)
+        let extra = max(0, Int(((lowestStart - 48000) / 800).rounded(.up)))
+        var bomb = Blob(kind: .model("A_PARAB1.3DI"), type: 25, position: SIMD3(x, 48000 + 800 * Float(extra), z), velocity: SIMD3(0, -800, 0), life: life + extra, delay: delay)
         bomb.spin = random(0, 4096) * 2 * .pi / 4096
         blobs.append(bomb)
     }
