@@ -330,22 +330,23 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(impact > 0.1 && abs(gone - impact) < 0.05, "gone at \(gone), the flames arrive at \(impact)")
     }
 
-    /// An alien's model goes the moment its splatter starts (the user's report of the original).
-    @Test func aKilledAliensModelIsGoneAtOnceWhenTheSplatterStarts() throws {
+    /// Nothing in the executable hides a killed unit's model (run in an emulator): it stands, drawn, through the splatter and goes with the removal after the whole sequence (`0x4779c0`).
+    @Test func aKilledUnitsModelStaysThroughTheSplatterAndGoesWhenTheSequenceEnds() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
         stage.reconcile(game, catalogue: catalogue)
         let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
         stage.computerUnits = [target]
         stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: true, melee: false)])
-        var goneAt: Double?, now = 0.0
+        var standing = true, now = 0.0
         var impactAt: Double?
         stage.onImpact = { _, _, _, _ in impactAt = now }
         while stage.advance(now: now) && now < 20 {
-            if goneAt == nil, stage.figures[target] == nil { goneAt = now }
+            if let at = impactAt, now > at, now < at + 0.1, stage.figures[target] == nil { standing = false }
             now += 1.0 / 60
         }
-        #expect(goneAt != nil && impactAt != nil && goneAt! - impactAt! < 0.1, "gone at \(String(describing: goneAt)), the splatter at \(String(describing: impactAt))")
+        #expect(impactAt != nil && standing, "the model stood while the sequence played")
+        #expect(stage.figures[target] == nil, "and is taken away when it ends")
     }
 
     /// An area weapon's victims are worked through in one pass with the unit aimed at (`0x40da75`...`0x40e0b1`), a blast's in one call (`0x4702c0` to `0x40bd70`): they die at the same moment, not one after the other.
@@ -369,6 +370,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
                 for unit in aliens where goneAt[unit] == nil && stage.figures[unit] == nil { goneAt[unit] = now }
                 now += 1.0 / 60
             }
+            for unit in aliens where goneAt[unit] == nil && stage.figures[unit] == nil { goneAt[unit] = now }
             #expect(goneAt.count == 3 && Set(goneAt.values).count == 1, "gone at \(goneAt)")
         }
     }
@@ -639,7 +641,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let target = game.units.firstIndex { !$0.isHuman }!
         stage.enqueue([.hurt(unit: target, killed: true, weapon: 36)])
         let length = play(stage)
-        #expect(stage.figures[target] == nil, "the model went when the splatter began")
+        #expect(stage.figures[target] == nil, "the model went when the step ended")
         #expect(!stage.blobs.isRunning && length > 0.5, "the step ended with the effects, after \(length) s")
     }
 

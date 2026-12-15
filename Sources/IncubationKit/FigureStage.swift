@@ -579,8 +579,7 @@ public final class FigureStage {
                 spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
             }
             var active = Active(step: step, started: now, last: now)
-            // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`): an alien just vanishes. The executable has no dying animation (`0x40f76e` sets the model slot's status byte 5, which only the in-use tests read), so a soldier stands until the unit is removed.
-            if kind == 1, computerUnits.contains(unit) { figures[unit] = nil }
+            // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`). The executable has no dying animation (`0x40f76e` sets the model slot's status byte 5, which only the in-use tests read), so the figure stands, alien or soldier, until the unit is removed (`finish`).
             return active
         case .heal(let unit, let amount):
             guard let figure = figures[unit] else { return nil }
@@ -1194,9 +1193,8 @@ public final class FigureStage {
                 // A barrel the shot kills goes up at the impact, with the bullets' arrival, not after the whole shot.
                 if killed, pendingBlasts[target] != nil { playBlast(of: target, now: now) }
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon, from: figures[attacker]) }
-                // A killed unit's model is gone the moment its splatter begins (the user's report of the original for an alien; *assumed* the same for a soldier: nothing in the executable hides it, the unit and its model are
-                // taken away after the whole sequence, `0x46c1cf`...`0x4779c0`).
-                if killed { figures[target] = nil }
+                // A killed unit's model stays in the scene, standing and drawn, through the splatter and the rest of the sequence: nothing in the executable hides it (run in an emulator, `rendering.md`); the unit and its
+                // model are taken away only after the whole sequence (`0x46c1cf`...`0x4779c0`), which `finish` does.
                 // The others the shot reaches are worked through in the same pass.
                 strike(active.others, &active, now: now, from: figures[attacker])
             }
@@ -1423,7 +1421,7 @@ public final class FigureStage {
         case .rise(let unit, _, let spot, _, _):
             // Cut short, the alien stands on its cell.
             figures[unit]?.x = Float(spot.x) * Battlefield.cellSize; figures[unit]?.z = Float(spot.y) * Battlefield.cellSize; figures[unit]?.lift = 0
-        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .lever, .hurt:
+        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .lever:
             break
         case .walk(let unit, _):
             figures[unit]?.clip = nil
@@ -1434,19 +1432,20 @@ public final class FigureStage {
             floatingNumbers = []
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }
+            for casualty in active.others where casualty.killed { figures[casualty.unit] = nil }
+        case .hurt(let casualties):
+            for casualty in casualties where casualty.killed { figures[casualty.unit] = nil }
         }
     }
 
     // MARK: Effects
 
-    /// The casualties bleed and cry together; a killed unit's model is gone at once (the alien by the user's report, the soldier *assumed* alike).
+    /// The casualties bleed and cry together; a killed unit's model stays until the sequence ends (`finish` takes it away, as the removal `0x405350` does).
     private func strike(_ casualties: [Casualty], _ active: inout Active, now: Double, from shooter: Figure? = nil) {
         for casualty in casualties {
             guard let victim = figures[casualty.unit] else { continue }
             spawnEffects(at: victim, unit: casualty.unit, killed: casualty.killed, now: now, weapon: casualty.weapon, from: shooter)
             onHurt?(casualty.unit, casualty.killed)
-            guard casualty.killed else { continue }
-            figures[casualty.unit] = nil
         }
     }
 

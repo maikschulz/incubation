@@ -8,6 +8,7 @@ folder `INCUBATION_DATA`, default `~/Games/incubation-original/app`); nothing fr
     # then, from tools/reverse:  ../../.venv/bin/python exe.py sym <regex>
 
 * `exe.py` reads `Incubation.exe`: `sym <regex>`, `dis <addr|name> [n]`, `str <regex>`, `xref <addr>`. `calls.py` is a call-graph helper. `vcalls.py <addr> [--from <addr>]` is a static call graph with the virtual calls linked by vtable slot (an over-approximation: a path is a candidate, only "no path" proves something; see its docstring).
+* `kill_emulator.py` runs the executable's start-up, script loader and level loader with `NewToolsR.dll`, `ENGWLIB.DLL` and `Eng3d.dll` (stubs for the C runtime and Win32), puts real units into the scene and watches the hide method and the engine's entry points while a unit's model is removed and while a forced-kill shot runs (about 3 min, `--resume` from a saved snapshot, `--shot`; see `docs/reference/rendering.md`).
 * `creator_emulator.py`, `ray_emulator.py`, `area_emulator.py`, `glide_emulator.py`, `flight_emulator.py`, `projection_emulator.py`, `dir_emulator.py`, `splash_emulator.py` run routines of the executable in Unicorn; their JSON output is the reference for tests in `Tests/IncubationKitTests`.
 * `eng3d_emulator.py` runs functions of `Eng3d.dll` in an x86 emulator (Unicorn). It is the **oracle**: a
   decoder written from the disassembly is correct when its output equals the DLL's, byte for byte.
