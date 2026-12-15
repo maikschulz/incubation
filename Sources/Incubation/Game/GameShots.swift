@@ -768,7 +768,7 @@ enum GameShots {
         case "libinfo":
             // libinfo:<name> prints the size of every sprite of Libs/<name>.LIB.
             let lib = name.split(separator: ":").dropFirst().first.map(String.init) ?? "map"
-            if let (library, _) = assets.library(lib) { for (index, sprite) in library.sprites.enumerated() { print(lib, index, sprite.width, sprite.height) } }
+            if let (library, _) = assets.library(lib) { for (index, sprite) in library.sprites.enumerated() { print(lib, index, sprite.width, sprite.height, "anchor", sprite.anchorX, sprite.anchorY) } }
         case "libsheet":
             // libsheet:<name>: every sprite of Libs/<name>.LIB with its number, for finding the one a screen draws.
             let lib = name.split(separator: ":").dropFirst().first.map(String.init) ?? "map"

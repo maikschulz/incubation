@@ -138,6 +138,9 @@ public struct GameRules: Sendable, Equatable {
     /// The ammunition a weapon's mode asks for before the weapon-mode button offers it (record byte `+0x41`, the second number after the toggle in `SetWeaponInfo2`: 1 for most, 2 for 40 and 41, 3 for 44).
     /// `0x475430` is the only reader found: the unit's ammunition byte must be at least this much (255, no limit, always is). The shot itself still takes one (`0x46c2b7`).
     public let weaponModeAmmunition: [Int: Int]
+    /// The picture of a weapon in `uweapons.LIB` (the third number after the sound in `SetWeaponInfo2`, record byte `+0x42`, read by the unit panel at `0x474354`): the second modes use their first mode's (40 the flame
+    /// thrower's 7, 41 the machine gun's 6, 45 and 47 the lasers' 10 and 14).
+    public let weaponPictures: [Int: Int]
 
     public init(script: String) {
         var terrain: [Int: TerrainClass] = [:]
@@ -147,6 +150,7 @@ public struct GameRules: Sendable, Equatable {
         var sounds: [Int: String] = [:]
         var toggles: [Int: Int] = [:]
         var modeAmmunition: [Int: Int] = [:]
+        var pictures: [Int: Int] = [:]
 
         for statement in LCLScript.statements(in: script) {
             switch statement.name {
@@ -168,7 +172,7 @@ public struct GameRules: Sendable, Equatable {
                         species: n[8], experience: n[9], size: n[10], height: n[11], key: statement.text(at: 15) ?? "")
                 }
             case "SetWeaponInfo2":
-                if let id = statement.number(at: 0), let name = statement.text(at: 1) { sounds[id] = name; if let toggle = statement.number(at: 2) { toggles[id] = toggle }; if let need = statement.number(at: 3) { modeAmmunition[id] = need } }
+                if let id = statement.number(at: 0), let name = statement.text(at: 1) { sounds[id] = name; if let toggle = statement.number(at: 2) { toggles[id] = toggle }; if let need = statement.number(at: 3) { modeAmmunition[id] = need }; if let picture = statement.number(at: 4) { pictures[id] = picture } }
             case "SetWeaponInfo":
                 // id, name, range min, range max, accuracy, damage, defense modifier, LW, HW, TS, CON,
                 // action points, type, tech level, ammunition, heat, cost, special, parameter
@@ -204,6 +208,7 @@ public struct GameRules: Sendable, Equatable {
         self.weaponSounds = sounds
         self.weaponToggles = toggles
         self.weaponModeAmmunition = modeAmmunition
+        self.weaponPictures = pictures
     }
 }
 

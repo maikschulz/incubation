@@ -1294,7 +1294,16 @@ final class BattleScreen {
         // weapon
         canvas.draw(text: weapon?.name ?? "-", font: small, x: 197, y: 403, style: .bright)
         if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(7) { canvas.draw(lib.sprites[7], palette: palette, x: 206, y: 417) }
-        centred("uweapons", weapon.map { Self.weaponPicture($0.id) } ?? 0, 228, 430)
+        // `0x474300`: the picture is sprite `+0x42` of the weapon's record (0 when the library has fewer), drawn with its anchor on the frame's (x + 33, y + 7); a weapon with a second mode (its toggle is another weapon)
+        // gets the lamps of `uicons` 25 (the first mode, weapons below 40) or 24 at (frame x - 22, frame y + 31) (`0x474726`...`0x474784`).
+        if let (lib, palette) = assets.library("uweapons"), let weapon {
+            let wanted = state.rules.weaponPictures[weapon.id] ?? weapon.id
+            let sprite = lib.sprites[lib.sprites.indices.contains(wanted) ? wanted : 0]
+            canvas.draw(sprite, palette: palette, x: 239 - Int(sprite.anchorX), y: 424 - Int(sprite.anchorY))
+        }
+        if let weapon, let toggle = state.rules.weaponToggles[weapon.id], toggle != weapon.id, let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(25) {
+            canvas.draw(lib.sprites[weapon.id < 40 ? 25 : 24], palette: palette, x: 184, y: 448)
+        }
         // The heat ramp (`0x474220`): 30 * heat / limit columns (at most 30) from x = 247, each one pixel wide, in RGB (255, 8 * column, 0) - red to yellow - and as high as the ramp has risen:
         // one row at first, one more every 5 columns, then every 5, 4, 3, 2 and 1 columns, to 16 rows; the bottom row is y = 439.
         if let limit, limit > 0, unit.heat > 0 {
@@ -1321,9 +1330,6 @@ final class BattleScreen {
         canvas.draw(text: "\(unit.actionPoints)", font: small, x: 314, y: 439, align: .center, style: .bright)
         if unit.hitPoints > 0 { canvas.drawCarried(assets: assets, equipment: unit.equipment, x: 335, y: 415) }
     }
-
-    /// The picture of a weapon in `uweapons.LIB` (the fifth column of `SetWeaponInfo2`; it equals the weapon's number for the weapons of the first missions).
-    private static func weaponPicture(_ id: Int) -> Int { id }
 
     /// The compass (the green panel at the bottom right): the four letters stand where the map's directions point in the picture (`sm.LIB` 6 N, 7 S, 8 W, 9 E; north is towards
     /// larger rows) and turn after the picture has, and every unit is a small cross at its place relative to the selected soldier, 2.5 pixels to a cell: aliens green, the
