@@ -240,6 +240,13 @@ public struct GameState: Sendable {
         return text
     }
     public mutating func debugSetHitPoints(_ points: Int, of unit: Int) { if units.indices.contains(unit) { units[unit].hitPoints = points } }
+    /// The height of a wall cell's object (the record's word +1), in world units; nil for a cell a unit can be on, whose floor is that height already, and for a word that is no height. An alien entry point's grate is a wall, and on the multi-level maps it
+    /// stands on an upper deck (13,599 in `_C_115` "Under-city"), far above the floor the scenery has there.
+    public func wallHeight(at cell: GridPoint) -> Float? {
+        guard contains(cell), !isPassableTerrain(cell) else { return nil }
+        let word = debugObjectWord(at: cell)
+        return word != -1 && abs(word) <= 64000 ? Float(word) : nil
+    }
     public func debugObjectWord(at cell: GridPoint) -> Int { objectHeights.indices.contains(cell.y * width + cell.x) ? objectHeights[cell.y * width + cell.x] : -1 }
     public internal(set) var units: [Combatant]
     public internal(set) var phase: Phase = .deployment
@@ -313,6 +320,8 @@ public struct GameState: Sendable {
         case opened(cell: GridPoint, tube: Bool, sound: String)
         /// The door sequence `0x410a20` slid a door open or shut: 10 draws with the door sound.
         case doorMoved(cell: GridPoint, opening: Bool)
+        /// The cells the shot just listed set burning (the Flame Throwers; those not burning before). The executable lights them when the flames have flown (`0x40d927`, `0x40d93d`, after the wait at `0x40d4aa`).
+        case ignited(cells: [GridPoint], mines: [GridPoint] = [])
         /// A unit's hit points were raised by first aid (`0x40fd18`): by how many. The game shows the message and circles the camera round it.
         case healed(unit: Int, amount: Int)
         /// A soldier stood on a poison cell when the battle began (`ExecutePoision` `0x4706a0`, the effect `0x40f8f0`): the camera circles him in a ring of skulls and the message says his fighting power is reduced.

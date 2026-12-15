@@ -214,6 +214,7 @@ public final class FigureStage {
         var numbers: [(GridPoint, GameState.DamageNumber)] = []
         /// The others a shot hits (an area weapon's), and the soldiers who fall by this step besides a shot's target.
         fileprivate var others: [Casualty] = []
+        var scorch = Scorch()
         var felled: [Int] = []
         /// When the weapon's sound starts, seconds into the fight animation (nil once it has).
         var shotSoundAt: Double?
@@ -233,6 +234,9 @@ public final class FigureStage {
     private var pendingNumbers: [[(GridPoint, GameState.DamageNumber)]] = []
     /// The others each queued shot hits, in the same order.
     private var pendingVictims: [[Casualty]] = []
+    private var pendingFires: [Scorch] = []
+    /// The cells a queued or running shot sets burning: their fires are not drawn before its impact.
+    public private(set) var hiddenFireCells: Set<GridPoint> = []
     /// How long they last: the countdown starts at 15 and ends the fight loop when it is used up (`0x40c503`, `0x40e305`).
     public static let floatingDraws = 15
     /// The `Events.txt` section (0 = `E0`) of the box being opened, while its window shows.
@@ -328,6 +332,7 @@ public final class FigureStage {
         floatingNumbers = []
         pendingNumbers = []
         pendingVictims = []
+        pendingFires = []; hiddenFireCells = []; burningMineCells = []
         eventMessage = nil
         eventView = nil
         cinematic = nil
@@ -355,7 +360,7 @@ public final class FigureStage {
             switch happening {
             case .shot: source = .shot
             case .blast, .exploded: source = .blast; group = nil
-            case .hurt, .damageNumber: break
+            case .hurt, .damageNumber, .ignited: break
             default: source = .alone
             }
             switch happening {
@@ -366,10 +371,16 @@ public final class FigureStage {
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
                 pendingNumbers.append([])
                 pendingVictims.append([])
+                pendingFires.append(Scorch())
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
             case .malfunction(let unit, let kind): queue.append(.malfunction(unit: unit, kind: kind))
             case .defenceFire(let unit): reactionShooters.insert(unit)
+            case .ignited(let cells, let mines):   // the last shot's fires: not drawn (and the mines they replace still are) until its flames have arrived
+                if !pendingFires.isEmpty {
+                    pendingFires[pendingFires.count - 1].fires.formUnion(cells); hiddenFireCells.formUnion(cells)
+                    pendingFires[pendingFires.count - 1].mines.formUnion(mines); burningMineCells.formUnion(mines)
+                }
             case .opened(let cell, let tube, let sound):
                 if doorPoses[cell] == nil { doorPoses[cell] = 0 }
                 queue.append(.opening(cell: cell, tube: tube, sound: sound))
@@ -528,6 +539,7 @@ public final class FigureStage {
             revealAppeared(attacker); revealAppeared(shotAt)
             let numbers = pendingNumbers.isEmpty ? [] : pendingNumbers.removeFirst()
             let others = pendingVictims.isEmpty ? [] : pendingVictims.removeFirst()
+            let scorch = pendingFires.isEmpty ? Scorch() : pendingFires.removeFirst()
             // The shooter is made visible before it fires (`0x46b643` calls `0x479370 (unit, 0)`), so an alien the squad does not see is shown for its shot; `.stood` told where it is.
             if let origin = hiddenOrigins.removeValue(forKey: attacker), figures[attacker] == nil, computerUnits.contains(attacker), let model = modelNames[attacker] {
                 var figure = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
@@ -536,11 +548,13 @@ public final class FigureStage {
             }
             guard figures[attacker] != nil else {
                 if !others.isEmpty { queue.insert(.hurt(others), at: 0) }
+                settle(scorch)
                 return nil
             }
             var active = Active(step: step, started: now, last: now)
             active.numbers = numbers
             active.others = others
+            active.scorch = scorch
             return active
         case .opening(_, _, let sound):
             onSound?(sound)
@@ -703,7 +717,8 @@ public final class FigureStage {
             let size = Battlefield.cellSize
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
             blobs.advance(to: now)
-            if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: ground(x, z)); blobs.shockWave(x: x, z: z, floor: ground(x, z), mode: 2) }
+            let floor = wallHeight(cell) ?? ground(x, z)   // an explosion pack goes off on a grate, a wall
+            if kind == 1 { blobs.fireExplosion(x: x, z: z, floor: floor); blobs.shockWave(x: x, z: z, floor: floor, mode: 2) }
             else { blobs.mineDefuse(x: x, z: z, floor: ground(x, z)); onSound?("mine") }   // `PlayDestroyMineSequence` (`0x416de0`) plays `mine.wav`
             return Active(step: step, started: now, last: now)
         case .transform(let unit):
@@ -917,7 +932,7 @@ public final class FigureStage {
                 onSound?("air_current")
                 let (x, z) = (Float(cell.x) * Battlefield.cellSize, Float(cell.y) * Battlefield.cellSize)
                 blobs.advance(to: now)
-                blobs.tubeSmoke(x: x, z: z, floor: ground(x, z))
+                blobs.tubeSmoke(x: x, z: z, floor: wallHeight(cell) ?? ground(x, z))
             }
             blobs.advance(to: now)
             doorPoses[cell] = Float(min(Double(draw) / 19, 1))
@@ -1186,6 +1201,7 @@ public final class FigureStage {
                 experienceNotice = experience > 0 ? (attacker, experience) : nil
                 floatingNumbers = active.numbers.map { FloatingNumber(cell: $0.0, kind: $0.1, started: now) }
                 onImpact?(attacker, target, hit, killed)
+                settle(active.scorch)
                 // A barrel the shot kills goes up at the impact, with the bullets' arrival, not after the whole shot.
                 if killed, pendingBlasts[target] != nil { playBlast(of: target, now: now) }
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon, from: figures[attacker]) }
@@ -1431,6 +1447,7 @@ public final class FigureStage {
             figures[unit]?.clip = nil
             pointOfView = nil
         case .shoot(let attacker, let target, _, let killed, _, _, _):
+            settle(active.scorch)
             experienceNotice = nil
             floatingNumbers = []
             figures[attacker]?.clip = nil
@@ -1816,17 +1833,30 @@ public final class FigureStage {
 
     /// The cells with a mine on them (`GameState.mines`); the stage draws them because they turn.
     public var mineCells: [GridPoint] = []
+    /// The mines that have a model on the floor now: those of the state that have landed, and those a flame thrower's shot is about to burn.
+    public var drawnMineCells: [GridPoint] {
+        mineCells.filter { !hiddenMineCells.contains($0) } + burningMineCells.filter { !mineCells.contains($0) }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
+    }
+    private var burningMineCells: Set<GridPoint> = []
+    /// What a shot's flames change on the floor, held back until they arrive.
+    private struct Scorch {
+        var fires: Set<GridPoint> = [], mines: Set<GridPoint> = []
+    }
+    private func settle(_ scorch: Scorch) {
+        hiddenFireCells.subtract(scorch.fires)
+        burningMineCells.subtract(scorch.mines)
+    }
 
     /// The mines (`A_MINE.3DI`, a scene object of kind 2: `0x42fa70` pushes the kind 2): the scene-object loop of `0x407100` adds `0x33` (51 of 4,096) to the object's yaw word (+0x24, the turn about the vertical) with each draw
     /// (`0x407199`, the draw's animate flag set), so a mine turns once in about four seconds (51 x 20 a second). The object is made with every angle word 0 (`0x42fb3d`: the creator's arguments are all 0 but the kind), so **each mine
     /// starts at 0 on the draw it is made** (here: the first draw it is seen, after its bomb has landed, `hiddenMineCells`) and turns from there. The record's yaw word is the map record's: the sense is `Battlefield.propMapping`'s
     /// (the word negated, which the crates' ring in `_C_126` fixes). It stands on its cell with the model's own origin over it (the five-cornered base is centred on it, not on its box).
     private func appendMines(to mesh: inout RenderMesh, now: Double) {
-        mineBirth = mineBirth.filter { mineCells.contains($0.key) && !hiddenMineCells.contains($0.key) }
-        guard !mineCells.isEmpty, let mine = model("A_MINE.3DI"), !mine.polygons.isEmpty else { return }
+        mineBirth = mineBirth.filter { drawnMineCells.contains($0.key) }
+        guard !drawnMineCells.isEmpty, let mine = model("A_MINE.3DI"), !mine.polygons.isEmpty else { return }
         let draws = Int((now * Self.drawsPerSecond).rounded(.down))
         let size = Battlefield.cellSize, low = Float(mine.boundsMin.z)
-        for cell in mineCells where !hiddenMineCells.contains(cell) {
+        for cell in drawnMineCells {
             let born = mineBirth[cell] ?? draws
             mineBirth[cell] = born
             let angle = -Float((max(0, draws - born) * 51) % 4096) * 2 * .pi / 4096
@@ -1850,14 +1880,14 @@ public final class FigureStage {
         guard !fireObjects.isEmpty else { return }
         let draws = Int((now * Self.drawsPerSecond).rounded(.down))
         let size = Battlefield.cellSize
-        for fire in fireObjects {
+        for fire in fireObjects where !hiddenFireCells.contains(fire.cell) {
             guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
             let cell = fire.cell
             // The place within the cell is rolled once when the fire is made (the game's random state is not known: a hash of the cell stands in, so it is the same every time).
             func jitter(_ salt: Int) -> Float { Float(((cell.x &* 7919 &+ cell.y &* 104729 &+ salt &* 15485863) % 601 + 601) % 601 - 300) }
             let lag = groundObjectLag[cell] ?? .zero
             let (cx, cz) = (Float(cell.x) * size + jitter(1) + lag.x, Float(cell.y) * size + jitter(2) + lag.y)
-            let base = ground(cx, cz)
+            let base = wallHeight(cell) ?? ground(cx, cz)
             var turned = prototype.vertices
             for (index, part) in prototype.turningParts.enumerated() {
                 // A word of 0...4095 a draw, a new one each (`0x4071c6`: `rand(0, 0x1000)`).
@@ -1948,6 +1978,8 @@ public final class FigureStage {
     /// Every figure posed at `now`: playing clips, otherwise standing.
     /// The height of the floor at renderer (x, z), for maps whose floors are not all level (`Battlefield.groundHeights`).
     public var floorAt: (Float, Float) -> Float = { _, _ in 0 }
+    /// Where an effect on a wall cell stands (`GameState.wallHeight`). The executable places a grate's smoke (`0x423770`) and the fires on the ground (`0x42f840`) at the cell object's position, height included.
+    public var wallHeight: (GridPoint) -> Float? = { _ in nil }
     /// The floor at (x, z): `floorAt`, except under a sliding platform, which is its own floor. The map's floor between a platform's two stops is the bottom of its shaft (-360,000 in `_C_105`); the soldiers and aliens
     /// riding it were drawn there, 112 cells down, and showed again only when the slide ended and the cells of the landing got the platform's height.
     private func ground(_ x: Float, _ z: Float) -> Float {

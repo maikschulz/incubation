@@ -190,9 +190,10 @@ extension GameState {
                 happenings.removeSubrange(before...)
             }
         }
-        ignite(around: cell)
+        let scorched = ignite(around: cell)
         let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
         happenings.append(.shot(attacker: id, target: Self.cellTarget(cell), hit: true, killed: false, melee: false, weapon: weapon.id, experience: experience, levels: levels))
+        if !scorched.lit.isEmpty || !scorched.burned.isEmpty { happenings.append(.ignited(cells: scorched.lit, mines: scorched.burned)) }
         for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         happenings.append(contentsOf: blasts)
@@ -323,7 +324,7 @@ extension GameState {
             }
         }
         // The Flame Thrower leaves fires where it lands (`0x42f840`, the impact switch `0x40d4df`): weapon 7 one on the target's cell, weapon 40 nine (the target's and its eight neighbours).
-        if weapon.id == 7 { ignite(around: targetCell, single: true) } else if weapon.id == 40 { ignite(around: targetCell) }
+        let scorched = weapon.id == 7 ? ignite(around: targetCell, single: true) : weapon.id == 40 ? ignite(around: targetCell) : (lit: [], burned: [])
         let levels = (units[id].skillBase + units[id].experience) / 6 - scoreBefore / 6
         // The attack makes the shooter visible (`0x46b643`); an alien the squad does not see tells the stage where it stands.
         if units[id].owner == .computer, unseenUnits.contains(id), let cell = units[id].position { happenings.append(.stood(unit: id, cell: cell)) }
@@ -331,6 +332,7 @@ extension GameState {
         // A shell that lands where the target no longer stands is a shot at that cell (at the unit that stands there, if any).
         let shotTarget = !aimedPositionDiffers ? targetID : (units.firstIndex { $0.isAlive && $0.position == targetCell && $0.id != id } ?? Self.cellTarget(targetCell))
         happenings.append(.shot(attacker: id, target: shotTarget, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
+        if !scorched.lit.isEmpty || !scorched.burned.isEmpty { happenings.append(.ignited(cells: scorched.lit, mines: scorched.burned)) }
         for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
         happenings.append(contentsOf: blasts)

@@ -415,6 +415,7 @@ final class PlaySession {
         self.field = scenery
         // The first soldier still to be placed (a map's own soldier, like the lone one of `_C_101`, already stands where he is: selecting him first made the first click move *him* onto the red cell).
         selected = state.squad.first { $0.position == nil }?.id ?? state.squad.first?.id
+        stage?.wallHeight = { [weak self] cell in self?.state.wallHeight(at: cell) }
         refresh()
     }
 
@@ -672,7 +673,7 @@ final class PlaySession {
             let unit = state.units[id]
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        case .damageNumber, .defenceFire, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .damageNumber, .defenceFire, .ignited, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
         case .levered: if stage == nil { onSound?("lever") }
         case .bridgeFall: if stage == nil { onSound?("bridge2") }   // with a stage it starts with the fall
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight

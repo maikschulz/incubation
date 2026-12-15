@@ -25,7 +25,7 @@ Confidence words as in [`data-formats.md`](data-formats.md).
 | Combot Weapon 12 | two tracer shots at once, one from each gun (model nodes `M` and `MM`, `0x40d20d` / `0x40d23d`) | area at 0x50/0x51 |
 | Rapid Fire burst 41 | tracers, random count | - |
 | Double Fire 4 | `Blob_CreateDoubleFire` `0x424d20` | - |
-| Flame Throwers 7, 40 | `Blob_CreateFlameStream` `0x427c80` (4 or 10) | **7 lays one fire** on the target's cell (`0x42f840(x, y, 3, height)`, `0x40d927`); **40 nine** (`0x40d93d`: phase 4 for the middle, 3 round it) |
+| Flame Throwers 7, 40 | `Blob_CreateFlameStream` `0x427c80` (4 or 10) | **7 lays one fire** on the target's cell (`0x42f840(x, y, 3, height)`, `0x40d927`); **40 nine** (`0x40d93d`: phase 4 for the middle, 3 round it). The fires are lit **after the flight** (the wait at `0x40d4aa`, then the switch at `0x40d4df`): the project draws them from the shot's impact, and keeps a mine they replace drawn until then |
 | Mine Throwers 8, 42; Mine 37 | `Blob_CreateGrenade` `0x425ca0` / `0x426070` | 8 and 37: `FireExplosion` `0x429a80` + `SparkingPlug` `0x42acf0` + `Explosion2` `0x4295d0` (`BlobSystem.mineBurst`); 42: `LandingDust` `0x4227c0` |
 | Multi-target Destroyers 11, 44 | `0x426070` rockets (11 once per alien target, 44 five times random) | 44: `FireWheel` `0x4228f0` |
 | Enhanced Mine Throwers 13, 46 | `Blob_CreateSpidyMines` `0x426b70` | 46: `LandingDust` |

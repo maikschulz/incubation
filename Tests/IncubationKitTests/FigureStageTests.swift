@@ -64,6 +64,16 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         door.enqueue([.opened(cell: GridPoint(4, 1), tube: false, sound: "door")])
         #expect(play(door) < 1.2)
     }
+
+    /// The smoke rises from the grate cell's object (`0x423770`), which on an upper deck is far above the floor the scenery has under the wall.
+    @Test func theSmokeRisesFromTheGratesOwnHeight() throws {
+        let tube = try stage()
+        tube.wallHeight = { $0 == GridPoint(4, 1) ? 13_599 : nil }
+        tube.enqueue([.opened(cell: GridPoint(4, 1), tube: true, sound: "tube")])
+        var lowest = Float.infinity
+        play(tube) { lowest = min(lowest, tube.spriteBlobs.map(\.position.y).min() ?? .infinity) }
+        #expect(lowest >= 13_599 && lowest < 16_000, "\(lowest)")
+    }
 }
 
 @Suite struct ParaBombSequenceTests {
@@ -281,6 +291,43 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         }
         let delay = try #require(heard) - (began ?? 0)
         #expect(abs(delay - 3.0 / 20) < 0.05, "60 frames: 10 draws, three of them in, 0.15 s (was \(delay) s)")
+    }
+
+    /// The fires of a flame shot are lit when the flames have flown (`0x40d927`, `0x40d93d`), not with the order.
+    @Test func theFlameThrowersFiresWaitForTheFlames() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!, cell = GridPoint(4, 0)
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: false, melee: false, weapon: 40), .ignited(cells: [cell])])
+        #expect(stage.hiddenFireCells == [cell])
+        var impactAt: Double?, litAt: Double?, now = 0.0
+        stage.onImpact = { _, _, _, _ in impactAt = now }
+        while stage.advance(now: now) && now < 20 {
+            if litAt == nil, stage.hiddenFireCells.isEmpty { litAt = now }
+            now += 1.0 / 60
+        }
+        let impact = try #require(impactAt), lit = try #require(litAt)
+        #expect(impact > 0.1 && abs(lit - impact) < 0.05, "lit at \(lit), the flames arrive at \(impact)")
+    }
+
+    /// A mine the flames replace stays on the floor until they reach it.
+    @Test func aMineUnderTheFlamesStaysUntilTheyArrive() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!, cell = GridPoint(4, 0)
+        stage.mineCells = []   // the state has removed it with the order
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: false, melee: false, weapon: 40), .ignited(cells: [cell], mines: [cell])])
+        #expect(stage.drawnMineCells == [cell])
+        var impactAt: Double?, goneAt: Double?, now = 0.0
+        stage.onImpact = { _, _, _, _ in impactAt = now }
+        while stage.advance(now: now) && now < 20 {
+            if goneAt == nil, stage.drawnMineCells.isEmpty { goneAt = now }
+            now += 1.0 / 60
+        }
+        let impact = try #require(impactAt), gone = try #require(goneAt)
+        #expect(impact > 0.1 && abs(gone - impact) < 0.05, "gone at \(gone), the flames arrive at \(impact)")
     }
 
     /// An alien's model goes the moment its splatter starts (the user's report of the original).

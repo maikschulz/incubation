@@ -530,9 +530,10 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         var state = try game(units: [alien(x: 14, y: 0)])
         let aim = GridPoint(8, 0)
         state.mines = [GameState.Mine(cell: GridPoint(9, 0))]
-        state.ignite(around: aim)
+        let burned = state.ignite(around: aim).burned
         #expect(state.fires.count == 6 && state.fires.first { $0.cell == aim }?.phase == 4 && state.fires.filter { $0.phase == 3 }.count == 5)
-        #expect(state.mines.isEmpty, "the fire replaces a mine")
+        #expect(state.mines.isEmpty && burned == [GridPoint(9, 0)], "the fire replaces a mine")
+        #expect(state.ignite(around: aim).lit.isEmpty, "cells already burning are not lit again")
         let soldier = state.squad[0].id
         for fire in state.fires { #expect(state.moveMap(for: soldier)?.isReached(fire.cell) != true) }
         #expect(state.moveMap(for: 0)?.isReached(aim) != true, "closed to the aliens as well")
