@@ -9,6 +9,22 @@ import simd
 @MainActor
 final class PlaySession {
     private(set) var state: GameState
+    /// Headless pictures: the selected soldier takes `weapon` and stands on the nearest free cell with a shot at `target`, then fires at it (`battle:<m>:shoot=<weapon>@<unit>`).
+    func debugShoot(weapon: Int, at target: Int) {
+        guard let me = selected, state.units.indices.contains(target), let there = state.units[target].position else { return }
+        state.debugArm(me, weapon: weapon)
+        for distance in 2...8 {
+            for dx in -distance...distance { for dy in -distance...distance where max(abs(dx), abs(dy)) == distance {
+                let cell = GridPoint(there.x + dx, there.y + dy)
+                guard state.contains(cell), state.unit(at: cell) == nil else { continue }
+                let before = state.units[me].position
+                state.place(me, at: cell, facing: .west)
+                if state.attackPreview(attacker: me, target: target) != nil { click(cell: there); return }
+                if let before { state.place(me, at: before, facing: .west) }
+            } }
+        }
+    }
+
     /// Stands a unit on a cell without any rules (headless pictures of a situation: `battle:<mission>:pull=<alien>`).
     func placeForPicture(_ id: Int, at cell: GridPoint) { state.place(id, at: cell, facing: .west) }
     let field: GPUMesh
@@ -36,6 +52,7 @@ final class PlaySession {
         let unit = state.units[id]
         guard byClick ? unit.actionPoints > 0 : unit.actionPoints >= unit.maxActionPoints else { return }
         speak(id, .select(strong: unit.hitPoints >= 3 && unit.firePoints >= 3))
+        stage?.selectionRing(around: id)   // `0x473920` follows the voice: four red arrows circle the soldier's base, closing in
     }
     /// What the camera sees and whether it is the free one (set by the screen that owns the camera; the alien shot's camera asks them).
     var cameraSees: ((SIMD3<Float>, Bool) -> Bool)?
@@ -624,6 +641,12 @@ final class PlaySession {
         stage.objectModels = Dictionary(uniqueKeysWithValues: state.units.compactMap { unit in
             GameState.pushableTypes.contains(unit.typeID) ? state.rules.unitTypes[unit.typeID].map { (unit.id, $0.modelFile) } : nil
         })
+        stage.leverMount = { [doorProps] cell in
+            let (cx, cy) = (cell.x * 3200, cell.y * 3200)
+            let near = doorProps.filter { $0.prototype.isLever && abs($0.prop.x - cx) < 5000 && abs($0.prop.y - cy) < 5000 }
+                .min { abs($0.prop.x - cx) + abs($0.prop.y - cy) < abs($1.prop.x - cx) + abs($1.prop.y - cy) }
+            return near.map { SIMD3(Float($0.prop.x), Float($0.prop.z), Float($0.prop.y)) }
+        }
         stage.elevatorHeight = { [elevatorProps, state] cell in Float((elevatorProps.first { $0.prop.cell == cell }?.prop.z ?? 0) + (state.elevatorShifts[cell] ?? 0)) }
         stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
         stage.seenAt = { [state] id, cell in state.isSeen(id, at: cell) }
@@ -799,8 +822,9 @@ final class PlaySession {
         if !ownSurroundings, let unit = state.unit(at: cell), unit.isHuman {
             // A soldier with no action points left is not selected at all (`0x4714b0`).
             if state.phase == .playing, unit.actionPoints == 0 { return false }
+            let alreadySelected = selected == unit.id
             selected = unit.id
-            speakOnSelect(unit.id, byClick: true)
+            if !alreadySelected { speakOnSelect(unit.id, byClick: true) }   // a press on the selected soldier changes no selection: no voice, no arrows
             return false
         }
         do {

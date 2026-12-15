@@ -763,11 +763,13 @@ public final class FigureStage {
         case .lever(let unit, let cell, _):
             // `0x416ad0`: the camera is kept, then glides (`0x40eee0`) to the eye over the soldier's cell at the height of the lever's mount (its floor + 3,200), looking at the lever at that height; the lever sounds and turns for 10 draws,
             // and the camera glides back to what it kept. The handle (the part's word +0x26, 80 a draw) turns through the 10 draws.
+            // `0x416b90`...`0x416bdc`: both the eye's and the aim's height are the lever model's own z + 3,200 (`0x406f20` finds the model within 5,000 of the cell's object), and the aim is the model's own x and y: not the floor of
+            // the cell, which for a lever in a wall is the wall's top.
             let size = Battlefield.cellSize
-            let target = SIMD2(Float(cell.x) * size, Float(cell.y) * size)
-            let height = ground(target.x, target.y) + 3200
-            let eye = figures[unit].map { SIMD2($0.x, $0.z) } ?? target
-            cameraRequest = CameraRequest(eye: SIMD3(eye.x, height, eye.y), target: SIMD3(target.x, height, target.y), remember: true)
+            let mount = leverMount(cell) ?? SIMD3(Float(cell.x) * size, ground(Float(cell.x) * size, Float(cell.y) * size), Float(cell.y) * size)
+            let height = mount.y + 3200
+            let eye = figures[unit].map { SIMD2($0.x, $0.z) } ?? SIMD2(mount.x, mount.z)
+            cameraRequest = CameraRequest(eye: SIMD3(eye.x, height, eye.y), target: SIMD3(mount.x, height, mount.z), remember: true)
             return Active(step: step, started: now, last: now)
         }
     }
@@ -790,6 +792,9 @@ public final class FigureStage {
         /// Whether this is a weapon alert ("Weapon runs hot!" or "Out of ammo!"), not the camera circling for a skill level, a heal or the acid: only an alert has a message of its own to show in mode 3.
         public var isWeaponAlert: Bool { skillLevels == nil && healAmount == nil && !poisoned && malfunction == nil }
     }
+
+    /// The ring of arrows a selection makes (`0x473920`, called after the selection's voice by `0x471a49`/`0x471a72` for a press on a soldier and by `0x471f4c` for the next-soldier selection).
+    public func selectionRing(around unit: Int) { arrowRing(around: unit) }
 
     /// The ring of arrows (`0x422d40`) round a unit's cell.
     private func arrowRing(around unit: Int) {
@@ -1293,6 +1298,8 @@ public final class FigureStage {
 
     /// The part of the elevators' rides still to come, in world units of height, by cell: the floor, the model and what stands on them are drawn that much off their final places.
     public private(set) var elevatorLag: [GridPoint: Float] = [:]
+    /// Where the lever model near a cell stands (x, z, depth as the scene has them), if the map has one there (set by whoever draws it).
+    public var leverMount: (GridPoint) -> SIMD3<Float>? = { _ in nil }
     /// The final height of the model on a cell (set by whoever draws it).
     public var elevatorHeight: (GridPoint) -> Float = { _ in 0 }
     private var elevatorStart: Float = 0

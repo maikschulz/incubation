@@ -67,6 +67,8 @@ public struct CharacterCatalogue: Sendable {
         case .human, .computer:
             let fixed = Self.fixedModel(forType: unit.typeID, weapon: unit.weaponID)
             if fixed.fixed { return fixed.name.flatMap { models.contains($0) ? $0 : nil } }
+            // The model is the type's (`0x42d070` switches on the unit type): an alien the Mega Laser's second mode took over stays an alien in the squad.
+            if case .human = unit.owner, let alien = Self.alienModel(forType: unit.typeID), models.contains(alien) { return alien }
         default: break
         }
         switch unit.owner {

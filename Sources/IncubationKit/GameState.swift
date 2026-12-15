@@ -239,6 +239,8 @@ public struct GameState: Sendable {
         for c in debugCellsBetween(from, to) { text += "\n  passes \(c.x) \(c.y) height \(obstacleHeight(at: c))" }
         return text
     }
+    /// Headless pictures: a unit takes a weapon with plenty of ammunition and action points, cool.
+    public mutating func debugArm(_ unit: Int, weapon: Int) { if units.indices.contains(unit) { units[unit].weaponID = weapon; units[unit].ammunition = 50; units[unit].actionPoints = 50; units[unit].heat = 0 } }
     public mutating func debugSetHitPoints(_ points: Int, of unit: Int) { if units.indices.contains(unit) { units[unit].hitPoints = points } }
     /// The height of a wall cell's object (the record's word +1), in world units; nil for a cell a unit can be on, whose floor is that height already, and for a word that is no height. An alien entry point's grate is a wall, and on the multi-level maps it
     /// stands on an upper deck (13,599 in `_C_115` "Under-city"), far above the floor the scenery has there.
@@ -701,6 +703,10 @@ public struct GameState: Sendable {
 
         side = .computer
         for index in units.indices where units[index].isAlive && units[index].owner == .computer { units[index].turnStart = units[index].position }   // `0x478230` for the computer's turn: its own units only
+        // `0x4759b0` -> `0x46f210 (unit, 0, 5)` at the start of a unit's turn: a unit of special 2 (the Ee'Ther, "regenerates" in `Info.lcl`) has the type's full hit points again (`0x475240`: `0x51c022`).
+        for index in units.indices where units[index].isAlive && units[index].owner == .computer {
+            if let type = rules.unitTypes[units[index].typeID], type.special == 2 { units[index].hitPoints = type.hitPoints }
+        }
         runComputerTurn(using: &generator)
         fire(.nextPlayer(player: 255))
         resolveOutcome()

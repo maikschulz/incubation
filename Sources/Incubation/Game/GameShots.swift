@@ -884,6 +884,11 @@ enum GameShots {
                 screen.refreshCamera()
                 screen.finishGlide()
             }
+            // battle:<mission>:shoot=<weapon>@<unit index> gives the selected soldier that weapon, stands him within sight of that unit and fires (to be played with `animate=`).
+            if let part = parts.first(where: { $0.hasPrefix("shoot=") }) {
+                let spec = part.dropFirst(6).split(separator: "@").compactMap { Int($0) }
+                if spec.count == 2 { screen.session.debugShoot(weapon: spec[0], at: spec[1]); screen.refreshCamera(); screen.finishGlide(); for line in screen.session.debugUnfigured { print("unfigured:", line) }; print("models", screen.session.debugModelNames) }
+            }
             // battle:<mission>:aliencells prints where every alien's cell is on the screen.
             if let part = parts.first(where: { $0.hasPrefix("nearcells=") }) {
                 let n = part.dropFirst(10).split(separator: ",").compactMap { Int($0) }
@@ -1148,6 +1153,7 @@ enum GameShots {
                     screen.camera.target = focus
                     screen.camera.distance = zoom * Battlefield.cellSize
                     screen.camera.pitch = pitch
+                    if let yaw = parts.first(where: { $0.hasPrefix("yaw2=") }).flatMap({ Float($0.dropFirst(5)) }) { screen.camera.yaw += yaw }   // turns the view round the soldier (`yaw2=3.14` looks at his front)
                     screen.cancelGlides()
                 }
             }
@@ -1164,6 +1170,16 @@ enum GameShots {
             // battle:<mission>:verdict=won|lost shows the screen after the last move.
             if let v = parts.first(where: { $0.hasPrefix("verdict=") }) { screen.verdict = v.hasSuffix("won") }
             if parts.contains("overview") { screen.key("1"); screen.hover(x: 600, y: 70) }
+            // battle:<mission>:sight prints, for every soldier and every unit of the computer, whether the soldier has a clear line to it, and which units are unseen or marked.
+            if parts.contains("sight") {
+                let st = screen.session.state
+                for o in st.units.indices where st.units[o].isAlive && st.units[o].isHuman {
+                    for t in st.units.indices where st.units[t].isAlive && st.units[t].owner == .computer {
+                        print("soldier", o, st.units[o].name, st.units[o].position as Any, "->", t, st.units[t].name, st.units[t].position as Any, st.canSee(o, t) ? "sees" : "blind")
+                    }
+                }
+                print("unseen", st.unseenUnits.sorted(), "marked", st.markedUnits.sorted())
+            }
             // battle:<mission>:rayat=<x>,<y> prints what lies along the ray through that pixel of the 640 x 480 picture: the points where it crosses a few heights.
             if let part = parts.first(where: { $0.hasPrefix("rayat=") }) {
                 let n = part.dropFirst(6).split(separator: ",").compactMap { Float($0) }

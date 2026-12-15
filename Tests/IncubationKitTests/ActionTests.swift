@@ -31,6 +31,7 @@ private let rules = GameRules(script: """
     SetUnitInfo (23, "Sgt. Bratt", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (24, "Spider", "A.3DI", 0, 10, 1, 255, 0, 0, 17, 0, 3, 0, 0, 4, "#");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    SetUnitInfo (53, "Ee'Ther", "A.3DI", 255, 6, 20, 255, 3, 3, 20, 2, 1, 1, 0, 18, "A");
     SetUnitInfo (54, "Squee'Ther", "A.3DI", 255, 6, 4, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
     SetUnitInfo (55, "Cy'Coo", "A.3DI", 255, 6, 4, 255, 100, 100, 2, 1, 1, 1, 0, 17, "F");
     SetUnitInfo (57, "Squee'Coo", "A.3DI", 255, 6, 10, 255, 0, 0, 20, 9, 1, 1, 0, 18, "A");
@@ -902,5 +903,18 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.isOffered(.use, to: id), "a closed door in front")
         state.units[id].actionPoints = 0
         #expect(!state.isOffered(.use, to: id))
+    }
+}
+
+@Suite struct RegenerationTests {
+    @Test func anEeTherHasAllItsHitPointsAgainWhenItsTurnStarts() throws {
+        let ee = LevelMap.Unit(name: "Ee'Ther", index: 0, typeID: 53, owner: .computer, x: 23, y: 1, movementPoints: 6, hitPoints: 20, firePoints: 255,
+                               frontArmour: 3, rearArmour: 3, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var state = try game(units: [ee])
+        let id = try #require(state.units.firstIndex { $0.typeID == 53 })
+        state.units[id].hitPoints = 3   // the laser's two points a shot, ten shots over
+        var generator = Seeded(state: 7)
+        try state.endTurn(using: &generator)
+        #expect(state.units[id].hitPoints == 20, "special 2 regenerates (`0x4759b0` -> `0x46f210` kind 5)")
     }
 }
