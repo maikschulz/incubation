@@ -645,7 +645,7 @@ final class GameFlow {
             default:
                 if won, instant == nil, roster?.campaign ?? 0 > 0 {
                     // The campaign map decides what comes next: the battle's place is done and the step moves on (CreateLocationMap), or the campaign is over.
-                    let finished = currentLocation.map { roster?.completeBattle(at: $0) ?? false } ?? false
+                    let finished = currentLocation.map { roster?.completeBattle(at: $0, nextMission: { [data = assets.data] in (try? data.loadMissionScript(forMap: "Missions/\($0).lev"))?.nextMission }) ?? false } ?? false
                     currentLocation = nil
                     if finished { startSequence("Extro", then: .slideShow) } else { openMainMap() }
                 } else if won, let next { startBriefing(next) } else if won { phase = .menu; sounds.playMusic(program: Self.menuProgram) } else { startBriefing(mission) }

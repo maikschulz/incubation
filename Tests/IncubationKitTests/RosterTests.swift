@@ -204,6 +204,24 @@ import Testing
         roster.begin(campaign: 2)
         #expect(roster.step == 40 && roster.done.isEmpty)
     }
+
+    /// The missions follow each other as their scripts chain them (`EnterNameOfNextMap`): the alternatives with one follow-up lead to it, and *The Portal* (place 58, step 8) comes before *Enter the Power Station* (place 55, step 5).
+    @Test func theNextStepIsTheOneThatOffersTheScriptsFollowUp() {
+        let chain = ["_C_102": "_C_104", "_C_103": "_C_104", "_C_104": "_C_105", "_C_107": "_C_108", "_C_108": "_C_110", "_C_109": "_C_111", "_C_110": "_C_112", "_C_111": "_C_112"]
+        func after(_ place: Int, from step: Int) -> Int {
+            var roster = Roster(squad: [])
+            roster.begin(campaign: 1)
+            roster.step = step
+            _ = roster.completeBattle(at: place, nextMission: { chain[$0] })
+            return roster.step
+        }
+        #expect(after(53, from: 3) == 8 && after(54, from: 3) == 8, "Way to the Power Station and Street Fight Area: The Portal")
+        #expect(after(58, from: 8) == 5, "The Portal: Enter the Power Station")
+        #expect(after(57, from: 7) == 9, "Escort Dr. Reich: Advance to the Fort")
+        #expect(after(59, from: 9) == 11 && after(60, from: 9) == 12, "the two ways")
+        #expect(after(61, from: 11) == 13 && after(62, from: 12) == 13, "In Front of the Fort")
+        #expect(after(56, from: 6) == 7, "no follow-up in the table: the next step")
+    }
 }
 
 @Suite struct TechLevelTests {

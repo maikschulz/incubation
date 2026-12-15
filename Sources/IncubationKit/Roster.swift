@@ -86,10 +86,11 @@ public struct Roster: Sendable, Equatable, Codable {
         if CampaignTable.recruitPlaces.contains(number) { recruitAllowed = true } else if CampaignTable.recruitClearingPlaces.contains(number) { recruitAllowed = false }
     }
 
-    /// A battle place was won: it is done and the campaign moves one step on. Returns true when that was the last step of the campaign.
-    public mutating func completeBattle(at location: Int) -> Bool {
+    /// A battle place was won: it is done and the campaign moves one step on (or past its alternative). Returns true when that was the last step of the campaign.
+    /// `nextMission` is a mission's follow-up from its script, for the alternatives (`CampaignTable.stepAfterWin`).
+    public mutating func completeBattle(at location: Int, nextMission: (String) -> String? = { _ in nil }) -> Bool {
         done.insert(location)
-        step += 1
+        step = CampaignTable.standard.stepAfterWin(at: location, step: step, nextMission: nextMission)
         return step > (CampaignTable.lastStep[campaign] ?? Int.max)
     }
 

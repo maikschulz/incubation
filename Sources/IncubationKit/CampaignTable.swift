@@ -38,6 +38,17 @@ public struct CampaignTable: Sendable {
     public static let recruitPlaces: Set<Int> = [8]
     public static let recruitClearingPlaces: Set<Int> = [216]
 
+    /// The step after a battle is won: **the one that offers the place of the mission the won mission's script names next** (`EnterNameOfNextMap`), the step after it where the script names no campaign place. So the missions follow each other
+    /// as the scripts chain them: *Way to the Power Station* and *Street Fight Area* (both name `_C_104`) are each followed by *The Portal* (place 58, step 8), the one by *Enter the Power Station* (place 55, step 5: **backwards**, the step
+    /// numbers are only labels of what the map shows), and *Way to the Fort A* and *B* (both `_C_112`) by *In Front of the Fort* (the user's reports of the real game). *The executable's own rule was not found*: its step counter only
+    /// counts up by one (`0x455481`) and the place numbers 55-58 are out of the order of the missions (`_C_105`-`_C_107`, `_C_104`); this is read from the scripts, which agree with the reports. `nextMission` gives a mission's follow-up.
+    public func stepAfterWin(at location: Int, step: Int, nextMission: (String) -> String?) -> Int {
+        guard let mission = mission(of: location), let next = nextMission(mission),
+              let target = steps.values.joined().first(where: { self.mission(of: $0) == next }),
+              let reached = steps.keys.sorted().first(where: { (steps[$0] ?? []).contains(target) }) else { return step + 1 }
+        return reached
+    }
+
     public static let firstStep = [1: 1, 2: 40]
     /// The step after which a campaign is over: 34 ends the first (the spaceport), 79 the second.
     public static let lastStep = [1: 34, 2: 79]
