@@ -708,11 +708,9 @@ public struct GameState: Sendable {
             if let type = rules.unitTypes[units[index].typeID], type.special == 2 { units[index].hitPoints = type.hitPoints }
         }
         runComputerTurn(using: &generator)
-        fire(.nextPlayer(player: 255))
-        resolveOutcome()
         side = .human
-        guard phase == .playing else { return }
-
+        // The turn change `0x47d600 (0)` after the last side's turn: the counter, the glows, the script's `NextTurn`, and only then (`0x47d78c`, reached from the end of the `NextTurn` call at `0x47d762`) the script's `NextPlayer`
+        // for the side that has just finished, with the new turn number. A glow the script makes there is therefore still dim (kind 2) through the new round's first side.
         turn += 1
         advanceGround(using: &generator)   // `0x470ab0`, `0x42ed60`: the glows burst, the fires and the shields wear off
         for index in units.indices where units[index].isAlive {
@@ -730,6 +728,9 @@ public struct GameState: Sendable {
             if units[index].weaponID >= 20, let first = rules.weaponToggles[units[index].weaponID], first != units[index].weaponID { units[index].weaponID = first }
         }
         fire(.nextTurn)
+        resolveOutcome()
+        guard phase == .playing else { return }
+        fire(.nextPlayer(player: 255))
         resolveOutcome()
     }
 }

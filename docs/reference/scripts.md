@@ -7,7 +7,7 @@ Every shipped script runs through three turns in a test with no unknown command.
 
 The engine runs one handler per event, selected by `_A_Calltype`: **1 next player** (B = turn, C = player), **2 move unit** (B, C = new cell, E = action points left, F = unit), **3 attack** (B, C = cell), **4 use** (B, C = cell, D = its action points), **5 next turn** (B = turn), **6 init map**, 100+ dialogue.
 The leading rules of each file are that dispatcher (`>EnvVarCmpNum(_A_Calltype,5); Goto(NextTurn); <`); the sections that follow (`:NextTurn;`, `:Use;`, `:InitMap;`, `:Dialog_0;`, `:Attack;`, `:MoveUnit:`, `:NextPlayer;`) are the handlers, each ending in `[END]`. The project raises init at load,
-next turn at the start of every turn (including the first), next player after each side's moves, move and attack after those actions, use when a unit uses something.
+next turn at the start of every turn (including the first), next player after each side's moves (**the order at the turn change**, `0x47d600 (0)`: after the last side's turn it raises the counter, advances the glows, fires `NextTurn`, and only then fires `NextPlayer` for that side (`C` = 255 for the computer) with the **new** turn number, through the fall-through at `0x47d762` -> `0x47d78c`; after the human's turn there is just the `NextPlayer` with the old number; so a glow made by `NextPlayer` after the computer's turn is still dim through the new round, `_C_116` "Heaters"), move and attack after those actions, use when a unit uses something.
 
     >Condition(args);   starts a rule         &Condition(args);  adds an AND-ed condition
     |Condition(args);   adds an OR-ed one      Action(args);      runs when the rule's conditions hold
