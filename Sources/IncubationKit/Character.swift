@@ -440,13 +440,13 @@ extension GameData {
         try CharacterAnimation(data: data(for: "CHData/Animations/\(name).cha"))
     }
 
-    /// Model names (`P0_000`, `PC_003`...). Files with more than one underscore (`PC_S0_002`, `PC_ArmL_011`,
-    /// `P4_000_OLD`) are not characters: they name meshes that no world contains or detached limbs. The
-    /// template `Model` is skipped too.
+    /// Model names (`P0_000`, `PC_003`...). Files with more than one underscore (`PC_S0_002`, `P4_000_OLD`) are not
+    /// characters: they name meshes that no world contains. The exceptions are the Norc'Yn's two arms (`PC_ArmL_011`,
+    /// `PC_ArmR_011`, the models of the unit types 62 and 63). The template `Model` is skipped too.
     public func characterModelNames() throws -> [String] {
         try files(under: "CHData/Objects", extensions: ["cho"]).compactMap { path in
             let name = String(path.split(separator: "/").last!.dropLast(4))
-            return name.split(separator: "_").count == 2 ? name : nil
+            return name.split(separator: "_").count == 2 || name == "PC_ArmL_011" || name == "PC_ArmR_011" ? name : nil
         }
     }
 

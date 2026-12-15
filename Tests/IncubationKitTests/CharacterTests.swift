@@ -213,8 +213,8 @@ struct OriginalCharacterTests {
     @Test func onlyWholeCharactersAreListed() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let names = try data.characterModelNames()
-        #expect(names.allSatisfy { $0.split(separator: "_").count == 2 }, "no PC_S0_002 (meshes no world has), PC_ArmL_011 or _OLD files")
-        #expect(names.count == 102)
+        #expect(names.filter { $0.split(separator: "_").count != 2 }.sorted() == ["PC_ArmL_011", "PC_ArmR_011"], "no PC_S0_002 (meshes no world has) or _OLD files; the Norc'Yn's arms are units")
+        #expect(names.count == 104)
     }
 
     @Test func theBannerIsInEveryHumanModelButOnlyShowsOnceBought() throws {
@@ -365,6 +365,7 @@ struct OriginalCharacterTests {
     @Test func theAliensModelsAreTheExecutablesNotTheKeyLetters() {
         #expect(CharacterCatalogue.alienModel(forType: 50) == "PC_000")
         #expect(CharacterCatalogue.alienModel(forType: 60) == "PC_010")
+        #expect(CharacterCatalogue.alienModel(forType: 61) == "PC_011" && CharacterCatalogue.alienModel(forType: 62) == "PC_ArmL_011" && CharacterCatalogue.alienModel(forType: 63) == "PC_ArmR_011")
         #expect(CharacterCatalogue.alienModel(forType: 61) == "PC_011", "Norc'Yn")
         #expect(CharacterCatalogue.alienModel(forType: 64) == "PC_012", "Ray'Coo, the jumping one")
         #expect(CharacterCatalogue.alienModel(forType: 65) == "PC_020")

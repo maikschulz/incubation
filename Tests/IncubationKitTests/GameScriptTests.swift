@@ -720,6 +720,17 @@ struct OriginalScriptRunTests {
         #expect(game.happenings.contains { if case .bridgeMoved(let cell, 960, 0) = $0 { cell == bridge } else { false } })
     }
 
+    /// `BuildVisibleMap` (`0x4798c0`): the Norc'Yn (type 61) and its arms (62, 63) are never hidden, whatever the soldiers' line of sight (`_C_118`, "The Nest").
+    @Test func theNorcYnAndItsArmsAreAlwaysVisible() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_118.lev"), rules: try data.loadRules(), script: try data.loadMissionScript(forMap: "Missions/_C_118.lev"))
+        try game.startMission()
+        let unseen = game.unseenUnits
+        let big = game.units.indices.filter { (61...63).contains(game.units[$0].typeID) }
+        #expect(big.count == 3 && big.allSatisfy { !unseen.contains($0) })
+        #expect(!unseen.isEmpty, "other aliens out of sight are still hidden")
+    }
+
     @Test func aSavedBattleKeepsTheMissionScriptsProgress() throws {
         let data = try GameData(root: GameData.defaultRoot)
         func fresh() throws -> GameState {

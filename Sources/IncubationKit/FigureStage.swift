@@ -1180,7 +1180,8 @@ public final class FigureStage {
             // start of the fight animation and goes with it; not while the soldier is still turning to the target (the user's report: it came before the shot).
             // First turn to the target; then the fight animation, whose BREAK frame is the hit.
             if active.fightStarted == nil {
-                let aim = Self.heading(from: shooter, to: figures[target] ?? cellFigure(target))
+                // The Norc'Yn and its arms stand as modelled and never turn (`PC_ArmL_011`, `PC_ArmR_011`: the user's report of the real game: the arm stays and the spores fly); turned about its base an arm swung round like a dropped limb.
+                let aim = Self.isFixedFigure(shooter.modelName) ? shooter.yaw : Self.heading(from: shooter, to: figures[target] ?? cellFigure(target))
                 shooter.yaw = Self.turn(shooter.yaw, toward: aim, by: Self.turnRate * dt)
                 if abs(Self.difference(shooter.yaw, aim)) < 0.01 {
                     active.fightStarted = now
@@ -1729,6 +1730,9 @@ public final class FigureStage {
     public func spawnEffects(atCell cell: GridPoint, unit: Int? = nil, killed: Bool, now: Double, weapon: Int? = nil) {
         spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: unit, killed: killed, now: now, weapon: weapon)
     }
+
+    /// The models that never turn: the Norc'Yn's body and arms.
+    static func isFixedFigure(_ model: String) -> Bool { model == "PC_011" || model == "PC_ArmL_011" || model == "PC_ArmR_011" }
 
     private func model(_ name: String) -> Prototype? {
         if let cached = effectModels[name] { return cached }

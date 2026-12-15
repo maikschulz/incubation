@@ -69,7 +69,8 @@ extension GameState {
         let eyes = watchers()
         // Only soldiers on the field see by line; before anyone is placed everything is unseen.
         let onField = eyes.filter { watcher in phase != .deployment || units.contains { $0.isHuman && $0.position == watcher.cell } }
-        return Set(units.filter { $0.isAlive && $0.owner == .computer && $0.position != nil }.filter { target in
+        // The Norc'Yn and its two arms (types 61...63) are always visible: `BuildVisibleMap` (`0x479905`...`0x47990f`) gives every unit of another side the state 3 (hidden) except these, which get state 0.
+        return Set(units.filter { $0.isAlive && $0.owner == .computer && $0.position != nil && !(61...63).contains($0.typeID) }.filter { target in
             if isSeenByLine(target, from: onField) { return false }
             // A Long Range Scan shows a unit within 5 cells outright.
             return !eyes.contains { $0.soldier && $0.scan == 7 && Self.truncatedDistance($0.cell, target.position!) <= 5 }

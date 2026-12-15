@@ -31,6 +31,8 @@ public struct CharacterCatalogue: Sendable {
         switch type {
         case 50...60: return "PC_\(String(format: "%03d", type - 50))"
         case 61: return "PC_011"
+        case 62: return "PC_ArmL_011"   // the Norc'Yn's arms are units of their own (`0x42d695`, `0x42d69c`)
+        case 63: return "PC_ArmR_011"
         case 64: return "PC_012"
         case 65...68: return "PC_\(String(format: "%03d", type - 45))"
         default: return nil
@@ -96,7 +98,7 @@ public struct CharacterCatalogue: Sendable {
     /// The model of a computer unit of a type (see `modelName(for:rules:)`).
     public func alienModelName(forType typeID: Int, rules: GameRules) -> String? {
         // The executable's own table (`0x42d070`: a switch on the unit type's number, the byte table at `0x42d788`, the jumps at `0x42d71c`): the types 50...60 are `PC_000`...`PC_010`, 61 (Norc'Yn) `PC_011`, 64 (Ray'Coo) `PC_012`,
-        // 65...68 `PC_020`...`PC_023` (62 and 63 are Norc'Yn's two arms, parts and not units). The key letter is not it (it put the jumping Ray'Coo into the big Norc'Yn's model).
+        // 65...68 `PC_020`...`PC_023` 62 and 63 (Norc'Yn's two arms, units of their own) `PC_ArmL_011` and `PC_ArmR_011`. The key letter is not it (it put the jumping Ray'Coo into the big Norc'Yn's model).
         if let name = Self.alienModel(forType: typeID), models.contains(name) { return name }
         guard let key = rules.unitTypes[typeID]?.key.uppercased().unicodeScalars.first, key.value >= 65, key.value <= 90 else { return nil }
         for candidate in ["PC_\(number(Int(key.value) - 65))", "PC_000"] where models.contains(candidate) { return candidate }
