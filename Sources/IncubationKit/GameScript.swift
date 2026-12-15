@@ -406,10 +406,23 @@ extension GameState {
             // `SetGroundFire (x, y, z, w, h, count)` (`0x442730`): `count` tries at a random cell of the w x h area from (x, y), a glow of kind 2 on each free one at the height z x 160 (`Glows.swift`).
             var generator = SystemRandomNumberGenerator()
             setGroundFire(x: number(command, 0), y: number(command, 1), z: number(command, 2), w: number(command, 3), h: number(command, 4), count: number(command, 5), using: &generator)
+        case "Bridge":
+            // `Bridge (x, y)` (`0x441f00` -> `0x410da0`): the prop `0x406f20` finds nearest to the cell's object (within 5,000 on each axis) turns its first part by `-12` a draw while the part's x word (+0x26) is not 0, else `+12`, and its
+            // second part the other way, for 80 draws: a raised bridge (960) goes down to 0, a lowered one up to 960. `drawbridge.wav` loops through the draws (the stage plays it). The cells' types are the script's own business.
+            let (x, y) = (number(command, 0) * 3200, number(command, 1) * 3200)
+            var best: (distance: Int, prop: LevelMap.Prop)?
+            for prop in props {
+                let (dx, dy, dz) = (abs(prop.x - x), abs(prop.y - y), abs(prop.z))
+                guard dx < 5000, dy < 5000, dz < 5000, best == nil || dx + dy + dz < best!.distance else { continue }
+                best = (dx + dy + dz, prop)
+            }
+            if let prop = best?.prop {
+                let from = bridgeTurns[prop.cell] ?? 0, to = from != 0 ? 0 : 80 * 12
+                bridgeTurns[prop.cell] = to
+                happenings.append(.bridgeMoved(cell: prop.cell, from: from, to: to))
+            }
         case "CreateCameraPath", "CDTrackProgram",
-             "BuildVisibleMap",
-             "Bridge":
-            if let cue = ["Bridge": "drawbridge"][command.name] { soundCues.append(cue) }
+             "BuildVisibleMap":
             runtime.skipped[command.name, default: 0] += 1
         default:
             runtime.unknownCommands.insert(command.name)

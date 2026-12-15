@@ -292,6 +292,8 @@ public struct GameState: Sendable {
     public internal(set) var soundCues: [String] = []
     /// The cells whose model a script swung open (`OpenTube`, `OpenPlantTube`, `OpenFrontDoor`): drawn open although the cell stays a wall.
     public internal(set) var openedProps: Set<GridPoint> = []
+    /// The first moving part's turn about x (the record word +0x26, 4096 to a turn) of each prop that starts with one: the drawbridge stands raised (960) until `Bridge` lowers it (0) and raises it again (`0x410da0`).
+    public internal(set) var bridgeTurns: [GridPoint: Int] = [:]
     /// What happened to the units, in order, for an interface to play back: it sees the state after the fact
     /// and from here learns the way there.
     public internal(set) var happenings: [Happening] = []
@@ -320,6 +322,8 @@ public struct GameState: Sendable {
         /// `OpenTube`, `OpenPlantTube` or `OpenFrontDoor` swung the model of a cell open (19 draws; a tube also plays `air_current.wav` at the tenth) without changing the cell.
         /// `sound` is the file the opening plays: `OpenTube` and `OpenFrontDoor` `tube.wav` (`0x410fe0`, `0x4113a3`), `OpenPlantTube` `planttube.wav` (`0x411215`).
         case opened(cell: GridPoint, tube: Bool, sound: String)
+        /// `Bridge` (`0x410da0`) turned the drawbridge's parts for 80 draws, 12 words a draw (the second part the other way): the first part's word went from `from` to `to`.
+        case bridgeMoved(cell: GridPoint, from: Int, to: Int)
         /// The door sequence `0x410a20` slid a door open or shut: 10 draws with the door sound.
         case doorMoved(cell: GridPoint, opening: Bool)
         /// The cells the shot just listed set burning (the Flame Throwers; those not burning before). The executable lights them when the flames have flown (`0x40d927`, `0x40d93d`, after the wait at `0x40d4aa`).
@@ -410,6 +414,7 @@ public struct GameState: Sendable {
         self.terrain = map.cells.map(\.terrainClass)
         self.cellPoints = map.cells.map(\.actionPoints)
         self.props = map.props
+        self.bridgeTurns = Dictionary(map.props.filter { $0.partTurns[0] != 0 }.map { ($0.cell, $0.partTurns[0]) }, uniquingKeysWith: { first, _ in first })
         self.supplyBoxCells = map.cells.enumerated().filter { (10...18).contains(Int($0.element.actionPoints)) || (38...42).contains(Int($0.element.actionPoints)) }
             .map { GridPoint($0.offset % map.width, $0.offset / map.width) }
         self.objectHeights = map.objectHeights

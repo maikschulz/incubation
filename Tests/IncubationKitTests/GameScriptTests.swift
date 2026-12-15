@@ -709,6 +709,17 @@ struct OriginalScriptRunTests {
         #expect(game.glows.contains { $0.kind == 2 } && game.glows.contains { $0.kind == 1 })
     }
 
+    /// `Bridge` (`0x410da0`) toggles the drawbridge prop's first part word between 960 and 0; "Cross the Drawbridge" (`_C_117`) starts with the bridge raised (the record's words +0x26 = 960, +0x2c = -960), and its lever (14, 26) lowers it.
+    @Test func theDrawbridgeStartsRaisedAndBridgeLowersIt() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_117.lev"), rules: try data.loadRules(), script: try data.loadMissionScript(forMap: "Missions/_C_117.lev"))
+        let bridge = GridPoint(16, 19)
+        #expect(game.bridgeTurns[bridge] == 960)
+        game.fire(.use(x: 14, y: 26, cellPoints: 0))
+        #expect(game.bridgeTurns[bridge] == 0)
+        #expect(game.happenings.contains { if case .bridgeMoved(let cell, 960, 0) = $0 { cell == bridge } else { false } })
+    }
+
     @Test func aSavedBattleKeepsTheMissionScriptsProgress() throws {
         let data = try GameData(root: GameData.defaultRoot)
         func fresh() throws -> GameState {

@@ -468,12 +468,12 @@ public struct ObjectLibrary: Sendable {
                 at += 1
             }
         }
-        if name.hasPrefix("A_FIRE"), blocks.count > 1 {
+        if name.hasPrefix("A_FIRE") || name.hasPrefix("L026E"), blocks.count > 1 {
             var starts: [(first: Int, pivot: SIMD3<Int32>)] = []
             var at = max(vertexEnd, bytes.count - 0x100)
             while at + 24 <= bytes.count {
                 let (x, y, z, first, count) = (s32(at), s32(at + 4), s32(at + 8), Int(s32(at + 12)), Int(s32(at + 16)))
-                if (1..<vertices.count).contains(first), (1...12).contains(count), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), first > (starts.last?.first ?? 0) {
+                if (1..<vertices.count).contains(first), (1...12).contains(count), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < (name.hasPrefix("L026E") ? 20_000 : 10_000) }), first > (starts.last?.first ?? 0) {
                     starts.append((first, SIMD3(x, y, z)))
                     at += 24
                 } else { at += 1 }

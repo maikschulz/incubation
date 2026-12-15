@@ -65,7 +65,7 @@ extension GameState {
     /// The energy field (`0x4300e4`): only cells with a unit on them, of either side, that is small, not of type 61 and not a machine (species 3), and that the shot test `0x46a270` passes (the range of `shotDistance`, a clear line).
     /// The detection state is not asked, so an unseen alien is offered too.
     public func placementTargets(for id: Int) -> Set<GridPoint> {
-        guard units.indices.contains(id), units[id].isAlive, let from = units[id].position, Self.placesOnCell(weapon: units[id].weaponID),
+        guard units.indices.contains(id), units[id].isAlive, units[id].position != nil, Self.placesOnCell(weapon: units[id].weaponID),
               let weapon = rules.weapons[units[id].weaponID] else { return [] }
         var cells: Set<GridPoint> = []
         if weapon.id == Self.sparkWeapon {

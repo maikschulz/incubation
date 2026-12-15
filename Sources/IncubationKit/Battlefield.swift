@@ -433,7 +433,7 @@ public enum Battlefield {
             if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIPPROP"], skip.split(separator: ",").contains(where: { Int($0) == prop.number }) { continue }   // debug: leave these model numbers out
             let model: Prototype?
             if let known = models[prop.number] { model = known } else {
-                model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil ? nil : $0 }
+                model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil || !$0.turningParts.isEmpty ? nil : $0 }
                 models[prop.number] = model
             }
             guard let model else { continue }
@@ -470,6 +470,38 @@ public enum Battlefield {
             if isEntryPoint(prop, in: map), let lidded = prototype.withCapLid() { return (prop, lidded) }
             return nil
         }
+    }
+
+    /// The props whose model hinges its leaves about x (the drawbridge `L026E`: `Prototype.turningParts`), drawn by `hingedMesh`.
+    public static func hingedProps(map: LevelMap, objects: ObjectLibrary?) -> [(prop: LevelMap.Prop, prototype: Prototype)] {
+        guard let objects else { return [] }
+        return map.props.compactMap { prop in
+            guard !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
+                  let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty, !prototype.turningParts.isEmpty, prototype.closedVertices == nil, prototype.part == nil else { return nil }
+            return (prop, prototype)
+        }
+    }
+
+    /// The drawbridge at the turns of its parts (`turns(cell)`: the angle words of the first and second part about x, 4096 to a turn, in the executable's record words +0x26 and +0x2c). A part's vertices are relative to its pivot; a turn
+    /// `a` takes (y, z) to (y cos a - z sin a, y sin a + z cos a) about the pivot (model axes: y forward, z up), so +960 raises the first leaf's tip and -960 the second's, the stored words of a raised bridge.
+    public static func hingedMesh(_ props: [(prop: LevelMap.Prop, prototype: Prototype)], turns: (GridPoint) -> [Float]) -> RenderMesh {
+        var mesh = RenderMesh()
+        for (prop, prototype) in props {
+            let words = turns(prop.cell)
+            var turned = prototype.vertices
+            for (index, part) in prototype.turningParts.enumerated() where index < words.count {
+                let angle = words[index] * 2 * .pi / 4096
+                let (s, c) = (sin(angle), cos(angle))
+                for i in part.vertices {
+                    let v = prototype.vertices[i]
+                    let (y, z) = (Float(v.y), Float(v.z))
+                    turned[i] = SIMD3(part.pivot.x + v.x, part.pivot.y + Int32((y * c - z * s).rounded()), part.pivot.z + Int32((y * s + z * c).rounded()))
+                }
+            }
+            let shown = Prototype(name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax, vertices: turned, polygons: prototype.polygons)
+            mesh.append(shown, mapping: propMapping(prop, ground: 0))
+        }
+        return mesh
     }
 
     /// The platform models: the props that stand on a centre of the script's `Platform` commands (the static scenery leaves them out; `platformMesh` draws them where they have got to).

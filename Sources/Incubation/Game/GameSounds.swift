@@ -35,6 +35,7 @@ final class GameSounds {
     /// The DirectSound pan (hundredths of a decibel; positive moves the sound to the right) of an interface sound for a pointer at `x`: `(320 - x) * speaker * 10` (`0x43c5c0` and the like, `SetPan`).
     private var platformVoice: Int?
     private var doorVoice: Int?
+    private var bridgeVoice: Int?
     private var pushVoice: Int?
     /// `ParaBombs` loads `crush.wav` into three DirectSound buffers (`0x416270`) and plays them in turn, one per landing (`0x416364`: `0x417710(buffer[i], 0)`, `i` stepping 0, 1, 2, 0 ...). `Play` on a buffer that is still playing
     /// does nothing, so a landing whose buffer is still sounding is silent; the three are stopped when the sequence ends (`0x4163bb`, `0x417750`).
@@ -55,6 +56,7 @@ final class GameSounds {
         if name == "drop", let voice = jumpVoice { audio.stopVoice(voice); jumpVoice = nil }
         // `MoveWorld` (`0x40f230`): `platform.wav` is played with DirectSound's looping flag (`0x417710(handle, 1)`) for the slide and stopped after it (`0x417750`).
         if name == "platform-stop" || name == "elevator-stop" { if let voice = platformVoice { audio.stopVoice(voice) }; platformVoice = nil; return }
+        if name == "drawbridge-stop" { if let voice = bridgeVoice { audio.stopVoice(voice) }; bridgeVoice = nil; return }
         if name == "door-stop" { if let voice = doorVoice { audio.stopVoice(voice) }; doorVoice = nil; return }
         // The bomber's loop is louder or fainter with the plane's distance (`0x436fd0`): `push-volume:<hundredths of a decibel>`, at most the effects level it started at (`min (volume, effects level)`).
         if name.hasPrefix("push-volume:") {
@@ -79,11 +81,12 @@ final class GameSounds {
         if name == "push-stop" { if let voice = pushVoice { audio.stopVoice(voice) }; pushVoice = nil; return }
         let pushLoop = name == "push-loop"
         let doorLoop = name == "door-loop"
-        let looped = name == "platform-loop" || name == "elevator-loop" || doorLoop || pushLoop   // `door.wav` too is played with the looping flag, and stopped after the slide (`0x410a20`)
-        guard let path = waves[(name == "platform-loop" ? "platform" : name == "elevator-loop" ? "elevator" : doorLoop ? "door" : pushLoop ? "bomber" : name).lowercased()], let url = try? data.url(for: path) else { return }
+        let bridgeLoop = name == "drawbridge-loop"
+        let looped = name == "platform-loop" || name == "elevator-loop" || doorLoop || pushLoop || bridgeLoop   // `door.wav` too is played with the looping flag, and stopped after the slide (`0x410a20`)
+        guard let path = waves[(name == "platform-loop" ? "platform" : name == "elevator-loop" ? "elevator" : doorLoop ? "door" : bridgeLoop ? "drawbridge" : pushLoop ? "bomber" : name).lowercased()], let url = try? data.url(for: path) else { return }
         let voice = try? audio.playSound(at: url, pan: pan.map(Self.pan(fromDirectSound:)) ?? 0, loops: looped)
         if name == "jump" { jumpVoice = voice ?? nil }
-        if pushLoop { pushVoice = voice ?? nil } else if doorLoop { doorVoice = voice ?? nil } else if looped { platformVoice = voice ?? nil }
+        if pushLoop { pushVoice = voice ?? nil } else if doorLoop { doorVoice = voice ?? nil } else if bridgeLoop { bridgeVoice = voice ?? nil } else if looped { platformVoice = voice ?? nil }
     }
 
     /// A DirectSound pan as AVAudio's -1...1: the other channel is attenuated by `|pan|` hundredths of a decibel, which an equal-power pan reproduces by `a = 4 atan(1 / r) / pi - 1` for the ratio `r` of the two gains.

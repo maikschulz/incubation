@@ -406,6 +406,24 @@ struct OriginalBattlefieldTests {
         }
     }
 
+    /// The drawbridge (`L026ED00`): its two leaves' vertices are relative to their hinges; lowered (words 0) it spans the gap flat, raised (960, -960) both leaves stand up.
+    @Test func theDrawbridgeLiesFlatLoweredAndStandsUpRaised() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let map = try data.loadLevelMap("Missions/_C_117.lev")
+        let objects = try data.loadObjectLibrary(worldSet: map.worldSet)
+        let bridge = Battlefield.hingedProps(map: map, objects: objects)
+        #expect(bridge.count == 1)
+        let flat = Battlefield.hingedMesh(bridge, turns: { _ in [0, 0] }).vertices.map(\.position)
+        let raised = Battlefield.hingedMesh(bridge, turns: { _ in [960, -960] }).vertices.map(\.position)
+        #expect(!flat.isEmpty)
+        #expect(flat.map(\.y).max()! < 500, "lowered, the whole bridge is at or below the floor")
+        #expect(raised.map(\.y).max()! > 10_000, "raised, the leaves' tips stand high")
+        let depth = { (v: [SIMD3<Float>]) in v.map(\.z).max()! - v.map(\.z).min()! }
+        #expect(depth(flat) > 30_000, "lowered it spans about ten cells")
+        let middle = { (v: [SIMD3<Float>]) in v.contains { abs($0.z - Float(bridge[0].prop.y)) < 3_000 } }
+        #expect(middle(flat) && !middle(raised), "raised, the middle of the gap is open (the leaves stand at the ends)")
+    }
+
     /// The warning light's third angle word (`0x41e55a`: +512 / 5, so 102 a draw) is the blob's yaw, the same word a mine's record turns by 51: both go the sense of `propMapping`, so a positive step swings the lamp's right side to smaller z.
     @Test func aWarningLightTurnsTheSameWayAsAMineForAPositiveStep() throws {
         let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")

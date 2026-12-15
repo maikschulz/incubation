@@ -201,6 +201,8 @@ public struct LevelMap: Sendable, Equatable {
         public var yaw: Int
         /// The turns about x and y (words +0x20 and +0x22).
         public var tiltX = 0, tiltY = 0
+        /// The turn about x of the model's first and second moving part (words +0x26 and +0x2c, 4096 to a turn): the drawbridge's two leaves stand raised at 960 and -960 when the map is loaded (the loader `0x404e30` makes them the yaw, the map's records keep what was saved).
+        public var partTurns = [0, 0]
         public var cell: GridPoint { GridPoint(x / 3200, y / 3200) }
     }
     public let props: [Prop]
@@ -359,7 +361,7 @@ public struct LevelMap: Sendable, Equatable {
         return (0..<capacity).compactMap { index in
             let base = start + index * record
             guard bytes[base + 0x40] != 0xCD, bytes[base + 0x41] != 0xCD, bytes[base + 0x40] != 0 else { return nil }
-            return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24), tiltX: s16(base + 0x20), tiltY: s16(base + 0x22))
+            return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24), tiltX: s16(base + 0x20), tiltY: s16(base + 0x22), partTurns: [s16(base + 0x26), s16(base + 0x2c)])
         }
     }
 

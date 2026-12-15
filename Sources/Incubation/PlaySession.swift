@@ -117,6 +117,8 @@ final class PlaySession {
     private let elevatorProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     /// The models of the footbridges the script lets collapse (`FootBridge`): drawn where they stand until the fall, which `Battlefield.bridgeMesh` shows.
     private let bridgeProps: [(prop: LevelMap.Prop, prototype: Prototype)]
+    /// The drawbridge models (leaves that hinge about x, turned by `Bridge`).
+    private let hingedProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     private let renderer: SceneRenderer
     private let catalogue: CharacterCatalogue
     private var stage: FigureStage?
@@ -363,6 +365,7 @@ final class PlaySession {
         self.platformProps = platforms
         self.elevatorProps = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.elevatorCells ?? [])
         self.bridgeProps = bridges
+        self.hingedProps = Battlefield.hingedProps(map: built.map, objects: objects)
         let catalogue = try data.loadCharacterCatalogue()
         self.catalogue = catalogue
 
@@ -383,6 +386,7 @@ final class PlaySession {
         pooled.append(Battlefield.platformMesh(platformProps, map: built.map, shifts: [:]))
         pooled.append(Battlefield.elevatorMesh(elevatorProps, rise: { _ in 0 }))
         pooled.append(Battlefield.bridgeMesh(bridgeProps, falls: [:], fallen: { _ in false }))
+        pooled.append(Battlefield.hingedMesh(hingedProps, turns: { _ in [0, 0] }))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
         // Every effect model of the world (`A_*.3DI`: the splatters, the blood, the debris, the hits, the barrels' pieces ...) brings its pictures: a model that was not named below was drawn without its texture.
         if let objects { var seen = Set<String>(); for name in (objects.names.filter { $0.hasPrefix("A_") && $0.hasSuffix(".3DI") } + (["A_BLIB.3DI", "A_MK_0A.3DI", "A_MK_1A.3DI", "A_MK_2A.3DI", "A_MK_3A.3DI", "A_MK_4A.3DI", "A_MK_0B.3DI", "A_MK_1B.3DI", "A_MK_2B.3DI", "A_MK_3B.3DI", "A_MK_4B.3DI", "A_MINE.3DI", "A_SHILD.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_FLIGHT.3DI"] + BlobSystem.modelNames)).filter({ seen.insert($0).inserted }) { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
@@ -554,6 +558,7 @@ final class PlaySession {
             if state.openedProps.contains(cell) { return -(poses[cell] ?? 1) }
             return poses[cell] ?? stateOpen(cell)
         }))
+        mesh.append(Battlefield.hingedMesh(hingedProps, turns: { [state, stage] cell in let turn = stage?.bridgeTurns[cell] ?? Float(state.bridgeTurns[cell] ?? 0); return [turn, -turn] }))
         doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
         var platforms = Battlefield.platformMesh(platformProps, map: map, shifts: state.platformShifts, lag: stage?.platformLag ?? [:])
         // A collapsed bridge (its centre cell a deep hole) is gone; one that is falling is drawn by the stage's numbers.
@@ -613,7 +618,7 @@ final class PlaySession {
         if overlayStale { overlayStale = false; refresh() }   // a barrel went up: its model leaves the picture
         if moving {
             if !stage.elevatorLag.isEmpty { updateFloors() }
-            if !stage.doorPoses.isEmpty || !stage.platformLag.isEmpty || !stage.elevatorLag.isEmpty || !stage.bridgeFalls.isEmpty { redrawDoors() }
+            if !stage.doorPoses.isEmpty || !stage.bridgeTurns.isEmpty || !stage.platformLag.isEmpty || !stage.elevatorLag.isEmpty || !stage.bridgeFalls.isEmpty { redrawDoors() }
             redrawFigures(now: now)
             return true
         }
@@ -698,6 +703,7 @@ final class PlaySession {
             let name = unit.name.lowercased()
             onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
         case .damageNumber, .defenceFire, .ignited, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .bridgeMoved: if stage == nil { onSound?("drawbridge") }   // with a stage it loops through the movement
         case .levered: if stage == nil { onSound?("lever") }
         case .bridgeFall: if stage == nil { onSound?("bridge2") }   // with a stage it starts with the fall
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight

@@ -531,6 +531,23 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.burstingGlows.isEmpty)
     }
 
+    /// `Bridge` (`0x410da0`): `drawbridge.wav` loops through the 80 draws of the movement and stops when the bridge is down, not before the movement.
+    @Test func theDrawbridgeSoundLastsExactlyTheMovement() throws {
+        let game = try started(units: [alien(x: 9, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        var sounds: [String] = []
+        stage.onSound = { sounds.append($0) }
+        stage.enqueue([.bridgeMoved(cell: GridPoint(3, 3), from: 960, to: 0)])
+        #expect(sounds.isEmpty)
+        _ = stage.advance(now: 0)
+        #expect(sounds == ["drawbridge-loop"])
+        _ = stage.advance(now: 3.9)
+        #expect(sounds == ["drawbridge-loop"] && stage.bridgeTurns[GridPoint(3, 3)] ?? 0 > 0)
+        _ = stage.advance(now: 4.05)
+        #expect(sounds == ["drawbridge-loop", "drawbridge-stop"] && stage.bridgeTurns[GridPoint(3, 3)] == nil)
+    }
+
     /// The weapon failure's effect sequence (`0x40f420`): only "technical problems" (kind 1) goes on to the fire explosion and the blood and the soldier's fall; a jammed or damaged weapon (kinds 2, 3) shows the message and the circle only.
     @Test func onlyTechnicalProblemsBlowUpAndKillTheSoldier() throws {
         for kind in 1...3 {

@@ -149,6 +149,7 @@ public final class FigureStage {
         case opening(cell: GridPoint, tube: Bool, sound: String)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
         case doorSlide(cell: GridPoint, opening: Bool)
+        case drawbridge(cell: GridPoint, from: Int, to: Int)
         case camera(eye: SIMD3<Float>?, target: SIMD3<Float>?)
         case cameraCircle(center: SIMD3<Float>, height: Float)
         /// `ParaBombs` (`0x4160f0`): the bombs fall while the camera watches the first one from the map's corner; the step lasts until every effect is gone.
@@ -316,9 +317,10 @@ public final class FigureStage {
         elevatorLag = [:]; stopElevator()
         if !platformEnded { platformEnded = true; onSound?("platform-stop") }
         if case .doorSlide = active?.step { onSound?("door-stop") }
+        if case .drawbridge = active?.step { onSound?("drawbridge-stop") }
         if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
         pushed = [:]
-        queue = []; hiddenMineCells = []; burstingGlows = []
+        queue = []; hiddenMineCells = []; burstingGlows = []; bridgeTurns = [:]
         active = nil
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
         blobs.clear()
@@ -378,6 +380,9 @@ public final class FigureStage {
             case .opened(let cell, let tube, let sound):
                 if doorPoses[cell] == nil { doorPoses[cell] = 0 }
                 queue.append(.opening(cell: cell, tube: tube, sound: sound))
+            case .bridgeMoved(let cell, let from, let to):
+                if bridgeTurns[cell] == nil { bridgeTurns[cell] = Float(from) }
+                queue.append(.drawbridge(cell: cell, from: from, to: to))
             case .doorMoved(let cell, let opening):
                 if doorPoses[cell] == nil { doorPoses[cell] = opening ? 0 : 1 }
                 queue.append(.doorSlide(cell: cell, opening: opening))
@@ -459,7 +464,7 @@ public final class FigureStage {
                     // The computer's move is over: the bar goes before the player can give orders again.
                     computerProgress = nil; computerBarStored = 0; computerBarShown = -1
                     walkFocus = nil
-                    doorPoses = [:]
+                    doorPoses = [:]; bridgeTurns = [:]
                     blobs.advance(to: now)
                     return !blobs.isEmpty
                 }
@@ -556,6 +561,9 @@ public final class FigureStage {
         case .opening(_, _, let sound):
             onSound?(sound)
             return Active(step: step, started: now, last: now)
+        case .drawbridge:
+            onSound?("drawbridge-loop")   // `0x410da0` plays `drawbridge.wav` with the looping flag (`0x417710 (handle, 1)`) through the 80 draws and stops it after them (`0x417750`)
+            return Active(step: step, started: now, last: now)
         case .doorSlide:
             // The door sequence (`0x410a20`) plays `door.wav` with DirectSound's looping flag (`0x410cc2`: `0x417710(handle, 1)`) through its ten draws and stops it after them (`0x410d1f`: `0x417750`): half a second at 20 draws a second, so the 0.68 s file is cut off.
             onSound?("door-loop")
@@ -581,7 +589,7 @@ public final class FigureStage {
                 blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
                 spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
             }
-            var active = Active(step: step, started: now, last: now)
+            let active = Active(step: step, started: now, last: now)
             // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`). The executable has no dying animation (`0x40f76e` sets the model slot's status byte 5, which only the in-use tests read), so the figure stands, alien or soldier, until the unit is removed (`finish`).
             return active
         case .heal(let unit, let amount):
@@ -860,6 +868,8 @@ public final class FigureStage {
     public var cameraIsFree: (() -> Bool)?
     /// The doors, tubes and gates being moved by the steps of the queue, from shut (0) to open (1): they stay at the pose of their step until the whole queue is played (the state is ahead of the picture).
     public internal(set) var doorPoses: [GridPoint: Float] = [:]
+    /// The drawbridge's first part's word while `Bridge` turns it (see `GameState.bridgeTurns`); the second part's is its negative.
+    public internal(set) var bridgeTurns: [GridPoint: Float] = [:]
     /// The cells of the doors whose model has no hinged parts: they change height at once.
     public var instantDoors: Set<GridPoint> = []
     /// Shows every door at `pose` (0 shut, 1 open), for headless pictures.
@@ -918,6 +928,13 @@ public final class FigureStage {
             // animation has draws left (a blast has none) and the numbers' countdown (`0x4fc0a0`, only a shot's) is above 0, so at least one draw.
             blobs.advance(to: now)
             return blobs.isRunning || now - active.started < 1 / Self.drawsPerSecond
+        case .drawbridge(let cell, let from, let to):
+            // `0x410da0`: 80 draws, the part's word moving 12 a draw.
+            let draw = min(Int(((now - active.started) * Self.drawsPerSecond).rounded(.down)), 80)
+            let travelled: Float = Float(to - from) * Float(draw) / 80
+            bridgeTurns[cell] = Float(from) + travelled
+            if draw >= 80, !active.fired { active.fired = true; onSound?("drawbridge-stop") }
+            return draw < 80
         case .doorSlide(let cell, let opening):
             let t = Float(min((now - active.started) * Self.drawsPerSecond / 10, 1))
             // A door with no hinged parts (world A's `L100EA00`) takes its new height at once, before the 10 draws (`0x410b88`, `0x410ba4`: 0 or +3,200); the draws only turn angle words that move nothing of it.
@@ -1435,7 +1452,7 @@ public final class FigureStage {
         case .rise(let unit, _, let spot, _, _):
             // Cut short, the alien stands on its cell.
             figures[unit]?.x = Float(spot.x) * Battlefield.cellSize; figures[unit]?.z = Float(spot.y) * Battlefield.cellSize; figures[unit]?.lift = 0
-        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .lever:
+        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .drawbridge, .lever:
             break
         case .walk(let unit, _):
             figures[unit]?.clip = nil

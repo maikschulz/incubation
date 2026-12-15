@@ -315,7 +315,7 @@ enum GameShots {
             for prop in map.props {
                 let model = Battlefield.propModelName(number: prop.number, worldSet: map.worldSet, objects: objects)
                 let prototype = model.flatMap { try? objects.prototype(named: $0) }
-                print("prop xy \(prop.x),\(prop.y) letter \(prop.letter) \(prop.number) \(model ?? "-") cell \(prop.cell) z \(prop.z) yaw \(prop.yaw) tilt \(prop.tiltX),\(prop.tiltY) part \(prototype?.part != nil) closed \(prototype?.closedVertices != nil) polys \(prototype?.polygons.count ?? 0)")
+                print("prop xy \(prop.x),\(prop.y) letter \(prop.letter) \(prop.number) \(model ?? "-") cell \(prop.cell) z \(prop.z) yaw \(prop.yaw) tilt \(prop.tiltX),\(prop.tiltY) part \(prototype?.part != nil) closed \(prototype?.closedVertices != nil) turning \(prototype?.turningParts.map { "\($0.vertices) \($0.pivot)" } ?? []) turns \(prop.partTurns) polys \(prototype?.polygons.count ?? 0)")
             }
             // INCUBATION_DUMPMODEL=<model file> also prints that model's polygons (type, colour word, picture, extent in z, first corners' texture coordinates).
             if let dump = ProcessInfo.processInfo.environment["INCUBATION_DUMPMODEL"], let model = try? objects.prototype(named: dump) {
