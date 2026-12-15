@@ -318,7 +318,7 @@ public final class FigureStage {
         if case .doorSlide = active?.step { onSound?("door-stop") }
         if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
         pushed = [:]
-        queue = []; hiddenMineCells = []
+        queue = []; hiddenMineCells = []; burstingGlows = []
         active = nil
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
         blobs.clear()
@@ -389,7 +389,10 @@ public final class FigureStage {
                 if doorPoses[cell] == nil { doorPoses[cell] = down ? 0 : 1 }     // the handle stays as it was until its turn comes
                 queue.append(.lever(unit: unit, cell: cell, down: down))
             case .planted(let unit, let cell): queue.append(.planted(unit: unit, cell: cell))
-            case .glowBurst(let cell, let victims, let first): queue.append(.glowBurst(cell: cell, victims: victims, first: first))
+            case .glowBurst(let cell, let victims, let first, let offset):
+                // The state has lost the glow already; it stays in the picture (flashing, kind 1) until its burst comes up in the playback (`burstingGlows`).
+                burstingGlows.append(GameState.Glow(cell: cell, kind: 1, offset: offset))
+                queue.append(.glowBurst(cell: cell, victims: victims, first: first))
             case .transformed(let unit, _): queue.append(.transform(unit: unit))
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
             case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
@@ -620,6 +623,8 @@ public final class FigureStage {
             blobs.mineBurst(x: x, z: z, floor: ground(x, z))
             return Active(step: step, started: now, last: now)
         case .glowBurst(let cell, let victims, let first):
+            burstingGlows.removeAll { $0.cell == cell }   // the glow goes as its sparks begin
+            onBlast?()
             let size = Battlefield.cellSize
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
             // The camera (`0x415b0c`...`0x415b55`): with victims, and not for the turn start's first burst, the unit-view camera 9 half-cells behind and 7 up from the first of them (`0x4529d0 (x, y, 9, 7, 1, 1)`); otherwise a glide to the
@@ -1339,6 +1344,8 @@ public final class FigureStage {
     private var paraBombLandings = 0, paraBombWatching = false, paraBombFlying = false
     /// The mines a `ParaBombs` lays after its bombs: not drawn until its sequence is over.
     public private(set) var hiddenMineCells: Set<GridPoint> = []
+    /// The glows that have burst in the state and are still drawn (flashing) until the playback gets to their burst.
+    public private(set) var burstingGlows: [GameState.Glow] = []
     private var paraBombPlan: (drops: [GameState.BombDrop], camera: Int) = ([], 0)
 
     /// `0x4160f0`: the bombs are made where the script's loop found cells for them, and the camera loop of the bombs starts.
@@ -1894,6 +1901,28 @@ public final class FigureStage {
         }
     }
 
+    /// The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1), both made as scene objects of type 4. The loop `0x407179` (case `0x40726a`, the animate flag set) adds `rand(0, 0x1000)` to the object's yaw word
+    /// (+0x24) **every draw**: each draw the glow's quads stand turned to a new heading about their middle, 20 times a second, which is the flashing. The random values here come from a hash of the cell and the draw.
+    /// The state's glows plus the ones still waiting for their burst to play (`burstingGlows`).
+    public var glowObjects: [GameState.Glow] = []
+    private func appendGlows(to mesh: inout RenderMesh, now: Double) {
+        let glows = glowObjects + burstingGlows
+        guard !glows.isEmpty else { return }
+        let draws = Int((now * Self.drawsPerSecond).rounded(.down))
+        let size = Battlefield.cellSize
+        for glow in glows {
+            guard let prototype = model(glow.model) else { continue }
+            let cell = glow.cell
+            let (cx, cz) = (Float(cell.x) * size + glow.offset.x, Float(cell.y) * size + glow.offset.y)
+            let base = wallHeight(cell) ?? ground(cx, cz)
+            var hash = UInt64(truncatingIfNeeded: cell.x &* 73856093 ^ cell.y &* 19349663 ^ draws &* 83492791 ^ glow.kind &* 2654435761)
+            hash = (hash ^ (hash >> 13)) &* 0x5bd1e995; hash ^= hash >> 15
+            let angle = Float(hash % 4096) * 2 * .pi / 4096
+            let (c, s) = (cos(angle), sin(angle))
+            mesh.append(prototype) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z), cz + Float(v.x) * s + Float(v.y) * c) }
+        }
+    }
+
     private func appendBeacons(to mesh: inout RenderMesh, now: Double) {
         guard !beacons.isEmpty, let lamp = model("A_FLIGHT.3DI"), !lamp.polygons.isEmpty else { return }
         let draws = Int((now * Self.drawsPerSecond).rounded(.down))
@@ -1949,6 +1978,7 @@ public final class FigureStage {
         appendBeacons(to: &mesh, now: now)
         appendMines(to: &mesh, now: now)
         appendFires(to: &mesh, now: now)
+        appendGlows(to: &mesh, now: now)
         guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
         let angle = Float((now * Self.drawsPerSecond).rounded(.down)) * 50 * 2 * .pi / 4096
         let (c, s) = (cos(angle), sin(angle))

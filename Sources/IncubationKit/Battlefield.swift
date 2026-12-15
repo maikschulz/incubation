@@ -701,8 +701,8 @@ public enum Battlefield {
             guard let prototype = model(fire.phase >= 4 ? "A_FIRE1.3DI" : fire.phase >= 2 ? "A_FIRE2.3DI" : "A_FIRE3.3DI") else { continue }
             place(prototype, atCell: objectPlace(fire.cell), ground: floor(fire.cell), in: &mesh)
         }
-        // The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1) a little off the cell's middle. Type 28 polygons, like the fires: added to what lies behind.
-        for glow in state.glows {
+        // The glows `SetGroundFire` scattered (`0x42fcb0`): `GLOW1.3DI` (kind 2) and `GLOW2.3DI` (kind 1) a little off the cell's middle. Type 28 polygons, like the fires: added to what lies behind (the stage draws them, turning, when there is one).
+        for glow in state.glows where !firesDrawnElsewhere {
             guard let prototype = model(glow.model) else { continue }
             place(prototype, atCell: SIMD2(Float(glow.cell.x) * size, Float(glow.cell.y) * size) + glow.offset, ground: floor(glow.cell), in: &mesh)
         }

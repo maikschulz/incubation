@@ -805,6 +805,11 @@ enum GameShots {
             if let n = parts.first(where: { $0.hasPrefix("placed=") }).flatMap({ Int($0.dropFirst(7)) }) {
                 for spot in screen.session.state.deploymentCells.prefix(n) { screen.session.click(cell: spot) }
             }
+            // battle:<mission>:deploy:nextunit=<n> presses "next unit" n times in the deployment and prints the selected soldier after each press.
+            if let n = parts.first(where: { $0.hasPrefix("nextunit=") }).flatMap({ Int($0.dropFirst(9)) }) {
+                print("selected", screen.session.selected.map { screen.session.state.units[$0].name } as Any)
+                for _ in 0..<n { screen.session.nextUnit(); print("next ->", screen.session.selected.map { screen.session.state.units[$0].name } as Any) }
+            }
             if !parts.contains("deploy") {
                 // A click on a placed soldier takes him back, so only the free cells are clicked (a map that places some of its soldiers itself would otherwise be undone).
                 for spot in screen.session.state.deploymentCells where screen.session.state.unit(at: spot) == nil { screen.session.click(cell: spot) }

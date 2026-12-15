@@ -39,7 +39,7 @@ extension GameState {
         var first = true
         for glow in glows.filter({ $0.kind == 1 }).sorted(by: { $0.cell.y * width + $0.cell.x < $1.cell.y * width + $1.cell.x }) {
             glows.removeAll { $0.cell == glow.cell }
-            burst(at: glow.cell, first: first)
+            burst(at: glow.cell, first: first, offset: glow.offset)
             first = false
         }
         for index in glows.indices where glows[index].kind == 2 {
@@ -58,14 +58,14 @@ extension GameState {
     /// A glow's burst (`0x4157b0`): the units on the cell and its eight neighbours (the neighbours in the executable's direction order, the cell last; a cell with a shield is left out) **die** (`0x405320 (model, 5)`, blood, then `0x4779c0` takes
     /// them off the map), whatever side they are on; the fire's sparks (`0x423c20`) and `gfire.wav` play. No kill or loss is counted (the routine does not call the counters). `first` is the executable's flag for the first burst of a
     /// turn start (its camera turns the eye about the cell until it sees it, the wall test `0x453510` of the user view).
-    private mutating func burst(at cell: GridPoint, first: Bool) {
+    private mutating func burst(at cell: GridPoint, first: Bool, offset: SIMD2<Float>) {
         let ring = Facing.engineOrder.map { cell &+ $0.delta } + [cell]
         let shielded = Set(fields.map(\.cell))
         var victims: [Int] = []
         for near in ring where contains(near) && !shielded.contains(near) {
             if let index = units.firstIndex(where: { $0.isAlive && $0.position == near }) { victims.append(index) }
         }
-        happenings.append(.glowBurst(cell: cell, victims: victims, first: first))
+        happenings.append(.glowBurst(cell: cell, victims: victims, first: first, offset: offset))
         for index in victims {
             units[index].hitPoints = 0
             countedDeaths.insert(index)

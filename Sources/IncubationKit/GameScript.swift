@@ -258,9 +258,13 @@ extension GameState {
             // explosion pack destroyed) gets none (`0x4418f5`: `cmp byte [cell + 0xb], 0x47`). The unit's facing is the creator's own (the call passes 0).
             let cell = GridPoint(number(command, 5), number(command, 6))
             if contains(cell), Int(cellPoints[cell.y * width + cell.x]) == Self.destroyedEntryPoint { break }
-            let most = number(command, 7)
+            // The statement parser fills every numeric argument slot with -1 before it reads the statement (`0x43fc12`...`0x43fc33`), so a call that gives no count (`_C_116`'s `InsertUnit (255, 53, "", 0, 0, 15, 32)`) has
+            // `most` = -1 (`[0x50bf10]`): `rand () % -1` is 0, so no unit comes on difficulty 0 and 1, and one on difficulty 2 (`rand () % n + 1`).
+            let most = command.number(at: 7) ?? -1
             var count = 1
-            if most != 0 {
+            if most < 0 {
+                count = difficulty >= 2 ? 1 : 0
+            } else if most != 0 {
                 switch difficulty {
                 case 0: count = most > 2 ? Int.random(in: 0..<(most - 1)) : Int.random(in: 0..<most)
                 case 1: count = Int.random(in: 0..<most)

@@ -173,9 +173,11 @@ final class UpgradeScreen {
                 // `uicons.LIB` 7 (the battle panel's frame; `uicons2.LIB` 7 lacks the bars) includes the two ammunition bars at its bottom right.
                 if let (frames, framePalette) = assets.library("uicons"), frames.sprites.indices.contains(7) { canvas.draw(frames.sprites[7], palette: framePalette, x: 90, y: 289) }
                 else { canvas.draw(icons.sprites[7], palette: palette, x: 90, y: 289) }
-                if let (guns, gunPalette) = assets.library("uweapons"), weaponID < guns.sprites.count {
-                    let gun = guns.sprites[weaponID]
-                    canvas.draw(gun, palette: gunPalette, x: 92 + max(0, (36 - gun.width) / 2), y: 292)
+                // The same panel routine as the battle's (`0x474300`): the picture of the record's `+0x42` with its own anchor on the frame's (x + 33, y + 7).
+                if let (guns, gunPalette) = assets.library("uweapons") {
+                    let wanted = rules.weaponPictures[weaponID] ?? weaponID
+                    let gun = guns.sprites[guns.sprites.indices.contains(wanted) ? wanted : 0]
+                    canvas.draw(gun, palette: gunPalette, x: 90 + 33 - Int(gun.anchorX), y: 289 + 7 - Int(gun.anchorY))
                 }
                 // A weapon with a second mode shows its two lamps, A lit (`uicons.LIB` 25; 24 is B lit), left of the action points (a screenshot of the real menu).
                 if let other = rules.weaponToggles[weaponID], other != weaponID, let (lamps, lampPalette) = assets.library("uicons"), lamps.sprites.indices.contains(25) {

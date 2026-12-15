@@ -392,6 +392,20 @@ struct OriginalBattlefieldTests {
         #expect(Set(first.suffix(4)) == Set(next.suffix(4)), "the glow on the floor stays")
     }
 
+    /// A glow flashes: the scene-object loop (`0x40726a`, type 4) adds a random angle to the model's yaw every draw, the second state (`GLOW2`) as much as the first.
+    @Test func aGlowTurnsToANewHeadingEveryDraw() throws {
+        let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "D00")
+        for kind in [1, 2] {
+            let stage = FigureStage(actors: [:], objects: objects)
+            stage.glowObjects = [GameState.Glow(cell: GridPoint(3, 3), kind: kind, offset: SIMD2(40, -60))]
+            func corners(at now: Double) -> [SIMD3<Float>] { stage.mesh(now: now).vertices.map(\.position) }
+            let (first, same, next, third) = (corners(at: 0), corners(at: 0.01), corners(at: 0.05), corners(at: 0.10))
+            #expect(!first.isEmpty)
+            #expect(first == same, "within one draw the picture is the same")
+            #expect(first != next && next != third, "every draw a new heading (kind \(kind))")
+        }
+    }
+
     /// The warning light's third angle word (`0x41e55a`: +512 / 5, so 102 a draw) is the blob's yaw, the same word a mine's record turns by 51: both go the sense of `propMapping`, so a positive step swings the lamp's right side to smaller z.
     @Test func aWarningLightTurnsTheSameWayAsAMineForAPositiveStep() throws {
         let objects = try GameData(root: GameData.defaultRoot).loadObjectLibrary(worldSet: "A00")

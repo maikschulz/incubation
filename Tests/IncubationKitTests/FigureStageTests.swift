@@ -512,12 +512,23 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         stage.reconcile(game, catalogue: catalogue)
         var sounds: [String] = []
         stage.onSound = { sounds.append($0) }
-        stage.enqueue([.glowBurst(cell: GridPoint(5, 1), victims: [], first: false)])
+        stage.enqueue([.glowBurst(cell: GridPoint(5, 1), victims: [], first: false, offset: .zero)])
         let took = play(stage)
         #expect(sounds == ["gfire"])
         let request = try #require(stage.cameraRequest)
         #expect(request.eye == nil && request.liftEye == 12800 && !request.wallTest && request.target.map { abs($0.x - 5 * Battlefield.cellSize) < 1 && abs($0.z - Battlefield.cellSize) < 1 } == true)
         #expect(took > 0.1 && took < 3, "the fifty sparks live five ticks, the rising speed grows by 400 a tick")
+    }
+
+    /// The state has lost a burst glow when the turn changes, but the picture keeps it until the playback gets to the burst.
+    @Test func aBurstGlowStaysInThePictureUntilItsBurstPlays() throws {
+        let game = try started(units: [alien(x: 9, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        stage.enqueue([.glowBurst(cell: GridPoint(5, 1), victims: [], first: false, offset: SIMD2(10, 20))])
+        #expect(stage.burstingGlows.map(\.cell) == [GridPoint(5, 1)])
+        _ = play(stage)
+        #expect(stage.burstingGlows.isEmpty)
     }
 
     /// The weapon failure's effect sequence (`0x40f420`): only "technical problems" (kind 1) goes on to the fire explosion and the blood and the soldier's fall; a jammed or damaged weapon (kinds 2, 3) shows the message and the circle only.

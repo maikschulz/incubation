@@ -375,7 +375,7 @@ public struct GameState: Sendable {
         /// computer's turn, each time a unit's points run out in a sweep and for each unit the closing loop ends; the bar shows 1 + 21 * done / total of its 22 cells.
         case progress(done: Int, total: Int)
         /// A glow burst (`0x4157b0`, at a turn start): the sparks and `gfire.wav` on `cell`, the camera to it (to the first of the `victims`, units caught in the burst, unless `first`), then each victim's death (the `hurt` that follows).
-        case glowBurst(cell: GridPoint, victims: [Int], first: Bool)
+        case glowBurst(cell: GridPoint, victims: [Int], first: Bool, offset: SIMD2<Float>)
         /// A Squee'Coo hit down to 5 hit points or fewer was taken off the map (`0x46f210`, kind 4): the unit that follows (`appeared`) stands on its cell as a Squee'Ther.
         case transformed(unit: Int, cell: GridPoint)
     }
@@ -697,6 +697,8 @@ public struct GameState: Sendable {
 
     public mutating func endTurn<G: RandomNumberGenerator>(using generator: inout G) throws {
         guard phase == .playing else { throw Failure.wrongPhase }
+        // `0x47d600 (0)` ends a side's turn: the script's `NextPlayer` (`0x47d7a2`, `_B` the turn, `_C` the side), then the win and loss flags (`0x47d98b`: set, the game ends), and only then the next side's turn begins (`0x47d996`
+        // -> `0x47d63a`): so a win the script flags after the human's moves is reached before the computer plays.
         fire(.nextPlayer(player: 0))
         resolveOutcome()
         guard phase == .playing else { return }

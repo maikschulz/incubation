@@ -521,6 +521,7 @@ final class PlaySession {
             stage.beacons = state.beacons
             stage.mineCells = state.mines.map(\.cell)
             stage.fireObjects = Battlefield.fireObjects(state: state)
+            stage.glowObjects = state.glows
             stage.reconcile(state, catalogue: catalogue, hiding: unseen)
             drawn = Set(stage.figures.keys)
         }

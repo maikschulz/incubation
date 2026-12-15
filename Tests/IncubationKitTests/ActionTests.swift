@@ -734,7 +734,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.glows.isEmpty, "burst at the second")
         #expect(!state.units[victim].isAlive && state.units[shielded].isAlive && state.units[bratt].isAlive, "the unit on the glow's cell dies, the shielded one and the one outside do not")
         #expect(state.statistics.losses == 0 && state.statistics.fallen == 0, "no counter is called by the burst")
-        #expect(state.happenings.contains { if case .glowBurst(cell, let victims, true) = $0 { return victims == [victim] }; return false })
+        #expect(state.happenings.contains { if case .glowBurst(cell, let victims, true, _) = $0 { return victims == [victim] }; return false })
     }
 
     @Test func aFireBurnsDownAndAShieldWearsOff() throws {

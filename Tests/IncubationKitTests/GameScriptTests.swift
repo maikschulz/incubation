@@ -697,6 +697,18 @@ struct OriginalScriptRunTests {
     }
 
     /// A battle saved between the entry points comes back with the script's own state: after the file and a fresh state, the third pack still wins the mission.
+
+    /// `_C_116` "Heaters": the glows its `NextPlayer` makes come after the turn change (`0x47d600 (0)`: counter, glows advance, `NextTurn`, then `NextPlayer`), once a round, so the ones made after the computer's turn are still dim (kind 2) when the player's next turn begins (the ones made after the human's turn have flashed by then).
+    @Test func theGlowsOfHeatersAreDimWhenTheRoundBegins() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_116.lev"), rules: try data.loadRules(), script: try data.loadMissionScript(forMap: "Missions/_C_116.lev"))
+        for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        var rng = Seeded(state: 3)
+        try game.endTurn(using: &rng)
+        #expect(game.glows.contains { $0.kind == 2 } && game.glows.contains { $0.kind == 1 })
+    }
+
     @Test func aSavedBattleKeepsTheMissionScriptsProgress() throws {
         let data = try GameData(root: GameData.defaultRoot)
         func fresh() throws -> GameState {
