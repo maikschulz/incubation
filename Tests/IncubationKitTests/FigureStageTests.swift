@@ -615,7 +615,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(off.instant && !off.pov, "with Enemy Move off nothing is shown")
     }
 
-    @Test func aKilledTargetFallsAndIsGone() throws {
+    @Test func aKilledTargetIsGoneAndTheShooterFacedIt() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
         stage.reconcile(game, catalogue: catalogue)
@@ -623,15 +623,24 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.figures[target] != nil)
 
         stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: true, melee: false)])
-        var fallen: Float = 0
         var shooterYaw: Float = 0
         play(stage) {
-            fallen = max(fallen, stage.figures[target]?.fall ?? 0)
             shooterYaw = stage.figures[shooter]?.yaw ?? 0
         }
-        #expect(fallen > 0.9, "it tipped over before disappearing")
         #expect(abs(shooterYaw - .pi / 2) < 1e-3, "the shooter turned to face it (east)")
         #expect(stage.figures[target] == nil && stage.figures[shooter] != nil)
+    }
+
+    /// The loop that ends a blast (`0x40e2f2`) goes on while the effects it counts are alive (`0x42b4a0`), so a victim's splatter plays out before the next step starts.
+    @Test func aBlastsStepLastsUntilItsEffectsAreGone() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let target = game.units.firstIndex { !$0.isHuman }!
+        stage.enqueue([.hurt(unit: target, killed: true, weapon: 36)])
+        let length = play(stage)
+        #expect(stage.figures[target] == nil, "the model went when the splatter began")
+        #expect(!stage.blobs.isRunning && length > 0.5, "the step ended with the effects, after \(length) s")
     }
 
     @Test func aMissLeavesTheTargetStanding() throws {
@@ -641,7 +650,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
         stage.enqueue([.shot(attacker: shooter, target: target, hit: false, killed: false, melee: false)])
         play(stage)
-        #expect(stage.figures[target]?.fall == 0 && stage.figures[shooter]?.clip == nil)
+        #expect(stage.figures[target] != nil && stage.figures[shooter]?.clip == nil)
     }
 
     @Test func skippingJumpsToTheStatesPlaces() throws {

@@ -41,9 +41,7 @@ public final class FigureStage {
         public var lift: Float = 0
         /// The tilt about the depth axis, radians (a soldier falling with a footbridge: the engine's word +0x22, 12 units a draw).
         public var roll: Float = 0
-        /// 0 upright, 1 lying on its back.
-        public var fall: Float = 0
-        /// The jet pack's tilt, radians: the elevation of the line from take-off to landing (`0x403aa0`), nose up when it climbs; 0 on the ground.
+        /// The jet pack's tilt, radians: the elevation of the line from take-off to landing (`0x403aa0`: the pitch word is the line's elevation turned negative, the engine's turn about x, which lifts the nose of a figure facing north); applied about the world's x after the yaw (`CharacterModel.placement`); 0 on the ground.
         public var pitch: Float = 0
         /// Where in its stand animation the figure is: seconds added to the clock, different for every unit (the original's figures are out of step; the cause is not read, see `idleFrame`).
         public var idlePhase: Double = 0
@@ -109,8 +107,6 @@ public final class FigureStage {
     public static let walkSecondsPerCell = 6 / drawsPerSecond
     /// How fast a figure turns, radians a second.
     public static let turnRate: Float = 9
-    /// How long a killed figure takes to fall, seconds.
-    public static let fallTime: Double = 0.7
 
     /// A unit a shot or a blast hits or kills (besides the one aimed at), and by what.
     private struct Casualty { var unit: Int; var killed: Bool; var weapon: Int }
@@ -169,7 +165,7 @@ public final class FigureStage {
         case barrierBeam(tower: GridPoint, direction: Int, length: Int)
         /// A shield went up on a cell: the sparks fly until they are gone.
         case sparks(cell: GridPoint)
-        /// Everything one blast (or a lone event) hits: the results are worked through in one loop with no draw between (`0x40da75`...`0x40e0b1`; `ExecuteBomb` `0x4702c0` hands its whole list to one call, `0x40bd70`), so they bleed and fall together.
+        /// Everything one blast (or a lone event) hits: the results are worked through in one loop with no draw between (`0x40da75`...`0x40e0b1`; `ExecuteBomb` `0x4702c0` hands its whole list to one call, `0x40bd70`), so they bleed together.
         case hurt([Casualty])
         /// The computer's progress bar changes (`0x47da00`); the one that fills it holds for a moment.
         case progress(done: Int, total: Int)
@@ -204,7 +200,6 @@ public final class FigureStage {
         /// The shot's flying effects have been made; the hit lands at `impactAt` (seconds into the animation).
         var shotMade = false
         var impactAt = 0.2
-        var fallStarted: Double?
         /// When the shot's turn ended and its animation began; its length and hit time in seconds (a blow
         /// without an animation lasts 0.4 s and lands halfway).
         var fightStarted: Double?
@@ -212,10 +207,9 @@ public final class FigureStage {
         /// The fight loop's draws (`0x40e2f2`), counted from the impact: the sequence ends this long after the results were processed.
         var afterImpact = 0.0
         var numbers: [(GridPoint, GameState.DamageNumber)] = []
-        /// The others a shot hits (an area weapon's), and the soldiers who fall by this step besides a shot's target.
+        /// The others a shot hits (an area weapon's), .
         fileprivate var others: [Casualty] = []
         var scorch = Scorch()
-        var felled: [Int] = []
         /// When the weapon's sound starts, seconds into the fight animation (nil once it has).
         var shotSoundAt: Double?
         var hitAt = 0.2
@@ -585,8 +579,8 @@ public final class FigureStage {
                 spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
             }
             var active = Active(step: step, started: now, last: now)
-            // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`): his animation 5 is the fall (`0x40f76e`); an alien just vanishes.
-            if kind == 1 { if computerUnits.contains(unit) { figures[unit] = nil } else { active.fallStarted = now } }
+            // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`): an alien just vanishes. The executable has no dying animation (`0x40f76e` sets the model slot's status byte 5, which only the in-use tests read), so a soldier stands until the unit is removed.
+            if kind == 1, computerUnits.contains(unit) { figures[unit] = nil }
             return active
         case .heal(let unit, let amount):
             guard let figure = figures[unit] else { return nil }
@@ -911,13 +905,10 @@ public final class FigureStage {
             }
             return now - (active.foundBack ?? now) < 0.1 || cameraIsMoving()   // the glide back
         case .hurt:
-            // The blast's effects play where they were spawned; a killed unit falls, then is gone.
+            // The blast's effects play where they were spawned. The executable's loop (`0x40e2f2`) draws a frame, then goes on while the effects it counts are alive (`BlobSystem.isRunning`: `0x42b4a0`), the shooter's
+            // animation has draws left (a blast has none) and the numbers' countdown (`0x4fc0a0`, only a shot's) is above 0, so at least one draw.
             blobs.advance(to: now)
-            if let started = active.fallStarted {
-                for unit in active.felled { figures[unit]?.fall = Float(min(1, (now - started) / Self.fallTime)) }
-                return now - started < Self.fallTime
-            }
-            return now - active.started < 0.3
+            return blobs.isRunning || now - active.started < 1 / Self.drawsPerSecond
         case .doorSlide(let cell, let opening):
             let t = Float(min((now - active.started) * Self.drawsPerSecond / 10, 1))
             // A door with no hinged parts (world A's `L100EA00`) takes its new height at once, before the 10 draws (`0x410b88`, `0x410ba4`: 0 or +3,200); the draws only turn angle words that move nothing of it.
@@ -1108,7 +1099,6 @@ public final class FigureStage {
         case .alert, .skillUp, .heal, .poison, .malfunction:
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
-            if case .malfunction(let unit, 1) = active.step, let started = active.fallStarted { figures[unit]?.fall = Float(min(1, (now - started) / Self.fallTime)) }
             return progress < 1
         case .jump(let unit, let from, let to):
             guard var figure = figures[unit] else { return false }
@@ -1162,8 +1152,7 @@ public final class FigureStage {
             guard var shooter = figures[attacker], let actor = actors[shooter.modelName] else { return false }
             // The message is made once the attacker is ready (`0x40bf15`: after the preparing animation `0x4055e0` has been played, before the fight loop) and drawn by the frame renderer (`0x40bb79`), so it shows from the
             // start of the fight animation and goes with it; not while the soldier is still turning to the target (the user's report: it came before the shot).
-            // First turn to the target; then the fight animation, whose BREAK frame is the hit; then wait for a
-            // killed target to finish falling.
+            // First turn to the target; then the fight animation, whose BREAK frame is the hit.
             if active.fightStarted == nil {
                 let aim = Self.heading(from: shooter, to: figures[target] ?? cellFigure(target))
                 shooter.yaw = Self.turn(shooter.yaw, toward: aim, by: Self.turnRate * dt)
@@ -1205,20 +1194,15 @@ public final class FigureStage {
                 // A barrel the shot kills goes up at the impact, with the bullets' arrival, not after the whole shot.
                 if killed, pendingBlasts[target] != nil { playBlast(of: target, now: now) }
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon, from: figures[attacker]) }
-                // An alien's model is gone the moment its splatter begins (the user's report of the original); a soldier still falls.
-                if killed, figures[target] != nil { if computerUnits.contains(target) { figures[target] = nil } else { active.fallStarted = now } }
+                // A killed unit's model is gone the moment its splatter begins (the user's report of the original for an alien; *assumed* the same for a soldier: nothing in the executable hides it, the unit and its model are
+                // taken away after the whole sequence, `0x46c1cf`...`0x4779c0`).
+                if killed { figures[target] = nil }
                 // The others the shot reaches are worked through in the same pass.
                 strike(active.others, &active, now: now, from: figures[attacker])
             }
             if elapsed >= active.fightLength, shooter.clip != nil {
                 shooter.clip = nil
                 figures[attacker] = shooter
-            }
-            if let started = active.fallStarted {
-                let fallen = Float(min(1, (now - started) / Self.fallTime))
-                if killed { figures[target]?.fall = fallen }
-                for unit in active.felled { figures[unit]?.fall = fallen }
-                return now - started < Self.fallTime || elapsed < max(active.fightLength, active.impactAt + max(active.afterImpact, Double(Self.floatingDraws) / Self.drawsPerSecond))
             }
             return elapsed < max(active.fightLength, active.impactAt + max(active.afterImpact, Double(Self.floatingDraws) / Self.drawsPerSecond)) || !active.fired
         }
@@ -1439,10 +1423,8 @@ public final class FigureStage {
         case .rise(let unit, _, let spot, _, _):
             // Cut short, the alien stands on its cell.
             figures[unit]?.x = Float(spot.x) * Battlefield.cellSize; figures[unit]?.z = Float(spot.y) * Battlefield.cellSize; figures[unit]?.lift = 0
-        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .lever:
+        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .lever, .hurt:
             break
-        case .hurt:
-            for unit in active.felled { figures[unit] = nil }
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil
@@ -1452,21 +1434,19 @@ public final class FigureStage {
             floatingNumbers = []
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }
-            for unit in active.felled { figures[unit] = nil }
         }
     }
 
     // MARK: Effects
 
-    /// The casualties bleed and cry together; an alien killed is gone at once, a soldier falls (`felled`).
+    /// The casualties bleed and cry together; a killed unit's model is gone at once (the alien by the user's report, the soldier *assumed* alike).
     private func strike(_ casualties: [Casualty], _ active: inout Active, now: Double, from shooter: Figure? = nil) {
         for casualty in casualties {
             guard let victim = figures[casualty.unit] else { continue }
             spawnEffects(at: victim, unit: casualty.unit, killed: casualty.killed, now: now, weapon: casualty.weapon, from: shooter)
             onHurt?(casualty.unit, casualty.killed)
             guard casualty.killed else { continue }
-            if computerUnits.contains(casualty.unit) { figures[casualty.unit] = nil }
-            else { active.felled.append(casualty.unit); active.fallStarted = active.fallStarted ?? now }
+            figures[casualty.unit] = nil
         }
     }
 
@@ -1625,7 +1605,7 @@ public final class FigureStage {
             guard let actor = actors[shooter.modelName] else { return nil }
             var animation = actor.fighting, frame: Float = 0
             if let clip = shooter.clip { animation = clip.animation; frame = clip.frame(at: now) }
-            let placement = CharacterModel.placement(x: shooter.x, z: shooter.z, yaw: shooter.yaw, fall: shooter.fall, pitch: shooter.pitch, roll: shooter.roll, height: ground(shooter.x, shooter.z) + shooter.lift)
+            let placement = CharacterModel.placement(x: shooter.x, z: shooter.z, yaw: shooter.yaw, pitch: shooter.pitch, roll: shooter.roll, height: ground(shooter.x, shooter.z) + shooter.lift)
             return actor.model.nodePosition(named: node, animation: animation, frame: frame, placement: placement)
         }
         let muzzle = muzzlePoint("M") ?? SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
@@ -2002,7 +1982,7 @@ public final class FigureStage {
                     frame = clip.loops ? frame.truncatingRemainder(dividingBy: clip.animation.duration) : min(frame, clip.animation.duration)
                 }
             }
-            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, fall: figure.fall, pitch: figure.pitch, roll: figure.roll, height: ground(figure.x, figure.z) + figure.lift)
+            let placement = CharacterModel.placement(x: figure.x, z: figure.z, yaw: figure.yaw, pitch: figure.pitch, roll: figure.roll, height: ground(figure.x, figure.z) + figure.lift)
             mesh.append(actor.model.mesh(objects: objects, animation: animation, frame: frame, placement: placement,
                                          showsBanner: figure.banner, inPlace: true))
         }

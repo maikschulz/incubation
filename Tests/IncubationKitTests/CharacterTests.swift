@@ -100,14 +100,9 @@ func syntheticAnimation(version: Int = 1, travel: Bool = false, length: Float = 
         #expect(inPlace[1].columns.3 == SIMD4(10, 0, 0, 1), "children are not roots")
     }
 
-    @Test func fallenFiguresLieOnTheirBack() {
+    @Test func anUprightFigureStandsOnItsCell() {
         let upright = CharacterModel.placement(x: 100, z: 200, yaw: 0)
-        let head = SIMD4<Float>(0, 1000, 0, 1)
-        #expect(upright * head == SIMD4(100, 1000, 200, 1))
-        let fallen = CharacterModel.placement(x: 100, z: 200, yaw: 0, fall: 1) * head
-        #expect(abs(fallen.x - 100) < 1e-3 && abs(fallen.y) < 1e-3 && abs(fallen.z - -800) < 1e-3, "the head ends up behind the feet")
-        let turned = CharacterModel.placement(x: 0, z: 0, yaw: .pi / 2, fall: 1) * head
-        #expect(abs(turned.x - -1000) < 1e-3, "facing east, the head ends up to the west")
+        #expect(upright * SIMD4<Float>(0, 1000, 0, 1) == SIMD4(100, 1000, 200, 1))
     }
 
     @Test func animationsForAnotherSkeletonWithDummyBonesDoNotFit() throws {
@@ -341,13 +336,20 @@ struct OriginalCharacterTests {
         #expect(catalogue.animationName(model: "PC_002", category: "F0") == nil)
     }
 
-    @Test func aFigureThatFliesUpLeansItsHeadBackLikeAFall() {
-        let level = CharacterModel.placement(x: 0, z: 0, yaw: 0)
+    @Test func aFigureThatFliesUpLeansItsHeadBack() {
         let climbing = CharacterModel.placement(x: 0, z: 0, yaw: 0, pitch: 0.1)
-        let fallen = CharacterModel.placement(x: 0, z: 0, yaw: 0, fall: 0.1 / (.pi / 2))
-        let (a, b) = (climbing.columns, fallen.columns)
-        let apart = max(simd_length(a.0 - b.0), simd_length(a.1 - b.1), simd_length(a.2 - b.2), simd_length(a.3 - b.3))
-        #expect(level != climbing && apart < 1e-5, "the same lean as a fall of that angle")
+        let head = climbing * SIMD4<Float>(0, 1, 0, 1)
+        #expect(head.z < -0.09 && head.y < 1, "facing north, the head goes back")
+    }
+
+    /// The engine's matrix turns the figure about the vertical first and then about the world's x axis (`rendering.md`): a figure that faces east keeps its nose on that axis and banks sideways by the pitch.
+    @Test func theJetPacksPitchIsAboutTheWorldsXAxisAfterTheYaw() {
+        let east = CharacterModel.placement(x: 0, z: 0, yaw: .pi / 2, pitch: 0.1)
+        let nose = east * SIMD4<Float>(0, 0, 1, 1), head = east * SIMD4<Float>(0, 1, 0, 1)
+        #expect(abs(nose.x - 1) < 1e-5 && abs(nose.y) < 1e-5 && abs(nose.z) < 1e-5, "facing east, the nose stays on the axis of the turn")
+        #expect(abs(head.x) < 1e-5 && abs(head.y - cos(0.1)) < 1e-5 && abs(head.z + sin(0.1)) < 1e-5, "the head leans sideways, to the south")
+        let north = CharacterModel.placement(x: 0, z: 0, yaw: 0, pitch: 0.1) * SIMD4<Float>(0, 0, 1, 1)
+        #expect(north.y > 0.09, "facing north, the nose goes up")
     }
 }
 

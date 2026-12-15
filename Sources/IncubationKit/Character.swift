@@ -404,21 +404,25 @@ extension CharacterModel {
     }
 
     /// The same for a figure between cells: at renderer (x, z), turned `yaw` radians clockwise seen from above
-    /// (0 faces north), fallen back by `fall` (0 upright, 1 flat on the ground) and tilted nose up by `pitch` radians (the jet pack's flight).
-    /// `roll` is the engine's second tilt word (+0x22, a turn about the depth axis): `E3D_init_matrix_RzRxRy` (Eng3d ordinal 13, called by `0x42c900` with the tilt about x, this tilt and the yaw) turns the model about
-    /// the vertical first and then about the world's x and depth axes, so the roll is about the depth axis whichever way the figure faces; a point's x and height become x cos + h sin and -x sin + h cos (the falling soldiers of a footbridge).
-    public static func placement(x: Float, z: Float, yaw angle: Float, fall: Float = 0, pitch: Float = 0, roll: Float = 0, height: Float = 0) -> simd_float4x4 {
+    /// (0 faces north), tilted nose up by `pitch` radians (the jet pack's flight) and by `roll`
+    /// about the depth axis. The two tilts are the engine's: `0x42c900` hands `E3D_init_matrix_RzRxRy` the tilt about x, the second tilt and the yaw (+ 0x800), and the matrix is **the yaw first, then the turn about the world's x axis,
+    /// then the one about the world's depth axis** (Eng3d run in the emulator, `rendering.md`: the matrix reaches the character as its transpose, a column-vector matrix, and `0x4a62b1`...`0x4a63f0` store a character's
+    /// matrix into the engine record as the transpose again, so the engine draws what the character's matrix says; the figure's own matrix is the outermost of its joints' chain, each joint's world matrix being `local x parent`, `0x404ecf`). So the pitch is about the world's x whichever way the figure faces (a flight towards east banks by it instead of lifting the nose), as is the roll about the depth axis;
+    /// a point's x and height become x cos + h sin and -x sin + h cos for the roll (the falling soldiers of a footbridge).
+    public static func placement(x: Float, z: Float, yaw angle: Float, pitch: Float = 0, roll: Float = 0, height: Float = 0) -> simd_float4x4 {
         let (s, c) = (sin(angle), cos(angle))
         let yaw = simd_float4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(0, 0, 0, 1)))
         var move = matrix_identity_float4x4
         move.columns.3 = SIMD4(x, height, z, 1)
-        let tilt = -fall * .pi / 2 - pitch   // a figure that flies up leans its head back, like a fall
-        let (ts, tc) = (sin(tilt), cos(tilt))
         // About the x axis: y turns toward z by `tilt`, so a negative tilt lays the head down behind the figure.
-        let lean = simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, tc, ts, 0), SIMD4(0, -ts, tc, 0), SIMD4(0, 0, 0, 1)))
+        func aboutX(_ tilt: Float) -> simd_float4x4 {
+            let (ts, tc) = (sin(tilt), cos(tilt))
+            return simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, tc, ts, 0), SIMD4(0, -ts, tc, 0), SIMD4(0, 0, 0, 1)))
+        }
+        let nose = aboutX(-pitch)   // the engine's first tilt word, after the yaw: about the world's x
         let (rs, rc) = (sin(roll), cos(roll))
         let tilt2 = simd_float4x4(columns: (SIMD4(rc, -rs, 0, 0), SIMD4(rs, rc, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, 0, 0, 1)))
-        return move * tilt2 * yaw * lean
+        return move * tilt2 * nose * yaw
     }
 
     /// Skeleton space to engine object space: a half turn about z.

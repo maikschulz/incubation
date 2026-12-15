@@ -29,6 +29,8 @@ public struct BlobSystem {
         public var tumble = SIMD3<Float>.zero     // type 6 (a grenade): the three turn words, radians
         /// The record slot the executable would give it (the lowest free of the 450, taken when the first tick finds it); only a parachute's turning direction reads it (`0x41e725`).
         public var slot = -1
+        /// Whether a battle's sequence waits for it: the loops that end a shot or a blast (`0x40e2f2`) go on while `[0x4fe640]` is not 0, the count the tick makes of the live records (`0x41e3fc`...`0x41e425`) whose kind (`+0x56`, the second argument of the creator `0x420950`) is 0 (a model) or 2 (a sprite). The kinds 1 and 3 are only the main map's background (the `7_fire` puff, `0x42a660`; the lights and panels `0x42a50e`...`0x42a790`), which never end.
+        public var counts = true
     }
 
     /// A tick of the blob engine in seconds: one per frame of the battle's frame function, 20 a second (`0x47f2e0 (10, 20)` in `0x40b6f0`; the earlier guess was 25).
@@ -60,6 +62,8 @@ public struct BlobSystem {
     private var elapsed: Double?
     public init(seed: UInt64 = 1) { self.seed = seed | 1 }
     public var isEmpty: Bool { blobs.isEmpty && creators.isEmpty }
+    /// Some effect that a battle's sequence waits for is alive (`Blob.counts`; `0x42b4a0` returns the executable's count).
+    public var isRunning: Bool { blobs.contains { $0.counts } }
 
     /// `CreateBGB (n, 7_fire, x, y, z, live, random, gamma)`: the script's numbers are 16 units to a world unit shift (`0x41df54`, x, y and z shifted left by 4); the fire burns at once, for `live` ticks.
     public mutating func addFire(x: Float, y: Float, z: Float, live: Int, random: Int) {
@@ -873,7 +877,7 @@ public struct BlobSystem {
             // `Blob_CreateMainMapFire` (`0x42a660`): kind 3, row 0 and column 0 of `anim`, type 58, 12 ticks, size 5; sideways speeds rand(-48, 96) twice, rising speed rand(320, 160) (the engine's
             // `rand(a, b)` takes the two either way round: 160 to 320).
             blobs.append(Blob(kind: .sprite, type: 58, position: creator.position,
-                              velocity: SIMD3(random(-48, 96), random(160, 320), random(-48, 96)), row: 0, size: 5 * 160, life: 12))
+                              velocity: SIMD3(random(-48, 96), random(160, 320), random(-48, 96)), row: 0, size: 5 * 160, life: 12, counts: false))
         }
     }
 

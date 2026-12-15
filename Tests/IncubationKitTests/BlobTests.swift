@@ -270,6 +270,19 @@ import Testing
         #expect(fire.blobs.count == 27 && fire.blobs.filter { $0.row == 0 }.count == 15 && fire.blobs.filter { $0.row == 2 }.count == 12)
     }
 
+    /// The count the executable's sequences wait for (`0x41e3fc`: records of kind 0 and 2) leaves out the main map's fire.
+    @Test func aMainMapFireIsNotWaitedFor() {
+        var fire = BlobSystem(seed: 5)
+        fire.tickLength = 1
+        fire.addFire(x: 100, y: 200, z: 300, live: 30, random: 40)
+        fire.advance(to: 0)
+        for tick in 1...5 { fire.advance(to: Double(tick)) }
+        #expect(!fire.blobs.isEmpty && !fire.isRunning, "puffs are alive, but no sequence waits for them")
+        var blast = BlobSystem(seed: 2)
+        blast.fireExplosion(x: 0, z: 0, floor: 0)
+        #expect(blast.isRunning)
+    }
+
     @Test func aMainMapFireBurnsForItsLiveCountThenRestsAndPuffsAgeThroughTheSheet() {
         var system = BlobSystem(seed: 5)
         system.tickLength = 1

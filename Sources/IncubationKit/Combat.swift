@@ -112,8 +112,9 @@ extension GameState {
 
     /// Whether the weapon can be fired now and with what chance, nil if not (out of range, line blocked).
     public func attackPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
-        // The attack map (`0x42ff30`), which marks what can be shot at, leaves a concrete block out (`0x4301ee`): it gets no reticle and no shot is aimed at it. A blast that reaches one still asks `shotPreview`.
-        guard units.indices.contains(targetID), units[targetID].typeID != 35 else { return nil }
+        // The attack map (`0x430178`, `0x42ff30`), which marks what can be shot at, leaves a concrete block (type 35, `0x4301ee`) and the Norc'Yn's body (type 61, `0x4301e6`) out: they get no reticle, and a press
+        // fires only on a cell that has one (`0x471740`...`0x471758`), so no shot is aimed at them. A blast that reaches one still asks `shotPreview`.
+        guard units.indices.contains(targetID), units[targetID].typeID != 35, units[targetID].typeID != 61 else { return nil }
         return shotPreview(attacker: id, target: targetID)
     }
 

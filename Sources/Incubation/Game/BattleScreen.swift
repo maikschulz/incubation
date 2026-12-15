@@ -170,12 +170,12 @@ final class BattleScreen {
         }
     }
 
-    /// The battle begins when the last move of the placement is made: the user view takes over from the free view.
+    /// The battle begins when the last move of the placement is made: the first turn's script runs with the free view the placement left.
     private func syncPhase() {
         guard wasDeploying, !isDeploying else { return }
         wasDeploying = false
         // The first turn's script (`0x4402a0(0x42, 1)`) runs with the free view the placement left, standing over the selected soldier's cell (`0x450f60` -> `0x453150`: the eye 24,000 above it, the aim 3,200 ahead). A platform that carries
-        // him glides from there with the eye it has, so the view first turns a quarter turn towards the platform's centre and then partly back as it follows (the user's screenshots of the real game). The user view takes over after the script.
+        // him glides from there with the eye it has, so the view first turns a quarter turn towards the platform's centre and then partly back as it follows (the user's screenshots of the real game). The camera stays where the script leaves it.
         if let selected = session.selected, let shown = session.displayedCell(of: selected) {
             // The free view stands over the first cell of the placement area, whichever soldier is selected or was placed last: the real game's first glide turns exactly a quarter turn (the platform is an upright square with the arrows
             // to its right at the turn's end, the user's screenshot), which only an eye on the platform's row and west of it gives, and that is the area's first cell (18, 2) in `Find Dr. Reich`.
@@ -597,25 +597,17 @@ final class BattleScreen {
         if session.takeCameraRefresh() { refreshCamera(); applyEventCamera() }
         if let request = session.takeCameraRequest() {
             startScriptCamera(request)
-            lastScriptCameraAt = now
-            // A script's own camera during the player's side (the grate that opens at the start of a turn, a lever's door) is given back to the squad when it is done; the camera a box or a circle keeps and restores itself stays.
-            if session.state.side == .human, !request.remember, !request.restore, request.circleHeight == nil, request.dive == 0 { scriptCameraReturn = true }
+            // A script's own camera move (the grate that opens at the start of a turn, a lever's door) stays where it ends: nothing in the executable gives the squad's camera back after a script (`open-questions.md`), so the
+            // return after the computer's turn below does not take it away; the camera a box or a circle keeps and restores itself stays too.
+            if session.state.side == .human, !request.remember, !request.restore, request.circleHeight == nil, request.dive == 0 { computerWasMoving = false }
         }
         stepScriptCamera(now: now)
-        // What the script's camera left behind gives way to the squad once nothing plays any more and the camera has stopped (and, for a view the script only set, `scriptCameraHold` has passed): the first turn's script after the
-        // placement, and the one that begins each of the player's later turns (after the aliens' moves). The camera request is taken above first: a script that only moves the camera (nothing animates after it) would otherwise be
-        // put right in the same draw it was set in, and never be seen.
-        let settled = !session.isAnimating && viewGlide == nil && circlePlan == nil && now - lastScriptCameraAt >= Self.scriptCameraHold
-        if startSequence, settled {
-            startSequence = false
-            scriptCameraReturn = false
-            enterFollowView()
-        } else if scriptCameraReturn, settled, session.state.phase == .playing, session.computerProgress == nil {
-            scriptCameraReturn = false
-            if viewMode == .follow { enterFollowView() }
-        }
-        // The computer's turn is over and the player's begins: the cameras the aliens' moves, shots and the script's glides left behind give way to the squad, so orders can be given. The executable refreshes the camera for its mode at the
-        // start of the turn (`0x4533d0`: overview, unit view `0x451150`, user view `0x4510a0`, otherwise `0x450f60`), the user view standing on the selected soldier (`0x4529d0(x, y, 8, 7, 0, 1)`, the `next unit` camera).
+        // The camera request is taken above first: a script that only moves the camera (nothing animates after it) would otherwise be put right in the same draw it was set in, and never be seen.
+        let settled = !session.isAnimating && viewGlide == nil && circlePlan == nil
+        // The first turn's script has played: the buttons and the panel are offered, the camera is where the placement or the script left it.
+        if startSequence, settled { startSequence = false }
+        // The computer's turn is over and the player's begins: the cameras the aliens' moves and shots left behind give way to the squad, so orders can be given (*assumed*: the call at the turn's start was not found). The executable
+        // refreshes the camera for its mode at a selection (`0x4533d0`: overview, unit view `0x451150`, user view `0x4510a0`, otherwise `0x450f60`), the user view standing on the selected soldier (`0x4529d0(x, y, 8, 7, 0, 1)`, the `next unit` camera).
         if session.computerProgress != nil { computerWasMoving = true }
         else if computerWasMoving, settled, session.state.phase == .playing {
             computerWasMoving = false
@@ -649,10 +641,6 @@ final class BattleScreen {
     /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go in height. The orbit
     /// camera takes the result (the distance, yaw and pitch of the eye round the target), so the player's own camera moves go on from there.
     private var computerWasMoving = false
-    /// When a script's camera was last set, and how long a view it only set stays before the squad's camera takes over (*assumed*: the executable's own mechanism is not found, see `open-questions.md`).
-    private var lastScriptCameraAt = -Double.infinity
-    private var scriptCameraReturn = false
-    private static let scriptCameraHold = 2.0
     private var lastScriptDraw: Int?
 
     /// `RotatingCamera` (`0x40ff30`): glide to the eye beside the cell, 40 draws of the circle (the offset turns 100 units of 4,096 a draw), glide back to the saved camera.
