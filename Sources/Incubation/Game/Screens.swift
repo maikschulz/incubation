@@ -138,7 +138,12 @@ struct ScreenPainter {
             if wordsLeft <= 0 { break }
             if pendingBlank, let previous { y += previous.isHeading || !line.isHeading ? lineHeight : 10 }
             pendingBlank = false
+            // The window ends at its height: the draw loop (`0x43e1fb`) stops when the line's top plus its height reaches the window's top plus its height, 77 + 276 (`0x43eab0`'s fifth number), so the last line of a long
+            // briefing is cut (`_C_110`: "Harvey is killed during action." is not shown in the real game).
+            if y + lineHeight >= 77 + 276 { break }
             let face = line.isHeading ? heading : body
+            // `{#n}` colours (`0x43e445`): 0 white, 1 grey, 2 red; the heading's bold is the font's, not a colour.
+            let style: TextStyle = line.colour == 1 ? .normal : line.colour == 2 ? .alarm : .bright
             var shown = line.text
             if wordsLeft != Int.max {
                 let parts = line.text.split(separator: " ", omittingEmptySubsequences: false)
@@ -150,7 +155,7 @@ struct ScreenPainter {
                 }
                 wordsLeft -= min(used, wordsLeft)
             }
-            let height = canvas.draw(paragraph: shown, font: face, x: 82, y: Int(y.rounded()), width: textWidth, lineHeight: Int(lineHeight.rounded()), style: line.isHeading ? .bright : .normal)
+            let height = canvas.draw(paragraph: shown, font: face, x: 82, y: Int(y.rounded()), width: textWidth, lineHeight: Int(lineHeight.rounded()), style: style)
             y += line.isHeading ? 13.5 : max(Double(height), lineHeight)
             previous = line
         }

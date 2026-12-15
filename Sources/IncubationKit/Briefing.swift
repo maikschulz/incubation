@@ -1,13 +1,15 @@
 import Foundation
 
 /// A mission briefing (`DATA/TXT/English/Briefing/_C_100.txt`): the full briefing, the short one, the tips, and the pictures that go with
-/// them. The text is marked up with `{§n}` (style: 1 is a heading), `{#n}` (indentation, ignored here) and `@` (a line break); a part
+/// them. The text is marked up with `{§n}` (style: 1 is a heading), `{#n}` (the colour of the text that follows: 0 white, 1 grey, 2 red, `0x43e445`) and `@` (a line break); a part
 /// starts at `{:A0}`, `{:B0}` or `{:C0}` and ends at `{*}`. Pictures are lines `PIC {:00}name| X {:01}430| Y {:02}100| DESC1 {:03}caption|`,
 /// numbered 0-40 for the briefing and 50-90 for the tips.
 public struct Briefing: Sendable, Equatable {
     public struct Line: Sendable, Equatable {
         public let text: String
         public let isHeading: Bool
+        /// The text colour set by the last `{#n}` before the line (`0x43e445`: 0 white, the window's own, 1 grey, 2 red); 0 where no tag came yet.
+        public let colour: Int
     }
 
     public struct Picture: Sendable, Equatable {
@@ -62,7 +64,8 @@ public struct Briefing: Sendable, Equatable {
     static func lines(_ markup: String) -> [Line] {
         var result: [Line] = []
         var heading = false, text = "", lineHeading = false
-        func flush() { result.append(Line(text: text.trimmingCharacters(in: .whitespaces), isHeading: lineHeading)); text = ""; lineHeading = heading }
+        var colour = 0, lineColour = 0
+        func flush() { result.append(Line(text: text.trimmingCharacters(in: .whitespaces), isHeading: lineHeading, colour: lineColour)); text = ""; lineHeading = heading; lineColour = colour }
         var index = markup.startIndex
         while index < markup.endIndex {
             let c = markup[index]
@@ -72,6 +75,10 @@ public struct Briefing: Sendable, Equatable {
                     heading = tag.dropFirst() == "1"
                     if text.trimmingCharacters(in: .whitespaces).isEmpty { lineHeading = heading }
                 }
+                if tag.hasPrefix("#"), let n = tag.dropFirst().first?.wholeNumberValue {
+                    colour = n
+                    if text.trimmingCharacters(in: .whitespaces).isEmpty { lineColour = colour }
+                }
                 index = markup.index(after: close)
                 continue
             }
@@ -80,7 +87,7 @@ public struct Briefing: Sendable, Equatable {
         }
         if !text.trimmingCharacters(in: .whitespaces).isEmpty { flush() }
         // Collapse the doubled spaces left where the source wraps lines.
-        return result.map { Line(text: $0.text.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " "), isHeading: $0.isHeading) }
+        return result.map { Line(text: $0.text.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " "), isHeading: $0.isHeading, colour: $0.colour) }
     }
 
     private static func picture(_ line: String) -> Picture? {

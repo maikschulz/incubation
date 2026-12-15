@@ -102,6 +102,7 @@ struct OriginalGUITests {
         let nonEmpty = briefing.full.filter { !$0.text.isEmpty }
         #expect(nonEmpty.map(\.text) == ["Mission Description:", "Some Scay'Ger have shown up in the factory halls.", "Victory Conditions:", "All must die."])
         #expect(nonEmpty.map(\.isHeading) == [true, false, true, false])
+        #expect(nonEmpty.map(\.colour) == [0, 1, 0, 0], "`{#n}` is the colour of what follows (0 white, 1 grey), not an indent")
         #expect(briefing.tips.filter { !$0.text.isEmpty }.map(\.text) == ["Tips:", "- Keep together."])
         #expect(briefing.pictures == [Briefing.Picture(name: "br_100_0", x: 430, y: 100, caption: "Eliminate all Scay'Ger.", isTip: false),
                                       Briefing.Picture(name: "br_100_2", x: 310, y: 70, caption: "Concentrate your firepower.", isTip: true)])
