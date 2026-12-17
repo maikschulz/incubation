@@ -720,6 +720,25 @@ struct OriginalScriptRunTests {
         #expect(game.happenings.contains { if case .bridgeMoved(let cell, 960, 0) = $0 { cell == bridge } else { false } })
     }
 
+    /// The arms of "The Nest" stay as they stand when they shoot: the unit's facing is not turned to the target (turned about its base the drawn arm swung round like a dropped limb, a user report).
+    @Test func aNorcYnArmKeepsItsFacingWhenItShoots() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        var game = GameState(map: try data.loadLevelMap("Missions/_C_118.lev"), rules: try data.loadRules(), script: try data.loadMissionScript(forMap: "Missions/_C_118.lev"))
+        try game.startMission()
+        #expect(game.units[1].typeID == 62 && game.units[2].typeID == 63)
+        let before = (game.units[1].facing, game.units[2].facing)
+        var rng = SystemRandomNumberGenerator()
+        var armShots = 0
+        game.units[5].position = GridPoint(26, 11)   // within the arm's reach
+        // The computer's turns until the arms have fired (or the squad is gone): their facing is the one the map gave them.
+        for _ in 0..<8 where game.phase == .playing {
+            do { try game.endTurn(using: &rng) } catch { break }
+            armShots += game.happenings.filter { if case .shot(let attacker, _, _, _, _, _, _, _) = $0 { return attacker == 1 || attacker == 2 } else { return false } }.count
+            #expect(game.units[1].facing == before.0 && game.units[2].facing == before.1)
+        }
+        #expect(armShots > 0)
+    }
+
     /// `BuildVisibleMap` (`0x4798c0`): the Norc'Yn (type 61) and its arms (62, 63) are never hidden, whatever the soldiers' line of sight (`_C_118`, "The Nest").
     @Test func theNorcYnAndItsArmsAreAlwaysVisible() throws {
         let data = try GameData(root: GameData.defaultRoot)

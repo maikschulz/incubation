@@ -247,6 +247,9 @@ extension GameState {
         guard units[id].weaponStatus == 0 else { throw AttackFailure.weaponJammed }
     }
 
+    /// The Norc'Yn's body (61) and its two arms (62, 63): units that never turn.
+    static func isNorcYnPart(_ typeID: Int) -> Bool { (61...63).contains(typeID) }
+
     /// One shot by any unit, whichever side; the checks for whose turn it is are the callers'.
     mutating func shoot<G: RandomNumberGenerator>(_ id: Int, at targetID: Int, reaction: Bool = false, using generator: inout G) throws -> AttackResult {
         guard units.indices.contains(id), units.indices.contains(targetID), units[targetID].isAlive, units[id].owner != units[targetID].owner else { throw AttackFailure.notAvailable }
@@ -271,7 +274,8 @@ extension GameState {
         // A unit of special 1 (the Cy'Coo) opens its armour as it attacks (`0x46b96d` calls `0x46f210 (unit, 0, 0)`, which clears the record's armour bytes +0x36 and +0x37): from its first attack on it can be hurt, which is why the
         // briefing sends the soldiers into defence (their fire answers the attack). The computer's attack step sets the armour back to the type's once the answer is over (`0x40a5bd`; `aiAttack`).
         if rules.unitTypes[units[id].typeID]?.special == 1 { units[id].frontArmour = 0; units[id].rearArmour = 0 }
-        if !reaction, let from = units[id].position, let to = aimedPosition(of: units[targetID], by: units[id]) {
+        // The Norc'Yn's body and arms (types 61...63) stay as they stand: turned about its base an arm swung round like a dropped limb (the user's report of the real game: the arm stays and the spores fly).
+        if !reaction, !Self.isNorcYnPart(units[id].typeID), let from = units[id].position, let to = aimedPosition(of: units[targetID], by: units[id]) {
             let direction = Facing.nearest(to: to &- from)
             units[id].facing = direction
         }
