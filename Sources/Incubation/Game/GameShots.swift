@@ -1135,6 +1135,12 @@ enum GameShots {
                     screen.finishGlide()
                 }
             }
+            // battle:<mission>:cam=<yaw>,<pitch>,<dist in cells>,<x>,<y> sets the orbit camera after the turns (they move it themselves).
+            if let cam = parts.first(where: { $0.hasPrefix("cam=") }).map({ $0.dropFirst(4).split(separator: ",").compactMap { Float($0) } }), cam.count == 5 {
+                screen.cancelGlides()
+                screen.camera.yaw = cam[0]; screen.camera.pitch = cam[1]; screen.camera.distance = cam[2] * Battlefield.cellSize
+                screen.camera.target = SIMD3(cam[3] * Battlefield.cellSize, 0, cam[4] * Battlefield.cellSize)
+            }
             // battle:<mission>:log prints the whole event log after the turns and orders above.
             if parts.contains("log") { for line in screen.session.state.eventLog { print("log:", line) } }
             // battle:<mission>:campos prints the camera after the turns and orders above (before `animate=`).
