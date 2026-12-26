@@ -16,7 +16,7 @@ What works and what does not, as of the last commit. Rules and method: [`CLAUDE.
 - Camera: user view with the wall test, per-level highest eye, look-around, the four view directions, right-click turn, glide (emulated), script and event cameras, overview map.
 - Effects: every weapon's effects and the blob engine (see [`docs/reference/effects.md`](docs/reference/effects.md)); sky ring, E/F distant backdrop.
 - Sound: per-event sounds as the executable plays them, speech by voice and category, music tracks.
-- Update check: the app menu's "Check for Updates…" and a silent check at every start (switchable in the menu) read the latest release from the public GitHub API and offer its disk image or page in the browser; the About panel shows the bundle's version. Nothing is downloaded or installed by the app. A bare binary has no bundle version, so it only says so.
+- Update check: the app menu's "Check for Updates…" and an optional silent check at every start (off until switched on in Settings, Cmd+,, which also holds the game folder) read the latest release from the public GitHub API and offer its release page, with the disk image, in the browser; the About panel shows the bundle's version. Nothing is downloaded or installed by the app. A bare binary has no bundle version, so it only says so.
 - Headless render specs for almost every screen (`CLAUDE.md`), used to compare against screenshots.
 
 ## What is not done or not verified (the headlines; the full list with how to settle each is in `open-questions.md`)

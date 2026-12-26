@@ -15,10 +15,10 @@ You need an Apple Silicon Mac with macOS 14 or later, and **your own copy of the
 
 1. Download `Incubation-<version>.dmg` from the [latest release](https://github.com/maikschulz/incubation/releases/latest), open it and drag **Incubation** to **Applications**. The app is signed with a Developer ID and notarized by Apple.
 2. Unpack the GOG installer as described next.
-3. Start Incubation. The first time it asks for the folder that holds `Incubation.exe` (the `app` folder from step 2); it remembers the choice. "Choose Game Folder…" in the app menu changes it.
+3. Start Incubation. The first time it asks for the folder that holds `Incubation.exe` (the `app` folder from step 2); it remembers the choice. **Settings…** in the app menu (Cmd+,) changes it.
 
 ### Updates
-**Incubation > About Incubation** shows the version. At every start the app asks `api.github.com` (the public releases list of this project; no key, nothing about you in the request) whether a newer release exists and tells you only when one does. **Incubation > Check for Updates…** asks on demand and always answers; **Check for Updates at Start** in the same menu switches the start-up check off. Nothing is installed by the app: the dialog opens the new disk image (or the release page) in your browser, and you drag **Incubation** to **Applications** again.
+**Incubation > About Incubation** shows the version. The app contacts nothing until you ask: **Check for Updates…** asks `api.github.com` (the public releases list of this project; no key, nothing about you in the request) whether a newer release exists and always answers. If you tick **Check for updates at launch** in **Settings…** (Cmd+,; off by default), it asks at every start and tells you only when one does. Nothing is installed by the app: the dialog's **Visit Downloads** button opens the release page, which offers the disk image, in your browser, and you drag **Incubation** to **Applications** again.
 
 ### Unpacking the GOG installer
 
@@ -77,7 +77,7 @@ To check that the setup is right without opening a window:
 
     scripts/package                                    # ad-hoc signed: runs on this Mac, not for handing out
 
-What it does, in order: `swift build -c release`, assemble the bundle (the icon is drawn by `tools/package/make-icon.swift`; `Info.plist` is written by the script), sign it, optionally notarize and staple it, build the disk image, sign, notarize and staple that too.
+What it does, in order: `swift build -c release`, assemble the bundle (the icon is drawn by `Sources/Incubation/AppIcon.swift`, which `tools/package/make-icon` turns into an iconset; `Info.plist` is written by the script), sign it, optionally notarize and staple it, build the disk image, sign, notarize and staple that too.
 
 For a build to hand to others, sign with your Developer ID and notarize. Store the notarization credentials once (an app-specific password from appleid.apple.com):
 
@@ -97,7 +97,7 @@ The script reads these settings from the environment:
 
 The build number is the number of commits. To release a version: commit, tag it (`git tag v0.1.2`), run the script as above (the tag sets the version), push the commit and the tag, and attach `dist/Incubation-<version>.dmg` to a GitHub release. A signed build uses the hardened runtime; the program needs no entitlements.
 
-The app contains the program only, never the game's files. Started from Finder it uses the folder it remembers, then `~/Games/incubation-original/app`, and otherwise asks for the folder with `Incubation.exe`; "Choose Game Folder…" in the app menu changes it for the next start. `--data` and `INCUBATION_DATA` still win when given. Saves live in `~/Library/Application Support/Incubation`.
+The app contains the program only, never the game's files. Started from Finder it uses the folder it remembers, then `~/Games/incubation-original/app`, and otherwise asks for the folder with `Incubation.exe`; the game folder in **Settings…** changes it for the next start. `--data` and `INCUBATION_DATA` still win when given. Saves live in `~/Library/Application Support/Incubation`.
 
 ## Tests
 

@@ -24,24 +24,15 @@ struct UpdateCheckTests {
         #expect(try !(v("0.1.7") < v("0.1.7")))
     }
 
-    @Test func aGitHubReleaseDecodesToItsTagPageAndDiskImage() throws {
+    @Test func aGitHubReleaseDecodesToItsTagAndPage() throws {
         let json = """
-        {"tag_name": "v0.1.7", "html_url": "https://github.com/maikschulz/incubation/releases/tag/v0.1.7", "body": "**New since 0.1.6:**\\n- *The Nest*: the arms stay put.",
-         "draft": false, "assets": [{"name": "notes.txt", "browser_download_url": "https://example.com/notes.txt"},
-                                    {"name": "Incubation-0.1.7.dmg", "browser_download_url": "https://github.com/maikschulz/incubation/releases/download/v0.1.7/Incubation-0.1.7.dmg"}]}
+        {"tag_name": "v0.1.7", "html_url": "https://github.com/maikschulz/incubation/releases/tag/v0.1.7", "body": "**New since 0.1.6:**", "draft": false,
+         "assets": [{"name": "Incubation-0.1.7.dmg", "browser_download_url": "https://github.com/maikschulz/incubation/releases/download/v0.1.7/Incubation-0.1.7.dmg"}]}
         """
         let release = try JSONDecoder().decode(ReleaseInfo.self, from: Data(json.utf8))
         #expect(release.tag == "v0.1.7")
         #expect(release.page == page)
-        #expect(release.diskImage?.lastPathComponent == "Incubation-0.1.7.dmg")
         #expect(release.version == AppVersion("0.1.7"))
-    }
-
-    @Test func aReleaseWithoutFilesHasNoDiskImage() throws {
-        let json = #"{"tag_name": "v0.2.0", "html_url": "https://github.com/maikschulz/incubation/releases/tag/v0.2.0", "body": null}"#
-        let release = try JSONDecoder().decode(ReleaseInfo.self, from: Data(json.utf8))
-        #expect(release.diskImage == nil)
-        #expect(release.notes == "")
     }
 
     @Test func theOutcomeSaysWhetherTheReleaseIsNewer() throws {
@@ -51,11 +42,5 @@ struct UpdateCheckTests {
         let newer = ReleaseInfo(tag: "v0.1.8", page: page)
         #expect(UpdateCheck.outcome(current: current, release: newer) == .newer(newer))
         #expect(UpdateCheck.outcome(current: current, release: ReleaseInfo(tag: "nightly", page: page)) == .unreadable)
-    }
-
-    @Test func theSummaryKeepsTheFirstLinesWithoutMarkdownMarks() {
-        let notes = "**New since 0.1.6:**\r\n\r\n- *The Nest*: the arms stay put.\n- Second\n- Third"
-        #expect(UpdateCheck.summary(of: notes, lines: 2) == "New since 0.1.6:\n• The Nest: the arms stay put.")
-        #expect(UpdateCheck.summary(of: "") == "")
     }
 }

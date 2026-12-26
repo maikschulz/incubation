@@ -31,15 +31,15 @@ enum GameFolder {
         exit(0)
     }
 
-    /// The app menu's "Choose Game Folder...": remembers a new folder for the next start.
-    static func change() {
-        guard let folder = ask(message: "Choose the folder that holds Incubation.exe and Missions."), let data = accept(folder) else { return }
+    /// The Settings window's "Choose...": asks for a folder and, when it holds the game, remembers it for the next start and returns it.
+    static func choose() -> URL? {
+        guard let folder = ask(message: "Choose the folder that holds Incubation.exe and Missions."), let data = accept(folder) else { return nil }
         UserDefaults.standard.set(data.root.path, forKey: key)
-        let alert = NSAlert()
-        alert.messageText = "Game folder changed"
-        alert.informativeText = "Incubation uses \(data.root.path) the next time it starts."
-        alert.runModal()
+        return data.root
     }
+
+    /// The folder the next start will use: the remembered one, else the default.
+    static func next(default fallback: URL) -> URL { remembered ?? fallback }
 
     private static func ask(message: String) -> URL? {
         let panel = NSOpenPanel()

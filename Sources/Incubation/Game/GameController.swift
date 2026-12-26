@@ -1059,17 +1059,15 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
         update.target = self
         appMenu.addItem(update)
         appMenu.addItem(.separator())
-        let folder = NSMenuItem(title: "Choose Game Folder…", action: #selector(chooseGameFolder), keyEquivalent: "")
-        folder.target = self
-        appMenu.addItem(folder)
-        let automatic = NSMenuItem(title: "Check for Updates at Start", action: #selector(toggleAutomaticUpdates(_:)), keyEquivalent: "")
-        automatic.target = self
-        automatic.state = UpdateChecker.automatic ? .on : .off
-        appMenu.addItem(automatic)
+        let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Incubation", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         NSWindow.allowsAutomaticWindowTabbing = false
+        // A bare binary (no bundle, so no icon file) gets the app's icon drawn: the Dock and the About panel would show a generic one.
+        if Bundle.main.infoDictionary?["CFBundleIconFile"] == nil, let png = AppIcon.png(size: 512), let icon = NSImage(data: png) { NSApp.applicationIconImage = icon }
         let viewItem = NSMenuItem()
         mainMenu.addItem(viewItem)
         let viewMenu = NSMenu(title: "View")
@@ -1089,17 +1087,16 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func chooseGameFolder() { GameFolder.change() }
+    @objc private func showSettings() { SettingsWindow.show(runningFolder: data.root) }
 
-    /// The standard About panel (name, icon, the bundle's version and copyright), with the project page and the note on the update check as its credits.
-    @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(options: [.credits: UpdateChecker.credits]) }
+    /// The standard About panel with the app's own icon, "Incubation" and the bundle's version as its name, and the licence notice as its credits.
+    @objc private func showAbout() {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [.credits: UpdateChecker.credits, .applicationName: "Incubation", .applicationVersion: "", .version: ""]
+        if let version = UpdateChecker.currentVersion { options[.applicationName] = "Incubation \(version)" }
+        NSApp.orderFrontStandardAboutPanel(options: options)
+    }
 
     @objc private func checkForUpdates() { UpdateChecker.checkForUpdates() }
-
-    @objc private func toggleAutomaticUpdates(_ item: NSMenuItem) {
-        UpdateChecker.automatic.toggle()
-        item.state = UpdateChecker.automatic ? .on : .off
-    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

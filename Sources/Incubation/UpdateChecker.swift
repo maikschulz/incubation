@@ -1,8 +1,8 @@
 import AppKit
 import IncubationKit
 
-/// Looks for a newer release on GitHub: from the app menu's "Check for Updates...", and at every start unless the menu's automatic check is switched off. Nothing is downloaded or installed here: the dialog opens the disk image's address or
-/// the release page in the browser, and the user drags the app to Applications as with the first installation. The only traffic is one GET of the public releases API (no key, no cookies, nothing about the user in the request).
+/// Looks for a newer release on GitHub: from the app menu's "Check for Updates...", and at every start when the Settings window's check is switched on. Nothing is downloaded or installed here: the dialog opens the release page, which offers the disk image, in the
+/// browser, and the user drags the app to Applications as with the first installation. The only traffic is one GET of the public releases API (no key, no cookies, nothing about the user in the request).
 @MainActor
 enum UpdateChecker {
     static let projectURL = URL(string: "https://github.com/maikschulz/incubation")!
@@ -15,9 +15,9 @@ enum UpdateChecker {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { AppVersion($0) }
     }
 
-    /// Whether the check runs at every start (default: yes).
+    /// Whether the check runs at every start (default: no, the user switches it on; the Settings window's checkbox).
     static var automatic: Bool {
-        get { UserDefaults.standard.object(forKey: automaticKey) as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: automaticKey) as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: automaticKey) }
     }
 
@@ -61,7 +61,7 @@ enum UpdateChecker {
         }
     }
 
-    /// At every start, when the menu's automatic check is on: silent unless a newer release exists (no dialog for "up to date" or for any failure).
+    /// At every start, when the Settings window's check is on: silent unless a newer release exists (no dialog for "up to date" or for any failure).
     static func checkAtLaunch() {
         guard automatic, let current = currentVersion, !isChecking else { return }
         isChecking = true
@@ -72,14 +72,15 @@ enum UpdateChecker {
         }
     }
 
-    /// The text of the About panel under the bundle's version and copyright: the project page and what the update check contacts.
+    /// The text of the About panel under the name: the licence and the rights notice, with links to the project page and the licence text.
     static var credits: NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
-        let link = "github.com/maikschulz/incubation"
-        let text = NSMutableAttributedString(string: "Project page: \(link)\n\nThe app contacts api.github.com at every start, and when you choose Check for Updates, to see whether a newer version exists. It sends nothing else and installs nothing. Switch the start-up check off in the Incubation menu.", attributes: attributes)
-        text.addAttribute(.link, value: projectURL, range: (text.string as NSString).range(of: link))
+        let (licence, project) = ("MIT licence", "github.com/maikschulz/incubation")
+        let text = NSMutableAttributedString(string: "Copyright © 2026 Maik Schulz.\nReleased under the \(licence); the source is at \(project).\n\nA fan reimplementation. Battle Isle and Incubation belong to their rights holders and are not part of this app, which needs your own copy of the game.", attributes: attributes)
+        text.addAttribute(.link, value: projectURL.appendingPathComponent("blob/main/LICENSE"), range: (text.string as NSString).range(of: licence))
+        text.addAttribute(.link, value: projectURL, range: (text.string as NSString).range(of: project))
         return text
     }
 
@@ -104,20 +105,11 @@ enum UpdateChecker {
     private static func offer(_ release: ReleaseInfo, current: AppVersion) {
         let alert = NSAlert()
         alert.messageText = "Version \(release.version.map(String.init(describing:)) ?? release.tag) is available"
-        var text = "You have version \(current)."
-        let summary = UpdateCheck.summary(of: release.notes)
-        if !summary.isEmpty { text += "\n\n" + summary }
-        text += "\n\nDownload opens the new disk image in your browser; open it and drag Incubation to Applications, replacing the old one."
-        alert.informativeText = text
-        alert.addButton(withTitle: "Download")
-        alert.addButton(withTitle: "Release Notes")
+        alert.informativeText = "You have version \(current).\n\nThe downloads page offers the new disk image; open it and drag Incubation to Applications, replacing the old one."
+        alert.addButton(withTitle: "Visit Downloads")
         alert.addButton(withTitle: "Later")
         NSApp.activate()
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: NSWorkspace.shared.open(release.diskImage ?? release.page)
-        case .alertSecondButtonReturn: NSWorkspace.shared.open(release.page)
-        default: break
-        }
+        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.page) }
     }
 
     private static func show(title: String, text: String) {
