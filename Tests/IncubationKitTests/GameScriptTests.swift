@@ -431,7 +431,7 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
     @Test func usingAnObjectCostsAPointAndRunsTheUseHandler() throws {
         // The soldier at (0, 0) faces east to a switch at (1, 0) with 34 use points.
         let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,34);\nSetVarNum(_G,9);\n<")
-        var game = try started(["DS........"], squad: [0], script: handler)
+        var game = try started(["DS........"], units: [alien(x: 9, y: 0)], squad: [0], script: handler)
         let id = game.squad[0].id
         #expect(throws: GameState.Failure.nothingToUse) { try game.use(id) }   // facing north
         try game.turn(id, to: .east)
@@ -443,7 +443,7 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
     @Test func aLeverIsToggledBeforeTheHandlerSeesIt() throws {
         // `ExecuteUse` cases 9 and 10 (`0x46e046`, `0x46e084`) turn a lever of 36 into 37 and back, then the script is asked with the new code.
         let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,37);\nSetVarNum(_G,9);\n<")
-        var game = try started(["DS........"], squad: [0], script: handler)
+        var game = try started(["DS........"], units: [alien(x: 9, y: 0)], squad: [0], script: handler)
         let id = game.squad[0].id
         game.setCellPoints(GridPoint(1, 0), to: 36)
         try game.turn(id, to: .east)
@@ -456,7 +456,7 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
     @Test func pullingALeverMakesAHappeningForTheCloseUpBeforeTheScriptsOwn() throws {
         // `ExecuteUse` calls the lever animation `0x416ad0` before the script's handler runs, so its happening comes first.
         let handler = script(use: ">EnvVarCmpNum(_B_ex,1);\n&EnvVarCmpNum(_C_ey,0);\n&EnvVarCmpNum(_D,37);\nSetVarNum(_G,9);\n<")
-        var game = try started(["DS........"], squad: [0], script: handler)
+        var game = try started(["DS........"], units: [alien(x: 9, y: 0)], squad: [0], script: handler)
         let id = game.squad[0].id
         game.setCellPoints(GridPoint(1, 0), to: 36)
         try game.turn(id, to: .east)

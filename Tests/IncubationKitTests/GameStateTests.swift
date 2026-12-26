@@ -104,6 +104,29 @@ private func started(_ rows: [String], units: [LevelMap.Unit] = []) throws -> Ga
         #expect(throws: GameState.Failure.wrongPhase) { try game.place(first, at: GridPoint(0, 0)) }
     }
 
+    /// `0x47d600 (0)` at the deployment's end: the script's `NextTurn`, then its `NextPlayer` for the computer (`0x47d76c` -> `0x47d78c`), both with the turn 1.
+    @Test func theStartRaisesTheFirstNextTurnAndThenTheComputersNextPlayer() throws {
+        let script = MissionScript(text: """
+            [LCL]
+            >EnvVarCmpNum(_A_Calltype,1);  Goto(NextPlayer); <
+            >EnvVarCmpNum(_A_Calltype,5);  Goto(NextTurn); <
+            :NextTurn;
+            SetVarNum (_E,5);
+            [END]
+            :NextPlayer;
+            >EnvVarCmpNum (_B,1);
+             &EnvVarCmpNum (_C,255);
+             &VarCmpNum (_E,5);
+              SetGameControl (0,1);
+            <
+            [END]
+            """)
+        var game = GameState(map: map(["....", "D..."]), rules: rules, script: script)
+        try game.place(game.squad[0].id, at: game.deploymentCells[0])
+        try game.startMission()
+        #expect(game.turn == 1 && game.phase == .finished(.won))
+    }
+
     @Test func sidewaysStepsCostOneAndDiagonalsTwo() throws {
         let game = try started([".....", ".....", "D...."])
         let id = game.squad[0].id   // at (0, 0), 3 action points

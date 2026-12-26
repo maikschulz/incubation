@@ -134,6 +134,8 @@ final class PlaySession {
     var ownWalkLook: (eyes: Bool, wide: Bool) { get { stage?.ownWalkLook ?? (false, false) } set { stage?.ownWalkLook = newValue } }
     /// The option "Enemy Move" (`Txtmod_h` 54): whether the computer's moves are shown at all.
     var enemyMoves = true { didSet { stage?.enemyMoveShown = enemyMoves } }
+    /// The view the player has up (`FigureStage.playerView`): a walk is seen, and its walker drawn, according to it.
+    var playerView = FigureStage.PlayerView.other { didSet { stage?.playerView = playerView } }
     /// Who earned experience with the latest attack, and how many points (nil when it earned none).
     var experienceNotice: (unit: Int, points: Int)? { stage?.experienceNotice }
     var floatingNumbers: [FigureStage.FloatingNumber] { stage?.floatingNumbers ?? [] }
@@ -659,6 +661,7 @@ final class PlaySession {
         stage.cameraSees = cameraSees
         stage.cameraIsFree = cameraIsFree
         stage.enemyMoveShown = enemyMoves
+        stage.playerView = playerView
         stage.enqueue(Array(state.happenings[mark...]))
     }
 

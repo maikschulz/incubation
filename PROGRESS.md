@@ -22,7 +22,7 @@ What works and what does not, as of the last commit. Rules and method: [`CLAUDE.
 ## What is not done or not verified (the headlines; the full list with how to settle each is in `open-questions.md`)
 
 - **Textured polygons** are drawn as their pictures alone in the battle (as the engine does, measured on a real screenshot) and in the cut-scenes; the viewer, main map, briefing and HQ screens still shade them by orientation (the project's own).
-- **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing and look; its start camera was matched to screenshots).
+- **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing and look; its start camera was matched to screenshots), the eyes a walking unit is seen through (the walker is not drawn), the computer's first `NextPlayer` at mission start.
 - **Polygon kinds** are read in full (type 8 is plain textured, 32 `alpha_minus`; textured kinds ignore their colour word; only type 20 is chroma-keyed); what makes the aliens' claws see-through in the real game is not found.
 - **Fires and smoke on an alien tube's grate:** the owner sees their position or depth wrong; comparing one frame of each found no difference (open).
 - **Poison** is applied every turn as the real game does (observed), though the executable's path for that is not found.

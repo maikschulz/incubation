@@ -639,7 +639,11 @@ public struct GameState: Sendable {
         for index in units.indices { units[index].turnStart = units[index].position }   // the squad's first turn and, for the others, the cell the creator `0x4778f2` stamped
         for index in units.indices where units[index].isHuman && units[index].isAlive { units[index].actionPoints = movementAllowance(of: index) }   // the banner's point needs the places
         wakeSeenAliens()
+        // The deployment's end is a turn change after the computer's side, which does nothing at the counter 0: `0x47d600 (0)` raises the counter to 1 and raises the script's `NextTurn` and then (`0x47d76c` -> `0x47d78c`) its
+        // `NextPlayer` for the computer, before the player's first move.
         fire(.nextTurn)
+        fire(.nextPlayer(player: 255))
+        if script != nil { resolveOutcome() }   // the flags are tested once, after both (`0x47d98b`), and only a script sets them
     }
 
     // MARK: Movement

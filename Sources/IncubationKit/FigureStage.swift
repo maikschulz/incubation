@@ -7,7 +7,7 @@ import simd
 /// `GameState` changes at once; this plays it back. The state's `happenings` (walks, shots) are queued and
 /// shown one after the other: a walk moves the figure cell by cell with the move animation (`M0`), a shot
 /// turns the shooter and plays the fight animation (`F0`, or `F1` for blows) with the hit landing on the
-/// animation's `BREAK` event, and a kill lays the target down. When the queue is empty the figures stand where
+/// animation's `BREAK` event, and a killed unit is gone as its blood starts. When the queue is empty the figures stand where
 /// the state says they do.
 public final class FigureStage {
     /// A character and the animations the stage plays on it.
@@ -584,7 +584,7 @@ public final class FigureStage {
             cinematic = circle
             arrowRing(around: unit)
             // `0x40f420` (read again): every kind has the message with its sound (`explosion.wav`, `jammed.wav`, `damage.wav`) and the camera's circle with the ring of arrows; **only kind 1** ("technical problems", the branch `0x40f6a6`) goes on to
-            // the fire explosion on the cell (`0x429a80 (x, y, 4)`), the blood of a hit on the soldier (`0x420d80`, mode 0) and his death animation (`0x405320 (model, 5)`). A jammed or damaged weapon (kinds 2 and 3) shows only the message.
+            // the fire explosion on the cell (`0x429a80 (x, y, 4)`), the blood of a hit on the soldier (`0x420d80`, mode 0) and hides his model (`0x405320 (model, 5)`). A jammed or damaged weapon (kinds 2 and 3) shows only the message.
             onSound?(kind == 1 ? "explosion" : kind == 2 ? "jammed" : "damage")
             let (x, z) = (figure.x, figure.z)
             blobs.advance(to: now)
@@ -593,7 +593,8 @@ public final class FigureStage {
                 spawnEffects(at: figure, unit: unit, killed: false, now: now, weapon: nil)
             }
             let active = Active(step: step, started: now, last: now)
-            // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`). The executable has no dying animation (`0x40f76e` sets the model slot's status byte 5, which only the in-use tests read), so the figure stands, alien or soldier, until the unit is removed (`finish`).
+            // Technical problems kill the shooter (`0x46d33c`...`0x4779c0`): its model is hidden as the fire and blood start (`0x40f776`, status 5), before the camera circles the cell.
+            if kind == 1 { figures[unit] = nil }
             return active
         case .heal(let unit, let amount):
             guard let figure = figures[unit] else { return nil }
@@ -837,6 +838,17 @@ public final class FigureStage {
         public var wide = true
         /// One of the player's soldiers walks (shown whatever the "Enemy Move" option says).
         public var own = false
+        /// Whose eyes these are (nil for a script's own camera, `eventView`).
+        public var unit: Int? = nil
+    }
+    /// The view the player has up (`0x4536d0`, read at every step of a walk): the unit view sees a walker in sight through its eyes, the overview draws the map with its own camera whatever a walk does.
+    public enum PlayerView { case other, unit, overview }
+    public var playerView = PlayerView.other
+    /// The walker that is not drawn because the picture is taken from its eyes: each step of the eyes' walk (`0x40ea30`) sets its model slot's status to 5 before and 1 after (`0x46e825` / `0x46e88a`,
+    /// `0x46e8d2` / `0x46e937`).
+    public var walkerBehindTheEyes: Int? {
+        guard playerView != .overview, let view = pointOfView, view.own || enemyMoveShown else { return nil }
+        return view.unit
     }
     /// How the player's next walk is shown (set by the screen before the order is given, taken by the walk's first step): the walker's eyes (`0x40ea30`; the unit view, or the walk of kind 2) with the wide lens or the normal one;
     /// otherwise the view follows him (`0x40ebb0`).
@@ -1183,10 +1195,14 @@ public final class FigureStage {
                 if active.legTime >= Self.walkSecondsPerCell - 1e-9 { active.leg += 1; active.legTime = 0 }
             }
             figures[unit] = figure
-            if active.watch { walkFocus = SIMD3(figure.x, ground(figure.x, figure.z) + (traits[unit]?.height ?? 1600), figure.z); walkFocusIsOwn = !computerUnits.contains(unit) }
-            if active.pov, let height = eyeHeights[unit] ?? traits[unit]?.height {
+            // A walker the view would follow is seen through its eyes instead in the unit view (`0x46e8bc`: view mode 1), with the normal lens.
+            let throughEyes = active.pov || (active.watch && playerView == .unit)
+            if active.watch && !throughEyes { walkFocus = SIMD3(figure.x, ground(figure.x, figure.z) + (traits[unit]?.height ?? 1600), figure.z); walkFocusIsOwn = !computerUnits.contains(unit) }
+            if !throughEyes { pointOfView = nil }
+            if throughEyes, let height = eyeHeights[unit] ?? traits[unit]?.height {
+                walkFocus = nil   // the eyes' camera takes over from the follow of an earlier walk
                 let goal = active.waypoints[min(active.leg + 1, active.waypoints.count - 1)]
-                pointOfView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: SIMD3(goal.x, ground(goal.x, goal.y) + height - 160, goal.y), wide: active.wide, own: !computerUnits.contains(unit))
+                pointOfView = PointOfView(eye: SIMD3(figure.x, ground(figure.x, figure.z) + height, figure.z), target: SIMD3(goal.x, ground(goal.x, goal.y) + height - 160, goal.y), wide: active.pov && active.wide, own: !computerUnits.contains(unit), unit: unit)
             }
             return active.leg + 1 < active.waypoints.count
 
@@ -1237,8 +1253,8 @@ public final class FigureStage {
                 // A barrel the shot kills goes up at the impact, with the bullets' arrival, not after the whole shot.
                 if killed, pendingBlasts[target] != nil { playBlast(of: target, now: now) }
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon, from: figures[attacker]) }
-                // A killed unit's model stays in the scene, standing and drawn, through the splatter and the rest of the sequence: nothing in the executable hides it (run in an emulator, `rendering.md`); the unit and its
-                // model are taken away only after the whole sequence (`0x46c1cf`...`0x4779c0`), which `finish` does.
+                // A killed unit is not drawn from here on: the dispatcher sets its model slot's status to 5 (`0x40dc9c`) as it starts the blood, and the battle draws a slot only with status 1 or 3 (`0x407132`).
+                if killed { figures[target] = nil }
                 // The others the shot reaches are worked through in the same pass.
                 strike(active.others, &active, now: now, from: figures[attacker])
             }
@@ -1431,9 +1447,8 @@ public final class FigureStage {
             worldSlide = nil
         case .alert, .skillUp, .heal, .poison:
             cinematic = nil
-        case .malfunction(let unit, let kind):
+        case .malfunction:
             cinematic = nil
-            if kind == 1 { figures[unit] = nil }   // the shooter is dead (`0x4779c0`)
         case .found:
             eventMessage = nil
         case .paraBombs(_, _, let mines):
@@ -1478,7 +1493,7 @@ public final class FigureStage {
             experienceNotice = nil
             floatingNumbers = []
             figures[attacker]?.clip = nil
-            if killed { figures[target] = nil }
+            if killed { figures[target] = nil }   // a playback cut short before the impact
             for casualty in active.others where casualty.killed { figures[casualty.unit] = nil }
         case .hurt(let casualties):
             for casualty in casualties where casualty.killed { figures[casualty.unit] = nil }
@@ -1487,12 +1502,13 @@ public final class FigureStage {
 
     // MARK: Effects
 
-    /// The casualties bleed and cry together; a killed unit's model stays until the sequence ends (`finish` takes it away, as the removal `0x405350` does).
+    /// The casualties bleed and cry together; a killed unit's model is gone as its blood starts (status 5, `0x40dc9c`).
     private func strike(_ casualties: [Casualty], _ active: inout Active, now: Double, from shooter: Figure? = nil) {
         for casualty in casualties {
             guard let victim = figures[casualty.unit] else { continue }
             spawnEffects(at: victim, unit: casualty.unit, killed: casualty.killed, now: now, weapon: casualty.weapon, from: shooter)
             onHurt?(casualty.unit, casualty.killed)
+            if casualty.killed { figures[casualty.unit] = nil }
         }
     }
 
@@ -2042,7 +2058,8 @@ public final class FigureStage {
 
     public func mesh(now: Double) -> RenderMesh {
         var mesh = RenderMesh()
-        for figure in figures.values {
+        let behindTheEyes = walkerBehindTheEyes
+        for (unit, figure) in figures where unit != behindTheEyes {
             guard let actor = actors[figure.modelName] else { continue }
             var animation = actor.standing
             var frame: Float = 0

@@ -597,6 +597,7 @@ final class BattleScreen {
         if walkIntro, viewGlide == nil { walkIntro = false }
         if walkIntro, let last = lastStageNow { stageClockShift += max(0, now - last) }
         lastStageNow = now
+        session.playerView = overview ? .overview : viewMode == .firstPerson ? .unit : .other
         if !walkIntro { _ = session.advance(now: now - stageClockShift) }
         applyEventCamera()   // first, so that the camera a walk left behind is the one the glide after the order starts from
         if session.takeCameraRefresh() { refreshCamera(); applyEventCamera() }

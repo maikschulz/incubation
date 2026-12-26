@@ -29,13 +29,15 @@ private func alien(x: Int, y: Int) -> LevelMap.Unit {
 
 private let catalogue = CharacterCatalogue(models: ["P0_000", "P1_000", "PC_000"], animations: [])
 
-private func stage() throws -> FigureStage {
+/// `solid`: the figures' block mesh has a polygon, so that the picture shows who is drawn.
+private func stage(solid: Bool = false) throws -> FigureStage {
     let model = try CharacterModel(data: syntheticModel())
     let animation = try CharacterAnimation(data: syntheticAnimation())
     // The soldiers' fight clip `F0` is 60 frames: 10 draws at 6 frames a draw.
     let fight = try CharacterAnimation(data: syntheticAnimation(length: 60))
     let actor = FigureStage.Actor(model: model, standing: animation, walking: animation, fighting: fight, striking: nil)
-    let library = makeLibrary([])
+    let block = makeObject(vertices: [SIMD3(-800, -800, 0), SIMD3(800, -800, 0), SIMD3(800, 800, 0), SIMD3(-800, 800, 0)], polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+    let library = makeLibrary(solid ? [("T_BLOCK", block)] : [])
     let objects = try ObjectLibrary(directory: library.directory, payload: library.payload)
     return FigureStage(actors: ["P0_000": actor, "P1_000": actor, "PC_000": actor], objects: objects)
 }
@@ -174,6 +176,42 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             #expect(stage.walkFocus == nil, "no follow camera while the eyes are on")
             #expect(views.last!.eye.x > views.first!.eye.x + Battlefield.cellSize / 2, "the eye goes with him")
         }
+    }
+
+    /// The eyes' walk hides the walker for each step (`0x46e825`, `0x46e8d2`), and the unit view turns the follow of a walker in sight into that walk (`0x46e8bc`).
+    @Test func aWalkerSeenThroughItsEyesIsNotDrawn() throws {
+        let game = try started(units: [alien(x: 8, y: 0)])
+        let alienID = game.units.firstIndex { !$0.isHuman }!
+        let from = game.units[alienID].position!
+        let path = [GridPoint(from.x - 1, from.y), GridPoint(from.x - 2, from.y)]
+        func walking(_ view: FigureStage.PlayerView, seenBefore: Bool) throws -> (stage: FigureStage, vertices: Int) {
+            let stage = try stage(solid: true)
+            stage.reconcile(game, catalogue: catalogue)
+            stage.computerUnits = [alienID]
+            stage.eyeHeights = [alienID: 1600]
+            stage.seenAt = { _, cell in seenBefore || cell != from }
+            stage.playerView = view
+            stage.enqueue([.moved(unit: alienID, path: path)])
+            _ = stage.advance(now: 0)
+            _ = stage.advance(now: 0.1)
+            return (stage, stage.mesh(now: 0.1).vertices.count)
+        }
+        let followed = try walking(.other, seenBefore: true)
+        #expect(followed.stage.pointOfView == nil && followed.stage.walkFocus != nil && followed.stage.walkerBehindTheEyes == nil)
+
+        let unitView = try walking(.unit, seenBefore: true)
+        #expect(unitView.stage.pointOfView?.wide == false && unitView.stage.walkFocus == nil && unitView.stage.walkerBehindTheEyes == alienID)
+        #expect(unitView.vertices == followed.vertices - 4, "the walker's model, one square here, is left out")
+
+        let intoSight = try walking(.other, seenBefore: false)
+        #expect(intoSight.stage.pointOfView?.wide == true && intoSight.stage.walkerBehindTheEyes == alienID)
+
+        let overview = try walking(.overview, seenBefore: false)
+        #expect(overview.stage.walkerBehindTheEyes == nil && overview.vertices == followed.vertices, "the overview draws the map from above")
+
+        var now = 0.1
+        while intoSight.stage.advance(now: now) && now < 10 { now += 1.0 / 20 }
+        #expect(intoSight.stage.walkerBehindTheEyes == nil && intoSight.stage.figures[alienID] != nil, "drawn again after the walk")
     }
 
     @Test func aShotIsRecordedWithItsOutcome() throws {
@@ -330,23 +368,24 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(impact > 0.1 && abs(gone - impact) < 0.05, "gone at \(gone), the flames arrive at \(impact)")
     }
 
-    /// Nothing in the executable hides a killed unit's model (run in an emulator): it stands, drawn, through the splatter and goes with the removal after the whole sequence (`0x4779c0`).
-    @Test func aKilledUnitsModelStaysThroughTheSplatterAndGoesWhenTheSequenceEnds() throws {
+    /// The kill dispatcher sets the model slot's status to 5 as it starts the blood (`0x40dc9c`), and the battle draws only the status 1 and 3 (`0x407132`): the model is there until the hit, gone during the splatter.
+    @Test func aKilledUnitsModelIsGoneAsItsSplatterStarts() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
         stage.reconcile(game, catalogue: catalogue)
         let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
         stage.computerUnits = [target]
         stage.enqueue([.shot(attacker: shooter, target: target, hit: true, killed: true, melee: false)])
-        var standing = true, now = 0.0
-        var impactAt: Double?
+        var now = 0.0
+        var impactAt: Double?, goneAt: Double?
         stage.onImpact = { _, _, _, _ in impactAt = now }
         while stage.advance(now: now) && now < 20 {
-            if let at = impactAt, now > at, now < at + 0.1, stage.figures[target] == nil { standing = false }
+            if goneAt == nil, stage.figures[target] == nil { goneAt = now }
             now += 1.0 / 60
         }
-        #expect(impactAt != nil && standing, "the model stood while the sequence played")
-        #expect(stage.figures[target] == nil, "and is taken away when it ends")
+        let impact = try #require(impactAt), gone = try #require(goneAt)
+        #expect(impact > 0.1 && gone == impact, "gone at \(gone), hit at \(impact)")
+        #expect(now - impact > 0.3, "the splatter plays on without it")
     }
 
     /// An area weapon's victims are worked through in one pass with the unit aimed at (`0x40da75`...`0x40e0b1`), a blast's in one call (`0x4702c0` to `0x40bd70`): they die at the same moment, not one after the other.
@@ -559,6 +598,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             _ = stage.advance(now: 0)
             _ = stage.advance(now: 0.05)
             #expect(stage.blobs.blobs.contains { $0.type == 50 } == (kind == 1), "the fire explosion's puffs (type 50) come only with kind 1 (kind \(kind))")
+            #expect((stage.figures[soldier] == nil) == (kind == 1), "the dead soldier's model is hidden as the fire starts (kind \(kind))")
         }
     }
 
