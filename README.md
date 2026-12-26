@@ -17,6 +17,9 @@ You need an Apple Silicon Mac with macOS 14 or later, and **your own copy of the
 2. Unpack the GOG installer as described next.
 3. Start Incubation. The first time it asks for the folder that holds `Incubation.exe` (the `app` folder from step 2); it remembers the choice. "Choose Game Folder…" in the app menu changes it.
 
+### Updates
+**Incubation > About Incubation** shows the version. At every start the app asks `api.github.com` (the public releases list of this project; no key, nothing about you in the request) whether a newer release exists and tells you only when one does. **Incubation > Check for Updates…** asks on demand and always answers; **Check for Updates at Start** in the same menu switches the start-up check off. Nothing is installed by the app: the dialog opens the new disk image (or the release page) in your browser, and you drag **Incubation** to **Applications** again.
+
 ### Unpacking the GOG installer
 
 The GOG installer (`setup_battle_isle_incubation_2.2.0.20.exe`, version 2.2.0.20 was used) is a Windows Inno Setup archive. Do not run it; unpack it to a folder of your own, for example `~/Games/incubation-original`.

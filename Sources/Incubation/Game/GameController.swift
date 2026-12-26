@@ -1052,11 +1052,20 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Incubation", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let about = NSMenuItem(title: "About Incubation", action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        appMenu.addItem(about)
+        let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        update.target = self
+        appMenu.addItem(update)
         appMenu.addItem(.separator())
         let folder = NSMenuItem(title: "Choose Game Folder…", action: #selector(chooseGameFolder), keyEquivalent: "")
         folder.target = self
         appMenu.addItem(folder)
+        let automatic = NSMenuItem(title: "Check for Updates at Start", action: #selector(toggleAutomaticUpdates(_:)), keyEquivalent: "")
+        automatic.target = self
+        automatic.state = UpdateChecker.automatic ? .on : .off
+        appMenu.addItem(automatic)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Incubation", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
@@ -1073,6 +1082,7 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
             self.game = game
             game.window.makeKeyAndOrderFront(nil)
             NSApp.activate()
+            UpdateChecker.checkAtLaunch()
         } catch {
             FileHandle.standardError.write(Data("incubation: \(error)\n".utf8))
             NSApp.terminate(nil)
@@ -1080,6 +1090,16 @@ final class GameAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func chooseGameFolder() { GameFolder.change() }
+
+    /// The standard About panel (name, icon, the bundle's version and copyright), with the project page and the note on the update check as its credits.
+    @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(options: [.credits: UpdateChecker.credits]) }
+
+    @objc private func checkForUpdates() { UpdateChecker.checkForUpdates() }
+
+    @objc private func toggleAutomaticUpdates(_ item: NSMenuItem) {
+        UpdateChecker.automatic.toggle()
+        item.state = UpdateChecker.automatic ? .on : .off
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
