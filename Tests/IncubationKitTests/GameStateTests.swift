@@ -637,7 +637,7 @@ struct ItemInfoTextTests {
         game.units[id].awake = true
         let before = try #require(game.units[id].position)
         try game.endTurn()
-        let jumped = game.happenings.contains { if case .jumped(let unit, _, _) = $0 { unit == id } else { false } }
+        let jumped = game.happenings.contains { if case .jumped(let unit, _, _, _) = $0 { unit == id } else { false } }
         #expect(jumped, "the alien flew: \(game.units[id].position.map { "\($0)" } ?? "-") from \(before); \(game.happenings) \(game.units[id].orders) awake \(game.units[id].awake)")
     }
 }
@@ -679,12 +679,24 @@ struct ItemInfoTextTests {
         #expect(!game.jumpTargets(for: id).contains(GridPoint(5, 0)) && game.jumpTargets(for: id).contains(GridPoint(4, 1)))
     }
 
+    /// The landing's facing is an addition to the executable (`0x472f10` takes none): chosen, it is the soldier's facing and travels with the happening; not chosen, his facing stays.
+    @Test func aJumpCanBeGivenTheDirectionToFaceOnLanding() throws {
+        var game = try jetGame(["........", "D......."])
+        let id = game.squad[0].id
+        let before = game.units[id].facing
+        try game.jump(id, to: GridPoint(5, 0), facing: .south)
+        #expect(game.units[id].facing == .south && game.happenings.last == .jumped(unit: id, from: GridPoint(0, 0), to: GridPoint(5, 0), facing: .south))
+        var other = try jetGame(["........", "D......."])
+        try other.jump(other.squad[0].id, to: GridPoint(5, 0))
+        #expect(other.units[other.squad[0].id].facing == before)
+    }
+
     @Test func aJumpSpendsAllThePointsAndPutsTheSoldierOnTheCell() throws {
         var game = try jetGame(["........", "D......."])
         let id = game.squad[0].id
         try game.jump(id, to: GridPoint(5, 0))
         #expect(game.units[id].position == GridPoint(5, 0) && game.units[id].actionPoints == 0)
-        #expect(game.happenings.last == .jumped(unit: id, from: GridPoint(0, 0), to: GridPoint(5, 0)))
+        #expect(game.happenings.last == .jumped(unit: id, from: GridPoint(0, 0), to: GridPoint(5, 0), facing: nil))
         #expect(throws: GameState.Failure.self) { try game.jump(id, to: GridPoint(7, 0)) }
     }
 

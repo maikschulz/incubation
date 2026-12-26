@@ -475,6 +475,19 @@ public struct BlobSystem {
         }
     }
 
+    /// The jet pack's trail (`0x423670`, read and run in `creator_emulator.py`; the flight `0x411460` makes it **every draw for a unit that is not the computer's**, owner byte +0x45 not 0xff, at the unit's x, y and 1,600 above the height
+    /// the flight has reached): one fire puff (type 50, row 4, life 3, size 10, standing still) and four sprite blobs of `anim` row 4 (grey smoke), type 10, life 11, size 11, delays 0...3, each with its own roll: sideways `rand(-48, 96)`
+    /// on both axes and **down** at `rand(0, 48) - 640` a tick (the type-10 tick moves it by its speed and shows frame 7 - life / 2 once the life is under 9).
+    public mutating func jetTrail(x: Float, z: Float, height: Float) {
+        let at = SIMD3(x, height, z)
+        blobs.append(Blob(kind: .sprite, type: 50, position: at, velocity: .zero, row: 4, size: 10 * 160, life: 3))
+        for index in 0..<4 {
+            let down = random(0, 48) - 640
+            let sideways = SIMD2(random(-48, 96), random(-48, 96))
+            blobs.append(Blob(kind: .sprite, type: 10, position: at, velocity: SIMD3(sideways.x, down, sideways.y), row: 4, size: 11 * 160, life: 11, delay: index))
+        }
+    }
+
     /// The smoke a tube lets out as it opens (`0x423770`, read; `OpenTube` calls it at the tenth draw of the swing): for each of 15 numbers (the delay in ticks) **two** sprite blobs of `anim` row 4 (grey smoke), type 10, **life 20**,
     /// size 10 x 160 (1,600 across), 30 in all, each with its own roll (the routine rolls the three numbers, makes one, rolls them again, makes the second): sideways speeds `rand(-48, 96)` on both axes and rising at `rand(320, 160)` a tick;
     /// the type-10 tick (`0x41f08c`) moves it and shows frame 7 - life / 2 once the life is under 9. (An earlier reading had 15 blobs of life 10 and size 20: the creator's life and size arguments swapped, one blob where two are made;
@@ -1046,10 +1059,10 @@ public struct BlobSystem {
                 blob.velocity -= SIMD3((blob.velocity.x / 10).rounded(.towardZero), (blob.velocity.y / 10).rounded(.towardZero), (blob.velocity.z / 10).rounded(.towardZero))
             case 6, 77:
                 // `0x41f8b6`: a puff of smoke where it is, then it moves, turns and falls. The spidy mine's tick (`0x41f75d`, `Blob_CreateSpidyMines` `0x426b70`, the Enhanced Mine Thrower 13 and 46) is the same flight with a puff of
-                // size rand(5, 10) at most 40 off its place each tick, and the creator is the grenade's (life, speed, rising speed as read with the emulator).
+                // size rand(5, 10) at most 40 off its place each tick, **row 0 (orange fire, the trail of fire: the call passes the switch's `ebp`, which is 0; the grenade's own puff passes 4, grey smoke)**, and the creator is the grenade's (life, speed, rising speed as read with the emulator).
                 if blob.type == 77 {
                     let jitter = SIMD3(random(-20, 40), random(-20, 40), random(-20, 40))
-                    spawned.append(Blob(kind: .sprite, type: 50, position: blob.position + jitter, velocity: .zero, row: 4, size: random(5, 10) * 160, life: 8))
+                    spawned.append(Blob(kind: .sprite, type: 50, position: blob.position + jitter, velocity: .zero, row: 0, size: random(5, 10) * 160, life: 8))
                 } else {
                     spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 4, size: 10 * 160, life: 8))
                 }

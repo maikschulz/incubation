@@ -317,7 +317,7 @@ extension GameState {
             // The chosen cell is a jump cell (`0x40abc7`: type 0x3c): the flight `0x46ef50`, which costs every point the unit has left (`0x40ac13`...), then the soldiers in defence fire (`0x46cca0`).
             units[index].position = best.cell
             units[index].actionPoints = 0
-            happenings.append(.jumped(unit: index, from: start, to: best.cell))
+            happenings.append(.jumped(unit: index, from: start, to: best.cell, facing: nil))
             triggerMines(of: index, along: [best.cell], using: &generator)
             reactionFire(against: index, using: &generator)
             fire(.moveUnit(x: best.cell.x, y: best.cell.y, actionPoints: 0, unit: index))   // the jump ends in the script's MoveUnit call too (`0x46f1d6`)

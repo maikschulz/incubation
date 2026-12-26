@@ -34,7 +34,7 @@ extension GameState {
     }
 
     /// The jump (`0x472f10`, `0x46ef50` with the flight `0x411460`): the unit lands on the cell at once as far as the rules go; all its action points go (`0x473046`), and the stage plays the flight.
-    public mutating func jump(_ id: Int, to target: GridPoint) throws {
+    public mutating func jump(_ id: Int, to target: GridPoint, facing: Facing? = nil) throws {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
         guard units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
@@ -44,7 +44,9 @@ extension GameState {
         units[id].acted = true
         units[id].actionPoints = 0
         // The facing byte (+0x46) is not written by `0x46ef50`, `0x411460` or the helpers they call (read): the flight only turns the *figure* to the jump's direction (`0x403aa0`, `0x4051e0`), so the unit keeps its facing for the rules.
-        happenings.append(.jumped(unit: id, from: start, to: target))
+        // *Stand-in:* the player may choose the direction to face on landing (as for a walk). The release path (`0x471b00` -> `0x472f10`) passes no facing and the mechanism the original uses is not found (open question). Chosen, it is the unit's facing for the rules and the figure.
+        if let facing { units[id].facing = facing }
+        happenings.append(.jumped(unit: id, from: start, to: target, facing: facing))
         wakeSeenAliens()
         var generator = SystemRandomNumberGenerator()
         triggerMines(of: id, along: [target], using: &generator)

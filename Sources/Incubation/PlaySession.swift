@@ -871,7 +871,7 @@ final class PlaySession {
                     if state.happenings[mark...].contains(where: { if case .shot(let attacker, _, _, true, _, _, _, _) = $0 { attacker == selected } else if case .hurt(_, true, _) = $0 { true } else { false } }) { speak(selected, .kill) }
                     _ = result   // the executable shows no such text: the damage numbers float up from the cells instead
                 } else if state.jumpTargets(for: selected).contains(cell) {
-                    try state.jump(selected, to: cell)
+                    try state.jump(selected, to: cell, facing: facing)
                     orderMade = true
                 } else {
                     try state.move(selected, to: cell, facing: facing)

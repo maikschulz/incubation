@@ -402,6 +402,6 @@ struct OriginalObjectTests {
         let mesh = Battlefield.growthMesh([GameState.Growth(cell: GridPoint(2, 3), model: "L022EH00.3DI")], objects: objects)
         #expect(!mesh.vertices.isEmpty)
         let xs = mesh.vertices.map(\.position.x)
-        #expect((xs.min() ?? 0) >= 2 * 3200 - 1 && (xs.max() ?? 0) <= 3 * 3200 + 1, "the slab fills exactly the cell")
+        #expect((xs.min() ?? 0) >= 2 * 3200 - 1600 - 1 && (xs.max() ?? 0) <= 2 * 3200 + 1600 + 1, "the slab fills exactly the cell, whose centre is at 3,200 a cell (as the figures and the floor have it)")
     }
 }

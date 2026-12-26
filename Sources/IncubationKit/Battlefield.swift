@@ -572,7 +572,7 @@ public enum Battlefield {
         guard let objects else { return mesh }
         for growth in growths {
             guard let model = try? objects.prototype(named: growth.model), !model.polygons.isEmpty else { continue }
-            let prop = LevelMap.Prop(letter: 69, number: 0, x: growth.cell.x * 3200 + 1600, y: growth.cell.y * 3200 + 1600, z: 0, yaw: 0)
+            let prop = LevelMap.Prop(letter: 69, number: 0, x: growth.cell.x * 3200, y: growth.cell.y * 3200, z: 0, yaw: 0)
             mesh.append(model, mapping: propMapping(prop, ground: ground(growth.cell)))
         }
         return mesh
@@ -584,7 +584,7 @@ public enum Battlefield {
         var mesh = RenderMesh()
         guard let objects, !holes.isEmpty, let model = try? objects.prototype(named: "L110EX00.3DI"), !model.polygons.isEmpty else { return mesh }
         for cell in holes {
-            let prop = LevelMap.Prop(letter: 69, number: 0, x: cell.x * 3200 + 1600, y: cell.y * 3200 + 1600, z: 0, yaw: 0)
+            let prop = LevelMap.Prop(letter: 69, number: 0, x: cell.x * 3200, y: cell.y * 3200, z: 0, yaw: 0)
             mesh.append(model, mapping: propMapping(prop, ground: ground(cell)))
         }
         return mesh

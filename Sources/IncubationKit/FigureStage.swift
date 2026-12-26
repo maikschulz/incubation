@@ -115,7 +115,7 @@ public final class FigureStage {
         case stood(unit: Int, cell: GridPoint)
         case walk(unit: Int, path: [GridPoint])
         /// The jet pack's flight (`0x411460`).
-        case jump(unit: Int, from: GridPoint, to: GridPoint)
+        case jump(unit: Int, from: GridPoint, to: GridPoint, facing: Facing?)
         case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int, experience: Int)
         /// The weapon ran out of ammunition or reached its heat limit: the camera circles the soldier while the message shows.
         case alert(unit: Int, hot: Bool)
@@ -190,6 +190,9 @@ public final class FigureStage {
         /// A bridge's fall: the random factor of its tilt (`rand (-2, 4)`: -1 three times in four, 1 once; 0 taken as -1) and the draws done.
         var tiltRate = 1
         var bridgeDraw = 0
+        /// A jet pack flight: the draws whose trail has been made.
+        var trailDraws = 0
+        var landed = false
         var bridgeBack: Double?
         var foundBack: Double?
         /// The walk of an alien that comes into sight is shown from its own eyes (`0x46e41b`).
@@ -362,7 +365,7 @@ public final class FigureStage {
             switch happening {
             case .moved(let unit, let path):
                 queue.append(.walk(unit: unit, path: path))
-            case .jumped(let unit, let from, let to): queue.append(.jump(unit: unit, from: from, to: to))
+            case .jumped(let unit, let from, let to, let facing): queue.append(.jump(unit: unit, from: from, to: to, facing: facing))
             case .shot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience, let levels):
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
                 pendingNumbers.append([])
@@ -528,7 +531,7 @@ public final class FigureStage {
             onWalk?(unit)   // a move that is not shown (out of sight) makes no sound
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
-        case .jump(let unit, let from, _):
+        case .jump(let unit, let from, _, _):
             revealAppeared(unit)
             // An alien the squad does not see is shown for the flight all the same (`0x411460` sets it visible first).
             if figures[unit] == nil, let model = modelNames[unit] {
@@ -974,7 +977,8 @@ public final class FigureStage {
             }
             if draw >= Self.riseDraws + Self.arcDraws {
                 // The model is put on its own place and the landing dust (`0x4227c0`) goes up; the picture runs until the effects are gone.
-                if figures[unit]?.x != Float(spot.x) * size || figures[unit]?.z != Float(spot.y) * size {
+                if !active.landed {
+                    active.landed = true
                     figures[unit]?.x = Float(spot.x) * size; figures[unit]?.z = Float(spot.y) * size; figures[unit]?.lift = 0
                     blobs.landingDust(x: Float(spot.x) * size, z: Float(spot.y) * size, floor: ground(Float(spot.x) * size, Float(spot.y) * size))
                 }
@@ -1126,15 +1130,27 @@ public final class FigureStage {
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
-        case .jump(let unit, let from, let to):
+        case .jump(let unit, let from, let to, let facing):
             guard var figure = figures[unit] else { return false }
             let flight = Self.jumpFlight(from: from, to: to)
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
+            // A soldier's flight leaves the jet pack's trail every draw (`0x4117d4`: not for the computer's units), at the position and height of that draw.
+            if !computerUnits.contains(unit) {
+                let last = min(draw, flight.frames - 1)
+                if last >= active.trailDraws { for d in active.trailDraws...last {
+                    let along = Float(d) / Float(max(flight.frames, 1))
+                    let (x, z) = (Float(from.x) * Battlefield.cellSize + Float(to.x - from.x) * Battlefield.cellSize * along, Float(from.y) * Battlefield.cellSize + Float(to.y - from.y) * Battlefield.cellSize * along)
+                    blobs.jetTrail(x: x, z: z, height: ground(x, z) + flight.lift(at: d) + 1600)
+                } ; active.trailDraws = last + 1 }
+            }
+            blobs.advance(to: now)
             if draw >= flight.frames {
                 flightFocus = nil
                 figure.x = Float(to.x) * Battlefield.cellSize; figure.z = Float(to.y) * Battlefield.cellSize; figure.lift = 0; figure.pitch = 0
+                if let facing { figure.yaw = Float(facing.rawValue) * .pi / 4 }   // the direction the player chose for the landing
                 figures[unit] = figure
-                return false
+                if !active.landed { active.landed = true; if !computerUnits.contains(unit) { onSound?("drop") } }
+                return !blobs.isEmpty   // the trail's last puffs fade out
             }
             let way = Float(draw) / Float(max(flight.frames, 1))
             figure.x = Float(from.x) * Battlefield.cellSize + Float(to.x - from.x) * Battlefield.cellSize * way
@@ -1409,9 +1425,8 @@ public final class FigureStage {
 
     private func finish(_ active: Active) {
         switch active.step {
-        case .jump(let unit, _, _):
+        case .jump:
             flightFocus = nil
-            if !computerUnits.contains(unit) { onSound?("drop") }
         case .moveWorld:
             worldSlide = nil
         case .alert, .skillUp, .heal, .poison:
@@ -1791,7 +1806,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 25 || blob.type == 39 || blob.type == 52 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name.hasPrefix("A_CROSS") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
+            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 29 || blob.type == 25 || blob.type == 39 || blob.type == 52 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name.hasPrefix("A_CROSS") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
             _ = start

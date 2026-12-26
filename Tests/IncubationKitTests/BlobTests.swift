@@ -377,6 +377,15 @@ import Testing
         #expect(system.blobs.filter { $0.kind == .sprite }.count >= 8, "a puff of smoke every tick (the oldest fade out)")
     }
 
+    @Test func theEnhancedMineThrowersShellLeavesATrailOfFireNotSmoke() {
+        var system = BlobSystem(seed: 2)
+        _ = system.grenade(from: SIMD3(0, 1280, 0), to: SIMD3(12800, 960, 0), spidy: true)
+        system.advance(to: 0)
+        for tick in 1...6 { system.advance(to: Double(tick) * BlobSystem.tick + 0.001) }
+        let puffs = system.blobs.filter { $0.kind == .sprite && $0.type == 50 }
+        #expect(puffs.count >= 4 && puffs.allSatisfy { $0.row == 0 }, "`0x41f75d` passes the switch's ebp (0) as the row: orange fire")
+    }
+
     @Test func aThrowOfTwoCellsOrLessFliesNowhere() {
         var system = BlobSystem(seed: 2)
         #expect(system.grenade(from: SIMD3(0, 1280, 0), to: SIMD3(1600, 960, 0)) == 0)
@@ -632,5 +641,16 @@ import Testing
         for blob in system.blobs {
             if case .model(let name) = blob.kind { #expect(BlobSystem.modelNames.contains(name), "\(name)") }
         }
+    }
+
+    /// The jet pack's trail (`0x423670`, run in the creator emulator): a standing fire puff (row 4, life 3, size 10) and four smoke sprites (type 10, row 4, life 11, size 11, delays 0...3) moving down at 640 - 0...48 a tick.
+    @Test func theJetPacksTrailIsOnePuffAndFourSmokeSprites() {
+        var system = BlobSystem(seed: 5)
+        system.jetTrail(x: 3200, z: 6400, height: 5000)
+        #expect(system.blobs.count == 5 && system.blobs.allSatisfy { $0.row == 4 && $0.position == SIMD3(3200, 5000, 6400) })
+        let puff = system.blobs[0], smoke = Array(system.blobs.dropFirst())
+        #expect(puff.type == 50 && puff.life == 3 && puff.size == 10 * 160 && puff.velocity == .zero)
+        #expect(smoke.map(\.delay) == [0, 1, 2, 3] && smoke.allSatisfy { $0.type == 10 && $0.life == 11 && $0.size == 11 * 160 })
+        #expect(smoke.allSatisfy { (-640..<(-592)).contains($0.velocity.y) && (-48..<48).contains($0.velocity.x) && (-48..<48).contains($0.velocity.z) })
     }
 }

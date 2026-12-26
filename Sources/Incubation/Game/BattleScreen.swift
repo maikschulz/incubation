@@ -460,11 +460,11 @@ final class BattleScreen {
             updateFacing(x: x, y: y)
             return
         }
-        // A red zero is a jump with the jet pack: the press and the release are the same click (`0x472f10` takes no facing).
+        // A red zero is a jump with the jet pack. *Not in the original* (its release calls `0x472f10` with no facing): the press starts the same choice of the direction to face as a walk's, and the jump is made on the release.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
            session.state.jumpTargets(for: selected).contains(cell) {
-            session.click(cell: cell)
-            focusOnSelection()
+            facingCell = cell; facingChoice = nil; facingCancels = false
+            updateFacing(x: x, y: y)
             return
         }
         // A shot leaves the camera where it is while the soldier has points left.
@@ -479,6 +479,11 @@ final class BattleScreen {
         let facing = facingChoice, cancelled = facingCancels
         facingCell = nil; facingChoice = nil; facingCancels = false
         if cancelled { focusOnSelection(); return }
+        if let selected = session.selected, session.state.phase == .playing, session.state.units[selected].isHuman, session.state.jumpTargets(for: selected).contains(cell) {
+            session.click(cell: cell, facing: facing)
+            focusOnSelection()
+            return
+        }
         // The release's kind (`0x471b3f`: `[0x5162f4]` is 2 when the pointer is more than 30 pixels from the nearest mark, else 1) decides how the walk is shown (`0x46e220`): kind 1 follows the walker (`0x40ebb0`; in the unit
         // view through his own eyes, `0x40ea30`), kind 2 goes into his eyes with the wide lens (`0x46e813`).
         carryOutOrder(to: cell, facing: facing, kind2: facingDistance > 30)
