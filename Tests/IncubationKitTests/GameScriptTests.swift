@@ -720,6 +720,32 @@ struct OriginalScriptRunTests {
         #expect(game.happenings.contains { if case .bridgeMoved(let cell, 960, 0) = $0 { cell == bridge } else { false } })
     }
 
+    /// The scenery records of "Defend Path A" have 0 hit points and no cell names them: they are free records, not barrels on the field (the user's real game has no barrel on the door at (17, 12)). A record with hit points stays.
+    @Test func scenerySavedWithNoHitPointsIsNotOnTheField() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules()
+        let game = GameState(map: try data.loadLevelMap("Missions/_C_120.lev"), rules: rules)
+        let barrels = game.units.filter { $0.owner == .equipment }
+        #expect(barrels.count == 3 && barrels.allSatisfy { $0.position == nil && !$0.isAlive }, "barrels: \(barrels.map { $0.position as Any })")
+        // Where the records have hit points the scenery stands.
+        let live = try data.loadLevelMap("Missions/_C_113.lev")
+        #expect(GameState(map: live, rules: rules).units.contains { $0.owner == .equipment && $0.isAlive && $0.position != nil })
+    }
+
+    /// The supply crates stand at their record's own height (the executable adds no floor to a prop's z): in "Footbridge Path A" they are on the footpaths 7,200 up, not on the pedestals' floor of 3,200 or the ground.
+    @Test func theCratesOfAFootbridgeMissionStandOnTheFootpath() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let game = GameState(map: try data.loadLevelMap("Missions/_C_122.lev"), rules: try data.loadRules())
+        let mesh = Battlefield.overlay(state: game, selected: nil, objects: try data.loadObjectLibrary(worldSet: "E00"), groundHeights: [Float?](repeating: 3200, count: game.width * game.height))
+        let crates = game.props.filter { [101, 115, 116].contains($0.number) }
+        #expect(!crates.isEmpty)
+        for prop in crates {
+            let (x, y) = (Float(prop.x), Float(prop.y))
+            let near = mesh.vertices.filter { abs($0.position.x - x) < 1_500 && abs($0.position.z - y) < 1_500 && $0.position.y > 6_000 }
+            #expect(near.count >= 8 && near.map(\.position.y).min()! >= Float(prop.z), "crate \(prop.number) at \(prop.cell): \(near.count) vertices from \(near.map(\.position.y).min() ?? 0)")
+        }
+    }
+
     /// The arms of "The Nest" stay as they stand when they shoot: the unit's facing is not turned to the target (turned about its base the drawn arm swung round like a dropped limb, a user report).
     @Test func aNorcYnArmKeepsItsFacingWhenItShoots() throws {
         let data = try GameData(root: GameData.defaultRoot)
@@ -975,7 +1001,7 @@ struct MissionOneZeroTwoTests {
         var game = GameState(map: try data.loadLevelMap("Missions/_C_102.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts, names: roster.names, script: try data.loadMissionScript(forMap: "Missions/_C_102.lev"))
         for (index, soldier) in game.rosterSquad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
         try game.startMission()
-        let before = game.units.count
+        let before = game.units.filter(\.isAlive).count   // living ones: the new aliens fill the map's free records (its barrels at 0 hit points), so the list need not grow
         #expect(game.openedProps.isEmpty)
         var rng = Seeded(state: 1)
         game.difficulty = 2   // each `InsertUnit` then brings at least one
@@ -983,6 +1009,6 @@ struct MissionOneZeroTwoTests {
         #expect(game.openedProps == [GridPoint(19, 10), GridPoint(9, 15)], "opened: \(game.openedProps)")
         #expect(game.terrain[10 * game.width + 19] == 2 && game.terrain[15 * game.width + 9] == 2, "the cells stay walls")
         #expect(game.happenings.contains(.opened(cell: GridPoint(19, 10), tube: false, sound: "tube")) && game.happenings.contains(.opened(cell: GridPoint(9, 15), tube: true, sound: "tube")))
-        #expect(game.units.count >= before + 2, "an alien at the tube and one at the door: \(before) -> \(game.units.count)")
+        #expect(game.units.filter(\.isAlive).count >= before + 2, "an alien at the tube and one at the door: \(before) -> \(game.units.filter(\.isAlive).count)")
     }
 }

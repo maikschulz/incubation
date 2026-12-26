@@ -433,7 +433,9 @@ public struct GameState: Sendable {
             if placeholder { continue }
             // A record of 0 hit points is a free one in the executable (the unit creator takes the first, `0x477830`): when the squad comes from the campaign's pool (`squad` given) a soldier of the map standing on a red cell with 0 is not on the
             // field either (`_C_104`, the Portal: six of them, the squad deploys by hand). It keeps its record (the scripts count by index) like a computer unit that is dead at the start. Without a pool (the second campaign's first missions) they are the squad.
-            var leftover = unit.owner == .computer && unit.hitPoints == 0
+            // The scenery is no different (owner 252: barrels, cases, concrete blocks): of the 166 such records in the campaign maps 144 have hit points and a cell that names them, the other 21 have 0 and no cell (one, `_C_123`'s barrel at (19, 18),
+            // lies under a live Ee'Ther whose cell names the Ee'Ther), and the user's real game has no barrel on the door of `_C_120` (17, 12), where one of them is recorded.
+            var leftover = (unit.owner == .computer || unit.owner == .equipment) && unit.hitPoints == 0
             if case .human = unit.owner, unit.hitPoints == 0, !(squad ?? []).isEmpty { leftover = true }
             let deadAtStart = leftover
             units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: deadAtStart ? nil : GridPoint(unit.x, unit.y),

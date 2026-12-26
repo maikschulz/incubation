@@ -417,7 +417,7 @@ enum GameShots {
             // occupants:<mission> prints the units of the map record against the unit index each cell record holds.
             let parts = name.split(separator: ":").map(String.init)
             let map = try data.loadLevelMap("Missions/\(parts.count > 1 ? parts[1] : "_C_100").lev")
-            for (index, unit) in map.units.enumerated() { print("unit", index, unit.owner, "at", unit.x, unit.y, "hp", unit.hitPoints, "cell says", map.cell(x: unit.x, y: unit.y).unitIndex.map(String.init) ?? "none") }
+            for (index, unit) in map.units.enumerated() { print("unit", index, "type", unit.typeID, unit.name, unit.owner, "at", unit.x, unit.y, "hp", unit.hitPoints, "cell says", map.cell(x: unit.x, y: unit.y).unitIndex.map(String.init) ?? "none") }
             for y in 0..<map.height { for x in 0..<map.width { if let u = map.cell(x: x, y: y).unitIndex { print("cell", x, y, "holds unit", u) } } }
         case "cellpoints":
             // cellpoints:<mission>[:x,y] prints the action-point byte of the cells round (x, y) (default the map's corner).

@@ -673,15 +673,14 @@ public enum Battlefield {
         }
         // The map's props that are crates: the supply crate (number 101, `L101EX00`: a body and a lid) on the cells of codes 10...18 and 38...42, the ammunition boxes (115, 116) on code 12. The table holds each one's
         // place and turn (see `LevelMap.Prop`); a crate on a cell that was a box stays after it is opened, its lid up by the executable's 400 of 4096 (35 degrees: `0x410780` adds 20 twenty times to the lid's first angle
-        // word, +0x26, and never turns it back), the lid's own origin being its hinge corner. A prop lying on another one (the stacks) keeps its height above the lowest of the cell.
+        // word, +0x26, and never turns it back), the lid's own origin being its hinge corner. **The height is the record's own** (`prop.z`, absolute: the executable adds no floor to it, as `platformMesh` says of the platforms): the crates of the footbridge missions stand on the footpaths 7,200 up, over pedestals the scenery's floor lists at 3,200, and a stack is just records with higher z.
         let crates = Dictionary(uniqueKeysWithValues: [101, 115, 116].compactMap { number in model(String(format: "L%03dEX00.3DI", number)).map { (number, $0) } })
         let boxCells = Set(state.supplyBoxCells)
         for prop in state.props where crates[prop.number] != nil {
             let cell = prop.cell
             guard state.supplyBoxCells.isEmpty || (0..<state.width).contains(cell.x) && (0..<state.height).contains(cell.y) else { continue }
-            let lowest = state.props.filter { $0.cell == cell && crates[$0.number] != nil }.map(\.z).min() ?? prop.z
             let opened = boxCells.contains(cell) && state.cellPoints[cell.y * state.width + cell.x] == 0
-            Self.append(crates[prop.number]!, at: SIMD2(Float(prop.x), Float(prop.y)), ground: floor(cell) + Float(prop.z - lowest), turn: -Float(prop.yaw) * 2 * .pi / 4096, opened: opened, to: &mesh)
+            Self.append(crates[prop.number]!, at: SIMD2(Float(prop.x), Float(prop.y)), ground: Float(prop.z), turn: -Float(prop.yaw) * 2 * .pi / 4096, opened: opened, to: &mesh)
         }
         // The victory points: `0x431e30` (the cell loop of the map's set-up) puts the model `A_MK_<n>A` (action points 80...84, n = points - 80: neutral and the players 1...4) or `A_MK_<n>B` (85...89) on every cell whose action points are 80...89,
         // at the position of the cell's own object: a flat tile 3,200 across with the letter (white for neutral, red for the first player, ...). The red A of the missions' target cell (81) is this.
@@ -993,7 +992,7 @@ public enum Battlefield {
         let (lidSine, lidCosine) = (sin(lift), cos(lift))
         // Object space is x right, y forward, z up; the renderer's is x right, y up, z forward.
         func place(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> {
-            SIMD3(center.x + x * cosine - y * sine, ground + z - crate.base, center.y + x * sine + y * cosine)
+            SIMD3(center.x + x * cosine - y * sine, ground + z, center.y + x * sine + y * cosine)
         }
         mesh.append(crate.body) { v in place(Float(v.x), Float(v.y), Float(v.z)) }
         if let lid = crate.lid {
