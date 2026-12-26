@@ -696,6 +696,8 @@ extension GameState {
     /// Puts a freshly made unit on its record: over a free one (the old unit no longer counts as a death of the mission, `countedDeaths`), or after the last.
     /// *Project bookkeeping:* a fallen squad soldier's record is kept in `overwrittenSoldiers`, because `Roster.finish` matches the report's soldiers with the roster's slots by order; the executable has no such list (its pool is separate).
     mutating func store(_ combatant: Combatant) {
+        var combatant = combatant
+        if combatant.record == nil { combatant.record = lowestFreeRecord() }
         if units.indices.contains(combatant.id) {
             if units[combatant.id].isHuman { overwrittenSoldiers[combatant.id] = units[combatant.id] }
             units[combatant.id] = combatant

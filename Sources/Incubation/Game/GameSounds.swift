@@ -31,6 +31,9 @@ final class GameSounds {
 
     /// The voice the jump sound plays on: the flight releases its buffer when it lands (`0x417750` -> `0x4370d0`, `IUnknown::Release`), which cuts the sound off before `drop.wav` plays.
     private var jumpVoice: Int?
+    /// A walk's step file is loaded into three buffers, played in turn like the bombs' (`0x40e980`), and released when the walk ends.
+    private var walkVoices: [(voice: Int, end: Double)?] = [nil, nil, nil]
+    private var walkNext = 0
 
     /// The DirectSound pan (hundredths of a decibel; positive moves the sound to the right) of an interface sound for a pointer at `x`: `(320 - x) * speaker * 10` (`0x43c5c0` and the like, `SetPan`).
     private var platformVoice: Int?
@@ -53,7 +56,29 @@ final class GameSounds {
 
     private func playing(_ name: String, pan: Int?) {
         guard !isMuted, let audio else { return }
-        if name == "drop", let voice = jumpVoice { audio.stopVoice(voice); jumpVoice = nil }
+        if name == "drop" || name == "jump-stop", let voice = jumpVoice { audio.stopVoice(voice); jumpVoice = nil }
+        if name == "jump-stop" { return }
+        // `jump:<file>`: a computer unit's take-off, on the jump's voice.
+        if name.hasPrefix("jump:") {
+            if let path = waves[String(name.dropFirst(5))], let url = try? data.url(for: path) { jumpVoice = (try? audio.playSound(at: url)) ?? nil }
+            return
+        }
+        // `walk:<file>:<percent>`: a footstep at the effects level, 20 decibels less for every 100 percent missing (`0x437480`).
+        if name.hasPrefix("walk:") {
+            let parts = name.split(separator: ":")
+            guard parts.count == 3, let percent = Int(parts[2]), let path = waves[String(parts[1])], let url = try? data.url(for: path) else { return }
+            let slot = walkNext
+            walkNext = (walkNext + 1) % 3
+            if let step = walkVoices[slot], audio.isBusy(step.voice), audio.end(of: step.voice) == step.end { return }   // `Play` on a buffer still sounding does nothing
+            walkVoices[slot] = nil
+            if let voice = (try? audio.playSound(at: url, volume: audio.effectsScale * Float(pow(10.0, Double(percent - 100) / 100)))) ?? nil { walkVoices[slot] = (voice, audio.end(of: voice)) }
+            return
+        }
+        if name == "walk-stop" {
+            for step in walkVoices { if let step, audio.end(of: step.voice) == step.end { audio.stopVoice(step.voice) } }
+            walkVoices = [nil, nil, nil]; walkNext = 0
+            return
+        }
         // `MoveWorld` (`0x40f230`): `platform.wav` is played with DirectSound's looping flag (`0x417710(handle, 1)`) for the slide and stopped after it (`0x417750`).
         if name == "platform-stop" || name == "elevator-stop" { if let voice = platformVoice { audio.stopVoice(voice) }; platformVoice = nil; return }
         if name == "drawbridge-stop" { if let voice = bridgeVoice { audio.stopVoice(voice) }; bridgeVoice = nil; return }

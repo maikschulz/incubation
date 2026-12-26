@@ -129,6 +129,67 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         _ = try game.attack(bratt, target: 0, using: &rng)
         #expect(game.units[bratt].ammunition == 10, "a bayonet thrust uses no round")
     }
+
+    @Test func aSoldierWhoCannotFireHasNoMarksAndAPressFiresNothing() throws {
+        var game = try game(units: [alien(x: 3, y: 0)])
+        let bratt = game.squad[0].id
+        var rng = Seeded(state: 1)
+        #expect(game.markRefusal(of: bratt) == nil)
+        game.units[bratt].actionPoints = 0
+        #expect(game.markRefusal(of: bratt) == .notEnoughActionPoints)
+        #expect(game.attackPreview(attacker: bratt, target: 0) != nil, "the shot test itself asks for no points: reaction fire has none")
+        #expect(throws: GameState.AttackFailure.notEnoughActionPoints) { try game.attack(bratt, target: 0, using: &rng) }
+        game.units[bratt].actionPoints = 4
+        game.units[bratt].firePoints = 1
+        #expect(game.markRefusal(of: bratt) == .inPanic)
+        game.units[bratt].firePoints = 3
+        game.units[bratt].ammunition = 0
+        #expect(game.markRefusal(of: bratt) == nil, "an empty rifle still has its bayonet")
+        game.units[bratt].weaponID = 5   // Heavy Machine Gun: 3 points, no bayonet
+        #expect(game.markRefusal(of: bratt) == .noAmmunition)
+        game.units[bratt].ammunition = 9
+        game.units[bratt].actionPoints = 2
+        #expect(game.markRefusal(of: bratt) == .notEnoughActionPoints)
+        game.units[bratt].weaponID = 41   // the machine gun's second mode asks for 2 rounds
+        game.units[bratt].ammunition = 1
+        #expect(game.markRefusal(of: bratt) == .noAmmunition)
+    }
+
+    @Test func theModelsOfUnitsMadeInBattleAreAskedForAtTheStart() throws {
+        let game = try game()
+        #expect(game.scriptedUnitTypes.isSuperset(of: [GameState.spiderTypeID, GameState.squeeTherTypeID]), "a unit without a model is drawn as a white block")
+    }
+
+    @Test func aTurnBeginsWithTheFirstSoldierWhoHasActionPoints() throws {
+        var game = try game()
+        let squad = game.squad.map(\.id)
+        #expect(game.firstToMove == squad[0])
+        game.units[squad[0]].actionPoints = 0
+        #expect(game.firstToMove == squad[1])
+        game.units[squad[1]].hitPoints = 0
+        #expect(game.firstToMove == squad[2])
+        game.units[squad[2]].actionPoints = 0
+        #expect(game.firstToMove == squad[0], "with no points anywhere, the first living one")
+    }
+
+    @Test func theFirstSoldierIsTheOnePutOnTheMapFirst() throws {
+        var game = GameState(map: map(wide, units: [alien(x: 23, y: 1)]), rules: rules)
+        let squad = game.squad.map(\.id), cells = game.deploymentCells
+        try game.place(squad[2], at: cells[0])
+        try game.place(squad[0], at: cells[1])
+        try game.place(squad[1], at: cells[2])
+        #expect(game.squadInRecordOrder.map(\.id) == [squad[2], squad[0], squad[1]])
+        try game.unplace(squad[2])
+        try game.place(squad[2], at: cells[0])
+        #expect(game.squadInRecordOrder.map(\.id) == [squad[2], squad[0], squad[1]], "put back at once, he takes the record he freed")
+        try game.unplace(squad[2])
+        try game.unplace(squad[0])
+        try game.place(squad[0], at: cells[1])
+        try game.place(squad[2], at: cells[0])
+        #expect(game.squadInRecordOrder.map(\.id) == [squad[0], squad[2], squad[1]], "the two freed records are taken in turn; the third keeps his")
+        try game.startMission()
+        #expect(game.firstToMove == squad[0])
+    }
 }
 
 @Suite struct BoxItemTests {

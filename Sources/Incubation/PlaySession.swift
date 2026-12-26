@@ -66,26 +66,13 @@ final class PlaySession {
     var cameraIsMoving: () -> Bool = { false } { didSet { stage?.cameraIsMoving = cameraIsMoving } }
     var onSound: ((String) -> Void)? { didSet {
         stage?.onSound = { [weak self] name in self?.onSound?(name) }
-        // The shot's sounds go with what is drawn: the weapon's when its animation starts, the ricochet, the damage or the alien's cry when it lands.
+        // The shot's sounds go with what is drawn: the weapon's when its animation starts; the stage sends the cry and the impact as it lands, and the footsteps as the walk goes.
         stage?.onShot = { [weak self] attacker, weapon, melee in
             guard let self, self.state.units.indices.contains(attacker) else { return }
             let id = melee && self.state.units[attacker].isHuman ? 30 : weapon
             if let name = self.state.rules.weaponSounds[id] { self.onSound?(name) }
         }
-        stage?.onWalk = { [weak self] id in
-            guard let self, self.state.units.indices.contains(id) else { return }
-            let unit = self.state.units[id], name = unit.name.lowercased()
-            self.onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
-        }
         stage?.onBlast = { [weak self] in self?.overlayStale = true }
-        stage?.onHurt = { [weak self] id, killed in
-            guard let self, self.state.units.indices.contains(id) else { return }
-            if killed && self.state.units[id].owner == .computer { self.onSound?("alien_scream") }   // an alien's cry; a barrel or case that goes up has its own explosion
-        }
-        stage?.onImpact = { [weak self] _, target, hit, killed in
-            guard let self, self.state.units.indices.contains(target) else { return }
-            if !hit { self.onSound?("ricochet") } else if killed && self.state.units[target].owner == .computer { self.onSound?("alien_scream") } else { self.onSound?("damage") }
-        }
     } }
     private var overlayStale = false
     /// For headless checks: the poses the stage gives the doors now.
@@ -416,6 +403,7 @@ final class PlaySession {
             }
             let stage = FigureStage(actors: actors, objects: objects)
             stage.goreLevel = data.goreLevel()
+            stage.soundVolumes = state.rules.soundVolumes
             stage.instantDoors = Set(doorCells.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map { GridPoint($0.index % built.map.width, $0.index / built.map.width) })
                 .union(doorProps.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map(\.prop.cell))
             if let heights = built.groundHeights {
@@ -453,7 +441,7 @@ final class PlaySession {
     func restore(_ snapshot: GameState.Snapshot) -> Bool {
         guard state.restore(snapshot) else { return false }
         stage?.skip()
-        selected = state.squad.first(where: \.isAlive)?.id
+        selected = state.firstToMove ?? state.squad.first(where: \.isAlive)?.id
         refresh()
         return true
     }
@@ -632,7 +620,7 @@ final class PlaySession {
     private func play(from mark: Int) {
         for happening in state.happenings[mark...] { sound(for: happening) }
         for line in state.eventLog.suffix(state.eventLog.count - min(loggedEvents, state.eventLog.count)) {
-            if line.contains("explodes") { onSound?("explosion") } else if line.contains("finds") || line.contains("trains") || line.contains("gains") { onSound?("box") }
+            if line.contains("finds") || line.contains("trains") || line.contains("gains") { onSound?("box") }
         }
         loggedEvents = state.eventLog.count
         for cue in state.soundCues.suffix(state.soundCues.count - min(playedCues, state.soundCues.count)) { onSound?(cue) }
@@ -701,24 +689,22 @@ final class PlaySession {
     private func sound(for happening: GameState.Happening) {
         switch happening {
         case .moved(let id, _):
-            guard stage == nil else { break }   // the stage plays the footsteps when the walk begins
-            let unit = state.units[id]
-            let name = unit.name.lowercased()
-            onSound?(unit.isHuman ? "mhuman" : name.contains("squee") ? "msqueether" : name.contains("dec") ? "mdecther" : name.contains("combot") ? "mcombot" : "malien")
+            guard stage == nil, let step = UnitSounds.step(type: state.units[id].typeID) else { break }   // the stage plays the footsteps as the walk goes
+            onSound?(step.name)
         case .damageNumber, .defenceFire, .ignited, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
         case .bridgeMoved: if stage == nil { onSound?("drawbridge") }   // with a stage it loops through the movement
         case .levered: if stage == nil { onSound?("lever") }
         case .bridgeFall: if stage == nil { onSound?("bridge2") }   // with a stage it starts with the fall
         case .jumped: break   // the stage plays jump.wav and drop.wav with the flight
-        case .hurt(let unit, let killed, _): if stage == nil, killed && state.units[unit].owner == .computer { onSound?("alien_scream") }
+        case .hurt: break   // the stage plays the cry
         case .weaponAlert, .malfunction: break   // the stage plays it when the camera starts to turn
-        case .shot(let attacker, let target, let hit, let killed, let melee, _, _, _):
-            // With a stage the sounds come from it, when the animation starts and when the shot lands (`onShot`, `onImpact`); without one (no picture) they play at once.
+        case .shot(let attacker, _, _, _, let melee, _, _, _):
+            // With a stage the sounds come from it, when the animation starts and when the shot lands; without one (no picture) the weapon's play at once.
             guard stage == nil else { break }
             let unit = state.units[attacker]
             let weapon = melee && unit.isHuman ? 30 : unit.weaponID
             if let name = state.rules.weaponSounds[weapon] { onSound?(name) }
-            if !hit { onSound?("ricochet") } else if killed && state.units[target].owner == .computer { onSound?("alien_scream") } else { onSound?("damage") }
+            if let name = UnitSounds.impact(weapon: weapon) { onSound?(name) }
         }
     }
 
@@ -780,8 +766,9 @@ final class PlaySession {
             if let selected {
                 let unit = state.units[selected]
                 let unseen = state.unseenUnits
+                let marksTargets = state.markRefusal(of: selected) == nil
                 let targets = state.units.compactMap { target -> String? in
-                    guard target.isAlive, !target.isHuman, !unseen.contains(target.id), let preview = state.attackPreview(attacker: selected, target: target.id) else { return nil }
+                    guard marksTargets, target.isAlive, !target.isHuman, !unseen.contains(target.id), let preview = state.attackPreview(attacker: selected, target: target.id) else { return nil }
                     return "\(target.name) \(preview.hitChance)%"
                 }
                 let aim = targets.isEmpty ? "" : " · click a target to fire (\(targets.joined(separator: ", ")))"
@@ -961,7 +948,7 @@ final class PlaySession {
     /// Then the camera is set again for the view mode (`0x4533d0`).
     func nextUnit() {
         guard !interruptsAnimation() else { return }
-        let squad = state.squad.map(\.id)
+        let squad = state.squadInRecordOrder.map(\.id)
         guard !squad.isEmpty else { return }
         let start = selected.flatMap { squad.firstIndex(of: $0) } ?? -1
         let order = (1...squad.count).map { squad[(start + $0 + squad.count) % squad.count] }
@@ -1001,7 +988,7 @@ final class PlaySession {
         reselectPending = false
         guard state.phase == .playing, state.side == .human else { return }
         let here = selected.flatMap { state.units.indices.contains($0) ? state.units[$0].position : nil }
-        let candidates = state.squad.filter { $0.id != selected && $0.isAlive && $0.actionPoints > 0 && $0.position != nil }
+        let candidates = state.squadInRecordOrder.filter { $0.id != selected && $0.isAlive && $0.actionPoints > 0 && $0.position != nil }
         var best: (id: Int, distance: Double)?
         for unit in candidates {
             let p = unit.position!
@@ -1030,8 +1017,25 @@ final class PlaySession {
     private func startUp() {
         guard state.phase == .playing else { return }
         state.executePoison()
+        turnStartDue = true
         if missionStart == nil { missionStart = state }
         turnStart = state
+    }
+
+    /// The battle start-up runs again at the start of every player turn: the turn screen that follows the computer's moves and the scripts sends itself a click (`0x47c425`, `SendMessageA` 0x201), `0x47d503` answers with state 7,
+    /// the battle screen (`0x419d90`), and that start-up, with no soldier selected, selects the first in the unit list with action points (`0x41a73a` -> `0x471e00(1)`) and sets the camera for the view mode (`0x4533d0`).
+    private var turnStartDue = false
+    /// True once, when the new turn's pictures have ended: the soldier is selected, and the screen sets its camera.
+    func takeTurnStart() -> Bool {
+        guard turnStartDue, !isAnimating, computerProgress == nil else { return false }
+        turnStartDue = false
+        guard state.phase == .playing, state.side == .human, let pick = state.firstToMove else { return false }
+        selected = pick
+        reselectPending = false
+        cameraRefreshRequested = false
+        speakOnSelect(pick, byClick: false)
+        refresh()
+        return true
     }
 
     /// Cmd+E (the executable's Ctrl+E, key code 5 at `0x41d0ba`): the battle start-up runs again for the player whose turn it is.

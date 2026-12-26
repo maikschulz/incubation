@@ -157,6 +157,8 @@ public struct GameState: Sendable {
         public var isHuman: Bool { if case .human = owner { true } else { false } }
         /// A soldier record of the map with 0 hit points that the squad from the pool leaves free (`GameState.init`): it keeps its place in the list but is no soldier.
         public internal(set) var freeRecord = false
+        /// The unit record the executable would hold this unit in (its place in the unit list): the map's units have their own, a soldier from the pool takes one when he is put on the map. nil until then.
+        public internal(set) var record: Int?
     }
 
     /// Sets a unit's weapon state directly (for headless pictures and tests).
@@ -261,7 +263,7 @@ public struct GameState: Sendable {
     /// The cell of the model each `FootBridge2` code drops (`LevelMap.footBridge2Prop`), found once from the map (the cells' action points change as the bridges fall).
     let footBridge2Models: [Int: GridPoint]
     /// The unit types the script will put on the map later.
-    public var scriptedUnitTypes: Set<Int> { (script?.createdUnitTypes ?? []).union([Self.squeeTherTypeID]) }   // the Squee'Coo's hits make a Squee'Ther (`Specials.swift`)
+    public var scriptedUnitTypes: Set<Int> { (script?.createdUnitTypes ?? []).union([Self.squeeTherTypeID, Self.spiderTypeID]) }   // a Squee'Coo's hits make a Squee'Ther (`Specials.swift`), a weapon a Spider (`Placements.swift`)
     var runtime = ScriptRuntime()
     /// The mission's turn limit (`SetTurnControl`), for the counter at the top; nil without one.
     public var turnLimit: Int? { runtime.turnLimit }
@@ -445,6 +447,7 @@ public struct GameState: Sendable {
                                    frontArmour: unit.frontArmour, rearArmour: unit.rearArmour, firePoints: unit.firePoints,
                                    equipment: unit.equipment, group: unit.group))
             units[units.count - 1].skills = unit.skills
+            units[units.count - 1].record = units.count - 1
             if case .human = unit.owner {
                 units[units.count - 1].fromMap = true
                 units[units.count - 1].joinsSquad = unit.joinsSquad
@@ -568,6 +571,13 @@ public struct GameState: Sendable {
     }
 
     public var squad: [Combatant] { units.filter { $0.isHuman && !$0.freeRecord } }
+    /// The squad in the order of the unit records, the order the executable goes through its soldiers (the next soldier, the lower of two equally near, the one a turn begins with): for soldiers from the pool, the order they were put on the map.
+    public var squadInRecordOrder: [Combatant] { squad.sorted { ($0.record ?? $0.id, $0.id) < ($1.record ?? $1.id, $1.id) } }
+    /// The soldier a turn begins with (`0x477ce0`): the first of the squad on the field with action points, or the first living one when none has any.
+    public var firstToMove: Int? {
+        let living = squadInRecordOrder.filter { $0.isAlive && $0.position != nil }
+        return (living.first { $0.actionPoints > 0 } ?? living.first)?.id
+    }
     /// The soldiers of the campaign's squad (not the map's own, like Casso), in the order the roster lists them.
     public var rosterSquad: [Combatant] { units.filter { $0.isHuman && !$0.fromMap } }
 
@@ -610,6 +620,7 @@ public struct GameState: Sendable {
         if let occupant = unit(at: point), occupant.id != id { throw Failure.occupied(point) }
         let wasPlaced = units[id].position != nil
         units[id].position = point
+        if units[id].record == nil { units[id].record = lowestFreeRecord() }   // `0x478d10` -> `0x477830`
         units[id].facing = Self.deploymentFacing(at: point, width: width, height: height)
         if !wasPlaced { fillFigureSlots(); assignFigureSlot(id) }   // the soldier's model is made when he is put on the map
     }
@@ -628,6 +639,15 @@ public struct GameState: Sendable {
         guard phase == .deployment else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman else { throw Failure.unknownUnit(id) }
         units[id].position = nil
+        if !units[id].fromMap { units[id].record = nil }   // taken back, he frees his record (`0x4779c0`)
+    }
+
+    /// The record a new unit takes (`0x477830`): the first, from 0, that no living unit holds.
+    func lowestFreeRecord() -> Int {
+        let taken = Set(units.filter(\.isAlive).compactMap(\.record))
+        var record = 0
+        while taken.contains(record) { record += 1 }
+        return record
     }
 
     public var isSquadDeployed: Bool { squad.allSatisfy { $0.position != nil } }

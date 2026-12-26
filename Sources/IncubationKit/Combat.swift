@@ -41,6 +41,7 @@ extension GameState {
         case weaponJammed
         case technicalProblems
         case notEnoughActionPoints
+        case inPanic
 
         public var description: String {
             switch self {
@@ -51,6 +52,7 @@ extension GameState {
             case .weaponJammed: "the weapon is out of order"
             case .technicalProblems: "technical problems with the weapon"
             case .notEnoughActionPoints: "not enough action points"
+            case .inPanic: "in panic"
             }
         }
     }
@@ -110,6 +112,22 @@ extension GameState {
 
     // MARK: Hit chance and damage
 
+    /// Why the unit has no marks at all (no reticle, no weapon mark), or nil when the attack map goes on to the targets. A press fires only on a marked cell (`0x471740`...`0x471758`), so it fires nothing either.
+    /// The tests at the head of `0x42ff30`, before any target is looked at, in its order: a fighting strength (+0x19) of 1 or 0 (in panic); a weapon out of order (+0x40) or empty, unless it has a close-combat weapon
+    /// (special 1), which then stands in for it; fewer action points (+0x15) than that weapon costs (`+0x3c`), whatever a shot at an adjacent target would cost; less ammunition than its mode asks for (`+0x41`).
+    public func markRefusal(of id: Int) -> AttackFailure? {
+        guard units.indices.contains(id), units[id].isAlive, var weapon = rules.weapons[units[id].weaponID] else { return .notAvailable }
+        let unit = units[id]
+        if unit.firePoints <= 1 { return .inPanic }
+        if unit.weaponStatus != 0 || unit.ammunition == 0 {
+            guard weapon.special == 1, let close = rules.weapons[weapon.parameter] else { return unit.weaponStatus != 0 ? .weaponJammed : .noAmmunition }
+            weapon = close
+        }
+        if unit.actionPoints < weapon.actionPoints { return .notEnoughActionPoints }
+        if weapon.ammunition != 255, unit.ammunition < rules.weaponModeAmmunition[weapon.id] ?? 0 { return .noAmmunition }
+        return nil
+    }
+
     /// Whether the weapon can be fired now and with what chance, nil if not (out of range, line blocked).
     public func attackPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
         // The attack map (`0x430178`, `0x42ff30`), which marks what can be shot at, leaves a concrete block (type 35, `0x4301ee`) and the Norc'Yn's body (type 61, `0x4301e6`) out: they get no reticle, and a press
@@ -151,6 +169,7 @@ extension GameState {
     public mutating func attack<G: RandomNumberGenerator>(_ id: Int, target targetID: Int, using generator: inout G) throws -> AttackResult {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        if let refusal = markRefusal(of: id) { throw refusal }
         let result = try shoot(id, at: targetID, using: &generator)
         reactionFire(against: id, using: &generator)   // `0x473224`: the defenders of the other side answer a shot as they answer a move
         return result
@@ -162,9 +181,8 @@ extension GameState {
     public mutating func attack<G: RandomNumberGenerator>(_ id: Int, atCell cell: GridPoint, using generator: inout G) throws -> Int {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        if let refusal = markRefusal(of: id) { throw refusal }
         guard flameTargets(for: id).contains(cell), let weapon = rules.weapons[units[id].weaponID], let from = units[id].position else { throw AttackFailure.notAvailable }
-        guard units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
-        guard units[id].actionPoints >= weapon.actionPoints else { throw AttackFailure.notEnoughActionPoints }
         let limit = heatLimit(of: id)
         try rollWeaponMalfunction(of: id, limit: limit, using: &generator)
         units[id].facing = Facing.nearest(to: cell &- from)

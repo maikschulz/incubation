@@ -388,6 +388,64 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(now - impact > 0.3, "the splatter plays on without it")
     }
 
+    /// The walk draws 6 times a cell and a step sounds every interval + 1 draws (`0x40eb4f`): 12 draws give a Dec'Ther (2) four taps and a ComBot (8) one, and the walk's end releases them.
+    @Test func aWalksStepsSoundByTheDrawsAndTheUnitsType() throws {
+        let game = try started(units: [alien(x: 8, y: 0)])
+        let walker = game.units.firstIndex { !$0.isHuman }!
+        let from = game.units[walker].position!
+        for (type, expected) in [(52, ["walk:mdecther:50", "walk:mdecther:50", "walk:mdecther:50", "walk:mdecther:50"]), (20, ["walk:mcombot:50"])] {
+            let stage = try stage()
+            stage.reconcile(game, catalogue: catalogue)
+            stage.computerUnits = [walker]
+            stage.typeIDs = [walker: type]
+            stage.soundVolumes = [91: 50, 90: 50]
+            var heard: [String] = []
+            stage.onSound = { heard.append($0) }
+            stage.enqueue([.moved(unit: walker, path: [GridPoint(from.x - 1, from.y), GridPoint(from.x - 2, from.y)])])
+            play(stage)
+            #expect(heard == expected + ["walk-stop"], "type \(type)")
+        }
+    }
+
+    /// A shot's results sound once: the cry by the victim and the result, then the weapon's own sound.
+    @Test func aShotThatKillsASoldierCriesAndRicochets() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.units.firstIndex { !$0.isHuman }!, victim = game.squad[2].id
+        stage.computerUnits = [shooter]
+        stage.typeIDs = [victim: 0]
+        stage.traits = [victim: (large: false, species: 0, height: 1600)]
+        var heard: [String] = []
+        stage.onSound = { heard.append($0) }
+        stage.enqueue([.shot(attacker: shooter, target: victim, hit: true, killed: true, melee: false, weapon: 2)])
+        play(stage)
+        #expect(heard == ["sp_hum_0", "ricochet"])
+    }
+
+    /// The loop that ends a shot draws on while effects live (`0x40e2f2`, `0x42b4a0`): the fountain over a dead soldier, whose sprites come ticks after the kill, plays before anything else happens.
+    @Test func nothingElseHappensUntilAKillsEffectsAreGone() throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let shooter = game.units.firstIndex { !$0.isHuman }!, victim = game.squad[2].id, other = game.squad[1].id
+        stage.computerUnits = [shooter]
+        stage.goreLevel = 2   // the soldiers' kills show the fountain
+        stage.enqueue([.shot(attacker: shooter, target: victim, hit: true, killed: true, melee: false),
+                       .shot(attacker: shooter, target: other, hit: false, killed: false, melee: false)])
+        var now = 0.0, shots = 0, sawFountain = false, runningAtNextShot: Bool?
+        stage.onShot = { _, _, _ in
+            shots += 1
+            if shots == 2 { runningAtNextShot = stage.blobs.isRunning }
+        }
+        while stage.advance(now: now) && now < 30 {
+            if shots == 1, stage.blobs.blobs.contains(where: { $0.type == 60 && $0.delay == 0 }) { sawFountain = true }
+            now += 1.0 / 60
+        }
+        #expect(sawFountain)
+        #expect(runningAtNextShot == false)
+    }
+
     /// An area weapon's victims are worked through in one pass with the unit aimed at (`0x40da75`...`0x40e0b1`), a blast's in one call (`0x4702c0` to `0x40bd70`): they die at the same moment, not one after the other.
     @Test func everythingOneShotOrBlastKillsGoesAtOnce() throws {
         let game = try started(units: [alien(x: 4, y: 0), alien(x: 5, y: 0), alien(x: 6, y: 0)])

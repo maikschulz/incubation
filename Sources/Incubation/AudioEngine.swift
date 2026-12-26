@@ -103,6 +103,9 @@ final class AudioEngine {
         busyUntil.indices.contains(index) && busyUntil[index] > Date.timeIntervalSinceReferenceDate
     }
 
+    /// When a voice's sound ends: tells a sound apart from a later one on the same voice.
+    func end(of index: Int) -> Double { busyUntil.indices.contains(index) ? busyUntil[index] : 0 }
+
     /// Stops one voice (what releasing a DirectSound buffer does to it).
     func stopVoice(_ index: Int) {
         guard voices.indices.contains(index) else { return }

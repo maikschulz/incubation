@@ -179,6 +179,8 @@ public final class FigureStage {
         var started: Double
         var last: Double
         var leg = 0
+        /// The draws of a walk whose footsteps have been counted.
+        var stepDraws = 0
         /// Seconds into the step to the next waypoint.
         var legTime = 0.0
         var waypoints: [SIMD2<Float>] = []
@@ -321,6 +323,7 @@ public final class FigureStage {
         if !platformEnded { platformEnded = true; onSound?("platform-stop") }
         if case .doorSlide = active?.step { onSound?("door-stop") }
         if case .drawbridge = active?.step { onSound?("drawbridge-stop") }
+        if case .walk = active?.step { onSound?("walk-stop") }
         if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
         pushed = [:]
         queue = []; hiddenMineCells = []; burstingGlows = []; bridgeTurns = [:]
@@ -528,7 +531,6 @@ public final class FigureStage {
                 active.pov = !seenStart && seenEnd
                 active.watch = seenStart
             }
-            onWalk?(unit)   // a move that is not shown (out of sight) makes no sound
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
         case .jump(let unit, let from, _, _):
@@ -538,7 +540,8 @@ public final class FigureStage {
                 figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(from.x) * Battlefield.cellSize, z: Float(from.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
             }
             guard figures[unit] != nil else { return nil }
-            onSound?("jump")
+            // A computer unit takes off with one of the aliens' cries in place of `jump.wav` (`0x411708`, `0x41193f`: `rand(0, 3)`).
+            onSound?(computerUnits.contains(unit) ? "jump:s_ali_\(EngineRandom.value(0, 3))" : "jump")
             return Active(step: step, started: now, last: now)
         case .shoot(let attacker, let shotAt, _, _, _, _, _):
             revealAppeared(attacker); revealAppeared(shotAt)
@@ -627,6 +630,7 @@ public final class FigureStage {
             guard casualties.contains(where: { figures[$0.unit] != nil }) else { return nil }
             var active = Active(step: step, started: now, last: now)
             strike(casualties, &active, now: now)
+            resultSounds(casualties.map { (unit: $0.unit, killed: $0.killed) }, weapon: casualties.first?.weapon ?? -1)   // a blast ends in the same routine as a shot (`0x40bd70`)
             return active
         case .planted(_, let cell):
             let size = Battlefield.cellSize
@@ -866,9 +870,9 @@ public final class FigureStage {
     public private(set) var computerProgress: (done: Int, total: Int)?
     /// A shot or blow begins (its fight animation starts; the weapon's sound plays there, `0x417710` at `0x40e217` just before the fight loop) and its hit or miss lands (the effects' moment).
     public var onShot: ((_ attacker: Int, _ weapon: Int, _ melee: Bool) -> Void)?
-    /// A walk begins (its footsteps) and a unit beside the aim is hurt by a blast.
-    public var onWalk: ((_ unit: Int) -> Void)?
-    public var onHurt: ((_ unit: Int, _ killed: Bool) -> Void)?
+    /// The sounds' loudness in percent by number (`GameRules.soundVolumes`).
+    public var soundVolumes: [Int: Int] = [:]
+    private var cries = Cries()
     /// The coin of the attack camera (`0x40bfe5`: `rand(0, 10) >= 5.0` chooses the view behind the attacker, otherwise the one behind the target); replaceable for tests.
     /// The soldiers and aliens whose next shot is reaction fire (the happening before it).
     private var reactionShooters: Set<Int> = []
@@ -1161,7 +1165,7 @@ public final class FigureStage {
                 figure.x = Float(to.x) * Battlefield.cellSize; figure.z = Float(to.y) * Battlefield.cellSize; figure.lift = 0; figure.pitch = 0
                 if let facing { figure.yaw = Float(facing.rawValue) * .pi / 4 }   // the direction the player chose for the landing
                 figures[unit] = figure
-                if !active.landed { active.landed = true; if !computerUnits.contains(unit) { onSound?("drop") } }
+                if !active.landed { active.landed = true; onSound?(computerUnits.contains(unit) ? "jump-stop" : "drop") }   // the take-off's buffer is released at the landing
                 return !blobs.isEmpty   // the trail's last puffs fade out
             }
             let way = Float(draw) / Float(max(flight.frames, 1))
@@ -1195,6 +1199,7 @@ public final class FigureStage {
                 if active.legTime >= Self.walkSecondsPerCell - 1e-9 { active.leg += 1; active.legTime = 0 }
             }
             figures[unit] = figure
+            footsteps(of: unit, &active)
             // A walker the view would follow is seen through its eyes instead in the unit view (`0x46e8bc`: view mode 1), with the normal lens.
             let throughEyes = active.pov || (active.watch && playerView == .unit)
             if active.watch && !throughEyes { walkFocus = SIMD3(figure.x, ground(figure.x, figure.z) + (traits[unit]?.height ?? 1600), figure.z); walkFocusIsOwn = !computerUnits.contains(unit) }
@@ -1249,6 +1254,8 @@ public final class FigureStage {
                 experienceNotice = experience > 0 ? (attacker, experience) : nil
                 floatingNumbers = active.numbers.map { FloatingNumber(cell: $0.0, kind: $0.1, started: now) }
                 onImpact?(attacker, target, hit, killed)
+                let struck = (hit ? [(unit: target, killed: killed)] : []) + active.others.map { (unit: $0.unit, killed: $0.killed) }
+                resultSounds(struck, weapon: melee && !computerUnits.contains(attacker) ? 30 : weapon)
                 settle(active.scorch)
                 // A barrel the shot kills goes up at the impact, with the bullets' arrival, not after the whole shot.
                 if killed, pendingBlasts[target] != nil { playBlast(of: target, now: now) }
@@ -1262,7 +1269,9 @@ public final class FigureStage {
                 shooter.clip = nil
                 figures[attacker] = shooter
             }
-            return elapsed < max(active.fightLength, active.impactAt + max(active.afterImpact, Double(Self.floatingDraws) / Self.drawsPerSecond)) || !active.fired
+            // The loop draws on while effects live (`0x40e2f2`, `0x42b4a0`), so a kill's fountain or splatter is over before anything else happens.
+            blobs.advance(to: now)
+            return elapsed < max(active.fightLength, active.impactAt + max(active.afterImpact, Double(Self.floatingDraws) / Self.drawsPerSecond)) || !active.fired || blobs.isRunning
         }
     }
 
@@ -1488,6 +1497,7 @@ public final class FigureStage {
         case .walk(let unit, _):
             figures[unit]?.clip = nil
             pointOfView = nil
+            onSound?("walk-stop")   // the walk releases its step buffers as it ends (`0x46ebe5`), cutting off a step still sounding
         case .shoot(let attacker, let target, _, let killed, _, _, _):
             settle(active.scorch)
             experienceNotice = nil
@@ -1500,6 +1510,26 @@ public final class FigureStage {
         }
     }
 
+    // MARK: Sounds
+
+    /// The footsteps of a walk (`0x40ebb0`, `0x40ea30`): the walk draws 6 times a cell, and one step sounds every interval + 1 draws, counted across the cells (`[0x4faed0]`), so a short walk of a slow counter is silent.
+    private func footsteps(of unit: Int, _ active: inout Active) {
+        guard let step = typeIDs[unit].flatMap(UnitSounds.step(type:)) else { return }
+        let walked = Double(active.leg) * Self.walkSecondsPerCell + active.legTime
+        let drawn = min((active.waypoints.count - 1) * 6, Int(walked * Self.drawsPerSecond + 1e-6) + 1)
+        while active.stepDraws < drawn {
+            active.stepDraws += 1
+            if active.stepDraws % (step.interval + 1) == 0 { onSound?("walk:\(step.name):\(soundVolumes[step.volumeEntry] ?? 100)") }
+        }
+    }
+
+    /// What is heard when a shot's or a blast's results show: one cry for all of them, then the weapon's own sound.
+    private func resultSounds(_ struck: [(unit: Int, killed: Bool)], weapon: Int) {
+        if let last = struck.last, let type = typeIDs[last.unit], let species = traits[last.unit]?.species,
+           let name = cries.cry(type: type, species: species, killed: struck.contains { $0.killed }) { onSound?(name) }
+        if let name = UnitSounds.impact(weapon: weapon) { onSound?(name) }
+    }
+
     // MARK: Effects
 
     /// The casualties bleed and cry together; a killed unit's model is gone as its blood starts (status 5, `0x40dc9c`).
@@ -1507,7 +1537,6 @@ public final class FigureStage {
         for casualty in casualties {
             guard let victim = figures[casualty.unit] else { continue }
             spawnEffects(at: victim, unit: casualty.unit, killed: casualty.killed, now: now, weapon: casualty.weapon, from: shooter)
-            onHurt?(casualty.unit, casualty.killed)
             if casualty.killed { figures[casualty.unit] = nil }
         }
     }
@@ -1575,7 +1604,7 @@ public final class FigureStage {
         blobs.advance(to: now)
         blobs.barrelFlight(model: blast.model, x: x, z: z, floor: ground(x, z))
         blobs.fireExplosion(x: x, z: z, floor: ground(x, z))
-        onSound?("explosion")
+        onSound?("explosion2")   // `0x40dbd2`
         onBlast?()
     }
 

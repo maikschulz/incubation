@@ -132,6 +132,8 @@ public struct GameRules: Sendable, Equatable {
     public let equipment: [Int: Equipment]
     /// The sound a weapon makes: the name of a file in `Waves/` without `.wav`, from `SetWeaponInfo2 (id, "W_LCG_0", ...)`.
     public let weaponSounds: [Int: String]
+    /// The loudness of a sound by its number, in percent (`SetVolumeCtrl`, read by `0x437480`: 20 decibels less for every 100 below 100).
+    public let soundVolumes: [Int: Int]
     /// The weapon a unit's weapon-mode button switches to (the first number after the sound in `SetWeaponInfo2`, the "Weapon Toggle" column; `0x47a8c0` copies it into the unit's weapon byte): 6 and 41, 7 and 40, 8 and 42, 9 and 43, 10 and 45, 11 and 44, 13 and 46, 14 and 47
     /// switch to each other, every other weapon to itself. A weapon of 20 or more (the second modes) goes back to the one it toggles to when the next turn begins (`0x478320`).
     public let weaponToggles: [Int: Int]
@@ -151,9 +153,12 @@ public struct GameRules: Sendable, Equatable {
         var toggles: [Int: Int] = [:]
         var modeAmmunition: [Int: Int] = [:]
         var pictures: [Int: Int] = [:]
+        var volumes: [Int: Int] = [:]
 
         for statement in LCLScript.statements(in: script) {
             switch statement.name {
+            case "SetVolumeCtrl":
+                if let entry = statement.number(at: 0), let percent = statement.number(at: 1) { volumes[entry] = percent }
             case "SetCtrlMapInfo":
                 // index, type, delay, cover, name
                 if let id = statement.number(at: 0), let type = statement.number(at: 1), let delay = statement.number(at: 2),
@@ -209,6 +214,7 @@ public struct GameRules: Sendable, Equatable {
         self.weaponToggles = toggles
         self.weaponModeAmmunition = modeAmmunition
         self.weaponPictures = pictures
+        self.soundVolumes = volumes
     }
 }
 

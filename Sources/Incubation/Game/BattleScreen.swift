@@ -175,7 +175,7 @@ final class BattleScreen {
         guard wasDeploying, !isDeploying else { return }
         wasDeploying = false
         // The first turn's script (`0x4402a0(0x42, 1)`) runs with the free view the placement left, standing over the selected soldier's cell (`0x450f60` -> `0x453150`: the eye 24,000 above it, the aim 3,200 ahead). A platform that carries
-        // him glides from there with the eye it has, so the view first turns a quarter turn towards the platform's centre and then partly back as it follows (the user's screenshots of the real game). The camera stays where the script leaves it.
+        // him glides from there with the eye it has, so the view first turns a quarter turn towards the platform's centre and then partly back as it follows (the user's screenshots of the real game). When the script has played, the turn start takes the camera back to the first soldier.
         if let selected = session.selected, let shown = session.displayedCell(of: selected) {
             // The free view stands over the first cell of the placement area, whichever soldier is selected or was placed last: the real game's first glide turns exactly a quarter turn (the platform is an upright square with the arrows
             // to its right at the turn's end, the user's screenshot), which only an eye on the platform's row and west of it gives, and that is the area's first cell (18, 2) in `Find Dr. Reich`.
@@ -554,7 +554,7 @@ final class BattleScreen {
         guard let code = ControlKey.code(forCommand: characters), code == ControlKey.startUpAgain else { return false }
         if info != nil { info = nil; return true }
         switch code {
-        case ControlKey.startUpAgain: session.startUpAgain(); focusOnSelection(); return true
+        case ControlKey.startUpAgain: session.startUpAgain(); viewMode = .follow; return true   // the key sets the turn counter to 1 first (`0x41d118`): the user view on the first soldier
         default: return false
         }
     }
@@ -601,25 +601,14 @@ final class BattleScreen {
         if !walkIntro { _ = session.advance(now: now - stageClockShift) }
         applyEventCamera()   // first, so that the camera a walk left behind is the one the glide after the order starts from
         if session.takeCameraRefresh() { refreshCamera(); applyEventCamera() }
-        if let request = session.takeCameraRequest() {
-            startScriptCamera(request)
-            // A script's own camera move (the grate that opens at the start of a turn, a lever's door) stays where it ends: nothing in the executable gives the squad's camera back after a script (`open-questions.md`), so the
-            // return after the computer's turn below does not take it away; the camera a box or a circle keeps and restores itself stays too.
-            if session.state.side == .human, !request.remember, !request.restore, request.circleHeight == nil, request.dive == 0 { computerWasMoving = false }
-        }
+        if let request = session.takeCameraRequest() { startScriptCamera(request) }
         stepScriptCamera(now: now)
         // The camera request is taken above first: a script that only moves the camera (nothing animates after it) would otherwise be put right in the same draw it was set in, and never be seen.
         let settled = !session.isAnimating && viewGlide == nil && circlePlan == nil
-        // The first turn's script has played: the buttons and the panel are offered, the camera is where the placement or the script left it.
+        // The first turn's script has played: the buttons and the panel are offered.
         if startSequence, settled { startSequence = false }
-        // The computer's turn is over and the player's begins: the cameras the aliens' moves and shots left behind give way to the squad, so orders can be given (*assumed*: the call at the turn's start was not found). The executable
-        // refreshes the camera for its mode at a selection (`0x4533d0`: overview, unit view `0x451150`, user view `0x4510a0`, otherwise `0x450f60`), the user view standing on the selected soldier (`0x4529d0(x, y, 8, 7, 0, 1)`, the `next unit` camera).
-        if session.computerProgress != nil { computerWasMoving = true }
-        else if computerWasMoving, settled, session.state.phase == .playing {
-            computerWasMoving = false
-            circlePlan = nil
-            if viewMode == .follow { enterFollowView() }
-        }
+        // A new turn of the player's: after the aliens' moves and the script's cameras and grates, the first soldier is selected and the camera set on him for the view mode (on the first turn the user view).
+        if settled, session.takeTurnStart() { refreshCamera() }
         if var move = viewGlide {
             let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
             var steps = lastGlideDraw.map { min(draw - $0, 20) } ?? 1
@@ -646,7 +635,6 @@ final class BattleScreen {
 
     /// A script's camera move (`MoveCamera`, `MovePosition`, `MoveTarget`; `0x40eee0`): the eye and the point looked at each approach their goal by `CameraGlide` a draw, or jump when the eye has more than 32,000 to go in height. The orbit
     /// camera takes the result (the distance, yaw and pitch of the eye round the target), so the player's own camera moves go on from there.
-    private var computerWasMoving = false
     private var lastScriptDraw: Int?
 
     /// `RotatingCamera` (`0x40ff30`): glide to the eye beside the cell, 40 draws of the circle (the offset turns 100 units of 4,096 a draw), glide back to the saved camera.
@@ -1493,8 +1481,10 @@ final class BattleScreen {
         }
         // The target marks (`0x42ff30`, run when the soldier is selected and after every order: it writes the cell types 30...34 on the cell of **every** unit of another owner he can hit, the barrels and cases too, but no concrete block): the overlay draws the reticle (`mp.LIB` 43...47) of each, all the time and **steady**. Only the picture in `edi` (`mp1`: the move number, the weapon's mark, the red zero) is dropped on the odd
         // 100 ms ticks (`0x418329`), and only on the cell under the pointer; the reticle, the arrows and the corners are other pictures (`mp.LIB`, `[esp+0x10]`, `[esp+0x24]`) and never blink.
+        // Its head leaves a soldier who cannot fire without any mark (`markRefusal`).
         var marked: Set<GridPoint> = []
-        for target in state.units where target.isAlive && target.owner != state.units[selected].owner && !state.unseenUnits.contains(target.id) {
+        let marksTargets = state.markRefusal(of: selected) == nil
+        for target in state.units where marksTargets && target.isAlive && target.owner != state.units[selected].owner && !state.unseenUnits.contains(target.id) {
             guard let cell = target.position, let preview = state.attackPreview(attacker: selected, target: target.id), let reticle = preview.reticle, let p = markerPoint(cell) else { continue }
             draw("mp", reticle, at: p)
             marked.insert(cell)

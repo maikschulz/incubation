@@ -65,7 +65,7 @@ extension GameState {
     /// The energy field (`0x4300e4`): only cells with a unit on them, of either side, that is small, not of type 61 and not a machine (species 3), and that the shot test `0x46a270` passes (the range of `shotDistance`, a clear line).
     /// The detection state is not asked, so an unseen alien is offered too.
     public func placementTargets(for id: Int) -> Set<GridPoint> {
-        guard units.indices.contains(id), units[id].isAlive, units[id].position != nil, Self.placesOnCell(weapon: units[id].weaponID),
+        guard markRefusal(of: id) == nil, units[id].position != nil, Self.placesOnCell(weapon: units[id].weaponID),
               let weapon = rules.weapons[units[id].weaponID] else { return [] }
         var cells: Set<GridPoint> = []
         if weapon.id == Self.sparkWeapon {
@@ -108,9 +108,9 @@ extension GameState {
     }
 
     /// The cells the Flame Thrower's second mode (weapon 40) marks with the flame (cell type 35, `mp1` 20): `0x42ff30`'s case `0x430077` takes every cell whose terrain class (`+0x0d`) is 0, 1, 6 or 8 (undefined, free place, poison,
-    /// ladder: not a wall, a hole, debris or an enormous obstacle) and that passes the reach test (`reaches`). The attacker's own cell passes too. *Only the mark is made so far:* a shot at a marked cell with no unit on it is not an order the project knows.
+    /// ladder: not a wall, a hole, debris or an enormous obstacle) and that passes the reach test (`reaches`). The attacker's own cell passes too.
     public func flameTargets(for id: Int) -> Set<GridPoint> {
-        guard units.indices.contains(id), units[id].isAlive, units[id].weaponID == Self.flameWeapon, units[id].position != nil,
+        guard markRefusal(of: id) == nil, units[id].weaponID == Self.flameWeapon, units[id].position != nil,
               let weapon = rules.weapons[units[id].weaponID] else { return [] }
         var cells: Set<GridPoint> = []
         for y in 0..<height {
@@ -127,9 +127,8 @@ extension GameState {
     public mutating func place(_ id: Int, at cell: GridPoint, using generator: inout some RandomNumberGenerator) throws {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id), units[id].isHuman, side == .human else { throw Failure.notYourUnit(id) }
+        if let refusal = markRefusal(of: id) { throw refusal }
         guard placementTargets(for: id).contains(cell), let weapon = rules.weapons[units[id].weaponID], let from = units[id].position else { throw AttackFailure.outOfRange }
-        guard units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
-        guard units[id].actionPoints >= weapon.actionPoints else { throw AttackFailure.notEnoughActionPoints }
         units[id].facing = Facing.nearest(to: cell &- from)
         units[id].actionPoints -= weapon.actionPoints
         if units[id].ammunition != 255 { units[id].ammunition -= 1 }
