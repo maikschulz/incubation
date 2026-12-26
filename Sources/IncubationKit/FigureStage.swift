@@ -145,6 +145,10 @@ public final class FigureStage {
         case appear(unit: Int, cell: GridPoint)
         /// `GroundUnit` (`0x411fb0`): the alien comes up out of the hole: 8 draws rising 1,120 a draw at the hole from 3,200 and its body height under the floor, then 6 draws moving a fifth of the way to its cell and sinking a fifth of the height it reached each draw, the camera on it, `crush.wav` and `alien_scream.wav`, the landing dust at the end.
         case rise(unit: Int, hole: GridPoint, spot: GridPoint, body: Float, screams: Bool)
+        /// `RoofUnit` (`0x411b00`): the camera turns up to the alien at the roof, the roof breaks (`crush.wav`), it falls 3,200 a draw with the camera on it, `drop.wav` and the landing dust at the end.
+        case roofFall(unit: Int, cell: GridPoint, height: Float, screams: Bool)
+        /// `CrushWall` (`0x415c70`): the wall sinks while the smoke and the pieces over its `cells` fly.
+        case wallCrush(cell: GridPoint, cells: [GridPoint])
         /// A cell's model swings open (`0x410f10`...): 19 draws, with the sounds.
         case opening(cell: GridPoint, tube: Bool, sound: String)
         /// A door slides (`0x410a20`): 10 draws with `door.wav`.
@@ -308,7 +312,7 @@ public final class FigureStage {
     /// reads the mouse and the keys but whose only reader of the "pressed" flag (`[0x4fcbdc]`, at `0x4173c3`) is the opening's city flight: these loops are not interruptible, and a click during them does nothing.
     public var isInScriptSequence: Bool {
         switch active?.step {
-        case .platform, .elevator, .bridge, .moveWorld, .found, .lever, .cameraCircle, .paraBombs, .rise: true
+        case .platform, .elevator, .bridge, .moveWorld, .found, .lever, .cameraCircle, .paraBombs, .rise, .roofFall, .wallCrush: true
         default: false
         }
     }
@@ -325,7 +329,7 @@ public final class FigureStage {
 
     /// Cancels the playback: the next `reconcile` puts every figure where the state has it.
     public func skip() {
-        platformLag = [:]; groundObjectLag = [:]; platformSlide = nil; platformCarried = [:]; bridgeFalls = [:]; worldSlide = nil
+        platformLag = [:]; groundObjectLag = [:]; platformSlide = nil; platformCarried = [:]; bridgeFalls = [:]; wallDraws = [:]; worldSlide = nil
         elevatorLag = [:]; stopElevator()
         if !platformEnded { platformEnded = true; onSound?("platform-stop") }
         if case .doorSlide = active?.step { onSound?("door-stop") }
@@ -400,6 +404,9 @@ public final class FigureStage {
             case .opened(let cell, let tube, let sound):
                 if doorPoses[cell] == nil { doorPoses[cell] = 0 }
                 queue.append(.opening(cell: cell, tube: tube, sound: sound))
+            case .crushedWall(let cell, let cells):
+                wallDraws[cell] = 0   // the state has it gone already; it stands until its turn comes
+                queue.append(.wallCrush(cell: cell, cells: cells))
             case .bridgeMoved(let cell, let from, let to):
                 if bridgeTurns[cell] == nil { bridgeTurns[cell] = Float(from) }
                 queue.append(.drawbridge(cell: cell, from: from, to: to))
@@ -424,6 +431,7 @@ public final class FigureStage {
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
             case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
             case .rose(let unit, let hole, let spot, let body, let screams): queue.append(.rise(unit: unit, hole: hole, spot: spot, body: body, screams: screams))
+            case .fell(let unit, let cell, let height, let screams): queue.append(.roofFall(unit: unit, cell: cell, height: height, screams: screams))
             case .appeared(let unit, let cell):
                 pendingAppearances.insert(unit)
                 // The unit that takes a transformed one's place (a Squee'Coo hit down to five) stands there at once: the change has no step of the new unit's own.
@@ -787,6 +795,26 @@ public final class FigureStage {
             // `0x422610` (before the model is put on the hole): the clods fly from the hole, 1,600 above the floor of the cell the alien lands on.
             blobs.groundBurst(x: Float(hole.x) * size, z: Float(hole.y) * size, height: ground(Float(spot.x) * size, Float(spot.y) * size) + 1600)
             return Active(step: step, started: now, last: now)
+        case .roofFall(let unit, let cell, let height, let screams):
+            // The unit is made (`InsertUnit`), its model put 160 above the roof height, the sounds are loaded; the scream of a unit with an odd figure slot plays at once, then the camera turns up to it with the eye it had (`0x40eee0`).
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
+            pendingAppearances.remove(unit); appearCells[unit] = nil
+            if figures[unit] == nil, let model = modelNames[unit] { figures[unit] = Figure(modelName: model.name, banner: model.banner, x: x, z: z, yaw: 0, idlePhase: model.phase) }
+            figures[unit]?.lift = height - ground(x, z)
+            blobs.advance(to: now)
+            if screams { onSound?("alien_scream") }
+            cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, height, z))
+            fallStart = nil; fallCrushed = false
+            return Active(step: step, started: now, last: now)
+        case .wallCrush(_, let cells):
+            blobs.advance(to: now)
+            onSound?("crushwall")
+            for cell in cells {
+                let (x, z) = (Float(cell.x) * Battlefield.cellSize, Float(cell.y) * Battlefield.cellSize)
+                blobs.wallBurst(x: x, z: z, floor: ground(x, z))
+            }
+            return Active(step: step, started: now, last: now)
         case .barrel(let unit, _, _):
             // Normally the shot that killed the barrel already set it off at its impact (`playBlast`); a barrel set off by another's blast goes up here, in its turn.
             guard pendingBlasts[unit] != nil else { return nil }
@@ -1030,6 +1058,44 @@ public final class FigureStage {
             figures[unit]?.x = x; figures[unit]?.z = z; figures[unit]?.lift = lift
             if draw > 0 { cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, ground(x, z) + lift, z), set: true) }
             return true
+        case .roofFall(let unit, let cell, let height, let screams):
+            let size = Battlefield.cellSize
+            let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
+            let floor = ground(x, z)
+            blobs.advance(to: now)
+            // The glide first; then, for a unit that screamed, 4 draws; then `crush.wav` and the roof's pieces (`0x422460`), 5 draws, and the fall of 3,200 a draw with the camera on the model, down to the floor.
+            guard let start = fallStart else {
+                if now - active.started >= 0.1, !cameraIsMoving() { fallStart = now }
+                return true
+            }
+            let wait = screams ? 4 : 0
+            let draw = Int(((now - start) * Self.drawsPerSecond).rounded(.down))
+            if draw < wait { return true }
+            if !active.landed, !fallCrushed {
+                fallCrushed = true
+                onSound?("crush")
+                blobs.roofBurst(x: x, z: z, height: height)
+            }
+            let falling = draw - wait - Self.fallPause
+            if falling < 0 { return true }
+            let level = height - Self.fallStep * Float(falling)
+            if level > floor {
+                figures[unit]?.lift = level - floor
+                cameraRequest = CameraRequest(eye: nil, target: SIMD3(x, level, z), set: true)
+                return true
+            }
+            // On the floor: `drop.wav` and the landing dust (`0x4227c0`); the picture runs until the effects are gone.
+            if !active.landed {
+                active.landed = true
+                figures[unit]?.lift = 0
+                onSound?("drop")
+                blobs.landingDust(x: x, z: z, floor: floor)
+            }
+            return !blobs.isEmpty
+        case .wallCrush(let cell, _):
+            blobs.advance(to: now)
+            wallDraws[cell] = Float(((now - active.started) * Self.drawsPerSecond).rounded(.down))
+            return !blobs.isEmpty   // the loop ends with the last effect (`0x42b4a0`)
         case .cameraCircle:
             // The glide there (about 0.3 s), 40 draws of the circle and the glide back.
             return now - active.started < 0.3 + Double(Self.cinematicFrames) / Self.drawsPerSecond + 0.3
@@ -1421,6 +1487,8 @@ public final class FigureStage {
         public init(drop: Float = 0, yaw: Float = 0, tiltY: Float = 0) { self.drop = drop; self.yaw = yaw; self.tiltY = tiltY }
     }
     public private(set) var bridgeFalls: [GridPoint: BridgeFall] = [:]
+    /// How many draws each wall a `CrushWall` is bringing down has sunk, by the command's cell (0 while its turn has not come).
+    public private(set) var wallDraws: [GridPoint: Float] = [:]
     private var platformDraw = 0
     private var pushDustDraw = 0
     private var pushDustStopped = true
@@ -1518,6 +1586,10 @@ public final class FigureStage {
             // A fall cut short (any key skips the playback) still takes the fallen and the model away.
             for unit in units { figures[unit] = nil }
             bridgeFalls[centre] = nil
+        case .roofFall(let unit, _, _, _):
+            figures[unit]?.lift = 0   // cut short, the alien stands on its cell
+        case .wallCrush(let cell, _):
+            wallDraws[cell] = nil
         case .rise(let unit, _, let spot, _, _):
             // Cut short, the alien stands on its cell.
             figures[unit]?.x = Float(spot.x) * Battlefield.cellSize; figures[unit]?.z = Float(spot.y) * Battlefield.cellSize; figures[unit]?.lift = 0
@@ -1573,19 +1645,14 @@ public final class FigureStage {
 
     /// The blobs of the hits and kills in flight (`BlobSystem`: the executable's effect engine, read from `0x420950`, `0x420d80`, `0x4216d0` and the jump table `0x420814`).
     public private(set) var blobs = BlobSystem()
-    /// The lowest floor of the map, under which the effect blobs end (see `BlobSystem.floorLevel`).
-    public var blobFloor: Float {
-        get { blobs.floorLevel }
-        set { blobs.floorLevel = min(newValue, 0) }
-    }
     /// How the units are built, for choosing the effect: whether a unit is large and its species (`SetUnitInfo`: 0 human, 1 alien, 2 unorganic, 3 mech). Set by the caller.
     public var traits: [Int: (large: Bool, species: Int, height: Float)] = [:]
     /// The unit type of each unit (the byte +0x4c of its record).
     public var typeIDs: [Int: Int] = [:]
     /// The special of each unit's type (`+0x27` of the type record): 12 a barrel, 13 a case, 16 the Bea'Coo.
     public var specials: [Int: Int] = [:]
-    /// The yaw of the camera (unused now that the sprites are drawn by the screen).
-    public var viewYaw: Float = 0
+    /// The camera's eye: the blood and explosion cards have one front, and the engine draws them only from there (nil: both sides are drawn).
+    public var viewEye: SIMD3<Float>?
     /// The game's gore level (`GameData.goreLevel`, 1...3).
     public var goreLevel = 3
     private var effectModels: [String: Prototype] = [:]
@@ -1631,6 +1698,10 @@ public final class FigureStage {
     static let riseStep: Float = 1120
     static let riseDraws = 8, arcDraws = 6
     private var riseScreams = false, riseCrushed = false
+    /// `RoofUnit`'s numbers (`0x411b00`): 3,200 a draw, 5 draws between the roof's breaking and the fall.
+    static let fallStep: Float = 3200
+    static let fallPause = 5
+    private var fallStart: Double?, fallCrushed = false
     public private(set) var pendingBlasts: [Int: (cell: GridPoint, model: String)] = [:]
     /// Called when a barrel goes up, so the picture can drop its model.
     public var onBlast: (() -> Void)?
@@ -1760,7 +1831,8 @@ public final class FigureStage {
             let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)   // a soldier's body height (the shooter's `0x47ad30`)
             let floor = SIMD3(victim.x, ground(victim.x, victim.z), victim.z)
             let aimPoint = floor   // `0x405100`: the character's own position (the translation of its object's matrix: the floor under him)
-            let near = max(abs(shooter.x - victim.x), abs(shooter.z - victim.z)) < 6 * Battlefield.cellSize
+            let cellsOff = SIMD2(victim.x - shooter.x, victim.z - shooter.z) / Battlefield.cellSize
+            let near = Int((cellsOff.x.rounded() * cellsOff.x.rounded() + cellsOff.y.rounded() * cellsOff.y.rounded()).squareRoot()) < 6   // `0x44ae10`
             var ticks = 0
             for call in 0..<(weapon == 44 ? 5 : 1) { ticks = max(ticks, blobs.rockets(from: body, to: floor, aim: aimPoint, variant: call, random: weapon == 44, near: near && weapon == 11)) }
             return ticks
@@ -1859,12 +1931,15 @@ public final class FigureStage {
             let (c, s) = (cos(blob.spin), sin(blob.spin))
             let start = mesh.vertices.count
             let centre = blob.position
-            if name.hasPrefix("A_BLUT") || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
-                // blood cards are flat polygons: they face the camera
-                let right = SIMD3<Float>(cos(viewYaw), 0, sin(viewYaw)), up = SIMD3<Float>(0, 1, 0)
-                let scale: Float = name.hasPrefix("A_BLUT") ? 0.6 : 1
-                mesh.append(prototype) { v in centre + right * Float(v.x) * scale + up * Float(v.z) * scale }
-            } else if blob.type == 52 {
+            if name.hasPrefix("A_BLUT") || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" || blob.type == 18 {
+                // The pieces of type 18 turn all three angle words alike (`0x41ff28`: +140 a draw each); the other blood and explosion cards keep the zero words they are made with.
+                let words = SIMD3<Float>(repeating: blob.type == 18 ? blob.spin : 0)
+                // A card is one polygon whose plane faces the model's -y, and the engine draws a polygon with a plane only from its front (`0x4051fc`).
+                let isCard = name.hasPrefix("A_BLUT") || name.hasPrefix("A_EXPL")
+                if isCard, let viewEye, simd_dot(Self.engineTurn(SIMD3(0, -1, 0), words: words), viewEye - centre) <= 0 { continue }
+                mesh.append(prototype) { v in centre + Self.engineTurn(SIMD3(Float(v.x), Float(v.y), Float(v.z)), words: words) }
+            } else if blob.type == 52 || blob.type == 12 || (blob.type == 1 && name == "A_PLSMA1.3DI") {
+                // the bomber, and the second plasma mode's bolts and cards: the yaw, then the second angle word
                 mesh.append(prototype) { v in centre + Self.bomberPoint(SIMD3(Float(v.x), Float(v.y), Float(v.z)), spin: blob.spin, tilt: blob.tumble.z) }
             } else if blob.type == 6 || blob.type == 77 || blob.type == 29 || blob.type == 39 || blob.type == 5 {
                 // a grenade (and a bomb's splinter) tumbles about its three axes
@@ -1887,7 +1962,7 @@ public final class FigureStage {
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
             }
-            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 29 || blob.type == 25 || blob.type == 39 || blob.type == 52 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name.hasPrefix("A_CROSS") || name == "A_FUNKE.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
+            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 29 || blob.type == 25 || blob.type == 39 || blob.type == 52 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name.hasPrefix("A_CROSS") || name == "A_FUNKE.3DI" || name == "A_HIT1.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
                 // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
                 // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
             _ = start
@@ -1922,6 +1997,15 @@ public final class FigureStage {
         return SIMD3(x * cos(tilt) + p.z * sin(tilt), -x * sin(tilt) + p.z * cos(tilt), depth)
     }
 
+    /// A model point (x, depth, height) turned by an object's three angle words (in radians) as `_E3D_init_matrix_RzRxRy` does, in the scene's coordinates (x, height, depth):
+    /// about the vertical first, then about x, then about the depth axis, each about the scene's fixed axes.
+    static func engineTurn(_ p: SIMD3<Float>, words: SIMD3<Float>) -> SIMD3<Float> {
+        let (sx, cx, sy, cy, sz, cz) = (sin(words.x), cos(words.x), sin(words.y), cos(words.y), sin(words.z), cos(words.z))
+        let a = SIMD3(p.x * cz + p.y * sz, -p.x * sz + p.y * cz, p.z)
+        let b = SIMD3(a.x, a.y * cx + a.z * sx, -a.y * sx + a.z * cx)
+        return SIMD3(b.x * cy + b.z * sy, -b.x * sy + b.z * cy, b.y)
+    }
+
     static func turn(_ yaw: Float, toward target: Float, by amount: Float) -> Float {
         let d = difference(yaw, target)
         return abs(d) <= amount ? target : yaw + (d > 0 ? amount : -amount)
@@ -1950,6 +2034,28 @@ public final class FigureStage {
     /// The half extents of the tower roof a warning light sits on (`L035EE00`, 4,222 x 3,702 at the height 5,280): in the real game the beam is cut off at the roof's edge (the user's screenshot from above: the pale wedge ends at the
     /// edge of the dark square). *How the engine cuts it is not known* (the beam hangs 160 over the roof and is added to what lies behind, so nothing in the scene would hide the part beyond); the project clips the wedge to the roof's rectangle.
     static let beaconRoof = SIMD2<Float>(2111, 1851)
+
+    /// The cells with a shield on them (`GameState.fields`); the stage draws them because they turn.
+    public var shieldCells: [GridPoint] = []
+    /// The shields (`A_SHILD.3DI`, a scene object of kind 3: `0x42fc63`): the scene-object loop (`0x407292`) turns the yaw word with each draw by `0x19`, `0x33` or `0x66` as the object's byte +0x41 is 1, 2 or another number. The creator
+    /// copies the cell's phase there, always 2 (`0x42fbf9`), and nothing remakes the object at a turn change, so a shield turns like a mine, 51 of 4,096 a draw.
+    private func appendShields(to mesh: inout RenderMesh, now: Double) {
+        shieldBirth = shieldBirth.filter { shieldCells.contains($0.key) }
+        guard !shieldCells.isEmpty, let shield = model("A_SHILD.3DI"), !shield.polygons.isEmpty else { return }
+        let draws = Int((now * Self.drawsPerSecond).rounded(.down))
+        let size = Battlefield.cellSize, low = Float(shield.boundsMin.z)
+        for cell in shieldCells {
+            let born = shieldBirth[cell] ?? draws
+            shieldBirth[cell] = born
+            let angle = -Float((max(0, draws - born) * 51) % 4096) * 2 * .pi / 4096
+            let (c, s) = (cos(angle), sin(angle))
+            let lag = groundObjectLag[cell] ?? .zero
+            let (cx, cz) = (Float(cell.x) * size + lag.x, Float(cell.y) * size + lag.y)
+            let base = ground(cx, cz)
+            mesh.append(shield) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z) - low, cz + Float(v.x) * s + Float(v.y) * c) }
+        }
+    }
+    private var shieldBirth: [GridPoint: Int] = [:]
 
     /// The cells with a mine on them (`GameState.mines`); the stage draws them because they turn.
     public var mineCells: [GridPoint] = []
@@ -2104,6 +2210,7 @@ public final class FigureStage {
     private func appendHiddenMarkers(to mesh: inout RenderMesh, now: Double) {
         appendBeacons(to: &mesh, now: now)
         appendMines(to: &mesh, now: now)
+        appendShields(to: &mesh, now: now)
         appendFires(to: &mesh, now: now)
         appendGlows(to: &mesh, now: now)
         guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }

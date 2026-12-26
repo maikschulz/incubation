@@ -433,7 +433,7 @@ enum GameShots {
             for file in try FileManager.default.contentsOfDirectory(atPath: data.root.appendingPathComponent("Missions").path).sorted() where file.hasSuffix(".lev") {
                 guard let map = try? data.loadLevelMap("Missions/\(file)") else { continue }
                 let humans = map.units.filter { if case .human = $0.owner { true } else { false } }
-                let state0 = GameState(map: map, rules: try data.loadRules(), squad: [])
+                let state0 = GameState(map: map, rules: try data.loadRules())
                 let placed = state0.units.filter { $0.isHuman }.compactMap(\.position)
                 let onCells = placed.filter { p in map.deploymentCells.contains { $0.x == p.x && $0.y == p.y } }.count
                 print(file, "cells", map.deploymentCells.count, "own humans", humans.count, "on cells", onCells, placed.prefix(6).map { "@\($0.x),\($0.y)" })
@@ -702,7 +702,7 @@ enum GameShots {
             let renderer = try PaletteRenderer()
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
-            UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: BriefingBackdrop.make(mission: place, data: data, renderer: scene)).draw(on: canvas, now: 0.3)
+            UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: BriefingBackdrop.make(mission: place, data: data, renderer: scene), canSell: placeParts.contains("sell")).draw(on: canvas, now: 0.3)
         case "flight":
             // flight:<place>:<draw> shows one picture of a supply place's cut-scene (draw 0 is the first).
             let parts = name.split(separator: ":").map(String.init)
@@ -949,7 +949,7 @@ enum GameShots {
             for part in parts where part.hasPrefix("fx=") {
                 let spec = part.dropFirst(3).split(separator: "@")
                 if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
-                    screen.session.viewYaw = screen.camera.yaw
+                    screen.session.viewEye = screen.camera.eye
                     screen.session.showEffects(atCell: GridPoint(at.x + 1, at.y), killed: spec.first == "death", later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2, weapon: spec.count > 2 ? Int(spec[2]) : nil)
                 }
             }
@@ -1011,14 +1011,14 @@ enum GameShots {
             for part in parts where part.hasPrefix("fire=") {
                 let spec = part.dropFirst(5).split(separator: "@")
                 if let id = spec.first.flatMap({ Int($0) }), let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
-                    screen.session.viewYaw = screen.camera.yaw
+                    screen.session.viewEye = screen.camera.eye
                     screen.session.showShot(weapon: id, from: at, to: GridPoint(at.x + 4, at.y), later: spec.count > 1 ? Double(spec[1]) ?? 0.2 : 0.2)
                 }
             }
             // battle:<mission>:tracer@<seconds> fires a burst of tracers from the selected soldier four cells along the map's x.
             for part in parts where part.hasPrefix("tracer") {
                 if let selected = screen.session.selected, let at = screen.session.state.units[selected].position {
-                    screen.session.viewYaw = screen.camera.yaw
+                    screen.session.viewEye = screen.camera.eye
                     screen.session.showTracers(from: at, to: GridPoint(at.x + 4, at.y), later: part.split(separator: "@").dropFirst().first.flatMap { Double($0) } ?? 0.1)
                 }
             }
@@ -1110,6 +1110,16 @@ enum GameShots {
             if let part = parts.first(where: { $0.hasPrefix("ground=") }) {
                 let n = part.dropFirst(7).split(separator: ",").compactMap { Int($0) }
                 if n.count == 5 { screen.session.debugGroundUnit(hole: GridPoint(n[0], n[1]), spot: GridPoint(n[2], n[3]), type: n[4]) }
+            }
+            // battle:<mission>:roof=<x>,<y>,<height>,<type> runs `RoofUnit` on the cell.
+            if let part = parts.first(where: { $0.hasPrefix("roof=") }) {
+                let n = part.dropFirst(5).split(separator: ",").compactMap { Int($0) }
+                if n.count == 4 { screen.session.debugRoofUnit(spot: GridPoint(n[0], n[1]), height: n[2], type: n[3]) }
+            }
+            // battle:<mission>:crush=<x>,<y> runs `CrushWall` on the cell.
+            if let part = parts.first(where: { $0.hasPrefix("crush=") }) {
+                let n = part.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { screen.session.debugCrushWall(GridPoint(n[0], n[1])) }
             }
             if let part = parts.first(where: { $0.hasPrefix("use=") }) {
                 var settle = 500.0   // what the start of the battle is still playing would swallow the order

@@ -249,18 +249,17 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.cellPoints[5] == 91)
     }
 
-    /// A unit's figure goes with it (`0x405350`), so the next unit made takes the lowest slot that is free then.
-    @Test func aNewUnitTakesTheLowestFreeFigureSlot() throws {
+    /// A new unit takes the lowest free record, a dead unit's too (`0x477830`), and its figure's slot is that number (`0x407aa0`): the odd ones scream.
+    @Test func aNewUnitsFigureSlotIsItsRecord() throws {
         var game = try started(["..........", "D........."], units: [alien(x: 9, y: 0), alien(x: 8, y: 0)], squad: [0], script: nil)
-        let first = try #require(game.units.firstIndex { $0.position == GridPoint(9, 0) }), second = try #require(game.units.firstIndex { $0.position == GridPoint(8, 0) })
-        #expect(game.figureSlots[first] == 0 && game.figureSlots[second] == 1)
-        let soldier = game.squad[0].id
-        #expect(game.figureSlots[soldier] == 2, "the soldier's model was made when he was put on the map, after the map's own")
+        let first = try #require(game.units.firstIndex { $0.position == GridPoint(9, 0) })
         game.units[first].hitPoints = 0
-        let made = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(5, 1), facing: .north, group: 0)
-        #expect(made != nil && game.figureSlots[made!] == 0, "the dead one's slot is free again")
-        let another = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(3, 1), facing: .north, group: 0)
-        #expect(another != nil && game.figureSlots[another!] == 3)
+        let madeUnit = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(5, 1), facing: .north, group: 0)
+        let made = try #require(madeUnit)
+        #expect(game.units[made].record == 0 && !game.screams(newUnit: made))
+        let anotherUnit = game.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(3, 1), facing: .north, group: 0)
+        let another = try #require(anotherUnit)
+        #expect(game.units[another].record == 3 && game.screams(newUnit: another))
     }
 
     @Test func groundAndRoofUnitsArriveAndTheHoleCloses() throws {
@@ -271,13 +270,12 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         try game.endTurn()
         #expect(game.units.count == before + 2)
         #expect(game.units.contains { $0.position == GridPoint(5, 1) } && game.units.contains { $0.position == GridPoint(8, 1) })
-        // The figure slots (`0x406500`): the lowest the living units on the map do not hold, so the two aliens that came take the two after the soldiers and the first alien.
-        let slots = game.units.indices.filter { game.units[$0].isAlive && game.units[$0].position != nil }.compactMap { game.figureSlots[$0] }
-        #expect(slots.sorted() == Array(0..<slots.count), "no slot twice, none skipped: \(slots)")
         #expect(game.terrain[5] == 4, "the cell the alien came out of is a deep hole")
         #expect(game.holes == [GridPoint(5, 0)], "the model of the hole stands on it")
         let came = try #require(game.units.firstIndex { $0.position == GridPoint(5, 1) })
-        #expect(game.happenings.contains { if case .rose(let unit, let hole, let spot, let body, let screams) = $0 { unit == came && hole == GridPoint(5, 0) && spot == GridPoint(5, 1) && body == Float((game.rules.unitTypes[50]?.height ?? 10) * 160) && screams == ((game.figureSlots[came] ?? -1) & 1 == 1) } else { false } }, "the rise is played from the hole to the cell")
+        #expect(game.happenings.contains { if case .rose(let unit, let hole, let spot, let body, let screams) = $0 { unit == came && hole == GridPoint(5, 0) && spot == GridPoint(5, 1) && body == Float((game.rules.unitTypes[50]?.height ?? 10) * 160) && screams == game.screams(newUnit: came) } else { false } }, "the rise is played from the hole to the cell")
+        let fallen = try #require(game.units.firstIndex { $0.position == GridPoint(8, 1) })
+        #expect(game.happenings.contains { if case .fell(let unit, let cell, let height, let screams) = $0 { unit == fallen && cell == GridPoint(8, 1) && height == 32000 && screams == game.screams(newUnit: fallen) } else { false } }, "the fall starts at 20 x 1,600")
         #expect(game.scriptVariables[2] == game.turn)
     }
 
@@ -1010,5 +1008,46 @@ struct MissionOneZeroTwoTests {
         #expect(game.terrain[10 * game.width + 19] == 2 && game.terrain[15 * game.width + 9] == 2, "the cells stay walls")
         #expect(game.happenings.contains(.opened(cell: GridPoint(19, 10), tube: false, sound: "tube")) && game.happenings.contains(.opened(cell: GridPoint(9, 15), tube: true, sound: "tube")))
         #expect(game.units.filter(\.isAlive).count >= before + 2, "an alien at the tube and one at the door: \(before) -> \(game.units.filter(\.isAlive).count)")
+    }
+}
+
+/// `CrushWall` (`0x415c70`) and what finds the wall.
+@Suite struct CrushWallTests {
+    private func wallMap(props: [LevelMap.Prop]) -> LevelMap {
+        let cells = (0..<40).map { _ in LevelMap.Cell(terrainClass: 2, unitIndex: nil, objectWord: 0, actionPoints: 0) }
+        return LevelMap(id: "_T_002", levelName: "Level01a", worldSet: "A00", width: 10, height: 4, cells: cells, units: [], objectHeights: Array(repeating: 3280, count: 40), props: props)
+    }
+
+    private func prop(_ x: Int, _ y: Int) -> LevelMap.Prop { LevelMap.Prop(letter: 65, number: 40, x: x, y: y, z: 0, yaw: 0) }
+
+    @Test func theNearestStandingPropIsTheWall() {
+        let near = prop(9600, 3200), beside = prop(12800, 3200), far = prop(28800, 3200)
+        let map = wallMap(props: [far, beside, near])
+        #expect(map.crushWallProp(x: 3, y: 1) == near)
+        #expect(map.crushWallProp(x: 3, y: 1, excluding: [near]) == beside, "a wall already down is off the map")
+        #expect(map.crushWallProp(x: 3, y: 1, excluding: [near, beside]) == nil, "5,000 or more away is not found")
+    }
+
+    @Test func theCoveredCellsAreThoseARayFromAboveMeets() {
+        // A slab from 4,800 left of the prop to 1,600 right of it, 1,400 across: the prop's own cell and the one to its left.
+        let corners: [SIMD3<Int32>] = [SIMD3(-4800, -700, 3000), SIMD3(1590, -700, 3000), SIMD3(1590, 700, 3000), SIMD3(-4800, 700, 3000)]
+        let top = Polygon(planeID: 1, planeDistance: 0, kind: 16, color: 0, material: 0, vertexIndices: [0, 1, 2, 3], textureCoordinates: Array(repeating: TextureCoordinate(u: 0, v: 0), count: 4))
+        let slab = Prototype(name: "W", radius: 1, boundsMin: SIMD3(-4800, -700, 0), boundsMax: SIMD3(1590, 700, 3000), vertices: corners, polygons: [top])
+        #expect(Battlefield.coveredCells(prop(12800, 3200), slab, map: wallMap(props: [])) == [GridPoint(3, 1), GridPoint(4, 1)])
+    }
+
+    @Test func crushingFreesTheCoveredCellsAndIsSaved() throws {
+        var game = GameState(map: wallMap(props: []), rules: GameRules(script: ""), script: nil)
+        game.crushFootprints = [GridPoint(4, 1): [GridPoint(3, 1), GridPoint(4, 1)]]
+        game.crushWall(at: GridPoint(4, 1))
+        for x in [3, 4] { #expect(game.terrain[10 + x] == 1 && game.objectHeights[10 + x] == 0) }
+        #expect(game.terrain[12] == 2, "the cell beside keeps its wall")
+        #expect(game.happenings == [.crushedWall(cell: GridPoint(4, 1), cells: [GridPoint(3, 1), GridPoint(4, 1)])])
+        game.crushWall(at: GridPoint(4, 1))
+        #expect(game.happenings.count == 1, "it only comes down once")
+        var loaded = GameState(map: wallMap(props: []), rules: GameRules(script: ""), script: nil)
+        let restored = loaded.restore(game.snapshot)
+        #expect(restored)
+        #expect(loaded.crushedWalls == [GridPoint(4, 1)])
     }
 }

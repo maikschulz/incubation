@@ -48,6 +48,18 @@ private let square: [SIMD3<Int>] = [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), 
         #expect(prototype.polygons.map(\.vertexIndices) == [[0, 1, 2]])
     }
 
+    @Test func aModelWithoutACollisionOffsetLetsTheRayThrough() throws {
+        // `_E3D_check_collision` answers no hit when the word at 0x2a is 0.
+        let bare = makeObject(vertices: square, polygons: [polygonRecord(indices: [0, 1, 2])])
+        var door = bare, crate = bare
+        for i in 0x2a..<0x2e { door[i] = 0; crate[i] = 0 }
+        crate[0x2a] = 0x74
+        let (directory, payload) = makeLibrary([("DOOR.3DI", door), ("CRATE.3DI", crate)])
+        let library = try ObjectLibrary(directory: directory, payload: payload)
+        #expect(try library.prototype(named: "DOOR.3DI").blocksSight == false)
+        #expect(try library.prototype(named: "CRATE.3DI").blocksSight)
+    }
+
     @Test func ignoresRecordsWhoseLengthOrIndicesDoNotAddUp() throws {
         var wrongLength = polygonRecord(indices: [0, 1, 2])
         wrongLength[8] = 99
@@ -160,6 +172,22 @@ private let square: [SIMD3<Int>] = [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), 
 
         #expect(mesh.vertices.count == 4)
         #expect(mesh.indices == [0, 1, 2, 0, 2, 3])
+    }
+
+    @Test func theRaySceneLeavesOutModelsTheRayPassesThrough() {
+        let wall = prototype(vertices: [SIMD3(-100, 0, -100), SIMD3(100, 0, -100), SIMD3(0, 0, 100)], polygon: [0, 1, 2])
+        var passed = wall
+        passed.blocksSight = false
+        var mesh = RenderMesh()
+        mesh.append(passed)
+        var rest = RenderMesh()
+        rest.append(passed)
+        rest.append(wall, at: SIMD3(0, 0, 500))
+        mesh.append(rest)
+        #expect(mesh.unseen == [0..<3, 3..<6])
+        let scene = RayScene(mesh)
+        #expect(scene.isClear(from: SIMD3(0, 0, -50), to: SIMD3(0, 0, 50), forward: true), "through the two that are passed")
+        #expect(!scene.isClear(from: SIMD3(0, 0, 450), to: SIMD3(0, 0, 550), forward: true))
     }
 
     @Test func objectSpaceIsXRightYForwardZUp() {

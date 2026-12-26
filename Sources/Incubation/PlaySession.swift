@@ -60,9 +60,10 @@ final class PlaySession {
     var cameraSees: ((SIMD3<Float>, Bool) -> Bool)?
     /// The scene's triangles, for the camera's line to a point.
     private(set) var scene = RayScene()
-    /// The scenery without the doors, the ray scene's base: the executable's ray meets the collision objects, which include a closed door's leaves (`rayDoorsShut` is the set it was last built for).
-    private var baseMesh = RenderMesh()
-    private var rayDoorsShut: Set<GridPoint>?
+    /// The walls `CrushWall` can bring down, the scenery without them and the ones the ray scene was last built without.
+    private var crushWalls: [Battlefield.CrushWall] = []
+    private var sceneryMesh = RenderMesh()
+    private var rayWallsGone: Set<GridPoint> = []
     var cameraIsFree: (() -> Bool)?
     /// Called with the name of a sound (a file of `Waves/` without `.wav`) when something happens that makes one.
     var cameraIsMoving: () -> Bool = { false } { didSet { stage?.cameraIsMoving = cameraIsMoving } }
@@ -235,6 +236,21 @@ final class PlaySession {
         refresh()
     }
 
+    /// Runs `RoofUnit` on a cell (for headless pictures).
+    func debugRoofUnit(spot: GridPoint, height: Int, type: Int) {
+        let mark = state.happenings.count
+        state.roofUnit(spot: spot, height: height, type: type)
+        play(from: mark)
+        refresh()
+    }
+
+    func debugCrushWall(_ cell: GridPoint) {
+        let mark = state.happenings.count
+        state.crushWall(at: cell)
+        play(from: mark)
+        refresh()
+    }
+
     /// Drops the mines of a `ParaBombs` over the rectangle and a shield on a cell (for headless pictures).
     func debugMines(x: Int, y: Int, w: Int, h: Int, shield: GridPoint?) {
         var generator = SystemRandomNumberGenerator()
@@ -309,18 +325,24 @@ final class PlaySession {
 
     var debugBlobTypes: String { stage?.debugBlobTypes ?? "" }
 
-    /// The camera's yaw, for the effects' cards that face it.
-    var viewYaw: Float = 0 { didSet { stage?.viewYaw = viewYaw } }
+    /// The camera's eye, for the effects' cards that are seen from one side only.
+    var viewEye: SIMD3<Float>? { didSet { stage?.viewEye = viewEye } }
     var plateCells = true { didSet { if plateCells != oldValue { refresh() } } }
 
     init(mapPath: String, data: GameData, renderer: SceneRenderer, squad: [Int]? = nil, loadouts: [Loadout]? = nil, names: [String]? = nil, skills: [Skills]? = nil, skillPoints: [Int]? = nil) throws {
         let script = try? data.loadMissionScript(forMap: mapPath)
         // The models a `FootBridge2` drops are single props found by the executable's own search (`MissionScript.footBridge2Props`), so the map is read once ahead to name them.
-        let fallingProps = (script?.footBridge2Props(in: try data.loadLevelMap(mapPath))) ?? []
-        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true, movable: (script?.platformCentres ?? []).union(script?.elevatorCells ?? []).union(script?.footBridgeCentres ?? []).union(fallingProps.map(\.cell)))
+        let level = try data.loadLevelMap(mapPath)
+        let fallingProps = (script?.footBridge2Props(in: level)) ?? []
+        // The walls a `CrushWall` brings down are drawn apart too: they sink and go.
+        let crushCells = script?.crushWallCells ?? []
+        let walls = crushCells.isEmpty ? [] : Battlefield.crushWalls(at: crushCells, map: level, objects: try? data.loadObjectLibrary(worldSet: level.worldSet))
+        let built = try SceneLoader.battlefield(mapPath, from: data, staticOnly: true, movable: (script?.platformCentres ?? []).union(script?.elevatorCells ?? []).union(script?.footBridgeCentres ?? []).union(fallingProps.map(\.cell)).union(walls.map(\.prop.cell)))
         worldSet = built.map.worldSet
         let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-        let state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints, script: script)
+        var state = GameState(map: built.map, rules: try data.loadRules(), squad: squad, loadouts: loadouts, names: names, skills: skills, skillPoints: skillPoints, script: script)
+        state.crushFootprints = Dictionary(uniqueKeysWithValues: walls.map { ($0.cell, $0.cells) })
+        self.crushWalls = walls
         self.renderer = renderer
         self.objects = objects
         self.state = state
@@ -346,8 +368,10 @@ final class PlaySession {
         // A door model stands where something can work it: a cell whose action points are a door's (30...33, the Use button) or one the script opens by name. The other door-numbered cells of the cell table (`_C_101`: (10, 5), (19, 5), (10, 15),
         // (19, 15) and the border cells (0, 11)...(0, 13), all with 0 action points and named by no command) are not doors anyone can use, and showed as strays.
         let workable = (try? data.loadMissionScript(forMap: mapPath))?.openTargets ?? []
-        self.scene = RayScene(built.mesh)
-        self.baseMesh = built.mesh
+        self.sceneryMesh = built.mesh
+        var standing = built.mesh
+        standing.append(Battlefield.crushWallMesh(walls, draws: [:], gone: []))
+        self.scene = RayScene(standing)
         self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue).filter { cell in
             let point = GridPoint(cell.index % built.map.width, cell.index / built.map.width)
             return (30...33).contains(Int(built.map.cells[cell.index].actionPoints)) || workable.contains(point)
@@ -378,6 +402,7 @@ final class PlaySession {
         pooled.append(Battlefield.elevatorMesh(elevatorProps, rise: { _ in 0 }))
         pooled.append(Battlefield.bridgeMesh(bridgeProps, falls: [:], fallen: { _ in false }))
         pooled.append(Battlefield.hingedMesh(hingedProps, turns: { _ in [0, 0] }))
+        pooled.append(Battlefield.crushWallMesh(walls, draws: [:], gone: []))
         // The markers the overlay draws (the placement disk, the hidden alien's spike, the supply and ammunition boxes, the fire of a destroyed entry point) also bring their pictures.
         // Every effect model of the world (`A_*.3DI`: the splatters, the blood, the debris, the hits, the barrels' pieces ...) brings its pictures: a model that was not named below was drawn without its texture.
         if let objects { var seen = Set<String>(); for name in (objects.names.filter { $0.hasPrefix("A_") && $0.hasSuffix(".3DI") } + (["A_BLIB.3DI", "A_MK_0A.3DI", "A_MK_1A.3DI", "A_MK_2A.3DI", "A_MK_3A.3DI", "A_MK_4A.3DI", "A_MK_0B.3DI", "A_MK_1B.3DI", "A_MK_2B.3DI", "A_MK_3B.3DI", "A_MK_4B.3DI", "A_MINE.3DI", "A_SHILD.3DI", "GLOW1.3DI", "GLOW2.3DI", "A_FIRE2.3DI", "A_FIRE3.3DI", "A_FUNKE.3DI", "A_LINE6.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_SPLAT1.3DI", "A_SPLAT2.3DI", "A_SPLAT3.3DI", "A_SPLAT4.3DI", "A_SPLAT5.3DI", "A_BOX.3DI", "L101EX00.3DI", "L115EX00.3DI", "L116EX00.3DI", "A_FIRE1.3DI", "A_SKULL.3DI", "A_ARROW.3DI", "A_MINE1.3DI", "A_LASER.3DI", "A_LINE2.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_BLIZ03.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_FLIGHT.3DI"] + BlobSystem.modelNames)).filter({ seen.insert($0).inserted }) { if let prototype = try? objects.prototype(named: name) { pooled.append(prototype) } } }
@@ -419,8 +444,6 @@ final class PlaySession {
                     return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v
                 }
             }
-            // The effects end under the lowest floor (0 on an ordinary map; the halls of `_C_118` lie below it).
-            stage.blobFloor = built.groundHeights?.compactMap { $0 }.min() ?? 0
             self.stage = stage
         }
         var scenery = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
@@ -469,7 +492,7 @@ final class PlaySession {
     /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.
     var isAnimating: Bool { stage?.isBusy ?? false }
     /// True while hidden aliens' markers are on the field: they turn, so the picture is redrawn every frame.
-    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) || !(stage?.beacons.isEmpty ?? true) || !(stage?.mineCells.isEmpty ?? true) || !(stage?.fireObjects.isEmpty ?? true) }
+    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) || !(stage?.beacons.isEmpty ?? true) || !(stage?.mineCells.isEmpty ?? true) || !(stage?.fireObjects.isEmpty ?? true) || !(stage?.glowObjects.isEmpty ?? true) || !(stage?.shieldCells.isEmpty ?? true) }
     /// True after an `advance` that drew a new frame of the standing figures' idle animation (about 20 times a second): the screen has to be drawn again.
     private(set) var idleRedrawn = false
     private var lastIdleDraw = -1
@@ -519,6 +542,7 @@ final class PlaySession {
             stage.mineCells = state.mines.map(\.cell)
             stage.fireObjects = Battlefield.fireObjects(state: state)
             stage.glowObjects = state.glows
+            stage.shieldCells = state.fields.map(\.cell)
             stage.reconcile(state, catalogue: catalogue, hiding: unseen)
             drawn = Set(stage.figures.keys)
         }
@@ -529,6 +553,15 @@ final class PlaySession {
         overlay = try? renderer.upload(mesh, sharing: field.textures)
         redrawDoors()
         redrawFigures(now: stageNow ?? CACurrentMediaTime())
+    }
+
+    /// A wall that has come down no longer stands in the camera's way; the ray scene is rebuilt when one goes (or comes back with a loaded game).
+    private func updateRayWalls() {
+        guard rayWallsGone != state.crushedWalls else { return }
+        rayWallsGone = state.crushedWalls
+        var mesh = sceneryMesh
+        mesh.append(Battlefield.crushWallMesh(crushWalls, draws: [:], gone: state.crushedWalls))
+        scene = RayScene(mesh)
     }
 
     /// The doors, drawn at the pose the stage's steps give them (a slide or a swing in progress) or, with none, the state's: open when the cell is no wall or a script swung it open.
@@ -551,6 +584,8 @@ final class PlaySession {
             if state.openedProps.contains(cell) { return -(poses[cell] ?? 1) }
             return poses[cell] ?? stateOpen(cell)
         }))
+        mesh.append(Battlefield.crushWallMesh(crushWalls, draws: stage?.wallDraws ?? [:], gone: state.crushedWalls))
+        updateRayWalls()
         mesh.append(Battlefield.hingedMesh(hingedProps, turns: { [state, stage] cell in let turn = stage?.bridgeTurns[cell] ?? Float(state.bridgeTurns[cell] ?? 0); return [turn, -turn] }))
         doorsDraw = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
         var platforms = Battlefield.platformMesh(platformProps, map: map, shifts: state.platformShifts, lag: stage?.platformLag ?? [:])
@@ -559,24 +594,10 @@ final class PlaySession {
         platforms.append(Battlefield.bridgeMesh(bridgeProps, falls: stage?.bridgeFalls ?? [:], fallen: { [state, map] cell in state.terrain[cell.y * map.width + cell.x] == 4 }))
         platformsDraw = platforms.vertices.isEmpty ? nil : try? renderer.upload(platforms, sharing: field.textures)
         platformsDraw?.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
-        updateRayDoors(stateOpen: stateOpen, lidCells: lidCells.union(leverCells))
     }
     private(set) var doorsDraw: GPUMesh?
     /// The platform models, one-sided like the scenery they were cut from.
     private var platformsDraw: GPUMesh?
-
-    /// The doors that are shut in the state go into the ray scene (the camera's sight ray, `0x403e90`, meets a closed door), the open ones do not; rebuilt only when the set changes.
-    private func updateRayDoors(stateOpen: (GridPoint) -> Float, lidCells: Set<GridPoint>) {
-        var shut: Set<GridPoint> = []
-        for cell in doorCells { let point = GridPoint(cell.index % map.width, cell.index / map.width); if stateOpen(point) == 0 { shut.insert(point) } }
-        for door in doorProps where !lidCells.contains(door.prop.cell) && !state.openedProps.contains(door.prop.cell) && stateOpen(door.prop.cell) == 0 { shut.insert(door.prop.cell) }
-        guard shut != rayDoorsShut else { return }
-        rayDoorsShut = shut
-        var mesh = baseMesh
-        mesh.append(Battlefield.doors(doorCells, map: map, pose: { shut.contains($0) ? 0 : 1 }, groundHeights: groundHeights))
-        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { _ in 0 }, pose: { prop in lidCells.contains(prop.cell) ? (state.openedProps.contains(prop.cell) ? 1 : 0) : (shut.contains(prop.cell) ? 0 : 1) }))
-        scene = RayScene(mesh)
-    }
 
     private func redrawFigures(now: Double) {
         guard let stage else { return }
@@ -599,7 +620,7 @@ final class PlaySession {
             if isSquadSpent { confirm() }
         }
         guard stage.isBusy else {
-            if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty || !stage.mineCells.isEmpty || !stage.fireObjects.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
+            if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty || !stage.mineCells.isEmpty || !stage.fireObjects.isEmpty || !stage.glowObjects.isEmpty || !stage.shieldCells.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
             else if stage.hasIdleFigures {
                 // The standing figures play their stand animation: a new picture with each of the frame function's draws.
                 let draw = Int((now * FigureStage.idleDrawsPerSecond).rounded(.down))
@@ -611,7 +632,7 @@ final class PlaySession {
         if overlayStale { overlayStale = false; refresh() }   // a barrel went up: its model leaves the picture
         if moving {
             if !stage.elevatorLag.isEmpty { updateFloors() }
-            if !stage.doorPoses.isEmpty || !stage.bridgeTurns.isEmpty || !stage.platformLag.isEmpty || !stage.elevatorLag.isEmpty || !stage.bridgeFalls.isEmpty { redrawDoors() }
+            if !stage.doorPoses.isEmpty || !stage.bridgeTurns.isEmpty || !stage.platformLag.isEmpty || !stage.elevatorLag.isEmpty || !stage.bridgeFalls.isEmpty || !stage.wallDraws.isEmpty { redrawDoors() }
             redrawFigures(now: now)
             return true
         }
@@ -694,7 +715,8 @@ final class PlaySession {
         case .moved(let id, _):
             guard stage == nil, let step = UnitSounds.step(type: state.units[id].typeID) else { break }   // the stage plays the footsteps as the walk goes
             onSound?(step.name)
-        case .damageNumber, .defenceFire, .ignited, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .damageNumber, .defenceFire, .ignited, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .fell, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .crushedWall: if stage == nil { onSound?("crushwall") }   // with a stage it starts with the fall
         case .bridgeMoved: if stage == nil { onSound?("drawbridge") }   // with a stage it loops through the movement
         case .levered: if stage == nil { onSound?("lever") }
         case .bridgeFall: if stage == nil { onSound?("bridge2") }   // with a stage it starts with the fall
@@ -886,7 +908,7 @@ final class PlaySession {
             // The executable prints no text for a refused order (the project's `error` descriptions are for tests and the headless pictures).
         }
         // What the action made (the heal's circle and message, the skill-ups...) is played like any other step's.
-        play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade(); endTurnDue = true
+        play(from: mark); refresh(); cameraRefreshRequested = true; noteOrderMade()
     }
 
     func defend() { act({ try $0.defend($1) }, done: "defense mode on") }
@@ -905,7 +927,7 @@ final class PlaySession {
     func use() {
         guard !interruptsAnimation(), let selected else { return }
         let mark = state.happenings.count
-        defer { play(from: mark); refresh(); endTurnDue = true }
+        defer { play(from: mark); refresh() }
         do {
             try state.use(selected)
             speak(selected, .use)
@@ -976,8 +998,10 @@ final class PlaySession {
         return true
     }
 
-    /// The turn ends by itself once no soldier has an action point left. After a press or a release the executable counts the player's living units with action points (`0x478180`); with none, the turn counter running and
-    /// one human player, its battle loop issues "next player" (`0x41be7c` and `0x41bf9e` -> `0x41d9d0`, command 0x10). Due after a click or an order, looked at once the picture has stopped.
+    /// The turn ends by itself once no soldier has an action point left. After a press or a release of the mouse the executable counts the player's living units with action points (`0x478180`); with none, the turn counter running
+    /// and one human player, its battle loop issues "next player" (`0x41be7c` and `0x41bf9e` -> `0x41d9d0`, command 0x10). Due after a click, looked at once the picture has stopped. The key path (`0x41ba03`...) makes no
+    /// such check: after an order by key the turn ends with the next click.
+    func noteMouseButton() { endTurnDue = true }
     private var endTurnDue = false
     private var isSquadSpent: Bool {
         state.phase == .playing && state.side == .human && !state.units.contains { $0.owner == .human(player: 1) && $0.isAlive && $0.position != nil && $0.actionPoints > 0 }

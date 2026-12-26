@@ -85,6 +85,8 @@ import Testing
         SetUnitInfo (23, "Sgt. Bratt", "A_MK_0B.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
         SetUnitInfo (22, "Cpt. Rutherford", "A_MK_0B.3DI", 0, 4, 6, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
         SetWeaponInfo ( 0, "Light Combat Gun", 1,10, 3, 2, 1, 0,0,0,0, 1, 1, 0, 7, 2, 10, 0, 0);
+        SetEquipInfo ( 3, "Light Stimulant", 30, 1,0,0,0,1,0, 1, "C", 2);
+        SetEquipInfo ( 15, "Small Medic Kit", 80, 0,0,0,0,1,0, 1, "O", 14);
         """)
 
     @Test func theCampaignStartsWithTheThreeSoldiersTheExecutableCreates() {
@@ -123,6 +125,17 @@ import Testing
         var campaign = Roster(squad: [], points: 100)
         let made = campaign.recruitBasic(rules: rules, levels: 0)
         #expect(made && campaign.skillPoints == [0] && campaign.experience(of: 0) == 0)
+    }
+
+    /// The Unit Menu's sell icon (`0x45b713`): ten times (weapon + equipment + 50) / 10, the soldier gone and the rest closed up.
+    @Test func aSoldierSoldBackFetchesHisWeaponAndKitPlusFifty() {
+        var roster = Roster(squad: [], points: 500)
+        let first = roster.recruitBasic(rules: rules, levels: 6), second = roster.recruitBasic(rules: rules, levels: 0)
+        #expect(first && second && roster.points == 380)
+        roster.loadouts[0].equipment = [Loadout.Item.lightStimulant, Loadout.Item.smallMedicKit]
+        #expect(roster.saleValue(of: 0, rules: rules) == 170 && roster.saleValue(of: 1, rules: rules) == 60, "10 + 30 + 80 + 50; a plain recruit fetches what he cost")
+        roster.sell(slot: 0, rules: rules)
+        #expect(roster.points == 550 && roster.names == ["Soldier 2"] && roster.types.count == 1 && roster.loadouts.count == 1 && roster.skillPoints == [0] && roster.experienceList?.count == 1)
     }
 
     @Test func theInstantActionDefaultsAreTheExecutables() {

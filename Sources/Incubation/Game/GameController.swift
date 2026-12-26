@@ -199,7 +199,7 @@ final class GameFlow {
     private var roster: Roster?
     /// The settings of the instant-action game being played (nil in a campaign).
     private var instant: InstantAction?
-    /// 1 for Human City (`_C_100`), 2 for the wilderness campaign (`_C_140`). The executable's campaign switch (0x450950) also decides whether a soldier pool is made (the second has none). Cut-scenes: the opening and the closing fill the screen,
+    /// 1 for Human City (`_C_100`), 2 for the wilderness campaign (`_C_140`). The executable's campaign switch (0x450950) also decides whether the soldier pool starts with soldiers (the second campaign's is empty). Cut-scenes: the opening and the closing fill the screen,
     /// the dialogues sit in a framed window (`plate_7.bmp`, 518 x 306 at 65, 57) in both campaigns (`CutScene.isFullScreen`).
     private var campaign = 1
     /// The place of the main map being played (a battle's number, for `finish`).
@@ -468,7 +468,7 @@ final class GameFlow {
         case .unitMenu:
             roster = screen.roster
             if let rules = try? data.loadRules() {
-                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), selected: screen.slot, backdrop: itemBackdrop(), canRecruit: recruitShown(roster ?? Roster(squad: []), mission: mission)), role: .unitMenu, back: .upgrade(screen, mission: mission))
+                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster ?? Roster(squad: []), selected: screen.slot, backdrop: itemBackdrop(), canRecruit: recruitShown(roster ?? Roster(squad: []), mission: mission), canSell: instant != nil), role: .unitMenu, back: .upgrade(screen, mission: mission))
             }
         case .itemList(let weapons):
             roster = screen.roster
@@ -481,13 +481,13 @@ final class GameFlow {
 
     private func loadBattle(_ mission: String) {
         do {
-            // The roster follows the campaign; a map with fewer grid positions takes the first soldiers, and a map that places its own soldiers takes none.
+            // The roster follows the campaign; a map with fewer grid positions takes the first soldiers. Outside a campaign a map that places its own soldiers takes none.
             let map = try data.loadLevelMap("Missions/\(mission).lev")
             let places = map.deploymentCells.count
             let ownSoldiers = ownSoldiers(mission)
             let kept = ownSoldiers ? nil : roster
             let screen = try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: renderer,
-                                          squad: ownSoldiers ? [] : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
+                                          squad: ownSoldiers ? nil : kept.map { Array($0.types.prefix(places)) }, loadouts: kept.map { Array($0.loadouts.prefix(places)) },
                                           names: kept.map { Array($0.names.prefix(places)) }, skills: kept.map { Array($0.skills.prefix(places)) },
                                           skillPoints: kept.map { Array($0.skillPoints.prefix(places)) })
             screen.showsEnemyMoves = options.enemyMove
@@ -517,6 +517,8 @@ final class GameFlow {
                 self.dirty = true
             }
             battleFinished = false
+            // With nobody in the pool there is nothing to place and the battle begins at once (`0x41a067`: turn 1), with the soldiers the map has: the start of the second campaign.
+            if instant == nil, kept?.count == 0, screen.session.state.phase == .deployment { screen.session.confirm() }
             phase = .battle(screen, mission: mission)
             let program = (try? data.loadMissionScript(forMap: "Missions/\(mission).lev"))?.musicProgram ?? []
             sounds.playMusic(program: program.isEmpty ? [4] : program)
@@ -604,7 +606,7 @@ final class GameFlow {
                 // The mission-control screen stays for instant-action and arena games, which have no main map to build the squad on.
                 if instant == nil, roster?.campaign ?? 0 > 0 {
                     ensureRoster(mission)
-                    if (roster?.count ?? 0) == 0, !ownSoldiers(mission) { openMainMap(); return }
+                    if !hasSoldiers(mission) { openMainMap(); return }
                     sounds.stopAll(); phase = .loading(mission: mission, step: 0)
                 } else { phase = .control(mission: mission, notice: "") }
             case 2: enterBriefing(mission, page: .tips)
@@ -620,7 +622,7 @@ final class GameFlow {
             switch id {
             case 2:
                 ensureRoster(mission)
-                if (roster?.count ?? 0) == 0, !ownSoldiers(mission) { phase = .control(mission: mission, notice: assets.textModule("h")[133] ?? ""); return }
+                if !hasSoldiers(mission) { phase = .control(mission: mission, notice: assets.textModule("h")[133] ?? ""); return }
                 sounds.stopAll(); phase = .loading(mission: mission, step: 0)
             case 0: openUpgrade(mission)
             case 3: openLoadSave(.save, back: phase, mission: mission, screen: nil)
@@ -658,13 +660,20 @@ final class GameFlow {
 
     // MARK: Windows
 
-    /// Whether the mission is fought with the map's own soldiers and not with the campaign's squad. The one rule for deploying the squad and for taking the results into it.
+    /// Whether the mission is fought with the map's own soldiers and not with a squad. The one rule for deploying the squad and for taking the results into it.
     ///
-    /// In the first campaign the pool's soldiers deploy whatever the map holds: its soldier records of 0 hit points are free records in the executable (`GameState.init`), the Portal's six among them.
+    /// In a campaign (both of them) the pool deploys and takes the results, whatever the map holds: its soldier records of 0 hit points are free records in the executable (`GameState.init`).
     private func ownSoldiers(_ mission: String) -> Bool {
-        if instant == nil, campaign == 1, (roster?.count ?? 0) > 0 { return false }
+        if instant == nil, roster != nil { return false }
         guard let rules = try? data.loadRules(), let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return false }
         return GameState.defaultSquad(for: map, rules: rules).isEmpty
+    }
+
+    /// Whether anybody is there to fight the mission (`Roster.canStart`).
+    private func hasSoldiers(_ mission: String) -> Bool {
+        if (roster?.count ?? 0) > 0 || ownSoldiers(mission) { return true }
+        guard instant == nil, let roster, let map = try? data.loadLevelMap("Missions/\(mission).lev") else { return false }
+        return roster.canStart(map)
     }
 
     /// The squad of a campaign starts as the executable's pool does: Bratt, West and Maxon (their names are `Txtmod_h` 60-62).
@@ -737,7 +746,7 @@ final class GameFlow {
     /// The Unit Menu of a supply place: what the place opens (`0x45c0c0` sets the game state to 4, whose window is the Unit Menu, `0x4595f0`), not the upgrade menu; a click on a soldier goes to the upgrade menu for him, Back to the main map.
     private func openUnitMenu() {
         guard let roster, let rules = try? data.loadRules() else { return }
-        phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(roster, mission: "")), role: .unitMenu, back: .menu)   // Back never uses this: it leads to the main map
+        phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(roster, mission: ""), canSell: instant != nil), role: .unitMenu, back: .menu)   // Back never uses this: it leads to the main map
         dirty = true
     }
 
@@ -797,12 +806,12 @@ final class GameFlow {
         case (_, .none): break
         case (.campaign, .back), (.arena, .back), (.credits, .back): sounds.playMusic(program: Self.menuProgram); phase = .menu
         case (.campaign, .custom(let mission)):
-            // The first campaign has the three soldiers of the executable's pool, the second none (0x450950, argument 2).
+            // The first campaign has the three soldiers of the executable's pool, the second none (0x450950, argument 2); both have 100 equipment points (`0x43ae96`).
             campaign = mission == "_C_140" ? 2 : 1
             instant = nil
             if let rules = try? data.loadRules() {
                 let texts = assets.textModule("h")
-                var fresh = campaign == 2 ? Roster(squad: [], points: 0) : Roster.campaignStart(rules: rules, names: [texts[60] ?? "Bratt", texts[61] ?? "West", texts[62] ?? "Maxon"], places: 3)
+                var fresh = campaign == 2 ? Roster(squad: []) : Roster.campaignStart(rules: rules, names: [texts[60] ?? "Bratt", texts[61] ?? "West", texts[62] ?? "Maxon"], places: 3)
                 fresh.begin(campaign: campaign)
                 roster = fresh
             }
@@ -837,18 +846,32 @@ final class GameFlow {
                 var mission = ""
                 if case .upgrade(_, let name) = back { mission = name }
                 if case .control(let name, _) = back { mission = name }
-                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: updated, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(updated, mission: mission)), role: .unitMenu, back: back)
+                phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: updated, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(updated, mission: mission), canSell: instant != nil), role: .unitMenu, back: back)
             }
+        case (.unitMenu, .custom("sold")):
+            guard let menu = screen as? UnitMenuScreen else { return }
+            roster = menu.roster
+            var mission = ""
+            if case .upgrade(_, let name) = back { mission = name }
+            if case .control(let name, _) = back { mission = name }
+            menu.canRecruit = recruitShown(menu.roster, mission: mission)
+            dirty = true
         case (.unitMenu, .custom("soldier")):
             // A click on a soldier: the upgrade menu for him (`0x45b6f0` stores the row and calls `0x45bf20`).
             guard let menu = screen as? UnitMenuScreen, let rules = try? data.loadRules(), let roster else { return }
-            if case .upgrade(let upgrade, _) = back { upgrade.select(slot: menu.selected); phase = back; return }
+            // A new window each time: the squad may have changed here (a recruit, a sale).
+            var mission = ""
+            if case .upgrade(_, let name) = back { mission = name }
             let upgrade = UpgradeScreen(roster: roster, rules: rules, assets: assets, renderer: renderer, tech: currentTech(roster))
             upgrade.select(slot: menu.selected)
-            phase = .upgrade(upgrade, mission: "")
+            phase = .upgrade(upgrade, mission: mission)
         case (.unitMenu, .back):
             // Back: in the campaign the main map (`0x45b919`, `0x457590`); in a mission's own menus the upgrade menu it came from.
-            if case .upgrade(_, let mission) = back, !mission.isEmpty { phase = back; return }
+            if case .upgrade(_, let mission) = back, !mission.isEmpty {
+                openUpgrade(mission)
+                if case .upgrade(let upgrade, _) = phase, let menu = screen as? UnitMenuScreen { upgrade.select(slot: menu.selected) }
+                return
+            }
             if case .control = back { phase = back; return }
             backdrops["upgrade_\(upgradePlace)"] = nil
             openMainMap()
@@ -874,7 +897,7 @@ final class GameFlow {
         if roster.types.isEmpty {
             // Nobody to upgrade yet: with mercenary mode on the Recruit window, else the Unit Menu, whose "Recruit unit" makes a basic soldier.
             if instant?.mercenaryMode == true || instant == nil { openRecruit(mission); return }
-            phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(roster, mission: mission)), role: .unitMenu, back: .control(mission: mission, notice: ""))
+            phase = .screen(UnitMenuScreen(assets: assets, rules: rules, roster: roster, selected: 0, backdrop: itemBackdrop(), canRecruit: recruitShown(roster, mission: mission), canSell: instant != nil), role: .unitMenu, back: .control(mission: mission, notice: ""))
             dirty = true
             return
         }

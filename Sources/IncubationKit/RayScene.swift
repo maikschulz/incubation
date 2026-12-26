@@ -1,15 +1,21 @@
 import Foundation
 import simd
 
-/// The scene's triangles for a ray test: what the executable's collision vector (`_E3D_set_collision_vector`, `0x403e90`, then the walk over the scene's objects in `0x453490`) asks of the scene. Used for "can the camera's eye see this point".
+/// The scene's triangles for a ray test (without the models the engine's ray passes through): what the executable's collision vector (`_E3D_set_collision_vector`, `0x403e90`, then the walk over the scene's objects in `0x453490`) asks of the scene. Used for "can the camera's eye see this point".
 public struct RayScene: Sendable {
     private let triangles: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]
 
     public init(_ mesh: RenderMesh) {
         var list: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = []
         list.reserveCapacity(mesh.indices.count / 3)
-        var i = 0
+        var i = 0, skipped = 0
+        let unseen = mesh.unseen
         while i + 2 < mesh.indices.count {
+            if skipped < unseen.count, unseen[skipped].contains(i) {
+                i = unseen[skipped].upperBound
+                skipped += 1
+                continue
+            }
             list.append((mesh.vertices[Int(mesh.indices[i])].position, mesh.vertices[Int(mesh.indices[i + 1])].position, mesh.vertices[Int(mesh.indices[i + 2])].position))
             i += 3
         }

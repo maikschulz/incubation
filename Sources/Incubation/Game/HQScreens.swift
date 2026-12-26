@@ -204,9 +204,11 @@ final class UnitMenuScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("SelectUnits", "b") }
     override var hiddenButtons: Set<Int> { canRecruit ? [28] : [27, 28] }
     /// "Recruit unit" is there only at the places that allow it (`Roster.recruitAllowed`).
-    private let canRecruit: Bool
+    var canRecruit: Bool
+    /// The rows' sell icons are there outside a campaign only (`0x459c29`).
+    private let canSell: Bool
     private let rules: GameRules
-    private let roster: Roster
+    private(set) var roster: Roster
     private let backdrop: [UInt8]?
     private(set) var selected: Int
     private var offset = 0
@@ -215,8 +217,9 @@ final class UnitMenuScreen: MenuScreen {
     private static let rows = 9, top = 70, pitch = 30, left = 130, width = 240
 
     /// `canRecruit` overrides the campaign's rule: the button is destroyed in a campaign unless the place allows it (`0x459bb1`), and in any game when the pool has no free record (`0x4788c0`) or, outside a campaign, when the squad fills the grid positions (`0x459b90`).
-    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil, canRecruit: Bool? = nil) {
+    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil, canRecruit: Bool? = nil, canSell: Bool = false) {
         self.canRecruit = canRecruit ?? roster.recruitAllowed
+        self.canSell = canSell
         self.rules = rules
         self.roster = roster
         self.selected = selected
@@ -246,6 +249,7 @@ final class UnitMenuScreen: MenuScreen {
             // Each soldier's row has a dark line above and a lighter one below, 240 wide from x = 130 (`0x459965`: y = 71 + 30 row in 0x18e3 and 100 + 30 row in 0x2945).
             canvas.fill(x: Self.left, y: y + 1, width: 240, height: 1, RGBA8(r: 24, g: 28, b: 24))
             canvas.fill(x: Self.left, y: y + 30, width: 240, height: 1, RGBA8(r: 41, g: 40, b: 41))
+            if canSell { drawArrow(on: canvas, sprite: Self.sellSprite, x: Self.sellX, y: Self.sellY + row * Self.pitch) }
             let weapon = roster.weapon(of: slot, rules: rules)
             if let (guns, palette) = assets.library("uweapons"), weapon < guns.sprites.count {
                 let gun = guns.sprites[weapon]
@@ -297,10 +301,29 @@ final class UnitMenuScreen: MenuScreen {
         return position < roster.types.count ? ordered[position] : nil
     }
 
-    override func hitsControl(x: Int, y: Int) -> Bool { row(atX: x, y: y) != nil || arrowHit(x, y, at: (425, 65)) || arrowHit(x, y, at: (425, 98)) || super.hitsControl(x: x, y: y) }
+    /// Gadgets 10...18 of `SelectUnits`: `buttons` sprite 52 at x = 395, one a row.
+    private static let sellSprite = 52, sellX = 395, sellY = 79
+
+    /// The soldier whose sell icon is at (x, y).
+    private func sale(atX x: Int, y: Int) -> Int? {
+        guard canSell, let (library, _) = assets.library("buttons"), Self.sellSprite < library.sprites.count else { return nil }
+        let icon = library.sprites[Self.sellSprite]
+        guard x >= Self.sellX, x < Self.sellX + icon.width, y >= Self.sellY else { return nil }
+        let row = (y - Self.sellY) / Self.pitch
+        guard row < Self.rows, (y - Self.sellY) % Self.pitch < icon.height, offset + row < roster.types.count else { return nil }
+        return ordered[offset + row]
+    }
+
+    override func hitsControl(x: Int, y: Int) -> Bool { sale(atX: x, y: y) != nil || row(atX: x, y: y) != nil || arrowHit(x, y, at: (425, 65)) || arrowHit(x, y, at: (425, 98)) || super.hitsControl(x: x, y: y) }
     override func hover(x: Int, y: Int) -> Bool { hovered = row(atX: x, y: y); return hitsControl(x: x, y: y) }
 
     override func click(x: Int, y: Int) -> MenuAction {
+        if let slot = sale(atX: x, y: y) {
+            roster.sell(slot: slot, rules: rules)
+            selected = min(selected, max(roster.types.count - 1, 0)); hovered = nil
+            offset = min(offset, max(0, roster.types.count - Self.rows))
+            return .custom("sold")
+        }
         if let slot = row(atX: x, y: y) { selected = slot; return .custom("soldier") }   // a click on a soldier opens the upgrade menu for him (`0x45b6f0`: the row's index, then `0x45bf20`)
         if arrowHit(x, y, at: (425, 65)) { offset = max(0, offset - 1); return .none }
         if arrowHit(x, y, at: (425, 98)) { offset = min(max(0, roster.types.count - Self.rows), offset + 1); return .none }

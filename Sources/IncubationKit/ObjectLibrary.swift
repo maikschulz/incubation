@@ -80,6 +80,17 @@ public struct Prototype: Sendable, Equatable {
     /// For an alien tube's grate (`L045EA00`, `_C_101`'s entry points): the polygons of the lid, which `withCapLid` adds as the moving part. The lid turns up like a tube's (the executable's `OpenTube`, 51 words a draw for 19 draws about
     /// x) and **stays where the swing ends** (969 words, 85 degrees: standing against the wall behind the tube; the user's screenshot of the real game, corrected: an earlier version took the lid away at the end of the swing).
     public var lidPolygons: Range<Int>? = nil
+    /// Whether the engine's ray meets the model. `_E3D_check_collision` (`Eng3d.dll` `0x406635`) walks the collision tree the file
+    /// names at 0x2a (an offset from 0x2a itself) and answers no hit when that word is 0: the doors, the levers, the hatches, the
+    /// fires, the panel and a few pieces of scenery, 29 models in all. A camera therefore looks through a shut door.
+    public var blocksSight = true
+
+    /// The same model with its vertices moved.
+    private func reposed(_ moved: [SIMD3<Int32>]) -> Prototype {
+        var result = Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: moved, polygons: polygons)
+        result.blocksSight = blocksSight
+        return result
+    }
 
     /// The same model with a lid of its own as the moving part. The lid is a solid plug (the user's screenshots show a thick piece, not a plate): a frustum that fills the funnel of the ring, its top flush with the rim (the model's highest
     /// corners) and its sides sloping down to the corners of the model's flat eight-sided floor, with the round mesh grate on the top and the underside and the ring's hazard picture on the sides. It hinges on the far edge of its top, so
@@ -122,6 +133,7 @@ public struct Prototype: Sendable, Equatable {
         polys.append(face(Array((first + n)..<(first + 2 * n)).reversed(), Array(mesh.reversed()), color: 31727))   // the underside
         var result = Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: all, polygons: polys)
         result.part = Part(firstVertex: first, offset: hinge)
+        result.blocksSight = blocksSight
         result.lidPolygons = firstLid..<polys.count
         return result
     }
@@ -160,7 +172,7 @@ public struct Prototype: Sendable, Equatable {
             let (y, z) = (Float(vertices[i].y), Float(vertices[i].z))
             moved[i] = SIMD3(vertices[i].x + part.offset.x, part.offset.y + Int32((y * cosine - z * sine).rounded()), part.offset.z + Int32((y * sine + z * cosine).rounded()))
         }
-        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: moved, polygons: polygons)
+        return reposed(moved)
     }
 
     /// The lever's turn: `down` 0 is the handle as stored (code 36), 1 the handle turned by -800 words (code 37). A word turns a part by its negative, as for the lid.
@@ -175,7 +187,7 @@ public struct Prototype: Sendable, Equatable {
             let (y, z) = (Float(vertices[i].y), Float(vertices[i].z))
             moved[i] = SIMD3(vertices[i].x + part.offset.x, part.offset.y + Int32((y * cosine - z * sine).rounded()), part.offset.z + Int32((y * sine + z * cosine).rounded()))
         }
-        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: moved, polygons: polygons)
+        return reposed(moved)
     }
 
     public func blended(_ open: Float) -> Prototype {
@@ -199,18 +211,18 @@ public struct Prototype: Sendable, Equatable {
                     turned[i].y = leaf.hinge.y + Int32((x * sine + y * cosine).rounded())
                 }
             }
-            return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: turned, polygons: polygons)
+            return reposed(turned)
         }
         let mixed = zip(closedVertices, vertices).map { shut, wide in
             SIMD3<Int32>(Int32((Float(shut.x) + Float(wide.x - shut.x) * open).rounded()), Int32((Float(shut.y) + Float(wide.y - shut.y) * open).rounded()), Int32((Float(shut.z) + Float(wide.z - shut.z) * open).rounded()))
         }
-        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: mixed, polygons: polygons)
+        return reposed(mixed)
     }
 
     /// The same object with its door closed (itself when it has no door).
     public func closed() -> Prototype {
         guard let closedVertices else { return self }
-        return Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: closedVertices, polygons: polygons)
+        return reposed(closedVertices)
     }
 }
 
@@ -282,6 +294,12 @@ public struct ObjectLibrary: Sendable {
     }
 
     static func parse(name: String, bytes: [UInt8]) throws -> Prototype {
+        var prototype = try parseMesh(name: name, bytes: bytes)
+        prototype.blocksSight = bytes[0x2a..<0x2e].contains { $0 != 0 }
+        return prototype
+    }
+
+    private static func parseMesh(name: String, bytes: [UInt8]) throws -> Prototype {
         guard bytes.count >= 0x56 else { throw ObjectLibraryError.truncated(name) }
         func s32(_ o: Int) -> Int32 {
             Int32(bitPattern: UInt32(bytes[o]) | UInt32(bytes[o + 1]) << 8 | UInt32(bytes[o + 2]) << 16 | UInt32(bytes[o + 3]) << 24)

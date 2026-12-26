@@ -8,7 +8,9 @@ When an item is settled, delete it here and write the result into the topic's re
 | Topic | State | To settle |
 |---|---|---|
 | **Orientation shade on the other screens** | The engine has none (Glide: texture alone). The battle now draws the picture alone (measured on a real screenshot of the first mission, dir 2); the viewer, the main map, the briefing backdrops and the HQ screens still shade textured polygons by 0.65 + 0.35 x \|n . L\| and their exposures (1.6, 1.55...) were measured with it | **[owner]** a screenshot of each of those screens with a wall and a floor in view (then drop the shade there and re-measure) |
-| **ParaBombs (`_C_110`), laser barrier beam (`_C_166`/`_C_167`), platform slide (`_C_105`)** | Render headlessly (`battle:<m>:use=`, `endturn=`, `animate=`) and look plausible; timing, camera and the beam's look not compared | **[owner]** recordings of the real game |
+| **ParaBombs (`_C_110`), laser barrier beam (`_C_166`/`_C_167`), platform slide (`_C_105`)** | Render headlessly (`battle:<m>:use=`, `endturn=`, `animate=`) and look plausible. From the owner's reports and screenshots: the parachutes glide in from the top (section C), and the slide's start camera matches. Timing, the other camera moves and the beam's look are not compared | **[owner]** recordings of the real game |
+| **Sinking walls, roof falls, one-sided blood cards, sell icons** | Ported from the executable and not seen beside the original; the smoke of a sinking wall looks very bright, and the blood cards are hidden in two of the four corner views ([`effects.md`](effects.md)) | **[owner]** a recording of each |
+| **The second campaign's squad** | Read from the executable ([`rules.md`](rules.md), "Which soldiers deploy") and run through the first two missions' start without a window; the start of The Two Gore'Ther and the squad's deployment after it are not seen in the real game | **[owner]** the start of the first two wilderness missions |
 | **Exposure 1.6** of viewer and main map | The battle's 1.0 was measured (cut-scenes follow it), the briefing backdrops' 1.55 too; these two not | **[owner]** screenshots |
 | **The Cy'Coo's hit chance** (`_C_107`) | The chance, the roll and the damage follow the executable; the Spore Cannon now aims at where the target stood when its side's turn began ([`rules.md`](rules.md)), which the owner's report of the project's Cy'Coos killing the whole squad in two rounds did not know of. Not compared with the real game after this change | **[owner]** a replay of the escort level |
 | **Shock waves, glows (`GLOW1`/`GLOW2`), main map fires, tube lid** | Drawn as the creators read (all added to the picture); the look, and the lid built from the hatch's corners, are assumed | **[owner]** screenshots |
@@ -17,53 +19,36 @@ When an item is settled, delete it here and write the result into the topic's re
 
 ## B. Read only in part, or not read
 
-**Battle control**
-* **The turn's own end after a keyboard order**: the check for spent action points was read on the battle loop's press and release paths (`0x41be7c`, `0x41bf9e`); whether a key order reaches it before the next mouse event is not traced. The project checks after every order. [exe]
-
 **Engine and rendering**
-* **`GroundUnit`'s scream** plays for units whose figure slot (`+0x4b`, `0x406500`) is odd. The project keeps the slots of the living units on the map (lowest free, the map's own units in record order, a soldier's when he is placed); not read: whether the executable creates the squad's models when the soldiers are placed or at the battle's start (the slots of the squad and so the parity of the first alien's would differ), and the short window between a unit's death and its figure's removal (`0x4779c0`). The same bit decides a sound of `RoofUnit` (`0x411d25`, `0x411b00`). **`RoofUnit`'s fall is not ported:** its aliens simply appear, without the drop from above and its `alien_scream.wav`, `crush.wav` and `drop.wav`. [exe]
-* **The Spore Cannon's player-side paths** (a soldier carrying a weapon of special 6, e.g. after a take-over; the player's click goes through the same shot test and so aims at the target's turn-start cell, not checked). [exe]
 * The aliens' **claws are see-through** in the real game's cut-scene, but their polygons are kind 16, which the Glide driver draws with no key (only kind 20 is keyed, [`rendering.md`](rendering.md)); the project's key on figure atlases is a stand-in. Whether the character models (`.cho`) take another draw path in `Eng3d.dll` is unread: the engine's joint-data API is resolved but has no caller, while its sub-object and hide APIs are called by a C++ object wrapper (`0x4a6114` / `0x4a6180` / `0x4a61ec`, see [`rendering.md`](rendering.md)) whose users were not read. [exe]
-* The Gouraud light (`transform_gouraud_vectors`) never runs for the game's files (no kind 4 polygon); its sign conventions and the source of its corner vectors are moot.
-* The user view's **collision lists**: `[0x4fa7b8]` (64-byte records, <= 150) is unidentified; whether the engine's scene holds the 2,000-high rail of `_C_108` (the project's soldier there is walled off in all four corners).
-* **GLOW1/GLOW2** and the type-73 needle head, the Spike Gun's impact, what `0x42a7a0` does at a rod's end, the aliens' impact parts (`0x428e30` other callers), which side shell cases fly to (follows from the muzzle node's turn), whether the effect cards face the camera (their angles come from `0x403aa0`), the direction in which the ring of arrows turns (assumed).
-* Whether the executable's heights of **`_C_118`** (floors at about -47,700) are shifted so floors are positive (every effect there dies below height 0 in the project, so `BlobSystem.floorLevel` is the lowest floor).
 
 **Data**
-* The cell object word's **byte 0 and upper two bytes**; how the cells' object numbers beyond a world's catalogue (about 25% of cells, up to 182) select a model (props cover them in the maps; the rule itself is unknown); the rotation of cell objects.
-* Unit record bytes +59, +60, +76, +80, +84, +86; the level struct fields not named in [`data-formats.md`](data-formats.md).
-* `font_0..3`, `addons`, `addons2` have **no palette** (the viewer shows them in false colour; the game draws them on its screens): which palette the engine selects.
-* how `AND`/`OR` combine in a rule (left to right is assumed); `CrushWall`'s effect on the cell (assumed passable, line-of-sight height dropped).
+* **Scenery on the maps without a prop table** (`_C_180`, `_I_001` and the two campaign-map levels): the project picks models by each cell's object number (byte 1 of the obstacle height). About 25% of all cells hold numbers beyond their world's catalogue (up to 182) that select nothing, and whether the executable draws anything from that word is not read.
+* Unit record bytes +59, +60, +80, +84, +86; the level struct fields not named in [`data-formats.md`](data-formats.md).
+* `addons` and `addons2` (whole pictures, over 100 colours) have **no palette** (the viewer shows them in false colour): which one the game draws them with.
 
 **Rules**
-* Specials 2, 4 and 6 and `0x46f210`'s other kinds (queries of the shot and the move that were not matched to project code).
-* Experience byte `+0x18`'s second purpose (it receives the same gain as a kill, capped at 144); the weapon-trouble **kind 1 case**'s cell object removal is done for the shield only.
-* Whether the executable's new unit from the Squee'Coo change may act in the same turn (read: full points; the project agrees).
 * **Multiplayer, hot seat, network, play by mail** are not implemented (only player 1 plays); the 3/4 damage reduction under more than one human player is not copied.
-
 * The **Upgrade menu's name field**: what is typed is limited to 160 pixels and 18 characters (`[0x505800]`, `[0x505804]`); how wide the gadget itself is drawn is not read (the script's five tiles give 160, an earlier screenshot of the real menu 218; the gadget is made by `0x43cff0`, the draw of its kind was not found). [exe]
 * **The Ray'Coos that The Hole's script inserts** (`NextTurn`, turns 3 to 7): the executable creates them on their cells (`0x4418c0` -> `0x479cf0`) with no entrance animation, and the project does the same. A player's report of the real game says they do not appear but jump in, with the camera on them: either something that hides them is not read, or what was seen are their own jumps (which the project shows, with the camera). [owner]
 * **The height `Explosion2`'s pieces start at:** the executable takes x, y and z from the cell object's record (`[cell + 5]`, `0x404c40`, +0x10/+0x14/+0x18); x and y are the cell's middle, z is the obstacle height word `SetHeight` rewrites (0 on the floor in most maps). The project takes the scene's floor; where the two differ (multi-level maps) they are not compared. The same record places a mine (`0x42fa70`). [owner]
 
-**Cut-scenes**
-
 **Screens and flow**
 * **The camera at the first script and at a turn start** (see [`battle-view.md`](battle-view.md)). The project starts the first turn's platform glide from an eye over the first placement cell, which agrees with the user's screenshots; where the executable takes that eye from is not read. At a turn start the start-up first sets a fixed camera (`0x41a71b`) and then the view mode's: whether the original is seen to glide in from that fixed camera is not checked (the project glides from where the last picture left it). [exe, owner]
 * **The battle's start camera over the deployment cells** is taken from screenshots. The marks `0x452420` searches for are set by `0x4310f0` (the cells whose points byte is 1); the project puts the free view (eye 24,000 high, aim 3,200 further) over the first such cell in cell order, which real screenshots of Advance to the Fort and of Way to the Fort A agree with. In the executable `0x452420` leaves eye and aim on one point (the cell object's height is 0 there) and the view setter after it (`0x453150`) finds no soldier: where the 24,000 comes from is not found. [exe]
-* The **Recruit row** is not fully drawn (the weapon block `0x474220` and the badge `0x474af0`: their origin inside the row is unclear, the battle's frame stands at (206, 417) while the documented call origin is (205, 395)); the armour and fire-point lamps are drawn in the row, the battle panel and the Upgrade screen; sell icons (the unit rows' icons sell a soldier back: read, not ported) and the Unit Menu's undo button (never shown by the executable).
+* The **Recruit row** is not fully drawn: the weapon block `0x474220` and the badge `0x474af0` are missing, their origin inside the row being unclear (the battle's frame stands at (206, 417), the documented call origin is (205, 395)). Of a mercenary hired there, neither the voice nor the value he is sold back for is traced (the project computes the value from what he carries; the byte `+0x5a` of the window's records is not read).
 * **Load/save window**: the row code (15-pixel spacing was measured on a screenshot), slots beyond the ten shown (40 exist), the original's save format; whether the original keeps a battle in a save.
 * **Level Options**: the co-op button, the network game's start, the saved window values before the first click.
-* **Options bar**: the animation level's effect creators (level 1 skips them; the project always draws them), the animation resolution (`0x4604f0`), sprite 26's "disabled" states (`0x437540`, `0x461e80`, `0x42e8a0`: all answer here), the voices of recruits.
-* **Campaign 2** (`_C_YYY`): its map's camera is a guess; how its squad gets into the pool (its missions place their own named soldiers).
+* **Options bar**: the animation level's effect creators (level 1 skips them; the project always draws them), the animation resolution (`0x4604f0`), sprite 26's "disabled" states (`0x437540`, `0x461e80`, `0x42e8a0`: all answer here).
+* **The second campaign's map camera** (`_C_YYY`) is a guess.
 * The credits' scroll speed; the real tips page stops after "...to the heat" (the file continues "diagrams.").
 * The briefing voice numbering for place 90 and up (`MB139` does not exist; the files are one higher).
-* The large uncited functions that remain are editor, network, DirectDraw set-up and library code (see [`../binary-map.md`](../binary-map.md)).
-
 * **Elevators** (`_C_115`): the rides, the floors and the models were checked headlessly, not against the real game; how long a draw of the ride lasts (the project takes 20 a second, as for the platforms) and whether `elevator2.wav` is heard at all
   (the executable releases it as soon as it has started) are not known.
 
 ## C. Things the project does that the executable does not (decisions, not unknowns)
 
+* **The other one-sided effect cards are drawn from both sides** (`A_FUNKE`, `A_HIT1`, `A_PLSMA1`, `A_SKULL` and the other flat `A_*` models). Every polygon of the `A_*` models has a plane, so the engine draws them only from their front; the project does that for the blood and explosion cards alone ([`effects.md`](effects.md)).
 * **The mouse wheel** raises and lowers the eye in the user view; the original takes no wheel ([`battle-view.md`](battle-view.md)).
 * **Save files** are the project's own JSON, not the original's `Work/Saves/_n_.sav` ([`screens.md`](screens.md)).
 * **An emptied soldier name is not kept.** The original stores it and shows a blank; the project's empty name means the type's, so Return on an empty field leaves the old name.

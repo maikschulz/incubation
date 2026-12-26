@@ -4,12 +4,13 @@ and prints every blob it creates: name, kind, position, angles, type, life, velo
     .venv/bin/python creator_emulator.py <address> <arg> [<arg> ...]  [--rand mid|low|high] [--unit-height N] [--large]
 
 The stubs: cells are (x, y) with the prop at (3200 x, 3200 y, 0); every cell holds a soldier (type 1) unless `--empty`; a unit's body height is `--unit-height` (default 2880);
-`rand(a, b)` gives the middle, the low or the high end of its range. Requires: pip install unicorn pefile
+`rand(a, span)` (`0x4638e0`: a + r * span) gives the middle, the low or the high end of its range. Requires: pip install unicorn pefile
 """
-import os, struct, sys
+import glob, os, struct, sys
 import pefile
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
 from unicorn.x86_const import *
+from eng3d_emulator import Engine
 
 ROOT = os.environ.get("INCUBATION_DATA", os.path.expanduser("~/Games/incubation-original/app"))
 path = os.path.join(ROOT, "Incubation.exe")
@@ -47,6 +48,16 @@ args = [int(a, 0) for a in args]
 empty = "--empty" in opts
 large = 1 if "--large" in opts else 0
 
+engine = Engine()
+engine.write(0x48e6c0, open(glob.glob(os.path.join(ROOT, "Video", "*", "IMG", "TRIG.IMG"))[0], "rb").read())   # the engine's sine table
+
+def rotate(vector, words):
+    matrix, source, result = engine.HEAP + 0x100, engine.HEAP + 0x200, engine.HEAP + 0x300
+    engine.call(engine.exports["_E3D_init_matrix_RzRxRy"], (*words, matrix))
+    engine.write(source, vector)
+    engine.call(engine.exports["_E3D_c_rotate_coordinate"], (source, matrix, result))
+    return engine.read(result, 12)
+
 def reg(r): return uc.reg_read(r)
 def arg(n): return struct.unpack("<i", uc.mem_read(reg(UC_X86_REG_ESP) + 4 + 4 * n, 4))[0]
 def ret(value=None, cleanup=0):
@@ -73,9 +84,10 @@ def prop(index):
     uc.mem_write(a + 0x10, struct.pack("<iii", 3200 * x, 3200 * y, 0)); return a
 
 blobs = []
-def rand_value(a, b):
-    low, high = min(a, b), max(a, b)
-    return {"mid": (a + b) / 2, "low": low, "high": high}[rand_mode]
+def rand_value(a, span):
+    # `0x4638e0`: a + r * span, r in [0, 1); the result is cut to an integer by the caller
+    far = a + span - (1 if span > 0 else -1 if span < 0 else 0)
+    return {"mid": a + span / 2, "low": min(a, far), "high": max(a, far)}[rand_mode]
 
 def hook(uc, address, size, user):
     if address == 0x420950:
@@ -121,13 +133,9 @@ def hook(uc, address, size, user):
         uc.mem_write(arg(7), struct.pack("<i", 0)); uc.mem_write(arg(8), struct.pack("<i", yaw))
         ret(1)
     elif address == 0x4039a0:
-        # rotation of a vector by three angle words: the real one is in Eng3d.dll; here a turn about the third axis only
-        import math
-        v = struct.unpack("<iii", bytes(uc.mem_read(arg(0), 12)))
-        w = struct.unpack("<hhh", bytes(uc.mem_read(arg(1), 6)))
-        t = w[2] * 2 * math.pi / 4096    # a turn about the third axis (the direction of the turn is an assumption)
-        out = (int(v[0] * math.cos(t) - v[1] * math.sin(t)), int(v[0] * math.sin(t) + v[1] * math.cos(t)), v[2])
-        uc.mem_write(arg(2), struct.pack("<iii", *out)); ret(1)
+        # rotation of a vector by three angle words: Eng3d.dll builds the matrix (`_E3D_init_matrix_RzRxRy`, `0x411bf6`, sine table of `TRIG.IMG`) and applies it (`_E3D_c_rotate_coordinate`)
+        words = struct.unpack("<hhh", bytes(uc.mem_read(arg(1), 6)))
+        uc.mem_write(arg(2), rotate(bytes(uc.mem_read(arg(0), 12)), words)); ret(1)
     elif address == 0x4ae7b6: pass
 
 for a in (0x420950, 0x42f730, 0x404c40, 0x477ae0, 0x404bd0, 0x47ad30, 0x47ad70, 0x477990, 0x44ae10, 0x43b2c0, 0x42c660, 0x453e00, 0x4638e0, 0x403aa0, 0x4039a0):

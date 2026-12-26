@@ -510,6 +510,59 @@ public enum Battlefield {
         }
     }
 
+    /// A wall a `CrushWall` command brings down: the command's cell, the model, and the cells the model covers.
+    public struct CrushWall: Sendable {
+        public var cell: GridPoint
+        public var prop: LevelMap.Prop
+        public var prototype: Prototype
+        public var cells: [GridPoint]
+    }
+
+    /// The walls of the commands at `cells`, in that order: each takes the nearest prop still standing.
+    public static func crushWalls(at cells: [GridPoint], map: LevelMap, objects: ObjectLibrary?) -> [CrushWall] {
+        var walls: [CrushWall] = []
+        for cell in cells where !walls.contains(where: { $0.cell == cell }) {
+            guard let prop = map.crushWallProp(x: cell.x, y: cell.y, excluding: walls.map(\.prop)), let model = modelled([prop], map: map, objects: objects).first else { continue }
+            walls.append(CrushWall(cell: cell, prop: prop, prototype: model.prototype, cells: coveredCells(prop, model.prototype, map: map)))
+        }
+        return walls
+    }
+
+    /// The cells a model covers (`0x42f410`): those where a ray straight down meets it 200 to either side of the cell's middle along x or along y.
+    public static func coveredCells(_ prop: LevelMap.Prop, _ prototype: Prototype, map: LevelMap) -> [GridPoint] {
+        var mesh = RenderMesh()
+        mesh.append(prototype, mapping: propMapping(prop, ground: 0))
+        let scene = RayScene(mesh)
+        let (low, high) = (mesh.boundsMin, mesh.boundsMax)
+        guard !mesh.vertices.isEmpty else { return [] }
+        var covered: [GridPoint] = []
+        for y in 0..<map.height where Float(y) * cellSize >= low.z - 200 && Float(y) * cellSize <= high.z + 200 {
+            for x in 0..<map.width where Float(x) * cellSize >= low.x - 200 && Float(x) * cellSize <= high.x + 200 {
+                let (cx, cz) = (Float(x) * cellSize, Float(y) * cellSize)
+                let probes: [SIMD2<Float>] = [SIMD2(cx - 200, cz), SIMD2(cx + 200, cz), SIMD2(cx, cz - 200), SIMD2(cx, cz + 200)]
+                if probes.contains(where: { !scene.isClear(from: SIMD3($0.x, 100_000, $0.y), to: SIMD3($0.x, -100_000, $0.y), forward: true) }) { covered.append(GridPoint(x, y)) }
+            }
+        }
+        return covered
+    }
+
+    /// The walls that stand, or are on their way down: `draws` is how far each falling one has got (`0x415de8`: 480 down and 102 of 4,096 round its x axis, the word +0x20, a draw); one in `gone` with no entry there is left out.
+    public static func crushWallMesh(_ walls: [CrushWall], draws: [GridPoint: Float], gone: Set<GridPoint>) -> RenderMesh {
+        var mesh = RenderMesh()
+        for wall in walls where draws[wall.cell] != nil || !gone.contains(wall.cell) {
+            let fallen = draws[wall.cell] ?? 0
+            let turn = -fallen * 102 * 2 * Float.pi / 4096
+            let (sine, cosine) = (sin(turn), cos(turn))
+            let map = propMapping(wall.prop, ground: -fallen * 480)
+            mesh.append(wall.prototype, mapping: { v in
+                guard fallen > 0 else { return map(v) }
+                let (y, z) = (Float(v.y), Float(v.z))
+                return map(SIMD3(v.x, Int32((y * cosine - z * sine).rounded()), Int32((y * sine + z * cosine).rounded())))
+            })
+        }
+        return mesh
+    }
+
     /// The platform models at their places: moved by the cells in `shifts` (keyed by the cell a model started on) and by `lag` world units besides (the part of a slide still to come).
     /// **The prop's height is absolute** (`prop.z`, 0, 6,400 or 11,200 in the shipped maps), not above the floor under its cell: that floor is the bottom of the shaft the platform runs in (-360,000 in `_C_105`), and a model
     /// put on it was drawn 112 cells down, a few pixels wide in the overview (the user's screenshot shows two clear blocks).
@@ -713,7 +766,7 @@ public enum Battlefield {
         }
 
         // The ground objects of the cells (`0x42fa70`, `0x42fb90`): a mine is `A_MINE.3DI` on its cell, a shield `A_SHILD.3DI`.
-        for (name, cells) in [("A_MINE.3DI", state.mines.map(\.cell).filter { !hiddenMines.contains($0) }), ("A_SHILD.3DI", state.fields.map(\.cell))] {
+        for (name, cells) in [("A_MINE.3DI", state.mines.map(\.cell).filter { !hiddenMines.contains($0) }), ("A_SHILD.3DI", firesDrawnElsewhere ? [] : state.fields.map(\.cell))] {   // the stage draws the shields, turning, when there is one
             guard let prototype = model(name) else { continue }
             for cell in cells {
                 place(prototype, atCell: objectPlace(cell), ground: floor(cell), in: &mesh)   // the shield's polygons are type 28: added to what lies behind

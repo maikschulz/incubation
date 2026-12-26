@@ -139,6 +139,14 @@ public struct MissionScript: Sendable, Equatable {
         return found
     }
 
+    /// The cells the script's `CrushWall` commands name, in the order they are written.
+    public var crushWallCells: [GridPoint] {
+        allActions.compactMap { command in
+            guard command.name == "CrushWall", let x = command.number(at: 0), let y = command.number(at: 1) else { return nil }
+            return GridPoint(x, y)
+        }
+    }
+
     /// The unit types the script puts on the map (`InsertUnit`, `InsertUnitWithGroup`, `GroundUnit`, `RoofUnit`, `Spores`...): the picture needs their models before the first one comes.
     public var createdUnitTypes: Set<Int> {
         Set(allActions.compactMap { command in

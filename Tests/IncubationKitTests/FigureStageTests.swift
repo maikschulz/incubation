@@ -707,6 +707,31 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(!stage.isBusy && stage.computerProgress == nil)
     }
 
+    /// `0x411b00`: the alien is at the roof while the camera turns up to it, the roof breaks, it falls with the camera on it and lands with its sound.
+    @Test func aRoofUnitFallsFromTheRoofToTheFloor() throws {
+        var game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        var sounds: [String] = []
+        stage.onSound = { sounds.append($0) }
+        let mark = game.happenings.count
+        game.roofUnit(spot: GridPoint(8, 1), height: 20, type: 50)
+        let unit = try #require(game.units.firstIndex { $0.position == GridPoint(8, 1) })
+        stage.enqueue(Array(game.happenings[mark...]))
+        stage.reconcile(game, catalogue: catalogue)
+        var now = 0.0, lifts: [Float] = [], aimed: [Float] = []
+        while stage.advance(now: now) && now < 10 {
+            if let lift = stage.figures[unit]?.lift, lifts.last != lift { lifts.append(lift) }
+            if let height = stage.cameraRequest?.target?.y, aimed.last != height { aimed.append(height) }
+            stage.cameraRequest = nil
+            now += 1.0 / 60
+        }
+        #expect(lifts.first == 32000 && lifts.last == 0 && lifts == lifts.sorted(by: >), "it only comes down: \(lifts)")
+        #expect(aimed.first == 32000 && aimed.count > 5 && aimed == aimed.sorted(by: >), "the camera follows it down: \(aimed)")
+        #expect(sounds.filter { $0 == "crush" || $0 == "drop" } == ["crush", "drop"])
+        #expect(!stage.isBusy)
+    }
+
     /// A door slide takes 10 draws (`0x410d01`): its pose goes from shut to open through the steps, and the stage forgets it when the queue is played.
     @Test func aDoorSlidesOpenOverTenDrawsAndThePoseIsForgottenAtTheEnd() throws {
         let game = try started()
@@ -1097,5 +1122,29 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         stage.reconcile(game, catalogue: catalogue)
         play(stage)
         #expect(stage.figures[alienID] != nil, "the model's name was kept although the unit is dead in the final state")
+    }
+}
+
+@Suite struct EffectCardTests {
+    /// The expected values are `Eng3d.dll`'s own (`_E3D_init_matrix_RzRxRy` and `_E3D_c_rotate_coordinate` in the emulator), in the scene's order (x, height, depth).
+    @Test func threeAngleWordsTurnAPointAsTheEngineDoes() {
+        func turned(_ point: SIMD3<Float>, _ words: SIMD3<Float>) -> SIMD3<Float> { FigureStage.engineTurn(point, words: words * (2 * .pi / 4096)) }
+        #expect(simd_length(turned(SIMD3(10000, 0, 0), SIMD3(140, 140, 140)) - SIMD3(9640, -1639, -2083)) < 6)
+        #expect(simd_length(turned(SIMD3(10000, 0, 0), SIMD3(700, 700, 700)) - SIMD3(9063, -508, -4191)) < 6)
+        #expect(simd_length(turned(SIMD3(0, 10000, 0), SIMD3(3000, 100, 900)) - SIMD3(9990, 355, -209)) < 6)
+    }
+
+    /// A blood card is one polygon with a plane facing -y: the engine draws it only for an eye on that side (`0x4051fc`).
+    @Test func aBloodCardIsSeenFromOneSideOnly() throws {
+        let card = makeObject(vertices: [SIMD3(-800, 0, -500), SIMD3(800, 0, -500), SIMD3(800, 0, 500), SIMD3(-800, 0, 500)], polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        let library = makeLibrary([("A_BLUT4.3DI", card)])
+        let stage = FigureStage(actors: [:], objects: try ObjectLibrary(directory: library.directory, payload: library.payload))
+        stage.goreLevel = 3
+        stage.spawnEffects(atCell: GridPoint(3, 1), killed: false, now: 0)
+        #expect(!stage.mesh(now: 0).vertices.isEmpty, "with no camera both sides are drawn")
+        stage.viewEye = SIMD3(9600, 16000, -20000)
+        #expect(!stage.mesh(now: 0).vertices.isEmpty, "from the lower rows")
+        stage.viewEye = SIMD3(9600, 16000, 30000)
+        #expect(stage.mesh(now: 0).vertices.isEmpty, "from the higher rows")
     }
 }

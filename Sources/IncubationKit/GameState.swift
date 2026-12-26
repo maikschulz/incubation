@@ -87,7 +87,7 @@ public struct GameState: Sendable {
         public internal(set) var maxActionPoints: Int
         public var actionPoints: Int
         public var hitPoints: Int
-        public let maxHitPoints: Int
+        public internal(set) var maxHitPoints: Int
         /// An id of `GameRules.weapons`.
         public var weaponID: Int
         /// Rounds left; 255 for natural weapons (claws).
@@ -172,6 +172,12 @@ public struct GameState: Sendable {
         for (slot, soldier) in rosterSquad.enumerated() where slot < totals.count {
             let was = maxFirePoints(of: soldier.id)
             units[soldier.id].experienceTotal = totals[slot]
+            // His hit points are the type's plus a twelfth of the experience, 15 at most (`0x475240`; the refresh `0x4759e0` writes them when he goes back into the pool).
+            if let type = rules.unitTypes[units[soldier.id].typeID] {
+                let full = min(15, type.hitPoints + totals[slot] / Roster.pointsPerSkillLevel)
+                if units[soldier.id].hitPoints == units[soldier.id].maxHitPoints { units[soldier.id].hitPoints = full }
+                units[soldier.id].maxHitPoints = full
+            }
             // A soldier at full fighting strength starts a mission at his (higher) maximum.
             if units[soldier.id].firePoints == was { units[soldier.id].firePoints = maxFirePoints(of: soldier.id) }
         }
@@ -263,7 +269,7 @@ public struct GameState: Sendable {
     /// The cell of the model each `FootBridge2` code drops (`LevelMap.footBridge2Prop`), found once from the map (the cells' action points change as the bridges fall).
     let footBridge2Models: [Int: GridPoint]
     /// The unit types the script will put on the map later.
-    public var scriptedUnitTypes: Set<Int> { (script?.createdUnitTypes ?? []).union([Self.squeeTherTypeID, Self.spiderTypeID]) }   // a Squee'Coo's hits make a Squee'Ther (`Specials.swift`), a weapon a Spider (`Placements.swift`)
+    public var scriptedUnitTypes: Set<Int> { (script?.createdUnitTypes ?? []).union([Self.squeeTherTypeID, Self.spiderTypeID, Self.decTherTypeID]) }   // a Squee'Coo's hits make a Squee'Ther and a Tr'Yn brings forth Dec'Thers (`Specials.swift`), a weapon a Spider (`Placements.swift`)
     var runtime = ScriptRuntime()
     /// The mission's turn limit (`SetTurnControl`), for the counter at the top; nil without one.
     public var turnLimit: Int? { runtime.turnLimit }
@@ -275,9 +281,6 @@ public struct GameState: Sendable {
     public internal(set) var growths: [Growth] = []
     /// The holes `GroundUnit` opened (the cell it came out of): the play view stands the model `L110EX00.3DI` there (`Battlefield.holeMesh`).
     public internal(set) var holes: [GridPoint] = []
-    /// The slot of the figure table (`0x4fa804`, 200 of 77 bytes) each unit's model took when it was made (`0x406500`, the lowest free one; the unit record's byte +0x4b). Only the units that are alive and on the map hold one: a unit's
-    /// figure goes with it (`0x405350`, from `0x4779c0`). The executable's records and slots both fill from the lowest free, but not in step (a map's leftover records have no figure), so the slot is kept apart from the unit's number.
-    public internal(set) var figureSlots: [Int: Int] = [:]
     public internal(set) var mines: [Mine] = []
     /// The cells on fire (`Placements.swift`).
     public internal(set) var fires: [Fire] = []
@@ -325,6 +328,8 @@ public struct GameState: Sendable {
         /// `OpenTube`, `OpenPlantTube` or `OpenFrontDoor` swung the model of a cell open (19 draws; a tube also plays `air_current.wav` at the tenth) without changing the cell.
         /// `sound` is the file the opening plays: `OpenTube` and `OpenFrontDoor` `tube.wav` (`0x410fe0`, `0x4113a3`), `OpenPlantTube` `planttube.wav` (`0x411215`).
         case opened(cell: GridPoint, tube: Bool, sound: String)
+        /// `CrushWall` (`0x415c70`): the wall of the command at `cell` sinks away in a cloud over each of the `cells` it covered, `crushwall.wav`.
+        case crushedWall(cell: GridPoint, cells: [GridPoint])
         /// `Bridge` (`0x410da0`) turned the drawbridge's parts for 80 draws, 12 words a draw (the second part the other way): the first part's word went from `from` to `to`.
         case bridgeMoved(cell: GridPoint, from: Int, to: Int)
         /// The door sequence `0x410a20` slid a door open or shut: 10 draws with the door sound.
@@ -361,6 +366,8 @@ public struct GameState: Sendable {
         case appeared(unit: Int, cell: GridPoint)
         /// `GroundUnit` (`0x411fb0`): the alien that `appeared` on `spot` comes up out of the hole on `hole`: it rises there for 8 draws, then arcs to its cell in 6, the camera on it (`FigureStage`); `body` is its type's body height; `screams`: the executable plays the scream first and waits 4 draws only for a unit whose figure slot is odd (bit 0 of record byte +0x4b), see `FigureStage`.
         case rose(unit: Int, hole: GridPoint, spot: GridPoint, body: Float, screams: Bool)
+        /// `RoofUnit` (`0x411b00`): the alien that `appeared` on `cell` breaks through the roof at `height` (the script's number x 1,600) and falls to its cell, the camera on it; `screams` as for `rose`.
+        case fell(unit: Int, cell: GridPoint, height: Float, screams: Bool)
         /// A computer unit the squad could not see stood on `cell` before the move that follows: if the move ends in sight (an alien that walks into a soldier's defence fire) the picture needs to know where the unit came from, as it has no figure for a unit it never drew.
         case stood(unit: Int, cell: GridPoint)
         /// The Use button pushed a barrel, a case or a block (`0x46d530`): `unit` rolls from `from` over the cells of `path` (a cell a time, four draws each, `bomber.wav` looping, dust behind it), the soldier `pusher` watching it from his cell; with `fell` the last cell is a hole and it falls out of sight.
@@ -434,12 +441,12 @@ public struct GameState: Sendable {
             var placeholder = false
             if case .human = unit.owner, unit.hitPoints == 0, !map.deploymentCells.contains(where: { $0.x == unit.x && $0.y == unit.y }) { placeholder = true }
             if placeholder { continue }
-            // A record of 0 hit points is a free one in the executable (the unit creator takes the first, `0x477830`): when the squad comes from the campaign's pool (`squad` given) a soldier of the map standing on a red cell with 0 is not on the
-            // field either (`_C_104`, the Portal: six of them, the squad deploys by hand). It keeps its record (the scripts count by index) like a computer unit that is dead at the start. Without a pool (the second campaign's first missions) they are the squad.
+            // A record of 0 hit points is a free one in the executable (the unit creator takes the first, `0x477830`): when a squad is given (a campaign's pool, empty or not) a soldier of the map standing on a red cell with 0 is not on the
+            // field either (`_C_104`, the Portal: six of them, the squad deploys by hand). It keeps its record (the scripts count by index) like a computer unit that is dead at the start. Without a squad they stand in for one.
             // The scenery is no different (owner 252: barrels, cases, concrete blocks): of the 166 such records in the campaign maps 144 have hit points and a cell that names them, the other 21 have 0 and no cell (one, `_C_123`'s barrel at (19, 18),
             // lies under a live Ee'Ther whose cell names the Ee'Ther), and the user's real game has no barrel on the door of `_C_120` (17, 12), where one of them is recorded.
             var leftover = (unit.owner == .computer || unit.owner == .equipment) && unit.hitPoints == 0
-            if case .human = unit.owner, unit.hitPoints == 0, !(squad ?? []).isEmpty { leftover = true }
+            if case .human = unit.owner, unit.hitPoints == 0, squad != nil { leftover = true }
             let deadAtStart = leftover
             units.append(Combatant(id: units.count, name: unit.name, typeID: unit.typeID, owner: unit.owner, position: deadAtStart ? nil : GridPoint(unit.x, unit.y),
                                    facing: Facing(engineCode: unit.facingCode) ?? .north, maxActionPoints: unit.movementPoints, actionPoints: unit.movementPoints,
@@ -481,7 +488,6 @@ public struct GameState: Sendable {
             units.append(combatant)
         }
         self.units = units
-        fillFigureSlots()   // the map's own living units get their models in the order of the records
         countedDeaths = Set(units.indices.filter { units[$0].hitPoints <= 0 })   // the map's own leftovers at 0 hit points are not deaths of the mission
         for index in self.units.indices where self.units[index].isHuman {
             refreshLimits(of: index)
@@ -520,6 +526,11 @@ public struct GameState: Sendable {
     var overwrittenSoldiers: [Int: Combatant] = [:]
 
 
+    /// The cells each `CrushWall` command's wall covers, by the command's cell (`Battlefield.crushWalls`: it takes the models to know); a command with no entry frees its own cell.
+    public var crushFootprints: [GridPoint: [GridPoint]] = [:]
+    /// The commands whose walls have come down.
+    public internal(set) var crushedWalls: Set<GridPoint> = []
+
     /// What changes while a mission is played, for a save taken during the battle: the units, the phase, the turn, the cells' terrain and action points and heights, the script's variables and flags. The map, the rules and the
     /// script come from the mission's files again when the game is loaded.
     public struct Snapshot: Sendable, Equatable, Codable {
@@ -540,6 +551,7 @@ public struct GameState: Sendable {
         var countedDeaths: [Int]? = nil
         var platformShifts: [GridPoint: GridPoint]? = nil
         var elevatorShifts: [GridPoint: Int]? = nil
+        var crushedWalls: [GridPoint]? = nil
     }
 
     /// Where each platform model has got to: the cell it stood on at the start (a `Platform` centre of the script) to the cells it has moved.
@@ -552,6 +564,7 @@ public struct GameState: Sendable {
                  runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires, glows: glows, statistics: statistics, countedDeaths: countedDeaths.sorted())
         made.platformShifts = platformShifts.isEmpty ? nil : platformShifts
         made.elevatorShifts = elevatorShifts.isEmpty ? nil : elevatorShifts
+        made.crushedWalls = crushedWalls.isEmpty ? nil : crushedWalls.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
         return made
     }
 
@@ -565,6 +578,7 @@ public struct GameState: Sendable {
         mines = snapshot.mines ?? []; fields = snapshot.fields ?? []; fires = snapshot.fires ?? []; glows = snapshot.glows ?? []
         platformShifts = snapshot.platformShifts ?? [:]
         elevatorShifts = snapshot.elevatorShifts ?? [:]
+        crushedWalls = Set(snapshot.crushedWalls ?? [])
         statistics = snapshot.statistics ?? MissionStatistics(); countedDeaths = Set(snapshot.countedDeaths ?? [])
         happenings = []; soundCues = []
         return true
@@ -618,11 +632,9 @@ public struct GameState: Sendable {
         guard units[id].isHuman else { throw Failure.notYourUnit(id) }
         guard deploymentCells.contains(point) else { throw Failure.notDeploymentCell(point) }
         if let occupant = unit(at: point), occupant.id != id { throw Failure.occupied(point) }
-        let wasPlaced = units[id].position != nil
         units[id].position = point
         if units[id].record == nil { units[id].record = lowestFreeRecord() }   // `0x478d10` -> `0x477830`
         units[id].facing = Self.deploymentFacing(at: point, width: width, height: height)
-        if !wasPlaced { fillFigureSlots(); assignFigureSlot(id) }   // the soldier's model is made when he is put on the map
     }
 
     /// The way a soldier faces when the player puts him on a cell (the deployment click handler `0x4633a0`, read; it calls `0x478d10(player, pool unit, x, y, direction)`): towards the middle of the map along a diagonal, by the quadrant of the cell.
@@ -740,6 +752,7 @@ public struct GameState: Sendable {
         // `0x4759b0` -> `0x46f210 (unit, 0, 5)` at the start of a unit's turn: a unit of special 2 (the Ee'Ther, "regenerates" in `Info.lcl`) has the type's full hit points again (`0x475240`: `0x51c022`).
         for index in units.indices where units[index].isAlive && units[index].owner == .computer {
             if let type = rules.unitTypes[units[index].typeID], type.special == 2 { units[index].hitPoints = type.hitPoints }
+            bringForth(from: index)   // the same call for a unit of special 6, the Tr'Yn
         }
         runComputerTurn(using: &generator)
         side = .human

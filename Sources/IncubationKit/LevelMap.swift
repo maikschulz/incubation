@@ -63,11 +63,8 @@ public struct LevelMap: Sendable, Equatable {
         /// Index into `LevelMap.units` of the unit standing here, if any. Holds for about three
         /// quarters of the unit positions; the rest are recorded here as nil.
         public let unitIndex: Int?
-        /// A placed scenery object, packed in the four bytes at +1. Non-zero in roughly one cell in five.
-        /// Byte 1 is an object number: every cell a script addresses with `Barrier` holds 12, every
-        /// `OpenPlantTube` cell holds 6, `FixedStatue` 28 (see `objectNumber`). Byte 0 varies per object
-        /// (0x80, 0x40, 0xD0, ...) and might be a rotation; that is not established. Bytes 2 and 3 are
-        /// almost always zero.
+        /// The four bytes at +1: the cell's obstacle height, one signed number (`0x46c720` reads it, `SetHeight` writes `h x 160`), non-zero in roughly one cell in five.
+        /// Its byte 1, the height / 256, is the object number (see `objectNumber`): every cell a script addresses with `Barrier` holds 12, every `OpenPlantTube` cell 6, `FixedStatue` 28.
         public let objectWord: UInt32
         /// The field's action points: the value the mission scripts read and write with `GetActPt` /
         /// `SetActPt` for mission state and use-costs (100 and 101 are common). Non-zero in 86% of the
@@ -222,6 +219,20 @@ public struct LevelMap: Sendable, Equatable {
             if let best { return best.prop }
         }
         return nil
+    }
+
+    /// The prop `CrushWall(x, y)` brings down (`0x415c70`): `0x406f20` finds nearest to the cell's object (the cell's middle at its obstacle height) within 5,000 x 5,000 x 9,600 (half sizes; nearest by the sum of the three
+    /// distances, the first of equals). `gone` are the props an earlier command has already taken off the map.
+    public func crushWallProp(x: Int, y: Int, excluding gone: [Prop] = []) -> Prop? {
+        guard (0..<width).contains(x), (0..<height).contains(y) else { return nil }
+        let z = objectHeights.indices.contains(y * width + x) ? objectHeights[y * width + x] : 0
+        var best: (distance: Int, prop: Prop)?
+        for prop in props where !gone.contains(prop) {
+            let (dx, dy, dz) = (abs(x * 3200 - prop.x), abs(y * 3200 - prop.y), abs(z - prop.z))
+            guard dx < 5000, dy < 5000, dz < 9600, best == nil || dx + dy + dz < best!.distance else { continue }
+            best = (dx + dy + dz, prop)
+        }
+        return best?.prop
     }
 
     public func cell(x: Int, y: Int) -> Cell {

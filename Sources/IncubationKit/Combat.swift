@@ -63,7 +63,7 @@ extension GameState {
     /// for each large unit (`Info.lcl` "Size 1": those need weapons with range 2). From `aGetHitProbability`
     /// in the original executable.
     /// Where a shot at `defender` is aimed: its cell, except for a weapon of special 6 (the Spore Cannon: `0x46a2b3`, `0x4302a8`), which aims at the cell the defender stood on when its side's turn began (`+0x51`/`+0x52`). The range, the line,
-    /// the heights and the AI's attack map (`0x42ff30`) all use that cell, and the shot lands there (`0x40a56f` passes the marker's cell to the shot function `0x46b450`).
+    /// the heights and the AI's attack map (`0x42ff30`) all use that cell, and the computer's shot lands there (see `shoot`).
     func aimedPosition(of defender: Combatant, by attacker: Combatant) -> GridPoint? {
         guard rules.weapons[attacker.weaponID]?.special == 6 else { return defender.position }
         return defender.turnStart ?? defender.position
@@ -237,7 +237,7 @@ extension GameState {
     }
 
     /// The malfunction roll of `0x46d1b0`: when the unit's heat is at its limit (the Mega Laser's second mode is put there first, `0x46b5df`) a roll of 0...39 (`0x463870 (0, 0x28)`: `a + r x b`) decides: 0...10 a weapon of the types 0, 2, 3 and 4 is **damaged**
-    /// (status 5, "Weapon damaged", `Txtmod_h` 16) and any other **jammed** (status 2, "Weapon jammed", 15); 21...24 damaged; 30 "Technical problems with weapon" (14, which removes the object on the cell: not done); every other roll clears the status.
+    /// (status 5, "Weapon damaged", `Txtmod_h` 16) and any other **jammed** (status 2, "Weapon jammed", 15); 21...24 damaged; 30 "Technical problems with weapon" (14: the shooter dies, and a shield on the cell goes); every other roll clears the status.
     /// The shot is then given up (thrown here) while the status is not 0. A unit not at its limit keeps its status, which only the turns count down.
     mutating func rollWeaponMalfunction<G: RandomNumberGenerator>(of id: Int, limit: Int?, using generator: inout G) throws {
         if let limit {
@@ -293,7 +293,11 @@ extension GameState {
         // briefing sends the soldiers into defence (their fire answers the attack). The computer's attack step sets the armour back to the type's once the answer is over (`0x40a5bd`; `aiAttack`).
         if rules.unitTypes[units[id].typeID]?.special == 1 { units[id].frontArmour = 0; units[id].rearArmour = 0 }
         // The Norc'Yn's body and arms (types 61...63) stay as they stand: turned about its base an arm swung round like a dropped limb (the user's report of the real game: the arm stays and the spores fly).
-        if !reaction, !Self.isNorcYnPart(units[id].typeID), let from = units[id].position, let to = aimedPosition(of: units[targetID], by: units[id]) {
+        // The cell the shot function is given: the computer's attack step passes its marker's cell (`0x40a56f`), which for the Spore Cannon is where the target stood when its side's turn began; the player's click (`0x473197`)
+        // and the defence fire (`0x46cdfe`) pass the unit's own cell, so theirs lands where it stands, at the chance worked out from the old cell (`0x46a270`).
+        let marked = units[id].owner == .computer && !reaction
+        let cellShotAt = marked ? aimedPosition(of: units[targetID], by: units[id]) : units[targetID].position
+        if !reaction, !Self.isNorcYnPart(units[id].typeID), let from = units[id].position, let to = cellShotAt {
             let direction = Facing.nearest(to: to &- from)
             units[id].facing = direction
         }
@@ -312,7 +316,7 @@ extension GameState {
         }
 
         let melee = weapon.id != units[id].weaponID
-        guard let targetCell = aimedPosition(of: units[targetID], by: units[id]) else { throw AttackFailure.notAvailable }
+        guard let targetCell = cellShotAt else { throw AttackFailure.notAvailable }
         let scoreBefore = units[id].skillBase + units[id].experience
         var experience = 0
         var result = AttackResult(hitChance: preview.hitChance, hit: false, damage: 0, defenderKilled: false)

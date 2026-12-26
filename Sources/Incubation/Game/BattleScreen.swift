@@ -71,7 +71,7 @@ final class BattleScreen {
         // What an alien's shot asks of the camera (`0x453050`, `0x4536d0`): is the point on the screen, and is the free camera on.
         // The executable's tests: the attack function projects the cell object's point with the engine's own fixed-point matrix and projection (`0x403960`, `EngineProjection`, checked against the DLL: nothing at or nearer than the focal
         // length) and wants the screen row `y` of it within (20, 100) for the attacker and under 100 for the target (`0x40c2b8`...`0x40c31b`, the surface being the 520 x 340 one), and then (`0x453050`) a ray from the eye to the point 3,200 above
-        // the cell object (`0x403e90`, `0x453490`) must meet nothing of the scene (the walls and the shut doors).
+        // the cell object (`0x403e90`, `0x453490`) must meet nothing of the scene (not the doors: their models have nothing for the ray to meet).
         session.cameraSees = { [unowned self] world, attacker in
             // The focal length follows the lens (the battle's is 400; a shown alien move has the wide one, `0x4034e0 (4)`).
             let focal = Int32((Float(EngineProjection.battleCentre.y) / tan(self.camera.fieldOfView / 2)).rounded())
@@ -433,6 +433,7 @@ final class BattleScreen {
         if let button = buttons.first(where: { x >= $0.rect.x && x < $0.rect.x + $0.rect.width && y >= $0.rect.y && y < $0.rect.y + $0.rect.height && slotAvailable($0.name) }) {
             lit = button.name; litUntil = now + 0.15
             button.action(self)
+            if button.name != "next player" { session.noteMouseButton() }
             focusOnSelection()
             return
         }
@@ -595,7 +596,7 @@ final class BattleScreen {
 
     func advance(now: Double) {
         syncPhase()
-        session.viewYaw = camera.yaw
+        session.viewEye = camera.eye
         // The picture's clock stands still while the camera's glide before a walk plays (the executable's glide is a loop of its own).
         if walkIntro, viewGlide == nil { walkIntro = false }
         if walkIntro, let last = lastStageNow { stageClockShift += max(0, now - last) }

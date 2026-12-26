@@ -96,6 +96,12 @@ public struct Roster: Sendable, Equatable, Codable {
 
     public var count: Int { types.count }
 
+    /// Whether the campaign can start the mission on `map`: the pool has a soldier, or the map has a living one, who then fights without a deployment (`0x41a067`: with an empty pool the battle begins at turn 1).
+    /// The second campaign starts so, with the four soldiers of The Two Gore'Ther, who join the pool when they live to its end (`0x478e50`).
+    public func canStart(_ map: LevelMap) -> Bool {
+        count > 0 || map.units.contains { unit in if case .human = unit.owner { unit.hitPoints > 0 } else { false } }
+    }
+
     /// The unit's name: its own, or its type's.
     public func name(of slot: Int, rules: GameRules) -> String {
         names[slot].isEmpty ? rules.unitTypes[types[slot]]?.name ?? "" : names[slot]
@@ -250,6 +256,27 @@ public struct Roster: Sendable, Equatable, Codable {
 
     /// The most soldiers of one player the pool holds (`0x1e`, `0x4789cx`: the scan for a free record stops at 30).
     public static let poolSize = 30
+
+    /// What a soldier fetches when he is sold back (`0x45b713`: ten times the byte +0x5a of his record). The byte is the value `0x4776e0` works out, (weapon + equipment + 50) / 10, a jet pack taking the cost of item 1 off again
+    /// (`0x47771b`); the recruit's creator (`0x478b30`) and every purchase in the Upgrade menu (`0x45abd4`) write it. *Inferred:* that it is current for every soldier (a hired mercenary's is written by neither until something is bought for him).
+    public func saleValue(of slot: Int, rules: GameRules) -> Int {
+        let kit = loadouts[slot].equipment
+        var sum = rules.weapons[weapon(of: slot, rules: rules)]?.cost ?? 0
+        sum += kit.reduce(0) { $0 + (rules.equipment[$1]?.cost ?? 0) }
+        if kit.contains(Loadout.Item.jetPack) { sum -= rules.equipment[Loadout.Item.longRangeScan]?.cost ?? 0 }
+        return (sum + 50) / 10 * 10
+    }
+
+    /// The Unit Menu's row icon, outside a campaign only (`0x459c29`): the soldier leaves the squad for his value in equipment points, at once and without a question (`0x45b713`, then `0x478b70`, which closes the pool up).
+    public mutating func sell(slot: Int, rules: GameRules) {
+        guard types.indices.contains(slot) else { return }
+        points += saleValue(of: slot, rules: rules)
+        materializeExperience()
+        types.remove(at: slot); names.remove(at: slot); skills.remove(at: slot); skillPoints.remove(at: slot); loadouts.remove(at: slot)
+        experienceList?.remove(at: slot)
+        if commendationList?.indices.contains(slot) == true { commendationList?.remove(at: slot) }
+        if skillRemainders?.indices.contains(slot) == true { skillRemainders?.remove(at: slot) }
+    }
 
     /// What "Recruit unit" of the Unit Menu costs when it makes a basic soldier (`0x45b81f`: the cost of the first weapon, `[0x51b2fe]`, plus 0x32).
     public func basicRecruitCost(rules: GameRules) -> Int { (rules.weapons[0]?.cost ?? 0) + 0x32 }

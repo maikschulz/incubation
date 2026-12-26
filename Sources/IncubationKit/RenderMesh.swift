@@ -27,6 +27,8 @@ public struct MeshVertex: Sendable, Equatable {
 public struct RenderMesh: Sendable, Equatable {
     public var vertices: [MeshVertex] = []
     public var indices: [UInt32] = []
+    /// The stretches of `indices` that belong to models the engine's ray passes through (`Prototype.blocksSight`).
+    public var unseen: [Range<Int>] = []
 
     public init() {}
 
@@ -79,6 +81,8 @@ public struct RenderMesh: Sendable, Equatable {
         // textured polygon in ten carries such a word. Flat polygons (kind 0) still show it.
         let untinted = SIMD3<Float>(repeating: 0.5)
         var added = Set<[Int]>()
+        let firstIndex = indices.count
+        defer { if !prototype.blocksSight, indices.count > firstIndex { unseen.append(firstIndex..<indices.count) } }
         for entry in kept {
             let polygon = entry.polygon, points = entry.points
             // Type 12 is the engine's see-through flat polygon (`MT_poly_transp`, class 1 of the flush): its colour is added to what lies behind (`ENG3DFX.DLL` `0x4028e8`: `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`,
@@ -130,7 +134,8 @@ public struct RenderMesh: Sendable, Equatable {
 
     /// Appends all of another mesh.
     public mutating func append(_ other: RenderMesh) {
-        let base = UInt32(vertices.count)
+        let base = UInt32(vertices.count), shift = indices.count
+        unseen += other.unseen.map { ($0.lowerBound + shift)..<($0.upperBound + shift) }
         vertices += other.vertices
         indices += other.indices.map { $0 + base }
     }

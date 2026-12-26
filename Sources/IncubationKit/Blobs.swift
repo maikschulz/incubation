@@ -47,13 +47,10 @@ public struct BlobSystem {
         public var counter: Int
     }
 
-    /// The height under which a blob is gone (`0x41e531`: the record's height below 0 ends it). The executable's heights are the scene's own, 0 for the ground of an ordinary map; a map whose floors lie below 0 (the halls of
-    /// `_C_118`) would end every effect on them at once, so the stage sets this to the lowest floor of the map (never above 0).
-    public var floorLevel: Float = 0
     /// The number of effect records the executable has (`0x420950` takes a free one of 450 and gives up when none is left).
     public static let recordLimit = 450
     /// Every model a blob can be (all the `.model(...)` names below): their pictures must be in the shared texture array, or the piece is drawn as a plain grey one (the aliens' body pieces `A_50A`...`A_56C`, the cases, the debris, the sparks were missing).
-    public static let modelNames: [String] = ["A_50A.3DI", "A_50B.3DI", "A_50C.3DI", "A_51A.3DI", "A_51B.3DI", "A_51C.3DI", "A_56A.3DI", "A_56B.3DI", "A_56C.3DI", "A_ARROW.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_CASE.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_DEBRIS.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_EXPL05.3DI", "A_FUNKE.3DI", "A_LASER.3DI", "A_LASERG.3DI", "A_PARAB1.3DI", "L069EE00.3DI", "A_LINE2.3DI", "A_LINE5.3DI", "A_LINE6.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_SKULL.3DI", "A_SPARK.3DI", "A_SPLAT5.3DI"]
+    public static let modelNames: [String] = ["A_50A.3DI", "A_50B.3DI", "A_50C.3DI", "A_51A.3DI", "A_51B.3DI", "A_51C.3DI", "A_56A.3DI", "A_56B.3DI", "A_56C.3DI", "A_ARROW.3DI", "A_BLIZ01.3DI", "A_BLIZ02.3DI", "A_BLIZ03.3DI", "A_BLUT1.3DI", "A_BLUT2.3DI", "A_BLUT3.3DI", "A_BLUT4.3DI", "A_CASE.3DI", "A_CROSS.3DI", "A_CROSS1.3DI", "A_CROSS2.3DI", "A_CROSS3.3DI", "A_DEBRIS.3DI", "A_EXPL03.3DI", "A_EXPL04.3DI", "A_EXPL05.3DI", "A_FUNKE.3DI", "A_HIT1.3DI", "A_LASER.3DI", "A_LASERG.3DI", "A_PARAB1.3DI", "L069EE00.3DI", "A_LINE2.3DI", "A_LINE5.3DI", "A_LINE6.3DI", "A_MINE1.3DI", "A_MINE2.3DI", "A_PLSMA1.3DI", "A_SKULL.3DI", "A_SPARK.3DI", "A_SPLAT5.3DI"]
     public private(set) var blobs: [Blob] = []
     public private(set) var creators: [Creator] = []
     /// The length of a tick in seconds: the battle's 20 a second, or the main map's 25 (`0x454596` limits the menu's frame to 25 a second).
@@ -454,6 +451,33 @@ public struct BlobSystem {
         }
     }
 
+    /// What breaks from the roof over a `RoofUnit` (`0x422460(x, y, z)`, read): twenty `A_DEBRIS.3DI` and four `A_SPLAT1.3DI`, each a type-0 blob of 50 ticks at the cell, `height` up, sideways speeds `rand(-200, 300)` on both axes
+    /// and a rising speed of `rand(40, -100)` (the `rand(0, 4)` the loop also rolls is not used by the picture).
+    public mutating func roofBurst(x: Float, z: Float, height: Float) {
+        for index in 0..<24 {
+            let vx = random(-200, 300).rounded(.towardZero), vz = random(-200, 300).rounded(.towardZero), rise = random(40, -100).rounded(.towardZero)
+            blobs.append(Blob(kind: .model(index < 20 ? "A_DEBRIS.3DI" : "A_SPLAT1.3DI"), type: 0, position: SIMD3(x, height, z), velocity: SIMD3(vx, rise, vz), life: 50))
+        }
+    }
+
+    /// What `CrushWall` throws up from each cell the wall covers (`0x4238c0`; numbers from `creator_emulator.py`): thirty sprite blobs of `anim` row 4 (grey smoke), type 10, life 20, size 30 x 160, `rand(0, 3)` ticks late, within
+    /// -1,600...3,200 of the cell's place on all three axes, sideways speeds `rand(-48, 96)` and rising at `rand(160, 320)`; then five `A_DEBRIS.3DI` (type 5, life 100) from the cell, sideways `rand(-300, 600)`, rising `rand(100, 500)`,
+    /// with random angle words.
+    public mutating func wallBurst(x: Float, z: Float, floor: Float) {
+        for _ in 0..<30 {
+            let delay = Int(random(0, 3))
+            let velocity = SIMD3<Float>(random(-48, 96), random(160, 320), random(-48, 96))
+            let at = SIMD3<Float>(x + random(-1600, 3200), floor + random(-1600, 3200), z + random(-1600, 3200))
+            blobs.append(Blob(kind: .sprite, type: 10, position: at, velocity: velocity, row: 4, size: 30 * 160, life: 20, delay: delay))
+        }
+        for _ in 0..<5 {
+            let velocity = SIMD3<Float>(random(-300, 600), random(100, 500), random(-300, 600))
+            var piece = Blob(kind: .model("A_DEBRIS.3DI"), type: 5, position: SIMD3(x, floor, z), velocity: velocity, life: 100)
+            piece.tumble = SIMD3(random(0, 4096), random(0, 4096), random(0, 4096)) * 2 * .pi / 4096
+            blobs.append(piece)
+        }
+    }
+
     /// `FireDeath` (`0x42b1d0(x, y)`, read; the kill of a flame weapon, kind 2 of the dispatcher, and the crush of a toppling statue): twenty puffs of `anim` row 4 (grey smoke), type 60, life 8, one every 20 units up the column from the unit's cell
     /// (the creator's height argument is the floor plus 20 times the number), sideways speeds `rand(-480, 960)` on both axes, rising `rand(160, 1600)`, starting `rand(5, 20)` ticks late and growing with the number (the last argument, the size byte, is the loop's count 0...19).
     public mutating func fireDeath(x: Float, z: Float, floor: Float) {
@@ -466,7 +490,7 @@ public struct BlobSystem {
     /// `LandingDust` (`0x4227c0`, read; the impact of weapons 42 and 46): twenty sprite blobs of `anim` row 4 (grey smoke), type 9, life 10, size 10, rising at 800 and flung out in a ring: the vector (3,200, 0) is turned 204 units of 4096
     /// (about 18 degrees) a puff, cumulatively, and a third of it is the sideways speed. The type-9 tick (`0x41e9b6`) moves it, takes 320 off the rising speed and shows frame 7 - life / 2.
     public mutating func landingDust(x: Float, z: Float, floor: Float) {
-        let turn = 204 * 2 * Float.pi / 4096
+        let turn = -204 * 2 * Float.pi / 4096   // clockwise, as `0x4039a0` turns
         var angle: Float = 0
         for _ in 0..<20 {
             angle += turn
@@ -505,7 +529,7 @@ public struct BlobSystem {
     /// the vector (160, 0) turns 4096 / count units cumulatively from piece to piece, and the type-13 tick (`0x41f117`) moves a piece and takes a twentieth of its speed off every tick.
     public mutating func shockWave(x: Float, z: Float, floor: Float, mode: Int) {
         let (count, life, speed) = [(30, 5, 10), (50, 60, 10), (60, 20, 6)][min(max(mode, 0), 2)]
-        let turn = 2 * Float.pi * Float(4096 / count) / 4096
+        let turn = -2 * Float.pi * Float(4096 / count) / 4096   // clockwise, as `0x4039a0` turns (its integer matrix wobbles the radius by up to 6%, which is not copied)
         var angle: Float = 0
         for _ in 0..<count {
             angle += turn
@@ -569,12 +593,11 @@ public struct BlobSystem {
         }
     }
 
-    /// The ring's thirty velocities, taken from the creator run in the emulator (`0x4228f0`, `tools/reverse/creator_emulator.py 0x4228f0 5 5`). The creator starts with the vector (160, 0) and turns **the result of the last turn** by 136 angle
-    /// units each time with `0x4039a0` (an integer table rotation), then multiplies by 4: the ring is not a circle of 640 but a slow spiral whose speed falls from 638 to 560 as the cards go round (a pure rotation of 136 per card, as
-    /// the first reading had it, would hold 640 and start at (640, 0); the table's rounding loses about half a percent a step).
+    /// The ring's thirty velocities, from the creator run in the emulator with the DLL's rotation (`0x4228f0`, `tools/reverse/creator_emulator.py 0x4228f0 5 5`). The creator starts with the vector (160, 0) and turns **the result of the last
+    /// turn** by 136 angle units each time with `0x4039a0` (the engine's integer matrix, clockwise seen from above), then multiplies by 4. The sine table and the cut after the shift leave the ring a little off a circle (637...667).
     static let fireWheelRing: [(Float, Float)] = [
-        (624, 132), (580, 256), (512, 368), (424, 464), (316, 540), (196, 592), (68, 616), (-60, 616), (-184, 588), (-300, 536), (-404, 460), (-488, 364), (-552, 252), (-592, 132), (-604, 4),
-        (-588, -120), (-548, -236), (-484, -344), (-400, -436), (-300, -508), (-188, -556), (-68, -580), (52, -580), (168, -556), (276, -508), (372, -436), (452, -348), (512, -244), (548, -132), (560, -12)]
+        (624, -136), (580, -264), (512, -380), (420, -480), (308, -560), (184, -612), (52, -640), (-84, -640), (-216, -612), (-340, -556), (-448, -476), (-540, -376), (-608, -256), (-648, -128), (-664, 8),
+        (-648, 144), (-608, 272), (-540, 392), (-448, 492), (-340, 572), (-216, 628), (-84, 656), (52, 656), (184, 628), (308, 576), (420, 496), (512, 396), (580, 280), (624, 152), (640, 16)]
 
     /// The direction `0x46d400` gives (the longer horizontal axis is 1, the height over it) from a point to another, and the number of the longer axis's units.
     private static func direction(from start: SIMD3<Float>, to end: SIMD3<Float>) -> (SIMD3<Float>, Float) {
@@ -583,15 +606,33 @@ public struct BlobSystem {
         return dominant > 0 ? (SIMD3(line.x / dominant, line.y / dominant, line.z / dominant), dominant) : (.zero, 0)
     }
 
+    /// The distance in cells between two places, as the creators measure it (`0x44ae10`: Euclidean, truncated).
+    private static func cellDistance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Int {
+        let x = ((b.x - a.x) / 3200).rounded(), z = ((b.z - a.z) / 3200).rounded()
+        return Int((x * x + z * z).squareRoot())
+    }
+
+    /// The end of a needle group's head (`0x420634`, then `0x428f70` with a count of twenty): twenty `A_SPARK.3DI` rods (type 72, life `rand(10, 15)`, `rand(0, 4)` ticks late) thrown towards a random point `rand(-12800, 25600)` off along both
+    /// axes and `rand(12800, 12800)` above (the aim of each shaken by `rand(-160, 320)` along the ground and `rand(-160, 480)` in height), at `rand(480, 320)` along the two horizontal parts and `rand(160, 160)` times the height part.
+    private mutating func needleSparks(at position: SIMD3<Float>, into spawned: inout [Blob]) {
+        let target = SIMD3(random(-12800, 25600), random(12800, 12800), random(-12800, 25600))
+        for _ in 0..<20 {
+            let line = target + SIMD3(random(-160, 320), random(-160, 480), random(-160, 320))
+            let longest = max(abs(line.x), abs(line.z), 1)
+            let velocity = SIMD3((random(480, 320) * line.x / longest).rounded(.towardZero), (random(160, 160) * line.y / longest).rounded(.towardZero), (random(480, 320) * line.z / longest).rounded(.towardZero))
+            spawned.append(Blob(kind: .model("A_SPARK.3DI"), type: 72, position: position, velocity: velocity, life: Int(random(10, 15)), delay: Int(random(0, 4))))
+        }
+    }
+
     /// The Light Plasma Gun's needles (`0x424250`, weapon 16, called with 3 groups and 2 ticks apart and the muzzle "M"; read with the creator emulator): each group is **nine `anim` sprites** (row 1, life 8) strung along the line
     /// of fire a step (a eighth of the velocity) apart from the muzzle, growing from size 2 to 10 towards the head (the head is type 73, the rest type 74: `0x4206d1` moves a sprite by its velocity), the whole group flying at
-    /// 2,400 a tick along the direction plus `rand(-80, 160)` on each axis: a comet of rings. Returns the ticks the first group needs.
+    /// 2,400 a tick along the direction plus `rand(-80, 160)` along the ground and `rand(-40, 80)` in height: a comet of rings. The head's end is a flash and twenty sparks (`needleSparks`, see `step`). Returns the ticks the first group needs.
     @discardableResult
     public mutating func needles(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
         let (direction, dominant) = Self.direction(from: start, to: end)
         guard dominant > 0 else { return 0 }
         for group in 0..<3 {
-            let velocity = direction * 2400 + SIMD3(random(-80, 160), random(-80, 160), random(-80, 160))
+            let velocity = direction * 2400 + SIMD3(random(-80, 160), random(-40, 80), random(-80, 160))
             for index in 0..<9 {
                 blobs.append(Blob(kind: .sprite, type: index == 8 ? 73 : 74, position: start + velocity * (Float(index + 1) / 8), velocity: velocity, row: 1, size: Float(index + 2) * 160, life: 8, delay: group * 2))
             }
@@ -615,7 +656,7 @@ public struct BlobSystem {
     }
 
     /// The Spike Gun (`0x425810`, weapon 26; read with the creator emulator): from the shooter's body towards the target's body, a line of points 960 apart (the steps `(the larger horizontal difference - 3,200) / 960` and two more),
-    /// six `anim` sprites of row 6 (size 5, type 46, life 8) at each, every coordinate and every speed shifted by `rand(-320, 640)`; the delay is the point's number / 4, so the stream runs out four points a tick. The type-46
+    /// six `anim` sprites of row 6 (size 5, type 46, life 8) at each, each with one `rand(-320, 640)` per axis that both shifts its place and is its speed; the delay is the point's number / 4, so the stream runs out four points a tick. The type-46
     /// tick (`0x41f66b`) moves a sprite by a quarter of its speed and shows frame `7 - life`.
     @discardableResult
     public mutating func spikeStream(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
@@ -624,24 +665,23 @@ public struct BlobSystem {
         guard steps >= 0 else { return 0 }
         for point in 0...steps {
             for _ in 0..<6 {
-                let offset = SIMD3(random(-320, 640), random(-320, 640), random(-320, 640))
-                let velocity = SIMD3(random(-320, 640), random(-320, 640), random(-320, 640))
-                blobs.append(Blob(kind: .sprite, type: 46, position: start + direction * (960 * Float(point)) + offset, velocity: velocity, row: 6, size: 5 * 160, life: 8, delay: point / 4))
+                let spread = SIMD3(random(-320, 640), random(-320, 640), random(-320, 640))
+                blobs.append(Blob(kind: .sprite, type: 46, position: start + direction * (960 * Float(point)) + spread, velocity: spread, row: 6, size: 5 * 160, life: 8, delay: point / 4))
             }
         }
         return steps / 4 + 9
     }
 
-    /// The Shock Weapon (`0x423d80`, weapon 29): five `anim` sprites (row 6, column 3; type 69, life = distance / 1,600 - 1) a burst five ticks apart at about 1,640 a tick; the type-69 tick (`0x42059a`) moves a sprite and gives it
-    /// a random size (1...10); where it ends a flash (`0x423720`, row 5...15 random sizes). *Assumed:* the 40 and 20 the emulated numbers show on top of the speed are the creator's own offsets, kept.
+    /// The Shock Weapon (`0x423d80`, weapon 29): five `anim` sprites (row 6, a column of `rand(0, 7)` each; type 69, life = distance / 1,600 - 1) five ticks apart at 1,600 a tick along the line, each with its own `rand(-80, 160)` along the ground and
+    /// `rand(-40, 80)` in height on the speed; the type-69 tick (`0x42059a`) moves a sprite and gives it a random size (1...10); where it ends a flash (`0x423720`, row 6, size `rand(5, 15)`, life 8).
     @discardableResult
     public mutating func shockBolts(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
         let (direction, dominant) = Self.direction(from: start, to: end)
         let life = Int(dominant / 1600) - 1
         guard life > 0 else { return 0 }
-        let velocity = direction * 1600 + SIMD3(40, 20, 40)
         for index in 0..<5 {
-            blobs.append(Blob(kind: .sprite, type: 69, position: start + velocity, velocity: velocity, row: 6, frame: 3, size: 5 * 160, life: life, delay: index * 5))
+            let velocity = direction * 1600 + SIMD3(random(-80, 160), random(-40, 80), random(-80, 160))
+            blobs.append(Blob(kind: .sprite, type: 69, position: start + velocity, velocity: velocity, row: 6, frame: Int(random(0, 7)), size: 5 * 160, life: life, delay: index * 5))
         }
         return life + 20
     }
@@ -682,15 +722,18 @@ public struct BlobSystem {
         return ticks
     }
 
-    /// `Blob_CreatePlasma` (`0x4264a0`, the Plasma Gun 9; read with the creator emulator): two `A_BLIZ03.3DI` bolts (a card 1,280 wide and 3,200 long with a plasma streak of the effect sheet; type 61, life 100), the second a tick
-    /// after the first, from the shooter's body at 1,920 a tick towards the target's floor; the type-61 tick (`0x42030a`) is the rockets' homing (a sixth of the velocity lost, 240 gained towards the target unit, landing within 1,600).
+    /// `Blob_CreatePlasma` (`0x4264a0`, the Plasma Gun 9): two bolts of one model, `A_BLIZ02.3DI` or `A_BLIZ03.3DI` as `rand(0, 10)` falls above or below 5 (a card 1,280 wide and 3,200 long with a plasma streak of the effect sheet; type 61,
+    /// life 100), the second a tick after the first, from the shooter's body at 1,920 a tick. They leave towards the target's floor, which from six cells on (the truncated distance, `0x44ae10`) is taken `rand(-3200, 3200)` off in x and
+    /// `rand(-8000, 8000)` in depth (both ranges lie wholly on the negative side); the type-61 tick (`0x42030a`) is the rockets' homing (a sixth of the velocity lost, 240 gained towards the target unit, landing within 1,600), which turns them in.
     /// Returns the ticks until the last lands.
     @discardableResult
     public mutating func plasmaBolts(from shooter: SIMD3<Float>, to floor: SIMD3<Float>, aim: SIMD3<Float>, delay: Int = 0) -> Int {
-        let line = floor - shooter
+        let off = SIMD3(random(-3200, 3200), 0, random(-8000, 8000))
+        let line = floor + (Self.cellDistance(shooter, floor) >= 6 ? off : .zero) - shooter
         let dominant = max(abs(line.x), abs(line.z), 1)
         let velocity = SIMD3(line.x / dominant, line.y / dominant, line.z / dominant) * 1920
-        for index in 0..<2 { blobs.append(Blob(kind: .model("A_BLIZ03.3DI"), type: 61, position: shooter, velocity: velocity, life: 100, delay: delay + index, pivot: aim)) }
+        let name = random(0, 10) >= 5 ? "A_BLIZ02.3DI" : "A_BLIZ03.3DI"
+        for index in 0..<2 { blobs.append(Blob(kind: .model(name), type: 61, position: shooter, velocity: velocity, life: 100, delay: delay + index, pivot: aim)) }
         var probe = BlobSystem(seed: 1)
         probe.blobs = blobs.suffix(2).map { $0 }
         var ticks = 0
@@ -699,8 +742,9 @@ public struct BlobSystem {
     }
 
     /// The Plasma Gun's second mode (`0x427810`, weapon 43; read with the creator emulator): three `A_PLSMA1.3DI` bolts (type 1, life `(the larger horizontal difference - 2,400) / 4,800`, delays 0, 5 and 10) set 2,400 from the shooter's
-    /// body and flying along the line at 4,800 a tick, and `(difference / 2,400)` pairs of `A_BLIZ02.3DI` and `A_BLIZ03.3DI` cards (type 12, life 10) at 2,400, 4,800 ... along it. The type-1 tick (`0x41f5cb`) moves a bolt by its velocity; the
-    /// type-12 tick (`0x41f0fb`) only turns a card by a random angle. *Assumed:* the cards face along the line (the creator's turn about 2,048 is a half turn of an angle the DLL computes).
+    /// body and flying along the line at 4,800 a tick, and `(difference / 2,400)` pairs of `A_BLIZ02.3DI` and `A_BLIZ03.3DI` cards (type 12, life 10) at 2,400, 4,800 ... along it. Bolts and cards start with a random second angle word (`rand(0, 4096)`, a turn about the depth axis after the yaw).
+    /// The type-1 tick (`0x41f5cb`) moves a bolt by its velocity; the type-12 tick (`0x41f0fb`) only adds another `rand(0, 4096)` to a card's second word. *Assumed:* the cards face along the line (the creator's turn about 2,048 is a half
+    /// turn of an angle the DLL computes), level.
     @discardableResult
     public mutating func plasmaStream(from start: SIMD3<Float>, to end: SIMD3<Float>) -> Int {
         let (direction, dominant) = Self.direction(from: start, to: end)
@@ -709,6 +753,7 @@ public struct BlobSystem {
         for index in 0..<3 {
             var bolt = Blob(kind: .model("A_PLSMA1.3DI"), type: 1, position: start + direction * 2400, velocity: direction * 4800, life: life, delay: index * 5)
             bolt.spin = spin
+            bolt.tumble.z = random(0, 4096) * 2 * .pi / 4096
             blobs.append(bolt)
         }
         let pairs = Int(dominant / 2400)
@@ -716,6 +761,7 @@ public struct BlobSystem {
             for name in ["A_BLIZ02.3DI", "A_BLIZ03.3DI"] {
                 var card = Blob(kind: .model(name), type: 12, position: start + direction * (2400 * Float(index)), velocity: .zero, life: 10)
                 card.spin = spin
+                card.tumble.z = random(0, 4096) * 2 * .pi / 4096
                 blobs.append(card)
             }
         }
@@ -910,7 +956,7 @@ public struct BlobSystem {
         }
         for var blob in blobs {
             if blob.delay > 0 { blob.delay -= 1; kept.append(blob); continue }
-            if blob.life == 0 || blob.position.y < floorLevel { continue }
+            if blob.life == 0 || blob.position.y < 0 { continue }   // the height test is `0x41e531`
             blob.life -= 1
             switch blob.type {
             case 52:
@@ -930,6 +976,11 @@ public struct BlobSystem {
                     landings += 1
                     paraBombLanding(at: SIMD3(blob.position.x, blob.position.y - 12800, blob.position.z), into: &spawned)
                 }
+            case 0:
+                // `0x41feaf`: as type 29, but it loses 100 of its rising speed.
+                blob.position += blob.velocity
+                blob.tumble = SIMD3(random(0, 4096), random(0, 4096), random(0, 4096)) * 2 * .pi / 4096
+                blob.velocity.y -= 100
             case 29:
                 // `0x41fdb0` (`GroundUnit`'s clods): the three turn words are rolled again every tick (`rand(0, 0x1000)` each), it moves by its velocity and loses 10 of its rising speed.
                 blob.position += blob.velocity
@@ -1019,8 +1070,8 @@ public struct BlobSystem {
                 // `0x41f5cb`: moves by its velocity (a beam piece's is zero).
                 blob.position += blob.velocity
             case 12:
-                // `0x41f0fb`: only a random turn.
-                blob.spin = random(0, 4095) * 2 * .pi / 4096
+                // `0x41f0fb`: only a random turn, added to the second angle word.
+                blob.tumble.z += random(0, 4096) * 2 * .pi / 4096
             case 18:
                 blob.spin += 140 * 2 * .pi / 4096
                 blob.position += blob.velocity
@@ -1057,6 +1108,11 @@ public struct BlobSystem {
             case 19:
                 blob.position += blob.velocity
                 blob.velocity -= SIMD3((blob.velocity.x / 10).rounded(.towardZero), (blob.velocity.y / 10).rounded(.towardZero), (blob.velocity.z / 10).rounded(.towardZero))
+                if blob.life == 0 {
+                    // `0x42a410` at the end: one spark (`0x42add0`, mode 1: `A_FUNKE.3DI`, type 20, life 5) and the hit card `A_HIT1.3DI` (type 16, life 4, a tick late, rising 100 a tick).
+                    spawned.append(Blob(kind: .model("A_FUNKE.3DI"), type: 20, position: blob.position, velocity: SIMD3(random(-10, 20) * 32, random(5, 10) * 32, random(-10, 20) * 32), life: 5))
+                    spawned.append(Blob(kind: .model("A_HIT1.3DI"), type: 16, position: blob.position, velocity: .zero, life: 4, delay: 1))
+                }
             case 6, 77:
                 // `0x41f8b6`: a puff of smoke where it is, then it moves, turns and falls. The spidy mine's tick (`0x41f75d`, `Blob_CreateSpidyMines` `0x426b70`, the Enhanced Mine Thrower 13 and 46) is the same flight with a puff of
                 // size rand(5, 10) at most 40 off its place each tick, **row 0 (orange fire, the trail of fire: the call passes the switch's `ebp`, which is 0; the grenade's own puff passes 4, grey smoke)**, and the creator is the grenade's (life, speed, rising speed as read with the emulator).
@@ -1087,7 +1143,14 @@ public struct BlobSystem {
             case 16:
                 // `0x420291`: rises 100 a tick.
                 blob.position.y += 100
-            case 73, 74:
+            case 73:
+                // `0x420634`: moves; where it ends, a flash (`0x423720`, row 1, size `rand(5, 15)`, life 8) and the sparks.
+                blob.position += blob.velocity
+                if blob.life == 0 {
+                    spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 1, size: random(5, 15) * 160, life: 8))
+                    needleSparks(at: blob.position, into: &spawned)
+                }
+            case 74:
                 blob.position += blob.velocity
             case 46:
                 // `0x41f66b`: moves by a quarter of its speed (a signed divide) and shows frame 7 - life.
@@ -1109,7 +1172,7 @@ public struct BlobSystem {
             case 69:
                 blob.position += blob.velocity
                 blob.size = random(1, 10) * 160
-                if blob.life == 0 { spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 5, size: random(5, 15) * 160, life: 8)) }
+                if blob.life == 0 { spawned.append(Blob(kind: .sprite, type: 50, position: blob.position, velocity: .zero, row: 6, size: random(5, 15) * 160, life: 8)) }
             case 22:
                 blob.position += blob.velocity
                 blob.velocity.y -= 80
@@ -1128,7 +1191,7 @@ public struct BlobSystem {
                 // again: the arrow lands on the far side of the centre each time, a little nearer and a little turned. The last tick (life 1) clears the record's model.
                 var toCentre = SIMD2(blob.pivot.x - blob.position.x, blob.pivot.z - blob.position.z)
                 if blob.life > 3 { toCentre -= SIMD2((toCentre.x / 10).rounded(.towardZero), (toCentre.y / 10).rounded(.towardZero)) }
-                let turn = -Float(blob.life * 20) * 2 * .pi / 4096   // clockwise like the skulls (assumed: the same turning function and sign)
+                let turn = -Float(blob.life * 20) * 2 * .pi / 4096   // clockwise: `0x4039a0` with a positive angle
                 let (c, s) = (cos(turn), sin(turn))
                 let rotated = SIMD2(toCentre.x * c - toCentre.y * s, toCentre.x * s + toCentre.y * c)
                 blob.position = SIMD3(blob.pivot.x + rotated.x, blob.position.y, blob.pivot.z + rotated.y)

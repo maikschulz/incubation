@@ -66,7 +66,7 @@ sprite, else the centre**. Reticles 43-47 of `mp.LIB` anchor at (12, 5) of 25 x 
 
 Libraries carry no palette. `Graphics/<name>.pal` is paired by name with the exceptions in `GameData.paletteName(forLibrary:)`
 (`Items/item_e*` -> `items_e.pal`, `Items/item_w*` -> `items_w.pal`, 13-16 `itm_w_<N>.pal`, `uicons2` -> `UIcons.pal`).
-`font_0..3`, `addons` and `addons2` have no `.pal`; the viewer shows them in false colour (see the open questions).
+`font_0..3` need no palette: a glyph's pixels are 1 (the letter) and 2 (its edge), coloured by the caller. `addons` and `addons2` have no `.pal` either, and which palette draws them is not known.
 
 ## `.lev` mission maps (`LevelMap`)
 
@@ -89,8 +89,7 @@ Raw dumps of the editor's structs: little-endian, fixed offsets, unused bytes ar
 `+9`/`+10` x, y, `+11` **action points** (the per-field value scripts read and write; 1 = deployment cell), `+13` terrain class 0...4.
 
 The object word is **the cell's obstacle height** for the engine's line-of-sight test (`0x46c720` reads `[cell + 1]`) and `SetHeight(x, y, h)`
-writes `h x 160` there (`0x4428b0`); its byte 1 is simply the word / 256, a number that selects the object drawn (below). Byte 0 and the
-upper two bytes are not understood. A per-cell table at the end of the file (`LevelMap.objectHeights`, the last 2,500 x 70 bytes: x, y at
+writes `h x 160` there (`0x4428b0`). Both take all four bytes as one signed number (negative on lowered cells); byte 1 is simply the word / 256, the object number (below). A per-cell table at the end of the file (`LevelMap.objectHeights`, the last 2,500 x 70 bytes: x, y at
 +68/+69, world x, y at +16/+20, height at +24 s32) repeats it; it is the engine's obstacle height, not always the drawn height.
 
 **Prop table** (`LevelMap.props`): in front of the per-cell table, 150 records of 66 bytes behind a header of 724 bytes (0x2d4, read into `0x4fa528`; loader `0x407c70`: header, props, per-cell table). **Only the first `n` records exist in the game**, `n` the header's word at +0x28c (`[0x4fa7b4]`): the rest are what the editor's delete leaves behind (`0x406c30` moves the later records down and lowers the count; 59 of 153 maps have some) or were never used (0xCD). In `_C_105` seventeen of them stand on the deployment terminal.
@@ -135,11 +134,13 @@ equipment (`L010ED00.3DI`), effects and the parts of character models (`P0_003_O
     0x54  vertices, count x (s32 x, y, z)
     then  u16 k, k x (s16 x,y,z unit normal, 2.14 fixed point), u16 polygon count
     then  polygons: u16 type, s16 plane id, s32 plane distance, u16 record length, u16 colour, u16 n, n x u16 vertex index, n x (u16 u, u16 v), s32 trailer
-    last  38 bytes (a BSP tree)
+    then  the collision section (named by the s32 at 0x2a)
 
 * A **textured** polygon record is `18 + 6n` bytes; a **flat** polygon (colour word only, no texture coordinates) is `14 + 2n`. Records chain by
   their length. Complex objects (terrain chunks, larger objects) interleave BSP node records with polygon lists; scanning for records whose
-  length and vertex indices are valid finds all polygons. The BSP nodes, chunk table and tail are not interpreted.
+  length and vertex indices are valid finds all polygons. The drawing's BSP nodes and the rest of the chunk table are not interpreted.
+* **Collision** (`Eng3d.dll` `0x406635`): the s32 at **0x2a** is the offset, from 0x2a itself, of a list of (s16 type, s32 offset) sections ended by a negative type, followed by the s32 offset (from that word) of the collision tree. A node is s16 n: with n < 0 an inner node (its first child 8 bytes on, the second at the s16 offset 6 bytes on, from after n), otherwise n
+  polygon records in the layout above. The tree holds every polygon of the model and every polygon in it stops the ray. **Offset 0 at 0x2a: the model has no collision data and no ray meets it** (the doors, levers and hatches `L1xxEX00`, `L045EA00`, `L100EA00`, the fires, `A_PANEL` and some scenery).
 * Objects with moving parts (doors `L100EA00`, `L100EX00`, `L108EX00`, `L111EX00`, hatches, the drawbridge, ammo boxes) have a longer chunk
   table and further vertex blocks, numbered continuously. The stored pose is the *open* door; the closed pose is the open one with the
   retracted leaf raised until its top meets the box's top (3,200 for `L100EA00`, 3,680 for `L100EX00`; `Prototype.closedVertices`).

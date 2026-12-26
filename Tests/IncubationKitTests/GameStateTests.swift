@@ -280,6 +280,29 @@ struct OriginalGameStateTests {
         #expect(game.units.filter { $0.freeRecord }.count == 4 && game.units.filter { $0.freeRecord }.allSatisfy { !$0.isAlive && $0.position == nil })
     }
 
+    /// The second campaign: no pool at the start, so The Two Gore'Ther (`_C_140`) is fought with its own four soldiers at once; who lives joins the pool and deploys by hand from Transmitter Hall (`_C_141`) on.
+    @Test func theSecondCampaignsSoldiersJoinThePoolAndDeploy() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let rules = try data.loadRules()
+        var roster = Roster(squad: [])
+        roster.begin(campaign: 2)
+        let first = try data.loadLevelMap("Missions/_C_140.lev")
+        #expect(roster.canStart(first))
+        var opening = GameState(map: first, rules: rules, squad: roster.types)
+        let names = ["Sgt. Bratt", "Rock", "Austin", "Knox"]
+        #expect(opening.squad.map(\.name) == names && opening.squad.allSatisfy { $0.position != nil }, "the empty records are not on the field")
+        try opening.startMission()
+        roster.finish(opening.report)   // the soldiers as they stand: all four alive
+        #expect(roster.names == names && roster.count == 4)
+
+        let second = try data.loadLevelMap("Missions/_C_141.lev")
+        #expect(!Roster(squad: []).canStart(second), "that map has no living soldier of its own")
+        var game = GameState(map: second, rules: rules, squad: roster.types, loadouts: roster.loadouts, names: roster.names)
+        #expect(game.squad.map(\.name) == names && game.squad.allSatisfy { $0.position == nil }, "the pool deploys, no plain soldiers stand in")
+        game.setExperience((0..<roster.count).map { roster.experience(of: $0) })
+        #expect(game.squad.map(\.hitPoints) == opening.squad.map(\.hitPoints) && game.squad.map(\.maxHitPoints) == game.squad.map(\.hitPoints), "the type's hit points plus a twelfth of the experience: what their map records hold")
+    }
+
     @Test func wallCellsOfEveryMissionAreImpassable() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules()

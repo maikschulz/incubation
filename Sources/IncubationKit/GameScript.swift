@@ -76,8 +76,8 @@ extension GameState {
         return false
     }
 
-    /// Conditions combine left to right with their connectors (the natural reading; the original's order of
-    /// evaluation is not known).
+    /// Conditions combine left to right with their connectors, as the executable's line loop does (`0x43f872`: `>` sets
+    /// its one verdict, `&` ands into it, `|` ors into it; every condition is run).
     private mutating func holds(_ conditions: [MissionScript.Condition]) -> Bool {
         var result = true
         for (index, condition) in conditions.enumerated() {
@@ -206,14 +206,7 @@ extension GameState {
             let point = GridPoint(number(command, 0), number(command, 1))
             if contains(point) { doorSequence(at: point) }
         case "CrushWall":
-            // The animation is skipped; what matters to play is that the cell can be entered afterwards (*assumed*).
-            let point = GridPoint(number(command, 0), number(command, 1))
-            soundCues.append("crushwall")
-            if contains(point), !isPassableTerrain(point) {
-                setTerrain(at: point, to: 1)
-                // An opened door or wall no longer blocks the line of sight (*assumed*: the original's open sequences do not show where they do it).
-                if objectHeights.indices.contains(point.y * width + point.x) { objectHeights[point.y * width + point.x] = 0 }
-            }
+            crushWall(at: GridPoint(number(command, 0), number(command, 1)))
 
         case "SetHeight":
             // SetHeight(x, y, h) stores h * 160 in the cell (0x4428b0).
@@ -366,8 +359,7 @@ extension GameState {
             groundUnit(hole: GridPoint(number(command, 0), number(command, 1)), spot: GridPoint(number(command, 2), number(command, 3)), type: number(command, 4))
         case "RoofUnit":
             // `0x442030 (x, y, height, type)`: the same, on one free cell; the unit falls from `height` x 1,600 (`0x411b00`, an animation).
-            let spot = GridPoint(number(command, 0), number(command, 1))
-            if isFreeNonWall(spot) { _ = insertUnit(player: 255, typeID: number(command, 3), name: "", at: spot, facing: .north, group: 0) }
+            roofUnit(spot: GridPoint(number(command, 0), number(command, 1)), height: number(command, 2), type: number(command, 3))
         case "Elevator":
             moveElevator(at: GridPoint(number(command, 0), number(command, 1)), state: number(command, 2), steps: number(command, 3))
         case "FootBridge":
@@ -499,12 +491,33 @@ extension GameState {
         happenings.append(.camera(eye: SIMD3(Float(x) * Battlefield.cellSize, Float(height) * 3200, Float(y) * Battlefield.cellSize), target: nil))
     }
 
+    /// `CrushWall` (`0x415c70`): every cell the wall's model covers becomes a free place with no obstacle height (`0x42f410(prop, 1, 0, 1)`), then the model sinks away and leaves the map. The script's own `SetCtrlMapType` and `SetHeight`
+    /// lines may repeat this.
+    public mutating func crushWall(at point: GridPoint) {
+        guard contains(point), !crushedWalls.contains(point) else { return }
+        let cells = (crushFootprints[point] ?? [point]).filter(contains)
+        for cell in cells {
+            setTerrain(at: cell, to: 1)
+            if objectHeights.indices.contains(cell.y * width + cell.x) { objectHeights[cell.y * width + cell.x] = 0 }
+        }
+        crushedWalls.insert(point)
+        happenings.append(.crushedWall(cell: point, cells: cells))
+    }
+
+    /// `RoofUnit` on a cell (also for headless pictures): the alien comes down through the roof from `height` x 1,600.
+    public mutating func roofUnit(spot: GridPoint, height: Int, type: Int) {
+        guard isFreeNonWall(spot) else { return }
+        if let id = insertUnit(player: 255, typeID: type, name: "", at: spot, facing: .north, group: 0), let landed = units[id].position {
+            happenings.append(.fell(unit: id, cell: landed, height: Float(height * 1600), screams: screams(newUnit: id)))
+        }
+    }
+
     /// `GroundUnit` on two cells (also for headless pictures): the alien comes up at `spot`, the cell it came out of becomes a deep hole with the model `L110EX00.3DI` on it.
     public mutating func groundUnit(hole: GridPoint, spot: GridPoint, type: Int) {
         guard isFreeNonWall(hole), isFreeNonWall(spot) else { return }
         let id = insertUnit(player: 255, typeID: type, name: "", at: spot, facing: .north, group: 0)
         setTerrain(at: hole, to: 4)
-        if let id, let landed = units[id].position { happenings.append(.rose(unit: id, hole: hole, spot: landed, body: Float((rules.unitTypes[type]?.height ?? 10) * 160), screams: (figureSlots[id] ?? id) & 1 == 1)) }
+        if let id, let landed = units[id].position { happenings.append(.rose(unit: id, hole: hole, spot: landed, body: Float((rules.unitTypes[type]?.height ?? 10) * 160), screams: screams(newUnit: id))) }
         if !holes.contains(hole) { holes.append(hole) }
     }
 
@@ -661,9 +674,7 @@ extension GameState {
                                   firePoints: type.firePoints == 255 ? 255 : 3, equipment: [])
         combatant.group = group
         combatant.turnStart = spot
-        fillFigureSlots()
         store(combatant)
-        assignFigureSlot(combatant.id)
         happenings.append(.appeared(unit: combatant.id, cell: spot))
         return combatant.id
     }
@@ -676,19 +687,9 @@ extension GameState {
         return free < Self.recordCount - 1 ? free : nil
     }
 
-    /// Gives a unit the lowest figure slot the living units on the map do not hold (`0x406500`).
-    mutating func assignFigureSlot(_ id: Int) {
-        var taken = Set<Int>()
-        for (unit, slot) in figureSlots where unit != id && units.indices.contains(unit) && units[unit].isAlive && units[unit].position != nil { taken.insert(slot) }
-        var slot = 0
-        while taken.contains(slot) { slot += 1 }
-        figureSlots[id] = slot
-    }
-
-    /// Gives the slots to the living units on the map that have none, in the order of their numbers (the map's own units when the battle is made; a state put back from a save).
-    mutating func fillFigureSlots() {
-        for id in units.indices where units[id].isAlive && units[id].position != nil && figureSlots[id] == nil { assignFigureSlot(id) }
-    }
+    /// Whether a unit just made screams as it comes (`GroundUnit`, `RoofUnit`): bit 0 of its figure slot (record byte +0x4b). The creator `0x477830` rebuilds every figure in the order of the records (`0x407aa0`, `0x406500`: the lowest
+    /// free slot), and a new unit has the lowest free record, so its slot is its record's number.
+    func screams(newUnit id: Int) -> Bool { (units[id].record ?? id) & 1 == 1 }
 
     /// The most records the executable has (`0x5229c4`, 200 of 91 bytes).
     static let recordCount = 200

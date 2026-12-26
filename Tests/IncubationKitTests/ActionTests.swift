@@ -30,6 +30,8 @@ private let rules = GameRules(script: """
     SetUnitInfo (2, "Human Soldier (3)", "A.3DI", 2, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (23, "Sgt. Bratt", "A.3DI", 0, 3, 5, 0, 255, 255, 0, 0, 0, 10, 0, 18, "#");
     SetUnitInfo (24, "Spider", "A.3DI", 0, 10, 1, 255, 0, 0, 17, 0, 3, 0, 0, 4, "#");
+    SetUnitInfo (52, "Dec'Ther", "A.3DI", 255, 7, 1, 255, 0, 0, 20, 0, 1, 1, 0, 10, "C");
+    SetUnitInfo (58, "Tr'Yn", "A.3DI", 255, 10, 200, 255, 9, 1, 20, 6, 1, 7, 1, 60, "I");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
     SetUnitInfo (53, "Ee'Ther", "A.3DI", 255, 6, 20, 255, 3, 3, 20, 2, 1, 1, 0, 18, "A");
     SetUnitInfo (54, "Squee'Ther", "A.3DI", 255, 6, 4, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
@@ -388,6 +390,21 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(state.units[soldier].hitPoints == 99, "it is not where the shell lands")
         let shots = state.happenings.compactMap { happening -> Int? in if case .shot(_, let target, _, _, _, _, _, _) = happening { target } else { nil } }
         #expect(shots == [GameState.cellTarget(start)], "a shot at the empty cell: \(shots)")
+    }
+
+    /// The player's click passes the unit's own cell to the shot function (`0x473197`), so a Spore Cannon taken over by the Mega Laser hits where the target stands, with the chance worked out from its old cell.
+    @Test func aTakenOverSporeCannonHitsWhereTheTargetStands() throws {
+        let cyCoo = LevelMap.Unit(name: "Cy'Coo", index: 0, typeID: 55, owner: .computer, x: 12, y: 1, movementPoints: 6, hitPoints: 40, firePoints: 255,
+                                  frontArmour: 100, rearArmour: 100, weapon: 25, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var state = try game(units: [cyCoo, alien(x: 20, y: 1)])
+        state.units[0].owner = .human(player: 1)
+        state.units[0].actionPoints = 20
+        state.units[1].position = GridPoint(16, 1)   // no longer on the cell it began its side's turn on
+        var rng = Seeded(state: 3)
+        state.happenings.removeAll()
+        _ = try state.shoot(0, at: 1, using: &rng)
+        let shots = state.happenings.compactMap { happening -> Int? in if case .shot(_, let target, _, _, _, _, _, _) = happening { target } else { nil } }
+        #expect(shots == [1], "the shell goes to the unit: \(shots)")
     }
 
     /// Each side's units are stamped when that side's turn begins (`0x478230` runs for the owner whose turn it is): the squad's during the computer's turn is where it stood when the player's turn began, and the computer's cells
@@ -977,5 +994,23 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         var generator = Seeded(state: 7)
         try state.endTurn(using: &generator)
         #expect(state.units[id].hitPoints == 20, "special 2 regenerates (`0x4759b0` -> `0x46f210` kind 5)")
+    }
+}
+
+@Suite struct BroodTests {
+    /// `0x46f210` kind 5, special 6: the Tr'Yn makes three Dec'Thers as its side's turn starts.
+    @Test func aTrYnBringsForthThreeDecThersEachOfItsTurns() throws {
+        let tryn = LevelMap.Unit(name: "Tr'Yn", index: 0, typeID: 58, owner: .computer, x: 23, y: 1, movementPoints: 0, hitPoints: 200, firePoints: 255,
+                                 frontArmour: 9, rearArmour: 1, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var state = try game(units: [tryn])
+        let mother = try #require(state.units.firstIndex { $0.typeID == 58 })
+        state.units[mother].facing = .west
+        let mark = state.happenings.count
+        var generator = Seeded(state: 7)
+        try state.endTurn(using: &generator)
+        let brood = state.happenings[mark...].compactMap { if case .appeared(let unit, let cell) = $0, state.units[unit].typeID == 52 { cell } else { nil } }
+        #expect(brood.count == 3)
+        #expect(brood.first == GridPoint(21, 1) || brood.first == GridPoint(21, 0), "two cells to the west of it")
+        #expect(brood.allSatisfy { abs($0.x - 21) <= 1 })
     }
 }
