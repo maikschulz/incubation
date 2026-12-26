@@ -688,7 +688,9 @@ public enum Battlefield {
             let n = Int(state.cellPoints[index]) - 80
             guard let marker = model("A_MK_\(n % 5)\(n < 5 ? "A" : "B").3DI") else { continue }
             let cell = GridPoint(index % state.width, index / state.width)
-            place(marker, atCell: SIMD2(Float(cell.x) * size, Float(cell.y) * size), ground: floor(cell), in: &mesh)
+            // The model's own height (80: its vertices lie at z = 80) is kept, as the executable keeps it (the object's position plus the model's vertices): standing the tile's bottom on the floor made it coplanar with the floor, which flickered.
+            let (x, y, base) = (Float(cell.x) * size, Float(cell.y) * size, floor(cell))
+            mesh.append(marker) { v in SIMD3(x + Float(v.x), base + Float(v.z), y + Float(v.y)) }
         }
         // An entry point an explosion pack destroyed (cell code 71) burns for the rest of the mission. `0x42f840`, called with kind 6 from `ExecuteUse` case 16 (`0x46e0bf`), copies the name `A_FIRE1.3DI` (kinds 0-1 take
         // `A_FIRE3`, 2-3 `A_FIRE2`, the rest `A_FIRE1`), creates a scene object of kind 1 (`0x4069c0`, in a table of 80 records of 66 bytes) at the position of the cell's own object record (x, y, height) moved by a random -300...300 along x and y,
