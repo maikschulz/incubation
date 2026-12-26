@@ -950,16 +950,16 @@ struct CampaignSquadTests {
         #expect(game.squad.count == 3 && game.squad.allSatisfy { $0.position == nil }, "three soldiers wait to be placed, none stands on the map")
     }
 
-    /// Bratt starts the campaign with a scanner (the user's report: hidden aliens show once he is deployed), so the deployment of `_C_100` marks the hidden aliens once he stands on the field.
-    @Test func brattsScanModuleMarksAliensOnceHeIsDeployed() throws {
+    /// Nobody scans at the start of the campaign (the pool sets no scanner flag); the hidden aliens of `_C_100` show all the same once a soldier stands on the field, eight markers as on the real deployment screen (the user's screenshot).
+    @Test func theFirstDeploymentShowsEightMarkersWithoutAScanner() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules()
         let roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 3)
-        #expect(roster.loadouts[0].equipment == [Loadout.Item.scanModule])
+        #expect(roster.loadouts.allSatisfy { !$0.equipment.contains(Loadout.Item.scanModule) })
         #expect(try GameState(map: data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts).markedUnits.isEmpty, "nobody is placed: nothing is marked")
         var game = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts)
         try game.place(game.squad[0].id, at: game.deploymentCells[0])
-        #expect(game.markedUnits.count == 9, "Bratt on the field marks the hidden aliens")
+        #expect(game.markedUnits.count == 8, "Bratt on the field marks the hidden aliens")
         var plain = GameState(map: try data.loadLevelMap("Missions/_C_100.lev"), rules: rules, squad: roster.types, loadouts: roster.loadouts.map { Loadout(weapon: $0.weapon, equipment: []) })
         try plain.place(plain.squad[0].id, at: plain.deploymentCells[0])
         #expect(plain.markedUnits.count == 8, "without the module the hidden aliens are marked as well, a pair next to each other by one spike")

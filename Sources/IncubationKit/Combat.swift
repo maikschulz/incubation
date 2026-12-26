@@ -401,14 +401,18 @@ extension GameState {
     /// One unit takes a hit of `damage` (after armour and a damage absorber, `0x46bd73`...): a hit of none does nothing but, for the paralysing kind, takes the victim's action points and
     /// (unless an absorber is up) holds him for the turn; the Mega Laser's second mode then takes over a survivor without an absorber left (`0x46bdad`). Returns the damage dealt and whether it killed.
     /// `directionless`: a blast (a mine, a barrel) passes the direction 0xff to the damage roll (`0x4704b6`...`0x4704c9`), which matches neither of the victim's rear facings, so **the front armour always counts**.
+    /// The blast's routine (`0x4702c0`) asks no damage absorber, and under an energy shield it rolls a damage of 0, which still costs a fighting point (`0x470510`).
     mutating func hit<G: RandomNumberGenerator>(_ victim: Int, by id: Int, weapon: GameRules.Weapon, damage: Int, paralysing: Bool, directionless: Bool = false, using generator: inout G) -> (damage: Int, killed: Bool) {
         var dealt: (damage: Int, killed: Bool) = (0, false)
         var absorbed = false
-        if inField(victim) { return (0, false) }   // the energy field shields from every attack
+        if inField(victim) {   // the energy field shields from every attack
+            if directionless { loseFightingStrength(victim, by: 1) }
+            return (0, false)
+        }
         if damage > 0 {
             dealt = Self.resolveDamage(weapon: weapon.damaging(damage), attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, directionless: directionless, using: &generator)
             // A damage absorber takes a hit that would do damage and wears down by one point (`0x46bd8a`).
-            if (dealt.damage > 0 || dealt.killed), units[victim].absorberPoints > 0 {
+            if !directionless, dealt.damage > 0 || dealt.killed, units[victim].absorberPoints > 0 {
                 units[victim].absorberPoints -= 1
                 dealt = (0, false)
                 absorbed = true
@@ -469,7 +473,10 @@ extension GameState {
 
     /// The blast of an exploding barrel: raw damage 30 (`0x4702c0` passes 0x1e to the damage function `0x46c960` for every unit on
     /// a neighbouring cell), an explosive hit like any other, so armour and the special rules apply (and a barrel or case beside
-    /// it dies at once). The original marks the eight cells around a special 12 unit when it is destroyed.
+    /// it dies at once). The original marks the eight cells around a special 12 unit when it is destroyed. It writes those marks itself
+    /// (`0x42f7d0`), so they do not pass the area code's filter that leaves a large unit its middle cell only (`0x46ab1a`): **a large unit
+    /// is struck once for every one of the eight cells it covers**. A cell under an energy shield takes raw damage 0 (`0x4703cc`), and no
+    /// damage absorber answers a blast (only the shot asks, `0x46bd77`).
     static let explosion = GameRules.Weapon(id: -1, name: "Explosion", rangeMin: 1, rangeMax: 1, accuracy: 100, damage: 30, defenseModifier: 0,
                                             requirement: Skills(), actionPoints: 0, type: 2, techLevel: 0, ammunition: 255, heat: 0, cost: 0,
                                             special: 0, parameter: 0)
@@ -482,9 +489,10 @@ extension GameState {
         for dy in -1...1 {
             for dx in -1...1 where dx != 0 || dy != 0 {
                 let neighbour = cell &+ GridPoint(dx, dy)
-                guard contains(neighbour), let victim = units.firstIndex(where: { $0.isAlive && $0.position == neighbour }) else { continue }
+                guard contains(neighbour), let victim = unit(at: neighbour)?.id else { continue }
                 guard units[victim].typeID != 35 else { continue }   // concrete blocks take nothing
-                let dealt = Self.resolveDamage(weapon: Self.explosion, attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, directionless: true, using: &generator)
+                let dealt = fields.contains { $0.cell == neighbour } ? (damage: 0, killed: false)
+                    : Self.resolveDamage(weapon: Self.explosion, attacker: units[id], defender: units[victim], rules: rules, difficulty: difficulty, directionless: true, using: &generator)
                 if dealt.killed || units[victim].hitPoints - dealt.damage <= 0 {
                     units[victim].hitPoints = 0
                 } else {

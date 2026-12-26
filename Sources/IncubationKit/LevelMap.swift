@@ -351,14 +351,19 @@ public struct LevelMap: Sendable, Equatable {
         self.props = Self.propTable(bytes)
     }
 
-    /// The prop table: 150 records of 66 bytes ending where the per-cell table of 2,500 records of 70 begins; unused records are filled with 0xCD.
+    /// The prop table: 150 records of 66 bytes ending where the per-cell table of 2,500 records of 70 begins, behind a header of 724 bytes that the loader reads into `0x4fa528` (`0x407c70`: header, props, per-cell table).
+    /// The header's word at +0x28c is the number of props (`[0x4fa7b4]`), and only those records exist in the game: the records behind them are what the editor's delete leaves (`0x406c30` moves the later records down and
+    /// lowers the count) or were never used (0xCD). In `_C_105` seventeen of them stand on the deployment terminal.
     private static func propTable(_ bytes: [UInt8]) -> [Prop] {
         let capacity = 150, record = 66
         let start = bytes.count - tableCapacity * tableRecord - capacity * record
-        guard start > cellsOffset else { return [] }
+        let header = start - propHeaderSize
+        guard header > cellsOffset else { return [] }
+        let countAt = header + propCountOffset
+        let count = (0..<4).reduce(0) { $0 | Int(bytes[countAt + $1]) << (8 * $1) }
         func s32(_ o: Int) -> Int { Int(Int32(bitPattern: UInt32(bytes[o]) | UInt32(bytes[o + 1]) << 8 | UInt32(bytes[o + 2]) << 16 | UInt32(bytes[o + 3]) << 24)) }
         func s16(_ o: Int) -> Int { Int(Int16(bitPattern: UInt16(bytes[o]) | UInt16(bytes[o + 1]) << 8)) }
-        return (0..<capacity).compactMap { index in
+        return (0..<min(count, capacity)).compactMap { index in
             let base = start + index * record
             guard bytes[base + 0x40] != 0xCD, bytes[base + 0x41] != 0xCD, bytes[base + 0x40] != 0 else { return nil }
             return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24), tiltX: s16(base + 0x20), tiltY: s16(base + 0x22), partTurns: [s16(base + 0x26), s16(base + 0x2c)])
@@ -367,6 +372,8 @@ public struct LevelMap: Sendable, Equatable {
 
     /// Records in the per-cell table at the end of the file, and their size.
     private static let tableCapacity = 2500, tableRecord = 70
+    /// The header in front of the prop table, and where it holds the number of props.
+    private static let propHeaderSize = 0x2d4, propCountOffset = 0x28c
 
     /// The per-cell height table (see `objectHeights`), or empty when the end of the file does not look like it: every cell's
     /// record must repeat the cell's own x and y.

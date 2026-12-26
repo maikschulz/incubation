@@ -30,8 +30,10 @@ final class PlaySession {
     let field: GPUMesh
     private(set) var overlay: GPUMesh?
     private(set) var selected: Int?
+    /// The soldiers still to be placed during the deployment (`DeploymentPool`).
+    private var pool = DeploymentPool([])
     /// Selects a unit directly (for headless pictures).
-    func select(unit id: Int) { selected = id; refresh() }
+    func select(unit id: Int) { selected = id; pool.select(id); refresh() }
 
     /// The soldiers' voices (`Speech`): the file to play, relative to `Waves/`.
     var onSpeech: ((String) -> Void)?
@@ -425,7 +427,8 @@ final class PlaySession {
         scenery.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
         self.field = scenery
         // The first soldier still to be placed (a map's own soldier, like the lone one of `_C_101`, already stands where he is: selecting him first made the first click move *him* onto the red cell).
-        selected = state.squad.first { $0.position == nil }?.id ?? state.squad.first?.id
+        pool = DeploymentPool(state.squad.filter { $0.position == nil }.map(\.id))
+        selected = pool.current ?? state.squad.first?.id
         stage?.wallHeight = { [weak self] cell in self?.state.wallHeight(at: cell) }
         refresh()
     }
@@ -807,10 +810,13 @@ final class PlaySession {
             orderMade = true
             return false
         }
-        // While the squad is placed, a click on a soldier standing on a red cell takes him back off the map and selects him, so that the next click puts him on another cell.
+        // While the squad is placed, a click on a soldier standing on a red cell takes him back off the map, to the end of the pool; the one in hand stays in hand (`0x4633a0`).
         if state.phase == .deployment, let unit = state.unit(at: cell), unit.isHuman, state.deploymentCells.contains(cell), state.squad.contains(where: { $0.id == unit.id }) {
+            // The click does nothing on a soldier with 0 at `+0x4d` of his record: a map's own who is not one of the squad.
+            guard !unit.fromMap || unit.joinsSquad else { return false }
             try? state.unplace(unit.id)
-            selected = unit.id
+            pool.add(unit.id)
+            selected = pool.current
             return false
         }
         // A large soldier's own surroundings carry its number too (`0x47a240`): a move number there comes first (the click handler tests the cell's type before its occupant, `0x471668`), and without one the press is no order.
@@ -827,18 +833,11 @@ final class PlaySession {
         do {
             switch state.phase {
             case .deployment:
-                guard state.deploymentCells.contains(cell) else { return false }
-                // A soldier who stands on the map outside the red cells (the map's own) is not moved by the placement: the next soldier to be placed takes the cell.
-                let chosen = selected.flatMap { id -> Int? in
-                    guard state.units[id].isHuman else { return nil }
-                    if let at = state.units[id].position, !state.deploymentCells.contains(at) { return nil }
-                    return id
-                }
-                let target = chosen ?? state.squad.first { $0.position == nil }?.id
-                guard let target else { return false }
+                // The soldier in hand goes on the cell (`0x478d10`); one already on the map is never moved. With the pool empty no soldier is shown (empty unit panel, "No Units To Deploy!").
+                guard state.deploymentCells.contains(cell), let target = pool.current else { return false }
                 try state.place(target, at: cell)
-                // The real deployment screen with nobody left to place shows no soldier at all (empty unit panel and buttons, "No Units To Deploy!"): the selection is the next soldier to place, or none.
-                selected = state.squad.first { $0.position == nil }?.id
+                pool.removeCurrent()
+                selected = pool.current
             case .finished:
                 return false
             case .playing:
@@ -948,6 +947,7 @@ final class PlaySession {
     /// Then the camera is set again for the view mode (`0x4533d0`).
     func nextUnit() {
         guard !interruptsAnimation() else { return }
+        if state.phase == .deployment { stepPool(by: 1); return }
         let squad = state.squadInRecordOrder.map(\.id)
         guard !squad.isEmpty else { return }
         let start = selected.flatMap { squad.firstIndex(of: $0) } ?? -1
@@ -956,6 +956,14 @@ final class PlaySession {
         selected = pick
         speakOnSelect(pick, byClick: false)
         cameraRefreshRequested = true
+        refresh()
+    }
+
+    /// The soldier before or after the one in hand, during the deployment (a click on the unit panel's left or right half).
+    func stepPool(by step: Int) {
+        guard state.phase == .deployment, pool.current != nil else { return }
+        if step < 0 { pool.previous() } else { pool.next() }
+        selected = pool.current
         refresh()
     }
 

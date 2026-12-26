@@ -54,6 +54,8 @@ with `blocked` above 0 and does not move at all with 0 steps. The walk (`0x46e22
 Only while the option "Enemy Move" (`[0x5129f4]`, `Txtmod_h` 54) is on: a unit in sight at the start of its move (kind 3): the walk is shown and the camera stays; starts out of sight and ends in sight (kind 2): the camera goes into its eyes (eye on the alien at body
 height, aim where it goes 160 lower, engine view mode 4 `0x4034e0`) for the walk, then back; any other move happens at once, unshown. Only the user view (mode 2) follows the aliens (`0x40edb0`, glide); the overview, unit and free views stay put.
 
+The walk changes no unit's visible state: it only asks what the walker sees (`0x46e330`, `0x46e385`, `0x46ee55`), and the squad's sight is made again (`0x4798c0`) after it. A detected spike therefore stays where it is until its own alien moves, and a walking alien is marked anew only when its walk is over (`FigureStage.hiddenMarkers`, `waitingMarks`).
+
 ## Not implemented / assumed
 
 * The 3/4 damage reduction under a handicap (`0x43b700`) is not copied.

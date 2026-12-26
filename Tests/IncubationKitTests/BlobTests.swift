@@ -604,6 +604,15 @@ import Testing
         #expect(system.blobs.first { $0.type == 52 }.map { $0.position.y == 320_000 && $0.velocity.x > 3200 } == true, "level flight, speeding up")
     }
 
+    /// The DLL's matrix for the words (0, 300, 512), run in an emulator: the nose (the model's +y) goes to (0.634, 0.707, -0.314) and the +x wing to (0.634, -0.707, -0.314), in x, depth, up.
+    @Test func theBombersTiltDipsItsNoseAndOneWing() {
+        let tilt = Float(300) * 2 * .pi / 4096
+        let nose = FigureStage.bomberPoint(SIMD3(0, 1, 0), spin: -.pi / 4, tilt: tilt)
+        let wing = FigureStage.bomberPoint(SIMD3(1, 0, 0), spin: -.pi / 4, tilt: tilt)
+        #expect(simd_length(nose - SIMD3(0.634, -0.314, 0.707)) < 0.002)
+        #expect(simd_length(wing - SIMD3(0.634, -0.314, -0.707)) < 0.002)
+    }
+
     /// `0x4160b4` calls `0x41e370` once the flight is over: every blob is freed, so the bomber's bombs (life 200 against the flight's 150) never burst.
     @Test func theEndOfTheFlightFreesEveryBlob() {
         var system = BlobSystem(seed: 9)

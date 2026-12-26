@@ -436,6 +436,8 @@ final class BattleScreen {
             focusOnSelection()
             return
         }
+        // In the deployment a click on the unit panel's left half takes the soldier before in hand, on its right half the next (`0x4637c0`).
+        if isDeploying, y > 385, y < 459, x > 47, x < 394, x != 220 { session.stepPool(by: x < 220 ? -1 : 1); return }
         if magnifier, inViewport(x, y) { if let cell = cell(atX: x, y: y) { showInfo(at: cell) }; return }
         // The overview map takes the deployment's clicks too (the click picks the cell through whatever camera is set, `0x473680`): a soldier is put on a red cell, or taken back off it, from the map.
         if overview, !isDeploying { return }
@@ -460,7 +462,7 @@ final class BattleScreen {
             updateFacing(x: x, y: y)
             return
         }
-        // A red zero is a jump with the jet pack. *Not in the original* (its release calls `0x472f10` with no facing): the press starts the same choice of the direction to face as a walk's, and the jump is made on the release.
+        // A red zero is a jump with the jet pack. The release read in the executable (`0x472f10`) takes no facing, and how the original lets one be chosen is not found: the press starts the same choice of the direction to face as a walk's, and the jump is made on the release.
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
            session.state.jumpTargets(for: selected).contains(cell) {
             facingCell = cell; facingChoice = nil; facingCancels = false
@@ -536,7 +538,8 @@ final class BattleScreen {
         return x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height
     }
 
-    /// The cell a screen position means, nil outside the picture: of the cells with a mark or a unit, the one drawn nearest the pointer (`CellPicker`), whatever stands in front of it.
+    /// The cell a screen position means, nil outside the picture: of the cells with a mark or a unit, the one drawn nearest the pointer (`CellPicker`), whatever stands in front of it. A cell whose floor point lies outside the picture counts too:
+    /// the engine's projection (`0x4112a9`) refuses only a point not farther from the camera than the focal length.
     private func cell(atX x: Int, y: Int) -> GridPoint? {
         guard inViewport(x, y) else { return nil }
         let v = Self.viewport, view = overview ? overviewCamera : camera
@@ -544,7 +547,7 @@ final class BattleScreen {
             let world = SIMD3(Float(cell.x) * Battlefield.cellSize, session.floorHeight(at: cell), Float(cell.y) * Battlefield.cellSize)
             guard let p = view.screenPoint(of: world, width: v.width, height: v.height, sceneRadius: session.field.radius) else { return nil }
             let (px, py) = (v.x + Int(p.x.rounded()), v.y + Int(p.y.rounded()))
-            return inViewport(px, py) ? (cell, px, py) : nil
+            return (cell, px, py)
         }
         return CellPicker.nearest(x: x, y: y, among: points)
     }

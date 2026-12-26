@@ -93,6 +93,8 @@ writes `h x 160` there (`0x4428b0`); its byte 1 is simply the word / 256, a numb
 upper two bytes are not understood. A per-cell table at the end of the file (`LevelMap.objectHeights`, the last 2,500 x 70 bytes: x, y at
 +68/+69, world x, y at +16/+20, height at +24 s32) repeats it; it is the engine's obstacle height, not always the drawn height.
 
+**Prop table** (`LevelMap.props`): in front of the per-cell table, 150 records of 66 bytes behind a header of 724 bytes (0x2d4, read into `0x4fa528`; loader `0x407c70`: header, props, per-cell table). **Only the first `n` records exist in the game**, `n` the header's word at +0x28c (`[0x4fa7b4]`): the rest are what the editor's delete leaves behind (`0x406c30` moves the later records down and lowers the count; 59 of 153 maps have some) or were never used (0xCD). In `_C_105` seventeen of them stand on the deployment terminal.
+
 **Unit** (91 bytes): `+0..20` name (instance name: "Chainsaw Steele" uses the Scout type), `+21` movement points, `+22` hit points (often 0:
 hit points are computed at run time), `+25` fire points ("fighting strength", 3 for every human), `+26..+31` skill levels (condition, light
 weapon, heavy weapon, technical, medical, leadership), `+33..+52` equipment flags 0/1 (flag for id e at +33+e; id 2 is skipped by `Info.lcl`),

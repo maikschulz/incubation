@@ -674,6 +674,39 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.figures[old] == nil && stage.figures[new] != nil, "the old figure is gone and the new one stands there")
     }
 
+    /// The change is made in the draw of the shot's impact (`0x40da52`), not after its blood and numbers. The new unit may take the old one's number.
+    @Test(arguments: [false, true]) func theNewUnitStandsThereFromTheImpactOn(sameNumber: Bool) throws {
+        let game = try started(units: [alien(x: 8, y: 0), alien(x: 9, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue, hiding: [])
+        let shooter = game.squad[0].id
+        let aliens = game.units.indices.filter { !game.units[$0].isHuman }
+        let (old, new) = (aliens[0], sameNumber ? aliens[0] : aliens[1])
+        if !sameNumber { stage.reconcile(game, catalogue: catalogue, hiding: [new]) }
+        var hit = false
+        stage.onImpact = { _, _, _, _ in hit = true }
+        stage.enqueue([.shot(attacker: shooter, target: old, hit: true, killed: false, melee: false),
+                       .transformed(unit: old, cell: GridPoint(9, 1)), .appeared(unit: new, cell: GridPoint(9, 1))])
+        var now = 0.0
+        while !hit && stage.advance(now: now) && now < 10 { now += 1.0 / 60 }
+        #expect(hit && stage.isBusy, "the shot is still playing")
+        #expect(sameNumber || stage.figures[old] == nil)
+        #expect(stage.figures[new]?.x == 9 * Battlefield.cellSize && stage.figures[new]?.z == Battlefield.cellSize)
+        play(stage, from: now)
+        #expect(stage.figures[new] != nil, "and it stays when the shot is over")
+    }
+
+    /// The playback takes at most 8 steps that finish at once in a frame. However the computer's move ends, the bar is down when the playback says it is done: a bar left standing keeps the screen in the computer's mode, with no way to give orders.
+    @Test(arguments: 0...20) func theComputersBarGoesWithTheLastStep(instantSteps: Int) throws {
+        let game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let unit = try #require(game.units.firstIndex { $0.owner == .computer })
+        stage.enqueue([.progress(done: 1, total: 1)] + Array(repeating: .stood(unit: unit, cell: GridPoint(8, 0)), count: instantSteps))
+        play(stage)
+        #expect(!stage.isBusy && stage.computerProgress == nil)
+    }
+
     /// A door slide takes 10 draws (`0x410d01`): its pose goes from shut to open through the steps, and the stage forgets it when the queue is played.
     @Test func aDoorSlidesOpenOverTenDrawsAndThePoseIsForgottenAtTheEnd() throws {
         let game = try started()
@@ -975,10 +1008,12 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         stage.reconcile(game, catalogue: catalogue)
         let unit = try #require(game.units.firstIndex { $0.owner == .computer })
         let landing = try #require(game.units[unit].position)
-        stage.markedUnits = [unit: landing]
-        #expect(stage.hiddenMarkers == [landing], "standing still, it is marked")
-        stage.enqueue([.moved(unit: unit, path: [GridPoint(landing.x - 1, landing.y), landing])])
-        #expect(stage.hiddenMarkers.isEmpty, "the walk is still to come")
+        let start = GridPoint(landing.x + 2, landing.y)
+        stage.markedUnits = [unit: start]
+        #expect(stage.hiddenMarkers == [start], "standing still, it is marked")
+        stage.enqueue([.moved(unit: unit, path: [GridPoint(landing.x + 1, landing.y), landing])])
+        stage.markedUnits = [unit: landing]   // the state's picture, taken after the queueing
+        #expect(stage.hiddenMarkers == [start], "the walk is still to come: the spike stays where it was")
         #expect(stage.advance(now: 0))
         #expect(stage.hiddenMarkers.isEmpty, "and while it plays")
         var now = 0.0

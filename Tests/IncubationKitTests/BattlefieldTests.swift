@@ -546,14 +546,12 @@ struct OriginalBattlefieldTests {
         #expect(mesh.vertices.allSatisfy { $0.color.max() > 0.4 }, "mid grey, as the platform's")
     }
 
-    /// The deployment terminal of `_C_105` (a `L029EB00`, like the docks' two) is buried under 17 copies of the taller `L028EB00` at the same spot; the user says the real game shows the low one.
-    @Test func aStackOfTenIdenticalPropsBesideAnotherModelIsNotDrawn() throws {
+    /// The deployment terminal of `_C_105`: the header counts 52 props, and the 17 copies of the taller `L028EB00` behind them, which would bury the low `L029EB00`, do not exist in the game (the user's screenshot shows the low one).
+    @Test func onlyThePropsTheHeaderCountsExist() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let map = try data.loadLevelMap("Missions/_C_105.lev")
-        let stacked = Battlefield.stackedProps(map)
-        #expect(stacked == [28 << 40 ^ 51200 << 20 ^ 16000])
-        let crates = try data.loadLevelMap("Missions/_C_144.lev")
-        #expect(Battlefield.stackedProps(crates).isEmpty, "a stack of ammunition boxes alone stays (and those are drawn as boxes)")
+        #expect(map.props.count == 52)
+        #expect(map.props.filter { $0.cell == GridPoint(16, 5) }.map(\.number) == [29])
     }
 
     @Test func theFirstMissionsPipesResolveToTubeWalls() throws {

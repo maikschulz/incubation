@@ -301,12 +301,13 @@ final class UpgradeScreen {
     /// Returns true when the player leaves the screen.
     func click(x: Int, y: Int) -> Bool {
         notice = ""
+        // While the name is typed a click does nothing: it neither ends the input nor presses a gadget (the menu's message handler, `0x44baaf`...`0x44bae2`, `[0x5057f0]`). Return or Escape ends it.
+        if nameDraft != nil { return false }
         if let field = nameField, x >= field.x, x < field.x + field.width * ScreenPainter.fieldTile, y >= field.y, y < field.y + 28 {
             // A click on the field starts the text input (`0x45abfb`...: the executable refuses it for a unit whose byte +0x4d is 2, Sergeant Bratt, and takes at most 18 characters within 160 pixels).
-            if hasUnit, roster.types[slot] != GameState.heroTypeID, nameDraft == nil { nameDraft = roster.name(of: slot, rules: rules) }
+            if hasUnit, roster.types[slot] != GameState.heroTypeID { nameDraft = roster.name(of: slot, rules: rules) }
             return false
         }
-        if nameDraft != nil { finishName(keep: true) }   // *assumed:* a click elsewhere keeps what was typed (the executable's loop `0x44b580` was not read)
         switch arrow(atX: x, y: y) {
         case 6?: step(-1); return false
         case 7?: step(1); return false
@@ -344,7 +345,7 @@ final class UpgradeScreen {
     }
 
     /// A typed key while the name is being edited: printable characters are added (not `_`, which is the caret; at most 18 and 160 pixels wide: `0x4390d0`, `[0x505804]`, `[0x505800]`), Backspace takes one off, Return keeps the name
-    /// (an empty one leaves the old, `0x43910e`...), Escape gives the edit up.
+    /// (an empty one leaves the old: the project's choice, the original stores it), Escape gives the edit up (`0x4393a8` puts the old name back).
     func key(_ characters: String, code: UInt16) {
         guard var draft = nameDraft else { return }
         switch code {

@@ -17,6 +17,7 @@ private let rules = GameRules(script: """
     SetUnitInfo (35, "Concrete Block", "L084EE00.3DI", 252, 0, 1, 255, 0, 0, 0, 0, 2, 0, 0, 20, "#");
     SetUnitInfo (61, "Norc'Yn", "A.3DI", 255, 0, 255, 255, 0, 0, 0, 0, 1, 1, 0, 18, "A");
     SetUnitInfo (50, "Ray'Ther", "A.3DI", 255, 6, 2, 255, 0, 0, 20, 0, 1, 1, 0, 18, "A");
+    SetUnitInfo (58, "Tr'Yn", "A.3DI", 255, 10, 200, 255, 0, 0, 20, 0, 1, 7, 1, 60, "I");
     """)
 
 private func scenery(_ type: Int, x: Int, y: Int) -> LevelMap.Unit {
@@ -102,6 +103,42 @@ private func field(units: [LevelMap.Unit], classes: [Int: Int] = [:]) -> LevelMa
         #expect(game.units.filter { $0.typeID == 32 }.allSatisfy { !$0.isAlive }, "the case beside it breaks, and it does not explode")
         #expect(game.units.filter { $0.position == GridPoint(10, 1) }.allSatisfy { $0.isAlive }, "a barrel two cells further on is out of reach")
         #expect(game.eventLog.filter { $0 == "Barrel explodes" }.count == 2)
+    }
+}
+
+@Suite struct BlastTests {
+    /// The eight marks of a barrel's blast are written past the area code's filter (`0x42f7d0`): a large unit beside the barrel is rolled once for every marked cell it covers. Its middle cell is never one of them.
+    @Test func aBarrelStrikesALargeUnitOncePerCoveredCell() throws {
+        var large = alien(x: 8, y: 1)
+        large = LevelMap.Unit(name: "Tr'Yn", index: 0, typeID: 58, owner: .computer, x: 8, y: 1, movementPoints: 10, hitPoints: 200, firePoints: 255,
+                              frontArmour: 0, rearArmour: 0, weapon: large.weapon, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var game = GameState(map: field(units: [scenery(30, x: 6, y: 1), large]), rules: rules, squad: [0])
+        try game.place(game.squad[0].id, at: GridPoint(0, 0))
+        try game.startMission()
+        let barrel = game.units.firstIndex { $0.typeID == 30 }!, victim = game.units.firstIndex { $0.typeID == 58 }!
+        var generator = SystemRandomNumberGenerator()
+        game.units[barrel].hitPoints = 0
+        game.detonate(barrel, using: &generator)
+        // Raw damage 30 is 15 + [0, 29] a roll; the unit covers three of the eight cells (x = 7).
+        #expect((45...132).contains(200 - game.units[victim].hitPoints), "three rolls, lost \(200 - game.units[victim].hitPoints)")
+        #expect(game.happenings.filter { if case .hurt(let unit, _, _) = $0 { unit == victim } else { false } }.count == 3)
+    }
+
+    /// A mine's blast goes round a damage absorber, and under a shield it does no damage but still costs a fighting point (`0x4702c0`).
+    @Test func aMineAsksNoAbsorberAndAShieldedSoldierLosesAFightingPoint() throws {
+        var game = GameState(map: field(units: [alien(x: 11, y: 0)]), rules: rules, squad: [0])
+        let soldier = game.squad[0].id
+        try game.place(soldier, at: GridPoint(0, 0))
+        try game.startMission()
+        game.units[soldier].hitPoints = 200
+        game.units[soldier].absorberPoints = 2
+        var generator = SystemRandomNumberGenerator()
+        game.detonate(at: GridPoint(0, 0), by: soldier, using: &generator)
+        #expect(game.units[soldier].hitPoints < 200 && game.units[soldier].absorberPoints == 2)
+        game.fields = [.init(cell: GridPoint(0, 0), side: .human)]
+        let (hitPoints, firePoints) = (game.units[soldier].hitPoints, game.units[soldier].firePoints)
+        game.detonate(at: GridPoint(0, 0), by: soldier, using: &generator)
+        #expect(game.units[soldier].hitPoints == hitPoints && game.units[soldier].firePoints == firePoints - 1)
     }
 }
 

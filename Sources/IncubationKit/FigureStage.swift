@@ -216,6 +216,8 @@ public final class FigureStage {
         /// The others a shot hits (an area weapon's), .
         fileprivate var others: [Casualty] = []
         var scorch = Scorch()
+        /// The units this shot's hit turns into others, at its impact.
+        fileprivate var swaps: [Swap] = []
         /// When the weapon's sound starts, seconds into the fight animation (nil once it has).
         var shotSoundAt: Double?
         var hitAt = 0.2
@@ -234,6 +236,11 @@ public final class FigureStage {
     private var pendingNumbers: [[(GridPoint, GameState.DamageNumber)]] = []
     /// The others each queued shot hits, in the same order.
     private var pendingVictims: [[Casualty]] = []
+    /// A unit that takes another's place (a Squee'Coo hit down to five becomes a Squee'Ther). The dispatcher (`0x40da1d`...`0x40da52`) makes the change in the draw of the impact, before the loop over the shot's results (`0x40da75`), so it is
+    /// part of the shot and not a step after it.
+    private struct Swap { var old: Int; var cell: GridPoint; var new: Int? }
+    /// The changes each queued shot makes, in the same order.
+    private var pendingSwaps: [[Swap]] = []
     private var pendingFires: [Scorch] = []
     /// The cells a queued or running shot sets burning: their fires are not drawn before its impact.
     public private(set) var hiddenFireCells: Set<GridPoint> = []
@@ -334,6 +341,8 @@ public final class FigureStage {
         floatingNumbers = []
         pendingNumbers = []
         pendingVictims = []
+        pendingSwaps = []
+        waitingMarks = [:]
         pendingFires = []; hiddenFireCells = []; burningMineCells = []
         eventMessage = nil
         eventView = nil
@@ -357,6 +366,7 @@ public final class FigureStage {
         var previous: GameState.Happening?
         // Whose list a `.hurt` belongs to: the last shot's, or the last blast's (`group` is its step in the queue, once it has one). Any other happening but a word over a cell ends it.
         var source = HurtSource.alone, group: Int?
+        var shoots = false, swapped = false   // a shot is in this list; the last change of a unit went into it
         for happening in happenings {
             defer { previous = happening }
             switch happening {
@@ -367,12 +377,16 @@ public final class FigureStage {
             }
             switch happening {
             case .moved(let unit, let path):
+                // `markedUnits` is still the picture from before what is being queued (`PlaySession.refresh` comes after).
+                if !walkers.contains(unit) { waitingMarks[unit] = markedUnits[unit] }
                 queue.append(.walk(unit: unit, path: path))
             case .jumped(let unit, let from, let to, let facing): queue.append(.jump(unit: unit, from: from, to: to, facing: facing))
             case .shot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience, let levels):
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
                 pendingNumbers.append([])
                 pendingVictims.append([])
+                pendingSwaps.append([])
+                shoots = true
                 pendingFires.append(Scorch())
                 if levels > 0 { queue.append(.skillUp(unit: attacker, levels: levels)) }
             case .weaponAlert(let unit, let hot): queue.append(.alert(unit: unit, hot: hot))
@@ -404,14 +418,19 @@ public final class FigureStage {
                 // The state has lost the glow already; it stays in the picture (flashing, kind 1) until its burst comes up in the playback (`burstingGlows`).
                 burstingGlows.append(GameState.Glow(cell: cell, kind: 1, offset: offset))
                 queue.append(.glowBurst(cell: cell, victims: victims, first: first))
-            case .transformed(let unit, _): queue.append(.transform(unit: unit))
+            case .transformed(let unit, let cell):
+                swapped = shoots && !pendingSwaps.isEmpty
+                if swapped { pendingSwaps[pendingSwaps.count - 1].append(Swap(old: unit, cell: cell)) } else { queue.append(.transform(unit: unit)) }
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
             case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
             case .rose(let unit, let hole, let spot, let body, let screams): queue.append(.rise(unit: unit, hole: hole, spot: spot, body: body, screams: screams))
             case .appeared(let unit, let cell):
                 pendingAppearances.insert(unit)
                 // The unit that takes a transformed one's place (a Squee'Coo hit down to five) stands there at once: the change has no step of the new unit's own.
-                if case .transformed(_, let at)? = previous, at == cell { appearsAtOnce.insert(unit) }
+                if case .transformed(_, let at)? = previous, at == cell {
+                    if swapped { pendingSwaps[pendingSwaps.count - 1][pendingSwaps[pendingSwaps.count - 1].count - 1].new = unit; continue }
+                    appearsAtOnce.insert(unit)
+                }
                 queue.append(.appear(unit: unit, cell: cell))
             case .exploded(let unit, let cell, let model):
                 pendingBlasts[unit] = (cell, model)
@@ -466,14 +485,7 @@ public final class FigureStage {
         while budget > 0 {
             budget -= 1
             if active == nil {
-                guard !queue.isEmpty else {
-                    // The computer's move is over: the bar goes before the player can give orders again.
-                    computerProgress = nil; computerBarStored = 0; computerBarShown = -1
-                    walkFocus = nil
-                    doorPoses = [:]; bridgeTurns = [:]
-                    blobs.advance(to: now)
-                    return !blobs.isEmpty
-                }
+                guard !queue.isEmpty else { return settleDown(now: now) }
                 active = begin(queue.removeFirst(), now: now)
                 if active == nil { continue }
             }
@@ -481,7 +493,17 @@ public final class FigureStage {
             finish(active!)
             active = nil
         }
-        return isBusy
+        // The budget may run out on the last step: the playback must not count as done before it has been closed (the caller does not come back once nothing is busy).
+        return active == nil && queue.isEmpty ? settleDown(now: now) : true
+    }
+
+    /// Nothing is left to play. The computer's move is over: the bar goes before the player can give orders again. Returns true while effects still live.
+    private func settleDown(now: Double) -> Bool {
+        computerProgress = nil; computerBarStored = 0; computerBarShown = -1
+        walkFocus = nil
+        doorPoses = [:]; bridgeTurns = [:]
+        blobs.advance(to: now)
+        return !blobs.isEmpty
     }
 
     private func begin(_ step: Step, now: Double) -> Active? {
@@ -501,6 +523,7 @@ public final class FigureStage {
             hiddenOrigins[unit] = cell
             return nil
         case .walk(let unit, let path):
+            waitingMarks[unit] = nil
             revealAppeared(unit)
             // A unit the squad never saw has no figure; one that walks into sight (and is shot in defence there) gets it where it started, so the move and the shot are shown.
             if figures[unit] == nil, let origin = hiddenOrigins.removeValue(forKey: unit), computerUnits.contains(unit), let end = path.last, seenAt?(unit, end) == true, let model = modelNames[unit] {
@@ -545,9 +568,11 @@ public final class FigureStage {
             return Active(step: step, started: now, last: now)
         case .shoot(let attacker, let shotAt, _, _, _, _, _):
             revealAppeared(attacker); revealAppeared(shotAt)
+            waitingMarks[attacker] = nil   // shown for its shot: no spike beside the figure
             let numbers = pendingNumbers.isEmpty ? [] : pendingNumbers.removeFirst()
             let others = pendingVictims.isEmpty ? [] : pendingVictims.removeFirst()
             let scorch = pendingFires.isEmpty ? Scorch() : pendingFires.removeFirst()
+            let swaps = pendingSwaps.isEmpty ? [] : pendingSwaps.removeFirst()
             // The shooter is made visible before it fires (`0x46b643` calls `0x479370 (unit, 0)`), so an alien the squad does not see is shown for its shot; `.stood` told where it is.
             if let origin = hiddenOrigins.removeValue(forKey: attacker), figures[attacker] == nil, computerUnits.contains(attacker), let model = modelNames[attacker] {
                 var figure = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
@@ -557,9 +582,11 @@ public final class FigureStage {
             guard figures[attacker] != nil else {
                 if !others.isEmpty { queue.insert(.hurt(others), at: 0) }
                 settle(scorch)
+                apply(swaps)
                 return nil
             }
             var active = Active(step: step, started: now, last: now)
+            active.swaps = swaps
             active.numbers = numbers
             active.others = others
             active.scorch = scorch
@@ -1264,6 +1291,8 @@ public final class FigureStage {
                 if killed { figures[target] = nil }
                 // The others the shot reaches are worked through in the same pass.
                 strike(active.others, &active, now: now, from: figures[attacker])
+                apply(active.swaps)
+                active.swaps = []   // the new unit may have the old one's number (the creator takes the first free record)
             }
             if elapsed >= active.fightLength, shooter.clip != nil {
                 shooter.clip = nil
@@ -1505,6 +1534,7 @@ public final class FigureStage {
             figures[attacker]?.clip = nil
             if killed { figures[target] = nil }   // a playback cut short before the impact
             for casualty in active.others where casualty.killed { figures[casualty.unit] = nil }
+            apply(active.swaps)
         case .hurt(let casualties):
             for casualty in casualties where casualty.killed { figures[casualty.unit] = nil }
         }
@@ -1577,6 +1607,17 @@ public final class FigureStage {
     private var appearsAtOnce: Set<Int> = []
     /// The units whose `InsertUnit` has had its turn in the playback: the executable refreshes the sight right after the creator (`0x4418c0` -> `0x4798c0`), so a detected one's blip stands from then, not before (the grate it comes out of opens first).
     private var insertedByScript: Set<Int> = []
+
+    /// The old unit's figure goes and the new one stands on the cell.
+    private func apply(_ swaps: [Swap]) {
+        for swap in swaps {
+            figures[swap.old] = nil
+            guard let new = swap.new else { continue }
+            insertedByScript.insert(new)
+            appearCells[new] = swap.cell
+            revealAppeared(new)
+        }
+    }
 
     /// The unit's own first step has come: it is drawn where the script put it, if the squad sees it there (an alien it does not see is left to the hidden-origin rules of the steps).
     private func revealAppeared(_ unit: Int) {
@@ -1824,12 +1865,7 @@ public final class FigureStage {
                 let scale: Float = name.hasPrefix("A_BLUT") ? 0.6 : 1
                 mesh.append(prototype) { v in centre + right * Float(v.x) * scale + up * Float(v.z) * scale }
             } else if blob.type == 52 {
-                // the bomber: banked about its long axis (the model's y) by the second angle word (+3 a tick, `0x41e63d`; *the direction of the bank is assumed*), then turned to its heading
-                let (cr, sr) = (cos(blob.tumble.z), sin(blob.tumble.z))
-                mesh.append(prototype) { v in
-                    let (x, y, z) = (Float(v.x) * cr + Float(v.z) * sr, Float(v.y), -Float(v.x) * sr + Float(v.z) * cr)
-                    return centre + SIMD3(x * c - y * s, z, x * s + y * c)
-                }
+                mesh.append(prototype) { v in centre + Self.bomberPoint(SIMD3(Float(v.x), Float(v.y), Float(v.z)), spin: blob.spin, tilt: blob.tumble.z) }
             } else if blob.type == 6 || blob.type == 77 || blob.type == 29 || blob.type == 39 || blob.type == 5 {
                 // a grenade (and a bomb's splinter) tumbles about its three axes
                 let (sx, cx, sy, cy, sz, cz) = (sin(blob.tumble.x), cos(blob.tumble.x), sin(blob.tumble.y), cos(blob.tumble.y), sin(blob.tumble.z), cos(blob.tumble.z))
@@ -1879,6 +1915,13 @@ public final class FigureStage {
         return d
     }
 
+    /// A point of the bomber's model (x, its long axis y, z up) as drawn, x, up, depth from the plane's place: turned to its heading (`spin`), **then** tilted about the world's depth axis by `tilt`, the second angle word (+3 a tick, `0x41e63d`).
+    /// The engine applies the three words in that order about fixed axes (`_E3D_init_matrix_RzRxRy`, `docs/reference/rendering.md`), so on its diagonal course the plane dips its nose and one wing together.
+    static func bomberPoint(_ p: SIMD3<Float>, spin: Float, tilt: Float) -> SIMD3<Float> {
+        let x = p.x * cos(spin) - p.y * sin(spin), depth = p.x * sin(spin) + p.y * cos(spin)
+        return SIMD3(x * cos(tilt) + p.z * sin(tilt), -x * sin(tilt) + p.z * cos(tilt), depth)
+    }
+
     static func turn(_ yaw: Float, toward target: Float, by amount: Float) -> Float {
         let d = difference(yaw, target)
         return abs(d) <= amount ? target : yaw + (d > 0 ? amount : -amount)
@@ -1888,8 +1931,11 @@ public final class FigureStage {
 
     /// The cells of the aliens no soldier sees but a scanner detects. Each shows the model `A_BLIB.3DI`, which turns: a detected unit's character is switched to the blip (`0x479370` sets its draw mode 3) and the loop at `0x407160`
     /// adds 50 angle units (of 4096 to a turn) to its rotation every frame (20 a second).
-    /// A unit whose walk is playing or still to come shows no spike: the state already has it on the cell it ends on, and a spike there while the figure still walks in sight would be one alien too many (the user's report); it appears when the walk is over.
-    public var hiddenMarkers: [GridPoint] { markedUnits.filter { !riders.contains($0.key) && !walkers.contains($0.key) && (!pendingAppearances.contains($0.key) || insertedByScript.contains($0.key)) }.map(\.value) }
+    /// A unit whose walk is playing or still to come shows no spike on the cell it ends on, where the state already has it: a spike there while the figure still walks in sight would be one alien too many (the user's report); it appears when the walk is
+    /// over. Until the walk begins, the spike stays where it was (`waitingMarks`): the walk `0x46e220` changes no unit's visible state, so the original leaves a waiting alien's spike alone while the ones before it move.
+    public var hiddenMarkers: [GridPoint] { markedUnits.filter { !riders.contains($0.key) && !walkers.contains($0.key) && (!pendingAppearances.contains($0.key) || insertedByScript.contains($0.key)) }.map(\.value) + waitingMarks.values }
+    /// The spikes of the units whose first queued walk has not begun, on the cells they stood on when it was queued.
+    private var waitingMarks: [Int: GridPoint] = [:]
     private var walkers: Set<Int> {
         var units: Set<Int> = []
         for step in queue.map({ $0 }) + (active.map { [$0.step] } ?? []) { if case .walk(let unit, _) = step { units.insert(unit) } }
