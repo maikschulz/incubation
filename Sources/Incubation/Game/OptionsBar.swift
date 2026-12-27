@@ -76,7 +76,8 @@ final class OptionsBar {
             let index = sprite(of: button)
             guard index < library.sprites.count else { continue }
             canvas.draw(library.sprites[index], palette: palette, x: 10 + 35 * button, y: Self.top)
-            if Self.isDisabled(button, inBattle: inBattle), library.sprites.indices.contains(26) { canvas.draw(library.sprites[26], palette: palette, x: 10 + 35 * button, y: Self.top) }
+            // The icons go through the blit that skips index 0 (`0x4475d0`), the grey-out through the one that skips its first pixel's colour (`0x447760`, as at `0x460ffd`): every other pixel, so the icon shows through.
+            if Self.isDisabled(button, inBattle: inBattle), library.sprites.indices.contains(26) { canvas.draw(library.sprites[26], palette: palette, x: 10 + 35 * button, y: Self.top, keyedOnCorner: true) }
         }
         if let hovered = Self.button(atX: pointer.x, y: pointer.y), let font = assets.font(0), let text = assets.textModule("h")[Self.tooltips[hovered]] {
             // The text of the button under the pointer stands above it, at the button's left edge, moved left if it would leave the screen (`0x460e1c`).
