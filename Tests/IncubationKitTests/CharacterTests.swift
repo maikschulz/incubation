@@ -293,7 +293,7 @@ struct OriginalCharacterTests {
     }
 
     @Test func anAlienTakenOverByTheSquadKeepsItsOwnModel() {
-        // The model is the type's (`0x42d070`): an alien (type 52) the Mega Laser's second mode takes over is no soldier; it was a white box with the soldiers' table.
+        // The model is the type's (`0x42d070`): an alien (type 52) the Enhanced Laser Gun's second mode takes over is no soldier; it was a white box with the soldiers' table.
         let alien = catalogue.modelName(for: unit(type: 52, owner: .computer, weapon: 1), rules: rules)
         #expect(alien == "PC_002")
         #expect(catalogue.modelName(for: unit(type: 52, owner: .human(player: 1), weapon: 1), rules: rules) == alien)

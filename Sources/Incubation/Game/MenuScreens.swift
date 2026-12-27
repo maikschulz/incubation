@@ -75,6 +75,12 @@ class MenuScreen {
         canvas.draw(library.sprites[sprite + (lit ? 1 : 0)], palette: palette, x: x, y: y)
     }
 
+    /// A `GUI_SetIcon` of the window's script: the `buttons.LIB` sprite, or the next one while the pointer is over it (gadget kind 4, `0x43a223`).
+    func drawIcon(on canvas: Canvas, sprite: Int, x: Int, y: Int) {
+        guard let (library, _) = assets.library("buttons"), sprite + 1 < library.sprites.count else { return }
+        drawArrow(on: canvas, sprite: sprite, x: x, y: y, lit: ScreenPainter.isUnderPointer(x: x, y: y, width: library.sprites[sprite].width, height: library.sprites[sprite].height))
+    }
+
     func arrowHit(_ x: Int, _ y: Int, at point: (Int, Int)) -> Bool {
         guard let (library, _) = assets.library("buttons") else { return false }
         let s = library.sprites[30]
@@ -145,7 +151,7 @@ final class ArenaScreen: MenuScreen {
         if let focused, let font = assets.font(0) {
             for element in assets.script("a")["ArenaMode"] {
                 if case .textButton(let id, _, _, let style, let x, let y, let width) = element, id == focused {
-                    painter.field(on: canvas, text: names[focused], x: x, y: y, width: width, style: style, font: 0, focused: true)
+                    painter.field(on: canvas, text: names[focused] + "_", x: x, y: y, width: width, style: style, font: 0)
                     _ = font
                 }
             }
@@ -226,10 +232,10 @@ final class LevelOptionsScreen: MenuScreen {
             guard case .listbox(let id, let font, _, let style, let x, let y, let width) = element else { continue }
             let index = offset + id
             let map = maps.indices.contains(index) ? maps[index] : nil
-            painter.field(on: canvas, text: map.map(title(of:)) ?? "", x: x, y: y, width: width, style: style, font: font, selected: map == options.map)
+            painter.field(on: canvas, text: map.map(title(of:)) ?? "", x: x, y: y, width: width, style: style, font: font, isRow: true)
         }
-        drawArrow(on: canvas, sprite: 30, x: 320, y: 120)
-        drawArrow(on: canvas, sprite: 32, x: 320, y: 155)
+        drawIcon(on: canvas, sprite: 30, x: 320, y: 120)
+        drawIcon(on: canvas, sprite: 32, x: 320, y: 155)
         if showingInfo { drawInfo(on: canvas) }
         drawNotice(on: canvas, y: 420)
     }

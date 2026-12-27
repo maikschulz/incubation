@@ -10,7 +10,7 @@ repeats while any unit still had something to do. A unit with no action points l
 
 **Attack step** (`0x40a440(unit, mode 8 or 9 + group, 0)`, repeated until it returns 0): needs the weapon's action points (+`0x51b2fc`); builds the attack map (`0x42ff30`) and takes the list entry with the highest *kind*, kinds
 0x1e...0x22 being **the class of the chance to hit** that unit (up to 20, 50, 70, 90, above; only targets with a chance above 0 and below 254, only visible ones, never type 0x3d or 0x23), the last entry among equals; mode 9 also
-requires the target's group (+0x4e). It turns to the target (`0x46b450`), pays the weapon's action points, sets state 4 and attacks (`0x46cca0`). For the Mega Laser's second mode (47) the map excludes targets with 4 or more hit points,
+requires the target's group (+0x4e). It turns to the target (`0x46b450`), pays the weapon's action points, sets state 4 and attacks (`0x46cca0`). For the Enhanced Laser Gun's second mode (47) the map excludes targets with 4 or more hit points,
 and for 45 (the paralysing laser) ones of a kind it cannot hold (`GameState.chanceClass`). A claw costs one point, so a six-point alien strikes six times a turn.
 
 **Move step** (`0x40a750(unit, goal, a, class)`): the budget of the class is the unit's points, twice them, 30, 50, 100 or 250 (class 0...5); the move map within it lists the cells; they are scanned row by row for the goal:
@@ -56,6 +56,6 @@ height, aim where it goes 160 lower, engine view mode 4 `0x4034e0`) for the walk
 
 The walk changes no unit's visible state: it only asks what the walker sees (`0x46e330`, `0x46e385`, `0x46ee55`), and the squad's sight is made again (`0x4798c0`) after it. A detected spike therefore stays where it is until its own alien moves, and a walking alien is marked anew only when its walk is over (`FigureStage.hiddenMarkers`, `waitingMarks`).
 
-## Not implemented / assumed
+## Not implemented
 
-* The 3/4 damage reduction under a handicap (`0x43b700`) is not copied.
+* The 3/4 damage reduction under more than one human player (`0x43b700`) is not copied.

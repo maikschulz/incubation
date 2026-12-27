@@ -55,8 +55,7 @@ public struct LevelMap: Sendable, Equatable {
     static let equipmentFlagsOffset = 33
     static let equipmentSlots = 20
 
-    /// One grid cell. Fields marked *unknown* are decoded structurally but their meaning is not yet
-    /// understood; they are kept so nothing is lost.
+    /// One grid cell.
     public struct Cell: Sendable, Equatable {
         /// Terrain class, an id of `GameRules.terrainClasses`: 0 Undefined, 1 Free Place, 2 Wall,
         /// 3 Hole, 4 Deep Hole, 5 Debris, 6 Poison, 7 Enormous Obstacle, 8 Ladder, 9 Teleporter Entry,
@@ -201,6 +200,8 @@ public struct LevelMap: Sendable, Equatable {
         public var tiltX = 0, tiltY = 0
         /// The turn about x of the model's first and second moving part (words +0x26 and +0x2c, 4096 to a turn): the drawbridge's two leaves stand raised at 960 and -960 when the map is loaded (the loader `0x404e30` makes them the yaw, the map's records keep what was saved).
         public var partTurns = [0, 0]
+        /// The first moving part's turn about the vertical (word +0x2a, 4096 to a turn): a laser tower's emitter head, 0 where the tower's barrier is on and 2048 (turned away) where it is off (`Barrier`, `0x413653`).
+        public var partYaw = 0
         public var cell: GridPoint { GridPoint(x / 3200, y / 3200) }
     }
     public let props: [Prop]
@@ -380,7 +381,7 @@ public struct LevelMap: Sendable, Equatable {
         return (0..<min(count, capacity)).compactMap { index in
             let base = start + index * record
             guard bytes[base + 0x40] != 0xCD, bytes[base + 0x41] != 0xCD, bytes[base + 0x40] != 0 else { return nil }
-            return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24), tiltX: s16(base + 0x20), tiltY: s16(base + 0x22), partTurns: [s16(base + 0x26), s16(base + 0x2c)])
+            return Prop(letter: bytes[base + 0x40], number: Int(bytes[base + 0x41]), x: s32(base + 0x10), y: s32(base + 0x14), z: s32(base + 0x18), yaw: s16(base + 0x24), tiltX: s16(base + 0x20), tiltY: s16(base + 0x22), partTurns: [s16(base + 0x26), s16(base + 0x2c)], partYaw: s16(base + 0x2a))
         }
     }
 

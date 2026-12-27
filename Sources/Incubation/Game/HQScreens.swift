@@ -59,9 +59,7 @@ final class RecruitScreen: MenuScreen {
         for (row, candidate) in candidates.enumerated() {
             let x = 65, y = 85 + 60 * row
             let affordable = roster.points >= candidate.cost
-            if affordable, let (library, palette) = assets.library("buttons"), 54 < library.sprites.count {
-                canvas.draw(library.sprites[54], palette: palette, x: 348, y: 80 + 60 * row)
-            }
+            if affordable { drawIcon(on: canvas, sprite: 54, x: 348, y: 80 + 60 * row) }
             canvas.draw(text: names[candidate.nameText] ?? "", font: small, x: x + 66, y: y - 14, style: .normal)
             drawFigures(of: candidate, x: x, y: y, on: canvas, small: small)
             if let (inventory, palette) = assets.library("inv") {
@@ -242,8 +240,8 @@ final class UnitMenuScreen: MenuScreen {
         var overrides = [3: String(roster.points), 6: "?", 8: String(roster.types.count)]
         for id in 0...8 { overrides[2000 + id] = "" }   // the row boxes hold only placeholders in the text file; the rows are drawn below
         painter.draw(screen: "SelectUnits", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiddenButtons)
-        drawArrow(on: canvas, sprite: 30, x: 425, y: 65)
-        drawArrow(on: canvas, sprite: 32, x: 425, y: 98)
+        drawIcon(on: canvas, sprite: 30, x: 425, y: 65)
+        drawIcon(on: canvas, sprite: 32, x: 425, y: 98)
         guard let small = assets.font(0) else { return }
         let rowsShown = min(Self.rows, max(0, roster.types.count - offset))
         // The divider before the arrows (`0x459642`...`0x459694`, `0x463d80` mode 3): two one-pixel lines down from y = 62, 298 long, at x = 415 (the code gives 0x632c; the user sees it in the font's colour, which is used) and at x = 416 in 0x2945.
@@ -255,7 +253,7 @@ final class UnitMenuScreen: MenuScreen {
             // Each soldier's row has a dark line above and a lighter one below, 240 wide from x = 130 (`0x459965`: y = 71 + 30 row in 0x18e3 and 100 + 30 row in 0x2945).
             canvas.fill(x: Self.left, y: y + 1, width: 240, height: 1, RGBA8(r: 24, g: 28, b: 24))
             canvas.fill(x: Self.left, y: y + 30, width: 240, height: 1, RGBA8(r: 41, g: 40, b: 41))
-            if canSell { drawArrow(on: canvas, sprite: Self.sellSprite, x: Self.sellX, y: Self.sellY + row * Self.pitch) }
+            if canSell { drawIcon(on: canvas, sprite: Self.sellSprite, x: Self.sellX, y: Self.sellY + row * Self.pitch) }
             let weapon = roster.weapon(of: slot, rules: rules)
             if let (guns, palette) = assets.library("uweapons"), weapon < guns.sprites.count {
                 let gun = guns.sprites[weapon]

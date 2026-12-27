@@ -14,8 +14,10 @@ import Foundation
 /// The Mine Thrower's second mode (weapon 42) lays the same mine (its impact, `0x40d776`, calls `0x42fa70` with the cell alone: a mine has no owner). It and the Enhanced one's (46) are offered the free cells of the attack map's
 /// case `0x42fff9`.
 ///
-/// *From the manual, not from the executable:* what the spider (46) does was not found; the Enhanced Mine Thrower's mode B is "a small
-/// robotic spider that you control in subsequent turns until detonating it"; the Plasma Gun's mode B "shields them from all manner of attack and revitalizes exhausted units. The units inside the energy field cannot move, but they
+/// The Enhanced Mine Thrower's second mode (46): its impact (`0x40d65c`...`0x40d706`) makes a unit of type 24 named "Spidy" on the cell, for the player who fired (the creator `0x479cf0`: no action points until the next turn).
+/// The soldiers' side moves it like any unit; its weapon is the explosives (17).
+///
+/// *From the manual, not from the executable:* the Plasma Gun's mode B "shields them from all manner of attack and revitalizes exhausted units. The units inside the energy field cannot move, but they
 /// can fire their weapons" (the executable's shield is one cell and goes only on a roll-30 malfunction of its unit's weapon; the revitalizing and the standing still are the manual's).
 extension GameState {
     /// A mine on a cell, dropped by `ParaBombs` or laid with the Mine Thrower: it goes off under anyone (the executable records no owner).
@@ -139,7 +141,7 @@ extension GameState {
         case Self.spiderWeapon:
             let spider = rules.unitTypes[Self.spiderTypeID]
             guard let slot = freeRecord() else { break }
-            var combatant = Combatant(id: slot, name: spider?.name ?? "Spider", typeID: Self.spiderTypeID, owner: units[id].owner, position: cell, facing: units[id].facing,
+            var combatant = Combatant(id: slot, name: "Spidy", typeID: Self.spiderTypeID, owner: units[id].owner, position: cell, facing: .north,
                                       maxActionPoints: spider?.movementPoints ?? 10, actionPoints: 0, hitPoints: spider?.hitPoints ?? 1, maxHitPoints: spider?.hitPoints ?? 1,
                                       weaponID: spider?.defaultWeapon ?? 17, ammunition: 255, frontArmour: 0, rearArmour: 0, firePoints: 255, equipment: [])
             combatant.movementBase = spider?.movementPoints ?? 10
@@ -222,8 +224,8 @@ extension GameState {
         }
     }
 
-    /// `ParaBombs (x, y, w, h, ...)` (`0x470790`, called by `0x442270` with the script's numbers in order): 60 tries at `rand (x, w)` and `rand (y, h)`, i.e. `x + r x w`, `y + r x h`: **an area of w x h cells from (x, y)** (`EngineRandom`; the earlier reading
-    /// took the numbers as two corners); a cell free of units, mines and shields, of terrain class 0, 1, 6 or 8, gets a mine (`0x42fa70`).
+    /// `ParaBombs (x, y, w, h, ...)` (`0x470790`, called by `0x442270` with the script's numbers in order): 60 tries at `rand (x, w)` and `rand (y, h)`, i.e. `x + r x w`, `y + r x h`: **an area of w x h cells from (x, y)** (`EngineRandom`);
+    /// a cell free of units, mines and shields, of terrain class 0, 1, 6 or 8, gets a mine (`0x42fa70`).
     public mutating func dropMines<G: RandomNumberGenerator>(x: Int, y: Int, w: Int, h: Int, using generator: inout G) {
         for _ in 0..<60 {
             let cell = GridPoint(EngineRandom.value(x, w, using: &generator), EngineRandom.value(y, h, using: &generator))

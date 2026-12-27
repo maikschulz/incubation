@@ -145,7 +145,7 @@ extension GameState {
 
     /// First aid (`0x470890`, run for the heal button; one action point if it healed anyone): the amount is 3 with a large medic kit (`+0x31`) and 1 with a small one (`+0x30`, `0x4753c0`), not "all of them" as the
     /// handbook's summary had it. The unit **in front** (the cell `0x4308c0` gives for the facing) is healed first when it is of the healer's side and below its maximum; otherwise the healer himself, if hurt
-    /// (`0x470a20` falls through to the second heal with the healer as patient); with neither hurt nothing happens and nothing is paid. `0x47b180` adds the amount up to the maximum. *Unlimited uses is a guess.*
+    /// (`0x470a20` falls through to the second heal with the healer as patient); with neither hurt nothing happens and nothing is paid. `0x47b180` adds the amount up to the maximum. The kit is not used up: neither `0x470890` nor the button that runs it (`0x4733bb`) writes `+0x30`/`+0x31`.
     public mutating func heal(_ id: Int, target: Int? = nil) throws {
         try humanUnit(id)
         let large = units[id].equipment.contains(Loadout.Item.largeMedicKit)
@@ -213,7 +213,7 @@ extension GameState {
                   heatLimit(of: defender).map({ units[defender].heat < $0 }) ?? true,
                   let from = units[defender].position, let to = units[actor].position,
                   Facing.nearest(to: to &- from).isWithinOneStep(of: units[defender].facing) || hasBannerNear(defender),
-                  let preview = attackPreview(attacker: defender, target: actor), preview.hitChance > 0,
+                  let preview = shotPreview(attacker: defender, target: actor), preview.hitChance > 0,   // `0x46cda0`: the shot test, not the attack map
                   let result = try? shoot(defender, at: actor, reaction: true, using: &generator) else { continue }
             eventLog.append(result.hit
                 ? "\(units[defender].name) fires in defense: hits \(units[actor].name) for \(result.damage)\(result.defenderKilled ? " and kills \(units[actor].isHuman ? "them" : "it")" : "") (\(result.hitChance)%)"

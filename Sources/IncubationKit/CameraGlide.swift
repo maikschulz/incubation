@@ -42,11 +42,4 @@ public struct ViewGlide: Sendable, Equatable {
         testEye = stepEye; testAim = stepAim
         return true
     }
-
-    /// The draws the glide takes (how long the picture is moving).
-    public var draws: Int {
-        var copy = self, n = 0
-        while copy.step(), n < 400 { n += 1 }
-        return n
-    }
 }

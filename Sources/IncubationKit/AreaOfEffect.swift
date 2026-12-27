@@ -69,18 +69,23 @@ extension GameState {
             }
             return list
         case 9:
-            // The plasma gun: every unit within four cells of the target that the shooter has an unblocked line to and who lies in the three directions ahead of him.
+            // The plasma gun (`0x46af38`): every unit within four cells of the target that lies in the three directions ahead of the shooter (his own cell has no direction, `0x46a760` gives 0xff) and has a line to him:
+            // both rays from the unit's cell to his, both ends at the unit's own aim height.
             return standing.compactMap { unit -> Strike? in
                 let cell = unit.position!
-                guard Self.areaDistance(cell, target) <= 4, cover(from: from, to: cell) != nil,
-                      Facing.nearest(to: cell &- from).isWithinOneStep(of: facing) else { return nil }
+                guard cell != from, Self.areaDistance(cell, target) <= 4, Facing.nearest(to: cell &- from).isWithinOneStep(of: facing) else { return nil }
+                if objectHeights.isEmpty { guard cover(from: from, to: cell) != nil else { return nil } }
+                else {
+                    let aim = aimHeight(of: unit)
+                    guard lineCover(from: cell, z1: aim + floorHeight(at: cell), to: from, z2: aim + floorHeight(at: from), single: false) < 255 else { return nil }
+                }
                 return Strike(cell: cell, kind: Strike.full)
             }
         case 11:
             // The multi-target destroyer: the same without the line test.
             return standing.compactMap { unit -> Strike? in
                 let cell = unit.position!
-                guard Self.areaDistance(cell, target) <= 4, Facing.nearest(to: cell &- from).isWithinOneStep(of: facing) else { return nil }
+                guard cell != from, Self.areaDistance(cell, target) <= 4, Facing.nearest(to: cell &- from).isWithinOneStep(of: facing) else { return nil }
                 return Strike(cell: cell, kind: Strike.full)
             }
         case 44:
@@ -90,16 +95,18 @@ extension GameState {
                 return Strike(cell: unit.position!, kind: Strike.full)
             }
         case 5, 41:
-            // The machine guns sweep: units within a radius of the target (1, 2 beyond two cells, 3 beyond five) that lie straight along the line of fire, and that the unit hit can be hit from.
+            // The machine guns sweep (`0x46b1c7`): units within a radius of the target (1, 2 beyond two cells, 3 beyond 25) that lie straight along the line of fire and that the shooter's own shot test passes
+            // (`0x46a270`: range, a clear line, a chance above 0). In the order of the map; a unit out of the weapon's range ends the sweep there (`0x46b38e`).
             let distance = Self.areaDistance(from, target)
             let radius = distance > 25 ? 3 : distance > 2 ? 2 : 1
-            guard let aimed = standing.first(where: { $0.position == target }) else { return [] }
-            return standing.compactMap { unit -> Strike? in
+            var list: [Strike] = []
+            for unit in standing.sorted(by: { ($0.position!.y, $0.position!.x) < ($1.position!.y, $1.position!.x) }) {
                 let cell = unit.position!
-                guard Self.areaDistance(cell, target) <= radius, Facing.nearest(to: cell &- from) == facing else { return nil }
-                guard cell == target || cover(from: aimed.position!, to: cell) != nil else { return nil }
-                return Strike(cell: cell, kind: Strike.full)
+                guard cell != from, Self.areaDistance(cell, target) <= radius, Facing.nearest(to: cell &- from) == facing else { continue }
+                guard let reach = shotDistance(from: units[id], to: unit), let gun = rules.weapons[units[id].weaponID], reach >= gun.rangeMin, reach <= gun.rangeMax else { break }
+                if shotCover(attacker: id, target: unit.id) == 0, hitChance(of: id, weapon: gun, distance: reach) > 0 { list.append(Strike(cell: cell, kind: Strike.full)) }
             }
+            return list
         case 18, 19, 28, 33, 34, 35, 37, 38, 39:
             return []
         default:

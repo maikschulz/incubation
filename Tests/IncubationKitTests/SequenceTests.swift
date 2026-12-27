@@ -114,16 +114,31 @@ struct CutSceneTests {
         #expect(rest.vertices.filter { $0.clampsEdges == 3 }.count == planet.vertices.count)
     }
 
-    @Test func aFiguresBlackIsSeeThroughAndASetPiecesIsNot() throws {
-        // Shot 5: the alien's picture is an atlas drawn on black (its claws), keyed out like the engine's Glide chroma key (mode 4); the tunnel around it is solid and one-sided (mode 5).
+    @Test func anAliensBlackIsDrawnLikeTheTunnels() throws {
+        // Shot 5: the alien's picture is an atlas on black (the gaps between its claws), but its polygons are type 16, which both original renderers fill black included: solid and one-sided (mode 5), like the tunnel around it.
         let scene = try data.loadCutScene("Seq_1")
         let shot = scene.shots[4]
         let alien = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 30, only: ["Hand_L01", "Kopf01", "Bauch01"])
         #expect(!alien.vertices.isEmpty)
-        #expect(alien.vertices.allSatisfy { $0.clampsEdges == 4 })
+        #expect(alien.vertices.allSatisfy { $0.clampsEdges == 5 })
         let tunnel = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 30, only: ["tunnel_korpus"])
         #expect(!tunnel.vertices.isEmpty)
         #expect(tunnel.vertices.allSatisfy { $0.clampsEdges == 5 })
+    }
+
+    @Test func aBattleFigureIsOneSidedAndSolidButForItsMaskedPolygons() throws {
+        let objects = try data.loadObjectLibrary(worldSet: "A00")
+        let alien = try data.loadCharacterModel("PC_000").mesh(objects: objects)
+        #expect(!alien.vertices.isEmpty)
+        #expect(alien.vertices.allSatisfy { $0.clampsEdges == 5 || $0.clampsEdges == 9 || $0.clampsEdges == 8 })
+        // The Ee'Ther's glowing polygons are one-sided too (mode 9).
+        let glowing = try data.loadCharacterModel("PC_003").mesh(objects: objects)
+        #expect(!glowing.vertices.isEmpty && glowing.vertices.allSatisfy { $0.clampsEdges == 9 })
+        // A soldier is solid but for the masked polygons (type 20), and no polygon of either is drawn from behind (no mode 0 or 7 is left).
+        let soldier = try data.loadCharacterModel("P0_000").mesh(objects: objects, showsBanner: true)
+        #expect(soldier.vertices.contains { $0.clampsEdges == 5 })
+        #expect(soldier.vertices.contains { $0.clampsEdges == 4 })
+        #expect(soldier.vertices.allSatisfy { $0.clampsEdges != 0 && $0.clampsEdges != 7 })
     }
 
     @Test func theTunnelRoofFacesAwayFromTheCameraAboveIt() throws {

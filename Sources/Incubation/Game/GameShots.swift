@@ -652,12 +652,17 @@ enum GameShots {
             // upgrade:<mission>:hover=<x>,<y> puts the pointer there
             if let h = name.split(separator: ":").first(where: { $0.hasPrefix("hover=") }) {
                 let c = h.dropFirst(6).split(separator: ",").compactMap { Int($0) }
-                if c.count == 2 { screen.hover(x: c[0], y: c[1]) }
+                if c.count == 2 { ScreenPainter.pointer = (c[0], c[1]); screen.hover(x: c[0], y: c[1]) }
             }
             screen.draw(on: canvas, now: 0.2, painter: painter)
         case "campaign": CampaignScreen(assets: assets).draw(on: canvas, now: 0)
         case "arena": ArenaScreen(assets: assets).draw(on: canvas, now: 0)
         case "leveloptions":
+            // leveloptions[:<map>][:hover=<x>,<y>]
+            if let h = name.split(separator: ":").first(where: { $0.hasPrefix("hover=") }) {
+                let c = h.dropFirst(6).split(separator: ",").compactMap { Int($0) }
+                if c.count == 2 { ScreenPainter.pointer = (c[0], c[1]) }
+            }
             let map = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_O_002"
             LevelOptionsScreen(assets: assets, options: InstantAction(map: map)).draw(on: canvas, now: 0)
         case "credits": CreditsScreen(assets: assets, now: 0).draw(on: canvas, now: Double(name.split(separator: ":").dropFirst().first ?? "") ?? 12)
@@ -770,7 +775,9 @@ enum GameShots {
                             MissionReport.Soldier(name: "Maxon", kills: 3, experience: 3, survived: true)]
             let report = MissionReport(soldiers: soldiers, equipmentGained: 0)
             var record = CampaignRecord(); record.kills = 10; record.result = 120
-            painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"), report: report, record: record, points: Roster.startingPoints)
+            // end[:lost] is the campaign's report, end:instant[:lost] the instant-action one.
+            painter.missionEnd(on: canvas, won: !name.hasSuffix("lost"), report: report, record: record, points: Roster.startingPoints,
+                               instant: name.contains(":instant") ? ScreenPainter.InstantReport(playerName: "No Name", map: assets.data.loadMissionNames().name(of: "_M_010"), turns: 12) : nil)
         case "battle":
             let parts = name.split(separator: ":").map(String.init)
             let mission = parts.count > 1 ? parts[1] : "_C_100"
@@ -780,6 +787,7 @@ enum GameShots {
             let pool = parts.contains("pool")
             let screen = pool ? try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene, squad: [23, 0, 0], loadouts: [Loadout(), Loadout(), Loadout()], names: ["Bratt", "West", "Maxon"])
                               : try BattleScreen(mapPath: "Missions/\(mission).lev", assets: assets, renderer: scene)
+            screen.finishGlide()   // the start view rises from the field's floor
             // Deploy the squad and start, as a player would.
             // battle:<mission>:deploy stays in the deployment phase.
             // battle:<mission>:deploy:placed=<n> places the first n soldiers and stays in the deployment.
@@ -1006,7 +1014,8 @@ enum GameShots {
             // battle:<mission>:view=unit|user|free picks one of the three views.
             if let v = parts.first(where: { $0.hasPrefix("view=") })?.dropFirst(5) {
                 screen.advance(now: 0)   // the battle begins: the user view takes over
-                switch v { case "unit": screen.viewMode = .firstPerson; case "user": screen.enterFollowView(); default: screen.enterFreeView() }
+                switch v { case "unit": screen.enterUnitView(); case "user": screen.enterFollowView(); default: screen.enterFreeView() }
+                screen.finishGlide()
                 screen.advance(now: 0)
             }
             // battle:<mission>:look=<x>,<y>[,<distance>] points the camera at a cell.

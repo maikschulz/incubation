@@ -10,6 +10,8 @@ struct TextStyle {
     static let normal = TextStyle()
     static let bright = TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 40, g: 40, b: 38))
     static let amber = TextStyle(main: RGBA8(r: 255, g: 200, b: 90), edge: RGBA8(r: 90, g: 50, b: 10))
+    /// Input fields and list rows (`0x43cff0`, `0x43d190`): 0x0780 on 0x02c0, as RGB565.
+    static let field = TextStyle(main: RGBA8(r: 0, g: 243, b: 0), edge: RGBA8(r: 0, g: 89, b: 0))
     static let green = TextStyle(main: RGBA8(r: 70, g: 225, b: 70), edge: RGBA8(r: 10, g: 60, b: 10))
     /// The unit panel's status words (`0x474c40`): 0xf800 on 0x6000 ("Out of ammo!") and 0xfcc0 on 0x61e0 ("Weapon is hot"), as RGB565.
     static let alarm = TextStyle(main: RGBA8(r: 255, g: 0, b: 0), edge: RGBA8(r: 99, g: 0, b: 0))

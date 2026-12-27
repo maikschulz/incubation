@@ -28,7 +28,7 @@ final class UpgradeScreen {
     private(set) var nameDraft: String?
     func takeRequest() -> Request? { defer { request = nil }; return request }
 
-    /// The info button (`UpGrade` icon 16): the right window shows the item's text from the data base instead of the turning item, and for a weapon its range, accuracy, damage and action points (a screenshot of the real one).
+    /// The info button (`UpGrade` icon 16): the right window shows the item's text from the data base instead of the turning item (`0x45b4bc`); the view stays while the arrows step.
     private(set) var showsText = false
 
     /// The item's frames a second: the menu loop (`0x4543a0`) is held to 25 passes a second (`0x47f2e0(10, 25)`) and the item shows frame `counter / 2`, the counter rising once a pass (`0x454679`-`0x454731`).
@@ -87,7 +87,7 @@ final class UpgradeScreen {
     private var canBuy: Bool {
         guard hasUnit, let selected, !owns(selected), roster.skillPoints[slot] >= skillCost else { return false }
         if mode == .weapons { return roster.points + (rules.weapons[roster.weapon(of: slot, rules: rules)]?.cost ?? 0) >= cost }
-        return roster.points >= cost && roster.loadouts[slot].equipment.count < Roster.equipmentSlots
+        return roster.points >= cost
     }
 
     /// The buttons the executable has destroyed now. Buy Item (0) shows while the item on offer can be bought (`0x457b00`, `0x457da0`: not owned, the points and skill points suffice); Undo (18) is shown by a buy (`0x45a972`) or a commendation
@@ -122,18 +122,19 @@ final class UpgradeScreen {
             1: String(roster.points), 3: String(roster.record.commendations), 8: "", 20: "", 3000 + 3: "", 9: assets.textModule("b")[121] ?? "",
             16: "", 17: "", 18: "", 19: "", 2: assets.textModule("b")[108] ?? "",
         ]
-        // The statistics (texts 11-14 and 16-19 of the script) belong to the info view of a weapon.
+        // The statistics (texts 11-14 and 16-19 of the script) stand under a weapon in both views and are away for equipment (`0x457da0` shows them without reading the info flag, `0x457b00` hides them).
         let shownWeapon = mode == .weapons ? selected.flatMap { rules.weapons[$0] } : nil
-        let stats: [Int: String] = showsText && shownWeapon != nil
+        let stats: [Int: String] = shownWeapon != nil
             ? [12: "\(shownWeapon!.rangeMin)-\(shownWeapon!.rangeMax)", 14: "\(shownWeapon!.accuracy)%", 17: Canvas.damageText(shownWeapon!.damage), 19: String(shownWeapon!.actionPoints)] : [:]
         for id in [11, 12, 13, 14, 16, 17, 18, 19] { overrides[id] = stats.isEmpty ? "" : stats[id] ?? assets.textModule("b")[[11: 123, 13: 125, 16: 127, 18: 129][id] ?? 0] ?? "" }
         painter.draw(screen: "UpGrade", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiding)
-        // The name stands in its field (a screenshot of the real menu: centred, green; the lit field with a caret while it is typed).
+        // The name stands in its field, lit while the pointer is over it, with a caret while it is typed. (The field itself is part of the plate's picture until then.) The gadget (`0x43cff0`, drawn by `0x43a030`) centres the text on `width / 2 + 3` (`0x439fae`) with its baseline 22 below the field's
+        // top (`[+0x73]`): 12 below it in `draw(text:)`'s terms.
         if hasUnit, let field = nameField {
-            if nameDraft != nil { painter.field(on: canvas, text: "", x: field.x, y: field.y, width: field.width, style: field.style, font: field.font, focused: true) }
+            if pointerOnNameField { painter.field(on: canvas, text: "", x: field.x, y: field.y, width: field.width, style: field.style, font: field.font) }
             if let face = assets.font(field.font) {
                 let text = nameDraft.map { $0 + "_" } ?? roster.name(of: slot, rules: rules)
-                canvas.draw(text: text, font: face, x: field.x + field.width * ScreenPainter.fieldTile / 2, y: field.y + 10, align: .center, style: .green)
+                canvas.draw(text: text, font: face, x: field.x + field.width * ScreenPainter.fieldTile / 2 + 3, y: field.y + 12, align: .center, style: .field)
             }
         }
         guard let small = assets.font(0), let large = assets.font(1) else { return }
@@ -187,21 +188,16 @@ final class UpgradeScreen {
             let levels = [roster.skills[slot].condition, roster.skills[slot].lightWeapon, roster.skills[slot].heavyWeapon, roster.skills[slot].technical,
                           roster.skills[slot].medical, roster.skills[slot].leadership]
             let need = requirement.map { [$0.condition, $0.lightWeapon, $0.heavyWeapon, $0.technical, $0.medical, $0.leadership] } ?? [0, 0, 0, 0, 0, 0]
+            // Icon `uicons2.LIB` 0...5 at (340, 110) and every 42 below (`0x458572`...`0x458b0c`, `0x473ec0`), and 30 under its top a lamp for each level, 5 apart: the soldier's green ones (`uicons.LIB` 19) to the left of
+            // x 350, and to the right of x 360 a red one (`uicons.LIB` 10) for each level the item on offer asks for beyond them.
+            let lamps = assets.library("uicons")
             for index in 0..<6 {
-                let top = 105 + 42 * index
-                let icon = icons.sprites[index]
-                canvas.draw(icon, palette: palette, x: 328 + (57 - icon.width) / 2, y: top + (34 - icon.height) / 2)
-                // One pip a level; a skill the item asks more of than he has shows the missing ones in red.
+                let top = 110 + 42 * index
+                canvas.draw(icons.sprites[index], palette: palette, x: 340, y: top)
+                guard let (library, lampPalette) = lamps, library.sprites.indices.contains(19) else { continue }
                 let have = levels[index], missing = max(0, need[index] - have)
-                // The pips are small round lamps: green (`uicons.LIB` 19, 4x4) for a level he has, red (`uicons2.LIB` 10) for one he lacks (a screenshot of the real menu: a row centred under the icon, none at level 0).
-                let count = have + missing
-                if count > 0, let (greens, greenPalette) = assets.library("uicons"), greens.sprites.indices.contains(19) {
-                    let width = count * 6 - 2
-                    for pip in 0..<count {
-                        let lamp = pip < have ? greens.sprites[19] : icons.sprites[10]
-                        canvas.draw(lamp, palette: pip < have ? greenPalette : palette, x: 328 + (57 - width) / 2 + pip * 6, y: top + 36)
-                    }
-                }
+                for pip in 0..<have { canvas.draw(library.sprites[19], palette: lampPalette, x: 350 - 5 * pip, y: top + 30) }
+                for pip in 0..<missing { canvas.draw(library.sprites[10], palette: lampPalette, x: 360 + 5 * pip, y: top + 30) }
             }
         }
 
@@ -226,7 +222,10 @@ final class UpgradeScreen {
             canvas.draw(text: String(skillCost), font: small, x: 523, y: 295, style: roster.skillPoints[slot] >= skillCost ? .bright : .red)
         }
         drawArrows(on: canvas)
-        if let (library, palette) = assets.library("buttons"), 44 < library.sprites.count { canvas.draw(library.sprites[44], palette: palette, x: 570, y: 350) }
+        if let (library, palette) = assets.library("buttons"), 45 < library.sprites.count {
+            let over = ScreenPainter.isUnderPointer(x: 570, y: 350, width: library.sprites[44].width, height: library.sprites[44].height)
+            canvas.draw(library.sprites[over ? 45 : 44], palette: palette, x: 570, y: 350)
+        }
         canvas.draw(text: String(roster.skillPoints[slot]), font: small, x: 310, y: 339, style: .bright)
         if !notice.isEmpty { canvas.draw(text: notice, font: small, x: 320, y: 362, align: .center, style: .amber) }
         // The tooltip of the part the pointer is over, beside the pointer.
@@ -244,7 +243,7 @@ final class UpgradeScreen {
     /// The four arrows are `GUI_SetIcon`s of the script: sprites 50 (up) and 48 (down) of `buttons.LIB` at x = 68 (previous and next soldier, y = 227 and 240) and x = 570 (previous and next item).
     private func drawArrows(on canvas: Canvas) {
         guard let (library, palette) = assets.library("buttons") else { return }
-        // Each icon has a lit twin (the next sprite: 49 and 51 are the bright ones); it shows under the pointer (*assumed*: the executable's hover rule for icons was not read).
+        // Each icon shows the next sprite (49 and 51, the bright ones) under the pointer (gadget kind 4, `0x43a259`).
         let over = pointer.flatMap { arrow(atX: $0.x, y: $0.y) }
         for (id, sprite, x, y) in arrowIcons {
             let shown = id == over ? sprite + 1 : sprite
@@ -288,7 +287,7 @@ final class UpgradeScreen {
         notice = ""
         // While the name is typed a click does nothing: it neither ends the input nor presses a gadget (the menu's message handler, `0x44baaf`...`0x44bae2`, `[0x5057f0]`). Return or Escape ends it.
         if nameDraft != nil { return false }
-        if let field = nameField, x >= field.x, x < field.x + field.width * ScreenPainter.fieldTile, y >= field.y, y < field.y + 28 {
+        if isOnNameField(x: x, y: y) {
             // A click on the field starts the text input (`0x45abfb`...: the executable refuses it for a unit whose byte +0x4d is 2, Sergeant Bratt, and takes at most 18 characters within 160 pixels).
             if hasUnit, roster.types[slot] != GameState.heroTypeID { nameDraft = roster.name(of: slot, rules: rules) }
             return false
@@ -321,7 +320,15 @@ final class UpgradeScreen {
         return false
     }
 
-    /// The soldier's name field (`GUI_SetTextButton` 3 of the script).
+    /// Whether a point is on the name field's gadget: its sprites' size, `width` tiles by 32.
+    private func isOnNameField(x: Int, y: Int) -> Bool {
+        guard let field = nameField else { return false }
+        return x >= field.x && x < field.x + field.width * ScreenPainter.fieldTile && y >= field.y && y < field.y + ScreenPainter.fieldTile
+    }
+
+    private var pointerOnNameField: Bool { pointer.map { isOnNameField(x: $0.x, y: $0.y) } ?? false }
+
+    /// The soldier's name field (`GUI_SetTextButton` 3 of the script; the menu builds it with the same place and width, `0x45c033`).
     private var nameField: (x: Int, y: Int, width: Int, style: Int, font: Int)? {
         for element in assets.script("b")["UpGrade"] {
             if case .textButton(let id, let font, _, let style, let x, let y, let width) = element, id == 3 { return (x, y, width, style, font) }
@@ -330,7 +337,7 @@ final class UpgradeScreen {
     }
 
     /// A typed key while the name is being edited: printable characters are added (not `_`, which is the caret; at most 18 and 160 pixels wide: `0x4390d0`, `[0x505804]`, `[0x505800]`), Backspace takes one off, Return keeps the name
-    /// (an empty one leaves the old: the project's choice, the original stores it), Escape gives the edit up (`0x4393a8` puts the old name back).
+    /// (also an empty one), Escape gives the edit up (`0x4393a8` puts the old name back).
     func key(_ characters: String, code: UInt16) {
         guard var draft = nameDraft else { return }
         switch code {
@@ -348,8 +355,8 @@ final class UpgradeScreen {
 
     private func finishName(keep: Bool) {
         defer { nameDraft = nil }
-        guard keep, hasUnit, let draft = nameDraft, !draft.isEmpty else { return }
-        roster.names[slot] = draft
+        guard keep, hasUnit, let draft = nameDraft else { return }
+        roster.rename(slot: slot, to: draft)
     }
 
     /// The next or previous item: the arrows go round all the weapons and then all the equipment (`0x45af03`, `0x45b07b`: past the last weapon the window switches to the first piece of equipment and back, past the first one to the last of the other kind).

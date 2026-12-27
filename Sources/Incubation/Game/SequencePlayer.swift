@@ -44,11 +44,6 @@ final class SequencePlayer {
         guard let gpu = try? renderer.upload(mesh, sharing: textures) else { return nil }
         var view = OrbitCamera(shot: camera)
         view.fitClipping(center: gpu.center, radius: gpu.radius)
-        // The engine's own draw: no light, the same exposure as the battle (a cut-scene's polygons go through the same Glide paths).
-        let savedExposure = renderer.exposure, savedUnlit = renderer.unlit
-        renderer.exposure = BattleScreen.exposure
-        renderer.unlit = true
-        defer { renderer.exposure = savedExposure; renderer.unlit = savedUnlit }
         return try? renderer.renderToBytes(gpu, camera: view, width: width, height: height)
     }
 

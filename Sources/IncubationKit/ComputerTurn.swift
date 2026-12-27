@@ -6,8 +6,8 @@ extension GameState {
     /// (`runOrder`), and the sweep repeats while some unit has used up its points (an order can change the others' chances).
     ///
     /// The orders are read from the executable (the jump table at `0x40a37c` and its class tables); the *steps* they are made of are `aiAttack` (`0x40a440`), `aiMove` (`0x40a750`),
-    /// `aiDefend` (`0x40a710`) and ending the unit's turn (`0x40b380`). The move map and the walk are the executable's (`MoveMap`); what is not read is the
-    /// sounds and camera of an enemy move (the bouncing alien's jump is offered to the AI as in the executable, see `docs/reference/rules.md`).
+    /// `aiDefend` (`0x40a710`) and ending the unit's turn (`0x40b380`). The move map and the walk are the executable's (`MoveMap`); the sounds and the camera
+    /// of an enemy move are the figure stage's (the bouncing alien's jump is offered to the AI as in the executable, see `docs/reference/rules.md`).
     mutating func runComputerTurn<G: RandomNumberGenerator>(using generator: inout G) {
         for index in units.indices where units[index].owner == .computer { units[index].orders.acted = false; units[index].defending = false; units[index].defenceOrder = 0 }
         for index in units.indices where units[index].owner == .computer { units[index].weaponStatus = Self.nextWeaponStatus(units[index].weaponStatus) }
@@ -16,8 +16,7 @@ extension GameState {
             units[index].paralysed = false
             if units[index].isAlive { units[index].actionPoints = movementAllowance(of: index) }
         }
-        // The bar counts the units whose points differ from what they began the turn with. The executable compares with the allowance (`0x475160`), which is what every unit begins a turn with; the map's records start the
-        // aliens of the first turn with the type's full number (one more than the allowance at difficulty 0), so against the allowance the bar began full and never moved.
+        // The bar counts the units whose points differ from what they began the turn with: the executable compares with the allowance (`0x475160`), which the turn start has just given every unit.
         progressBaseline = units.map(\.actionPoints)
         reportProgress()   // `0x40996f`: the interface's callback is called once before the first unit
         for pass in 0..<2 {
@@ -39,7 +38,7 @@ extension GameState {
         }
         // `0x409c56`: the units that still have points end their turns (`0x40b380`), each calling the callback; the bar is full when the last one has.
         for index in units.indices where units[index].isAlive && units[index].owner == .computer && units[index].position != nil && units[index].actionPoints > 0 {
-            units[index].actionPoints = 0
+            endUnitTurn(index)
             reportProgress()
         }
     }
@@ -56,7 +55,7 @@ extension GameState {
     private mutating func runOrder<G: RandomNumberGenerator>(_ i: Int, rangeClass c: Int, using g: inout G) {
         let o = units[i].orders
         func attackAll(group: Int? = nil) { var count = 0; while count < 30, aiAttack(i, group: group, using: &g) { count += 1 } }
-        func finishIfActed() { if units[i].orders.acted { units[i].actionPoints = 0 } }   // `0x40b380`: the unit's turn ends
+        func finishIfActed() { if units[i].orders.acted { endUnitTurn(i) } }
         switch o.order {
         case 0:        // hunts: shoots, goes for the nearest enemy (goal 2); in class 3 for a friend (goal 3), in class 5 for a friend as well (goal 1)
             attackAll()
@@ -126,13 +125,13 @@ extension GameState {
         let exposed = units.contains { $0.isAlive && $0.owner != units[i].owner && !special.contains($0.weaponID) && (attackPreview(attacker: $0.id, target: i)?.hitChance ?? 0) > 0 }
         func attackAll() { var count = 0; while count < 30, aiAttack(i, group: nil, using: &g) { count += 1 } }
         func attackOnceThenAll() -> Bool { guard aiAttack(i, group: nil, using: &g) else { return false }; attackAll(); return true }
-        func defendIfCanThenEnd() { if units[i].actionPoints >= 2 { aiDefend(i) }; units[i].actionPoints = 0 }
+        func defendIfCanThenEnd() { if units[i].actionPoints >= 2 { aiDefend(i) }; endUnitTurn(i) }
         if melee, units[i].actionPoints >= 2 {
             units[i].actionPoints -= 2
             aiMove(i, goal: 2, arg: 0, rangeClass: 0, using: &g)
             units[i].actionPoints += 2
             attackAll()
-            units[i].actionPoints = 0
+            endUnitTurn(i)
         }
         if exposed {
             if units[i].hitPoints < 3 {
@@ -151,9 +150,9 @@ extension GameState {
         aiOpenDoor(i)
         attackAll()
         aiOpenDoor(i)
-        if EngineRandom.value(0, 20, using: &g) > 10 {   // `0x409d00`: `rand (0, 20)` (the first number is the register `ebx`, 0 in the lines before: not checked) is 0...19
+        if EngineRandom.value(0, 20, using: &g) > 10 {   // `0x409d00`: `rand (ebx, 20)`, `ebx` zeroed at `0x409966` and never written again: 0...19
             if !melee { defendIfCanThenEnd() }
-            else { aiMove(i, goal: 10, arg: 0, rangeClass: 2, using: &g); _ = attackOnceThenAll(); units[i].actionPoints = 0 }
+            else { aiMove(i, goal: 10, arg: 0, rangeClass: 2, using: &g); _ = attackOnceThenAll(); endUnitTurn(i) }
         } else {
             _ = aiAttack(i, group: nil, using: &g)
             if !melee {
@@ -165,7 +164,7 @@ extension GameState {
             }
             attackAll()
             if !melee { defendIfCanThenEnd() }
-            else { aiMove(i, goal: 10, arg: 0, rangeClass: 2, using: &g); _ = attackOnceThenAll(); units[i].actionPoints = 0 }
+            else { aiMove(i, goal: 10, arg: 0, rangeClass: 2, using: &g); _ = attackOnceThenAll(); endUnitTurn(i) }
         }
     }
 
@@ -315,9 +314,10 @@ extension GameState {
         units[index].orders.acted = true
         if best.cell != start, !map.reached[best.cell.y * width + best.cell.x], jumps.contains(best.cell) {
             // The chosen cell is a jump cell (`0x40abc7`: type 0x3c): the flight `0x46ef50`, which costs every point the unit has left (`0x40ac13`...), then the soldiers in defence fire (`0x46cca0`).
+            if unseenUnits.contains(index) { happenings.append(.stood(unit: index, cell: start)) }
             units[index].position = best.cell
             units[index].actionPoints = 0
-            happenings.append(.jumped(unit: index, from: start, to: best.cell, facing: nil))
+            happenings.append(.jumped(unit: index, from: start, to: best.cell))
             triggerMines(of: index, along: [best.cell], using: &generator)
             reactionFire(against: index, using: &generator)
             fire(.moveUnit(x: best.cell.x, y: best.cell.y, actionPoints: 0, unit: index))   // the jump ends in the script's MoveUnit call too (`0x46f1d6`)

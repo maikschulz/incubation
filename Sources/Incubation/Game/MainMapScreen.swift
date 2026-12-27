@@ -17,7 +17,7 @@ final class MainMapScreen: MenuScreen {
     private let map: LevelMap
     private let step: Int
     private let campaign: Int
-    /// The triangles of the city (the sky left out), for the fires: where the surface is under one and whether a building stands between it and the eye.
+    /// The triangles of the city (the sky left out): what hides a fire.
     private let occluders: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]
     private let done: Set<Int>
     private(set) var selected: Int?
@@ -40,8 +40,7 @@ final class MainMapScreen: MenuScreen {
         names = (try? TextModule(text: LCLScript.decode(assets.data.data(for: "DATA/TXT/English/GUI/Campaign.lcl")))) ?? TextModule(text: "")
         let path = campaign == 2 ? "Missions/_C_YYY.lev" : "Missions/_C_XXX.lev"
         var built = try SceneLoader.battlefield(path, from: assets.data, staticOnly: true, keepingSky: true)
-        // The sky is one big octagon of eight tall faces. It is not lit (lit by their normals the faces differ in brightness and show seams where two meet) and its pictures
-        // are sampled clamped (repeated, their edges bleed into the opposite side as a bright line).
+        // The sky is one big octagon of eight tall faces. Mode 1 marks it, so that it hides no fire.
         let reach = built.mesh.boundsMax - built.mesh.boundsMin
         for i in stride(from: 0, to: built.mesh.indices.count, by: 3) {
             let ids = (0..<3).map { Int(built.mesh.indices[i + $0]) }
@@ -50,7 +49,7 @@ final class MainMapScreen: MenuScreen {
             if extent.y > 20000, max(extent.x, extent.z) > reach.x * 0.15 { for id in ids { built.mesh.vertices[id].clampsEdges = 1 } }
         }
         map = built.map
-        // The solid scene without the sky: what hides a fire and what it stands on.
+        // The solid scene without the sky: what hides a fire.
         var triangles: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)] = []
         for i in stride(from: 0, to: built.mesh.indices.count, by: 3) {
             let v = (0..<3).map { built.mesh.vertices[Int(built.mesh.indices[i + $0])] }
@@ -72,7 +71,7 @@ final class MainMapScreen: MenuScreen {
         picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
         flames.tickLength = 1.0 / 25
         for fire in Self.fireScripts[campaign] ?? [] { flames.addFire(x: fire.x, y: fire.y, z: fire.z, live: fire.live, random: fire.random) }
-        updateFires()
+        updateDepths()
         if ProcessInfo.processInfo.environment["INCUBATION_MAINMAP"] != nil {
             for location in openLocations { print("location \(location) at \(String(describing: screenPoint(of: location))) cell \(String(describing: position(of: location))) height \(String(describing: worldPoint(of: location)?.y))") }
         }
@@ -84,45 +83,15 @@ final class MainMapScreen: MenuScreen {
         2: [(1670, 4777, 330, 30, 40), (3985, 6140, 0, 20, 40), (5195, 11300, 750, 50, 50), (1267, 9182, 500, 30, 30)],
     ]
 
-    /// The flame puffs (`BlobSystem`: a creator per fire, 25 ticks a second as the menu's frame) and, for each fire, whether the eye sees its column at five heights (nothing of the city in the way).
+    /// The flame puffs (`BlobSystem`: a creator per fire), 25 ticks a second as the map's loop is held to (`0x47f2e0 (10, 25)`).
     private var flames = BlobSystem(seed: 7)
-    private var columns: [[Bool]] = []
-    private static let columnStep: Float = 960
+    /// The city as the eye sees it, for hiding the puffs behind buildings.
+    private var depths: DepthMap?
 
-    /// A ray against the city's triangles (Moller-Trumbore, both sides): the distance to the nearest hit.
-    private func nearestHit(from origin: SIMD3<Float>, direction: SIMD3<Float>, within limit: Float = .infinity) -> Float? {
-        var best: Float?
-        for (a, b, c) in occluders {
-            let e1 = b - a, e2 = c - a
-            let p = simd_cross(direction, e2)
-            let det = simd_dot(e1, p)
-            guard abs(det) > 1e-9 else { continue }
-            let inverse = 1 / det
-            let t0 = origin - a
-            let u = simd_dot(t0, p) * inverse
-            guard u >= 0, u <= 1 else { continue }
-            let q = simd_cross(t0, e1)
-            let v = simd_dot(direction, q) * inverse
-            guard v >= 0, u + v <= 1 else { continue }
-            let t = simd_dot(e2, q) * inverse
-            if t > 0.01, t < limit, t < (best ?? .infinity) { best = t }
-        }
-        return best
-    }
-
-    /// Whether the eye sees each fire's column (the script's point and four steps of 960 above it): the engine draws its puffs among the city's polygons, so a building in the way hides them. Recomputed when the eye moves.
-    private func updateFires() {
-        let eye = orbit.eye(base: MainMapCamera.eye(step: step))
-        columns = (Self.fireScripts[campaign] ?? []).map { fire in
-            let base = SIMD3(fire.x * 16, fire.z * 16, fire.y * 16)
-            return (0..<5).map { i in
-                let point = base + SIMD3(0, Float(i) * Self.columnStep, 0)
-                let direction = point - eye
-                let distance = simd_length(direction)
-                guard let hit = nearestHit(from: eye, direction: direction / distance, within: distance) else { return true }
-                return hit > distance - 120
-            }
-        }
+    /// Recomputed when the eye moves.
+    private func updateDepths() {
+        let v = Self.viewport
+        depths = DepthMap(width: v.width, height: v.height, viewProjection: camera.viewProjection(aspect: Float(v.width) / Float(v.height), sceneRadius: 1), triangles: occluders)
     }
 
     /// The camera of the executable (`MainMapCamera`): the eye of the campaign's step looking at the middle of the city, with the lens of the picture's window.
@@ -184,7 +153,7 @@ final class MainMapScreen: MenuScreen {
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
         let v = Self.viewport
         picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
-        updateFires()
+        updateDepths()
     }
 
     override func draw(on canvas: Canvas, now: Double) {
@@ -222,26 +191,16 @@ final class MainMapScreen: MenuScreen {
         }
     }
 
-    /// The flames: the creators' puffs (cells of the world's `anim` sheet, row 0, added to the picture, sized by the camera), each hidden when its fire's column is blocked at its height.
+    /// The flames: the creators' puffs (cells of the world's `anim` sheet, row 0, added to the picture, sized by the camera), depth-tested against the city (`DepthMap`).
     private func drawFires(on canvas: Canvas, now: Double) {
         flames.advance(to: now)
-        guard let sheet = assets.effectSheet(worldSet: map.worldSet) else { return }
+        guard let sheet = assets.effectSheet(worldSet: map.worldSet), let depths else { return }
         let v = Self.viewport
-        let scripts = Self.fireScripts[campaign] ?? []
         for blob in flames.blobs where blob.delay == 0 {
-            // The fire this puff came from: the nearest script point on the ground.
-            var owner = 0, best = Float.infinity
-            for (i, fire) in scripts.enumerated() {
-                let d = abs(blob.position.x - fire.x * 16) + abs(blob.position.z - fire.y * 16)
-                if d < best { best = d; owner = i }
-            }
-            if columns.indices.contains(owner), scripts.indices.contains(owner) {
-                let rise = max(blob.position.y - scripts[owner].z * 16, 0)
-                if !columns[owner][min(Int((rise / Self.columnStep).rounded()), 4)] { continue }
-            }
             guard let placed = camera.screenPoint(of: blob.position, size: blob.size, width: v.width, height: v.height, sceneRadius: 1) else { continue }
+            let depth = camera.viewDepth(of: blob.position) - blob.size / 4   // `0x40a6cf`
             canvas.addCell(of: sheet.rgba, sheetWidth: sheet.width, cellX: min(max(blob.frame, 0), 7) * 32, cellY: blob.row * 32, cellSize: 32,
-                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v)
+                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v, skipping: { depths.hides(depth: depth, x: $0 - v.x, y: $1 - v.y) })
         }
     }
 

@@ -45,11 +45,8 @@ final class BattleScreen {
     let session: PlaySession
     let assets: GameAssets
     private let renderer: SceneRenderer
-    /// The picture's exposure in the battle: 1.0 with no orientation shade matches a real screenshot of the first mission (the viewer's 1.6 was 1.55 times too bright, which also made the windows that keep one colour channel of the picture too see-through).
-    static let exposure: Float = 1.0
     var camera: OrbitCamera
     private(set) var buttons: [Button] = []
-    var showGrid = false
     private(set) var lit: String?
     private var litUntil = 0.0
 
@@ -63,7 +60,6 @@ final class BattleScreen {
         camera.yaw = view.yaw
         camera.pitch = view.pitch
         camera.distance = view.distance
-        compassYaw = view.yaw
         buttons = Self.makeButtons()
         session.plateCells = false
         // What an alien's shot asks of the camera (`0x453050`, `0x4536d0`): is the point on the screen, and is the free camera on.
@@ -81,43 +77,37 @@ final class BattleScreen {
         }
         session.cameraIsFree = { [unowned self] in self.viewMode == .free }
         session.cameraIsMoving = { [unowned self] in self.viewGlide != nil }
-        // The battle starts with the camera of `0x452420` (the middle of the map, high up, looking almost straight down), in the free view's mode; the placement of the squad goes on from there.
-        let start = UserView.deploymentCamera(width: session.state.width, height: session.state.height, highest: session.state.cameraHeight)
-        // The view setter that follows (`0x450f60`) goes to the soldier on the place (0, 0) when the map has one (`_O_055` only), in the free view; otherwise it leaves the camera.
-        // (A rule that put the camera over a soldier the map places itself was an inference from one report and is gone: the real start of Way to the Fort A, with its own soldier next to the fields, is the free view over the first field.)
-        if session.state.units.contains(where: { $0.position?.x == 0 && $0.position?.y == 0 }) { enterFreeView(lookingAt: .zero) } else {
-            // `0x452420` first looks for a placement field and puts the eye over the first one in cell order (`0x404c40` of its cell number, then `0x403560`); only a map without one gets the middle.
-            // *Measured on a real screenshot of Advance to the Fort (2026-12-10), not read:* the real start view is the free view's (`enterFreeView`: the eye 24000 over the first field, the ground 3200 further looked at), not the
-            // middle of the eye limits and not the centre of all the fields (that map has a sixth field far off, (24, 12), which pulled the centroid out of view): the real picture has the first field's column in the middle of the
-            // view and the next row 12 pixels off its centre, at 0.68 of the project's former marker spacing (the eye 24000 high, not 16400).
-            if let first = session.state.deploymentCells.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }) {
-                enterFreeView(lookingAt: SIMD2(Float(first.x), Float(first.y)) * Battlefield.cellSize)
-            } else {
-                viewMode = .free
-                camera.fixed = nil
-                setOrbit(eye: start.eye, target: start.aim)
-                compassYaw = 0
-            }
-        }
+        // The battle starts over the first placement field, in the free view; placing the squad moves no camera.
+        enterStartView()
         focusOnSelection()
     }
 
-    /// The free view (`0x453270`): the eye 24000 above the point it stands over, looking at the ground 3200 further on (a pitch of 82 degrees).
-    func enterFreeView(lookingAt point: SIMD2<Float>? = nil, silently: Bool = false) {
-        let wasFree = viewMode == .free
-        viewMode = .free
-        var ground = point
-        if ground == nil {
-            if let selected = session.selected, let cell = session.state.units[selected].position { ground = SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize }
-            else if wasFree, isDeploying { playCameraSound(); return }     // `0x450f60` -> `0x453150` finds no soldier on the map: the camera stays as the start (or the player's drag) left it
-            else { ground = SIMD2(camera.target.x, camera.target.z - 3200) }
+    /// The view of a battle's start and of the free view's button during the placement (`0x452420`): the camera is set on the first placement field in cell order, looking straight down, and the free view rises from it.
+    func enterStartView() {
+        let state = session.state
+        var start = UserView.deploymentCamera(width: state.width, height: state.height, highest: state.cameraHeight)
+        if let first = state.deploymentCells.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }) {
+            let floor = session.floorHeight(at: first)
+            let eye = SIMD3(Float(first.x) * Battlefield.cellSize, floor, Float(first.y) * Battlefield.cellSize)
+            start = (eye, SIMD3(eye.x, 0, eye.z))
         }
         camera.fixed = nil
-        camera.yaw = 0
-        camera.pitch = atan2(24000, 3200)
-        camera.distance = (24000 * 24000 + 3200 * 3200).squareRoot()
-        camera.target = SIMD3(ground!.x, 0, ground!.y + 3200)
-        compassYaw = 0
+        viewGlide = nil
+        setOrbit(eye: start.eye, target: start.aim)
+        enterFreeView(lookingAt: SIMD2(start.eye.x, start.eye.z))
+    }
+
+    /// The free view's button (`0x453c65`): during the placement the start view again, afterwards the free view.
+    func pressFreeView() { if isDeploying { enterStartView() } else { enterFreeView() } }
+
+    /// The free view (`0x450f60` -> `0x453150`): over the selected soldier, or over the point the eye stands on when none is selected (as during the placement); the camera glides there.
+    func enterFreeView(lookingAt point: SIMD2<Float>? = nil, silently: Bool = false) {
+        var ground = point
+        if ground == nil, !isDeploying, let selected = session.selected, let cell = session.state.units[selected].position { ground = SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize }
+        if let fixed = camera.fixed { setOrbit(eye: fixed.eye, target: fixed.target) }
+        let goal = UserView.freeView(over: ground ?? SIMD2(camera.eye.x, camera.eye.z), width: session.state.width, height: session.state.height)
+        viewMode = .free
+        glideCamera(eye: goal.eye, aim: goal.aim)
         if !silently { playCameraSound() }
     }
 
@@ -126,12 +116,10 @@ final class BattleScreen {
         viewMode = .follow
         camera.fixed = nil
         if let goal = followEye() {
-            compassYaw = UserView.orbit(eye: goal.eye, aim: goal.aim).yaw
             glideCamera(eye: goal.eye, aim: goal.aim)
         } else {
             let view = Self.view(direction: viewDirection)
             camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance
-            compassYaw = view.yaw
         }
         playCameraSound()
     }
@@ -164,24 +152,18 @@ final class BattleScreen {
         switch viewMode {
         case .follow: enterFollowView()
         case .free: enterFreeView()
-        case .firstPerson: break
+        case .firstPerson: enterUnitView()
         }
     }
 
-    /// The battle begins when the last move of the placement is made: the first turn's script runs with the free view the placement left.
+    /// The battle begins when the placement is ended: the first turn's script runs with the camera where the placement left it, over the first placement field unless the player has moved the view (nothing else
+    /// moves it: a soldier put on the map is not selected, `0x4633a0`). A platform of that script glides from there with the eye it has. The turn start then takes the user view (`takeTurnStart`). A battle
+    /// loaded from a save in a later turn has the user view (`PlaySession.restore` runs the start-up again).
     private func syncPhase() {
         guard wasDeploying, !isDeploying else { return }
         wasDeploying = false
-        // The first turn's script (`0x4402a0(0x42, 1)`) runs with the free view the placement left, standing over the selected soldier's cell (`0x450f60` -> `0x453150`: the eye 24,000 above it, the aim 3,200 ahead). A platform that carries
-        // him glides from there with the eye it has, so the view first turns a quarter turn towards the platform's centre and then partly back as it follows (the user's screenshots of the real game). When the script has played, the turn start takes the camera back to the first soldier.
-        if let selected = session.selected, let shown = session.displayedCell(of: selected) {
-            // The free view stands over the first cell of the placement area, whichever soldier is selected or was placed last: the real game's first glide turns exactly a quarter turn (the platform is an upright square with the arrows
-            // to its right at the turn's end, the user's screenshot), which only an eye on the platform's row and west of it gives, and that is the area's first cell (18, 2) in `Find Dr. Reich`.
-            let over = session.state.deploymentCells.first ?? shown
-            enterFreeView(lookingAt: SIMD2(Float(over.x), Float(over.y)) * Battlefield.cellSize)
-            viewMode = .follow
-            startSequence = true
-        } else { enterFollowView() }
+        if session.state.turn > 1 { viewMode = .follow }
+        startSequence = true
     }
 
     /// Centres the view on the selected unit (or the first deployment cell): the eye keeps its place relative to the point looked at (a view the player has not asked to change) and both glide to the soldier.
@@ -262,9 +244,9 @@ final class BattleScreen {
         side(0, 8, "give up", 16) { $0.onGiveUp?() }
         side(1, 0, "overview map", 20, { $0.toggleOverview() }, on: { $0.overview })
         // The camera modes are exclusive with the overview map (the executable's mode 0, `0x453410`; the real screenshot of the overview lights only its own button).
-        side(1, 1, "free view", 24, { $0.enterFreeView() }, on: { $0.viewMode == .free && !$0.overview })
+        side(1, 1, "free view", 24, { $0.pressFreeView() }, on: { $0.viewMode == .free && !$0.overview })
         side(1, 2, "user view", 26, { $0.enterFollowView() }, on: { $0.viewMode == .follow && !$0.overview })
-        side(1, 3, "unit view", 28, { $0.viewMode = .firstPerson }, on: { $0.viewMode == .firstPerson && !$0.overview })
+        side(1, 3, "unit view", 28, { $0.enterUnitView() }, on: { $0.viewMode == .firstPerson && !$0.overview })
         side(1, 4, "next unit", 10) { $0.session.nextUnit() }
         side(1, 5, "visible enemy", 22) { $0.jumpToVisibleEnemy() }
         side(1, 6, "magnifier", 18, { $0.toggleMagnifier() }, on: { $0.magnifier })
@@ -336,8 +318,6 @@ final class BattleScreen {
         if viewMode != .free { viewMode = .free }
     }
 
-    /// The mouse wheel zooms, a drag turns and tilts the view (the executable's cursor tooltips, `Txtmod_h` 20-23, name viewing direction,
-    /// camera position, height and centring; the exact gestures are not read, these are the usual ones).
     /// The camera, as the executable moves it (mouse-move handler `0x41b98d`, drag routine `0x452500`; the globals `0x5106e8`... eye and focus of the unit view, `0x510708`... of the user and free views). Only the **right
     /// button** moves it, by the pointer's movement in pixels and only while nothing moves (`0x406c10`), and the mode decides:
     ///  * **free view** (mode 4): the focus moves 300 units a pixel in the direction of the drag (x by dx, depth by -dy), kept in 800...(size - 1) x 3,200 and not turned;
@@ -401,7 +381,6 @@ final class BattleScreen {
                 camera.yaw -= dx * 3 / 4096 * 2 * .pi   // to the right: clockwise seen from above
                 camera.target.x = eye.x - ground * sin(camera.yaw)
                 camera.target.z = eye.z + ground * cos(camera.yaw)
-                compassYaw = camera.yaw
             } else {
                 let eye = camera.eye
                 let move = UserView.panDelta(dx: dx, dy: dy, eye: eye, aim: camera.target)
@@ -461,7 +440,7 @@ final class BattleScreen {
             updateFacing(x: x, y: y)
             return
         }
-        // A red zero is a jump with the jet pack. The release read in the executable (`0x472f10`) takes no facing, and how the original lets one be chosen is not found: the press starts the same choice of the direction to face as a walk's, and the jump is made on the release.
+        // A red zero is a jump with the jet pack: the press starts the same choice of the direction to face as a walk's (`0x4721a0`), and the jump is made on the release, which turns the unit after it (`0x471c63`).
         if session.state.phase == .playing, let selected = session.selected, session.state.units[selected].isHuman, session.state.unit(at: cell) == nil,
            session.state.jumpTargets(for: selected).contains(cell) {
             facingCell = cell; facingChoice = nil; facingCancels = false
@@ -551,36 +530,39 @@ final class BattleScreen {
         return CellPicker.nearest(x: x, y: y, among: points)
     }
 
-    /// A Cmd+key, the Mac's Ctrl: the executable's key code of it (`ControlKey`) goes through the same switch (`0x41c0fc`). Returns whether the key was used.
+    /// A Cmd+key, the Mac's Ctrl, taken by the executable's key code of it (`ControlKey`). Returns whether the key was used. Cmd+E is the give up button: the mission ends as failed at once, with no question
+    /// (`0x451240` -> command 9, `0x41db08`).
     func command(_ characters: String) -> Bool {
-        guard let code = ControlKey.code(forCommand: characters), code == ControlKey.startUpAgain else { return false }
+        guard verdict == nil, ControlKey.code(forCommand: characters) == ControlKey.giveUp else { return false }
         if info != nil { info = nil; return true }
-        switch code {
-        case ControlKey.startUpAgain: session.startUpAgain(); viewMode = .follow; return true   // the key sets the turn counter to 1 first (`0x41d118`): the user view on the first soldier
-        default: return false
-        }
+        press("give up")
+        return true
+    }
+
+    /// A button's key: it does what a click on the button does, and nothing while the button does not show.
+    private func press(_ name: String) {
+        guard verdict == nil, slotAvailable(name), let button = buttons.first(where: { $0.name == name }) else { return }
+        button.action(self)
     }
 
     func key(_ characters: String) {
         if info != nil { info = nil; return }      // any key closes the window and is not used otherwise (`0x41b9a9`)
+        if let button = ControlKey.battleButton(for: characters) { press(button); focusOnSelection(); return }
         switch characters.lowercased() {
         // The cursor keys turn the view by one of its four directions: Left is key code 8 (`0x47eea0`: virtual key 0x25) and `0x451312` calls `0x452960(-1)`, which counts the direction up; Right is code 10 and `0x452960(1)`, down (read).
         case "\u{F702}": turnView(increment: true, now: CACurrentMediaTime())
         case "\u{F703}": turnView(increment: false, now: CACurrentMediaTime())
-        case "q": session.rotate(by: -1)
-        case "e": session.rotate(by: 1)
         case "d": session.defend()
         case "r": session.rest()
-        case "p": session.stimulant()
+        case "s": press("stimulant")
+        case "w": press("weapon mode")
         case "h": session.heal()
         case "u": session.use()
-        case "n": session.nextUnit()
         case "\r": session.confirm()
-        case "v": showGrid.toggle()
         // The executable's own hot keys (0x451240): 1 overview map, 2 unit view, 3 free view, 4 user view, G magnifier, T next visible enemy.
         case "1": toggleOverview()
-        case "2": if slotAvailable("unit view") { viewMode = .firstPerson }
-        case "3": enterFreeView()
+        case "2": if slotAvailable("unit view") { enterUnitView() }
+        case "3": pressFreeView()
         case "4": if slotAvailable("user view") { enterFollowView() }
         case "g": if slotAvailable("magnifier") { toggleMagnifier() }
         case "t": if slotAvailable("visible enemy") { jumpToVisibleEnemy() }
@@ -590,7 +572,7 @@ final class BattleScreen {
     }
 
     /// True while something moves and the screen must be redrawn every frame.
-    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || session.idleRedrawn || lit != nil || hoveredSpot != nil || facingCell != nil || viewGlide != nil || compassTurn != nil || hoveredCell != nil }
+    var isAnimating: Bool { session.isAnimating || session.hasTurningMarkers || session.idleRedrawn || lit != nil || hoveredSpot != nil || facingCell != nil || viewGlide != nil || hoveredCell != nil }
 
     func advance(now: Double) {
         syncPhase()
@@ -610,7 +592,15 @@ final class BattleScreen {
         // The first turn's script has played: the buttons and the panel are offered.
         if startSequence, settled { startSequence = false }
         // A new turn of the player's: after the aliens' moves and the script's cameras and grates, the first soldier is selected and the camera set on him for the view mode (on the first turn the user view).
-        if settled, session.takeTurnStart() { refreshCamera() }
+        if settled, session.takeTurnStart() {
+            // On the first turn the start-up sets the user view (`0x41a74f`); on every turn it first puts the camera in the map's corner (`0x41a71b`), and the view glides in from there.
+            if session.state.turn == 1 { viewMode = .follow }
+            if !overview {
+                camera.fixed = nil
+                setOrbit(eye: UserView.startUpCamera.eye, target: UserView.startUpCamera.aim)
+            }
+            refreshCamera()
+        }
         if var move = viewGlide {
             let draw = Int((now * FigureStage.drawsPerSecond).rounded(.down))
             var steps = lastGlideDraw.map { min(draw - $0, 20) } ?? 1
@@ -624,13 +614,6 @@ final class BattleScreen {
             viewGlide = arrived ? nil : move
         } else { lastGlideDraw = nil }
         if lit != nil, now > litUntil { lit = nil }
-        func ease(_ t: Double) -> Float { let u = Float(min(max(t, 0), 1)); return u * u * (3 - 2 * u) }
-        // The compass follows once the picture has turned.
-        if let turn = compassTurn {
-            let t = (now - turn.start) / 0.5
-            compassYaw = turn.from + (turn.to - turn.from) * ease(t)
-            if t >= 1 { compassTurn = nil }
-        }
     }
 
     // MARK: Event cameras
@@ -717,7 +700,7 @@ final class BattleScreen {
     var showsEnemyMoves = true { didSet { session.enemyMoves = showsEnemyMoves } }
 
     /// While a weapon's alert plays (`0x4104a0`) the eye circles the soldier: it starts 3200 to the north of him, 3200 above his body height, looks at his body height, and turns 100 angle
-    /// units a frame (*assumed 4096 to the turn, so 40 frames are one turn*). While a seen alien walks (`0x46e41b`) the eye is on the alien at its body height, looking at where it goes
+    /// units a frame (4096 to the turn, so about 41 frames are one turn). While a seen alien walks (`0x46e41b`) the eye is on the alien at its body height, looking at where it goes
     /// 160 lower. Both replace the orbit camera until they end.
     private var flightEye: SIMD3<Float>?
     /// The point the camera looked at when the walk or flight last set it.
@@ -764,22 +747,43 @@ final class BattleScreen {
             camera.fixed = (view.eye, view.target)
             camera.clip = Self.engineClip
             if view.wide { camera.fieldOfView = BattleView.walkFieldOfView }   // the wide lens of a shown alien move or of the soldier's walk of kind 2 (`0x4034e0 (4)`)
-        } else if viewMode == .firstPerson, let selected = session.selected, state.units.indices.contains(selected), let cell = state.units[selected].position {
-            // The unit view (`0x452e90`): the soldier's own eyes. The eye stands 800 ahead of him in the way he faces (per axis: a diagonal facing goes 800 along both), 640 above his body height, and looks 1600 further
-            // on and 320 lower.
-            let size = Battlefield.cellSize
-            let face = state.units[selected].facing.delta
-            let eye = SIMD3(Float(cell.x) * size + Float(face.x) * 800, session.floorHeight(at: cell) + session.bodyHeight(of: selected) + 640, Float(cell.y) * size + Float(face.y) * 800)
-            // The soldier may have looked about with the right button (`0x452870`): the aim turns about the eye and rises or falls (it is set afresh for each soldier, `0x452e90`).
-            if lookUnit != selected { lookUnit = selected; lookTurn = 0; lookRaise = 0 }
-            let (c, s) = (cos(lookTurn), sin(lookTurn))
-            let ahead = SIMD2(Float(face.x) * 1600, Float(face.y) * 1600)
-            camera.fixed = (eye, eye + SIMD3(ahead.x * c - ahead.y * s, -320 + lookRaise, ahead.x * s + ahead.y * c))
-            camera.clip = Self.engineClip
+        } else if viewMode == .firstPerson, let eyes = unitEyes() {
+            // While the camera is still gliding into the eyes (`enterUnitView`) the glide has it.
+            if viewGlide == nil {
+                camera.fixed = eyes
+                camera.clip = Self.engineClip
+            } else {
+                camera.fixed = nil
+                camera.clip = nil
+            }
         } else if camera.fixed != nil {
             camera.fixed = nil
             camera.clip = nil
         }
+    }
+
+    /// The unit view (`0x452e90`): the selected soldier's own eyes, nil without one. The eye stands 800 ahead of him in the way he faces (per axis: a diagonal facing goes 800 along both), 640 above his body height, and looks 1600 further
+    /// on and 320 lower.
+    private func unitEyes() -> (eye: SIMD3<Float>, target: SIMD3<Float>)? {
+        let state = session.state
+        guard let selected = session.selected, state.units.indices.contains(selected), let cell = state.units[selected].position else { return nil }
+        let size = Battlefield.cellSize
+        let face = state.units[selected].facing.delta
+        let eye = SIMD3(Float(cell.x) * size + Float(face.x) * 800, session.floorHeight(at: cell) + session.bodyHeight(of: selected) + 640, Float(cell.y) * size + Float(face.y) * 800)
+        // The soldier may have looked about with the right button (`0x452870`): the aim turns about the eye and rises or falls (it is set afresh for each soldier, `0x452e90`).
+        if lookUnit != selected { lookUnit = selected; lookTurn = 0; lookRaise = 0 }
+        let (c, s) = (cos(lookTurn), sin(lookTurn))
+        let ahead = SIMD2(Float(face.x) * 1600, Float(face.y) * 1600)
+        return (eye, eye + SIMD3(ahead.x * c - ahead.y * s, -320 + lookRaise, ahead.x * s + ahead.y * c))
+    }
+
+    /// The unit view's button, and the camera set again for it: the camera **glides** from where it stands into the soldier's eyes (`0x452f40`: `0x40eee0` at `0x453016`).
+    func enterUnitView() {
+        viewMode = .firstPerson
+        if let fixed = camera.fixed { setOrbit(eye: fixed.eye, target: fixed.target) }
+        camera.fieldOfView = BattleView.verticalFieldOfView
+        guard let eyes = unitEyes() else { camera.fixed = nil; return }
+        glideCamera(eye: eyes.eye, aim: eyes.target)
     }
 
     // MARK: View directions
@@ -798,14 +802,15 @@ final class BattleScreen {
     func setViewDirection(_ direction: Int) {
         viewDirection = direction
         viewGlide = nil
-        if let goal = followEye() { setOrbit(eye: goal.eye, target: goal.aim); compassYaw = camera.yaw }
-        else { let view = Self.view(direction: direction); camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance; compassYaw = view.yaw }
+        if let goal = followEye() { setOrbit(eye: goal.eye, target: goal.aim) }
+        else { let view = Self.view(direction: direction); camera.yaw = view.yaw; camera.pitch = view.pitch; camera.distance = view.distance }
     }
-    private var compassTurn: (from: Float, to: Float, start: Double)?
-    private(set) var compassYaw: Float = 0
+    /// The direction the compass panel shows. The compass is drawn by the interface loop only (`0x451e50`, called at `0x41b5c3`), from the camera as it is then: while a glide or an order's picture plays (loops of their own,
+    /// `0x40eee0`, `0x40b6f0`) the panel keeps what it showed, and it has the new direction once the picture has stopped.
+    private var compassYaw: Float = 0
 
     /// Steps the view direction (`0x452960`, then the camera set again for its mode, `0x4533d0`): the user view turns to the next corner of the soldier (its eye found by the wall test again, `UserView`) with the `select.wav` of the camera
-    /// setter, and the compass follows afterwards. The free view is only centred on the soldier again (with the same sound); the unit view and the overview map change the direction and nothing else.
+    /// setter. The free view is only centred on the soldier again (with the same sound); the unit view and the overview map change the direction and nothing else.
     func turnView(increment: Bool, now: Double) {
         viewDirection = (viewDirection + (increment ? 1 : 3)) % 4
         guard !overview else { return }
@@ -813,14 +818,8 @@ final class BattleScreen {
         case .follow:
             camera.fixed = nil
             guard let goal = followEye() else { return }
-            // The eye glides to the next corner of the soldier (`0x40eee0`), which takes as many draws as the glide has; the compass follows once the picture has turned.
-            let from = camera.yaw
-            let yaw = UserView.orbit(eye: goal.eye, aim: goal.aim).yaw
-            var difference = yaw - from.truncatingRemainder(dividingBy: 2 * .pi)
-            while difference > .pi { difference -= 2 * .pi }
-            while difference < -.pi { difference += 2 * .pi }
+            // The eye glides to the next corner of the soldier (`0x40eee0`).
             glideCamera(eye: goal.eye, aim: goal.aim)
-            compassTurn = (compassYaw, from + difference, now + Double(viewGlide?.draws ?? 0) / FigureStage.drawsPerSecond)
             playCameraSound()
         case .free: enterFreeView()
         case .firstPerson: break
@@ -846,32 +845,16 @@ final class BattleScreen {
     private func drawBlobs(on canvas: Canvas) {
         guard !overview, let sheet = assets.effectSheet(worldSet: session.worldSet) else { return }
         let v = Self.viewport
-        // A tube's smoke (type 10) is a sprite in the engine's transparent list (`0x4040a0` -> `ENG3DFX` `0x40c940`), drawn after the solid polygons with the depth test on: a lid or door shows over it only where
-        // the lid is nearer to the eye than the sprite's own depth (the centre's less a quarter of its width), so the smoke stands in front of the far part of the open grate and behind its near part (the user's observation: it covers some of the open grate).
-        // The lid's picture is drawn once for each depth the sprites lie at (the back plane at that depth keeps only what is nearer), the key colour marks where nothing is.
-        let blobs = session.spriteBlobs
-        var lidMasks: [Int: [UInt8]] = [:]
-        // The depth the engine tests the sprite at: `0x40a6cf` gives all four corners of the quad the depth of the centre less a quarter of the sprite's width (`[esi + 0xc]` = size x 160, times 0.25 at `ENG3DFX` `0x41104c`).
-        func depthKey(_ blob: BlobSystem.Blob) -> Int { Int(((camera.viewDepth(of: blob.position) - blob.size / 4) / 128).rounded()) }
-        if let doors = session.doorsDraw, !overview {
-            for key in Set(blobs.filter { $0.type == 10 }.map(depthKey)) {
-                var slice = camera
-                slice.farLimit = Float(key) * 128
-                lidMasks[key] = try? renderer.renderToBytes([session.field, doors], camera: slice, width: v.width, height: v.height, firstDrawn: 1, clear: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1))
-            }
-        }
-        for blob in blobs {
+        for blob in session.spriteBlobs {
             guard let placed = camera.screenPoint(of: blob.position, size: blob.size, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
-            let behindLid: ((Int, Int) -> Bool)? = blob.type == 10 ? lidMasks[depthKey(blob)].map { bytes in
-                { (x: Int, y: Int) -> Bool in
-                    let (mx, my) = (x - v.x, y - v.y)
-                    guard mx >= 0, my >= 0, mx < v.width, my < v.height else { return false }
-                    let i = (my * v.width + mx) * 4
-                    return !(bytes[i] == 255 && bytes[i + 1] == 0 && bytes[i + 2] == 255)   // not the key colour: a lid nearer than the sprite is there
-                }
-            } : nil
+            // A sprite is in the engine's transparent list (`0x4040a0` -> `ENG3DFX` `0x40c940`), drawn after the solid polygons with the depth test on; `0x40a6cf` gives all four corners of its quad the depth of the centre less
+            // a quarter of the width (size x 160, times 0.25 at `ENG3DFX` `0x41104c`). So a wall or lid hides it only where it is nearer than that.
+            let behind: ((Int, Int) -> Bool)? = sceneDepth.map { scene in
+                let value = scene.value(atViewDepth: camera.viewDepth(of: blob.position) - blob.size / 4)
+                return { (x: Int, y: Int) -> Bool in scene.hides(value, x: x - v.x, y: y - v.y) }
+            }
             canvas.addCell(of: sheet.rgba, sheetWidth: sheet.width, cellX: min(max(blob.frame, 0), 7) * 32, cellY: blob.row * 32, cellSize: 32,
-                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v, skipping: behindLid)
+                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v, skipping: behind)
         }
     }
 
@@ -1026,20 +1009,26 @@ final class BattleScreen {
 
     // MARK: Drawing
 
+    /// The depth buffer of the 3D picture, kept while there are sprite blobs to test against it.
+    private var sceneDepth: SceneDepth?
+
+    private func renderView() -> [UInt8]? {
+        let v = Self.viewport
+        sceneDepth = nil
+        if session.spriteBlobs.isEmpty { return try? renderer.renderToBytes(session.meshes, camera: camera, width: v.width, height: v.height) }
+        guard let picture = try? renderer.renderWithDepth(session.meshes, camera: camera, width: v.width, height: v.height) else { return nil }
+        sceneDepth = picture.depth
+        return picture.bytes
+    }
+
     func draw(on canvas: Canvas, now: Double) {
-        renderer.exposure = ProcessInfo.processInfo.environment["INCUBATION_EXPOSURE"].flatMap(Float.init) ?? Self.exposure
-        let savedUnlit = renderer.unlit
-        // The battle's polygons are their pictures alone, as the Glide driver draws them (no light on textured or flat polygons, `ENG3DFX.DLL` `0x4028a8`...; the user's screenshot of `_C_100` from the third corner: with no shade the picture's
-        // brightness percentiles (25, 50, 75, 90, 99) are 15, 22, 31, 42, 69 against the real 16, 22, 30, 40, 69; with the project's old orientation shade they were 13, 19, 28, 37, 60). `INCUBATION_SHADE` brings the old shade back for experiments.
-        renderer.unlit = ProcessInfo.processInfo.environment["INCUBATION_SHADE"] == nil
-        defer { renderer.exposure = SceneRenderer.defaultExposure; renderer.unlit = savedUnlit }
         syncPhase()
         let v = Self.viewport
         if let won = verdict { drawVerdict(won: won, on: canvas); return }
         if overview {
             canvas.fill(x: v.x, y: v.y, width: v.width, height: v.height, RGBA8(r: 0, g: 0, b: 0))
             drawOverview(on: canvas, now: now)
-        } else if let bytes = try? renderer.renderToBytes(session.meshes, camera: camera, width: v.width, height: v.height) {
+        } else if let bytes = renderView() {
             // The placement spots are 2D pictures that go under the soldiers standing on them: where the figures cover the picture is found by drawing them alone against a key colour (magenta).
             figureMask = nil
             if isDeploying, let figures = session.figureMesh {
@@ -1221,7 +1210,7 @@ final class BattleScreen {
         }
         for button in buttons where slotAvailable(button.name) {
             guard let (library, palette) = assets.library(button.library), button.sprite + 1 < library.sprites.count else { continue }
-            let sprite = library.sprites[button.sprite + (lit == button.name || hoveredButton == button.name || button.isOn?(self) == true || (button.name == "grid" && showGrid) ? 1 : 0)]
+            let sprite = library.sprites[button.sprite + (lit == button.name || hoveredButton == button.name || button.isOn?(self) == true ? 1 : 0)]
             if button.library == "mi" { canvas.draw(sprite, palette: palette, x: button.rect.x, y: button.rect.y) }
             else {
                 // The hand's picture sits off-centre in its sprite: nudged so that it is in the middle of its mold. The stimulant's pill does too: the sprite's top seven rows are empty, so its visible part (rows 7...21 of 22) lies
@@ -1318,6 +1307,7 @@ final class BattleScreen {
     /// right = x cos + z sin, up = z cos - x sin.
     private func drawCompass(on canvas: Canvas) {
         let centre = (x: 547.0, y: 424.0), radius = 25.0
+        if viewGlide == nil, circlePlan == nil, !session.isAnimating { compassYaw = (overview ? overviewCamera : camera).yaw }
         let sinY = Double(sin(compassYaw)), cosY = Double(cos(compassYaw))
         func place(_ dx: Double, _ dz: Double) -> (Int, Int) {
             let right = dx * cosY + dz * sinY, up = dz * cosY - dx * sinY
@@ -1358,7 +1348,7 @@ final class BattleScreen {
     // MARK: Cell markers
 
     /// Where a point on the floor of `cell` lands on the screen. The cell overlay (`0x417fd2`) projects the cell object's position (`+0x10`, `+0x14`, `+0x18`: the middle of the cell at its floor, `0x403960`) and draws every
-    /// sprite at that one point, whatever it is (the hit-point digit, the reticle, the arrows): no lift. (An earlier version raised the reticle 900 and the rest 60 from a screenshot; the target reticle then hung over the alien's head.)
+    /// sprite at that one point, whatever it is (the hit-point digit, the reticle, the arrows): no lift.
     private func markerPoint(_ cell: GridPoint, lift: Float = 0, dx: Float = 0, dz: Float = 0) -> (x: Int, y: Int)? {
         let v = Self.viewport
         let size = Battlefield.cellSize

@@ -6,6 +6,8 @@ struct ScreenPainter {
     let assets: GameAssets
     /// The button under the mouse (by its script id): drawn with its light on and its text bright, as in a real screenshot. The flow keeps it current.
     static var hoveredButton: Int?
+    /// Where the pointer is, for the gadgets that light under it.
+    static var pointer: (x: Int, y: Int)?
 
     /// The standard menu button (`Libs/buttons.LIB`), as the executable draws a gadget of that kind (0x43a030): the left cap (sprite 0), `width - 2`
     /// middle tiles (sprite 2) and the right cap (sprite 1); the pressed button uses sprites 3, 5 and 4. The caps are 27 and 18 pixels wide and the
@@ -32,21 +34,26 @@ struct ScreenPainter {
         }
     }
 
-    /// An input field (`GUI_SetTextButton`, style 6) or a row of a list (`GUI_SetListbox`, style 12 for the first row, 18 for the middle ones, 24 for the last): `width` tiles of `buttons.LIB`, 32 pixels each. A style
-    /// is six sprites, in the order of a button's (left cap, right cap, middle tile: `style`, `+1`, `+2`; measured on sprites 6-8, whose border columns say so), then the same three lit (`+3`...`+5`, the lighter green). *Assumed:* that lit means
-    /// focused or chosen, and that the rows' styles 12, 18 and 24 are built the same way: the executable's gadget draw for these two kinds was not read.
-    func field(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, style: Int = 6, font: Int = 0, selected: Bool = false, focused: Bool = false) {
+    /// True when the pointer is in the rectangle: the executable draws the gadget under it lit (`[0x509a30]`, set by the hit test `0x43a650` at `0x43a8e6`).
+    static func isUnderPointer(x: Int, y: Int, width: Int, height: Int) -> Bool {
+        guard let pointer else { return false }
+        return pointer.x >= x && pointer.x < x + width && pointer.y >= y && pointer.y < y + height
+    }
+
+    /// An input field (`GUI_SetTextButton`, style 6) or, with `isRow`, a row of a list (`GUI_SetListbox`, style 12 for the first row, 18 for the middle ones, 24 for the last): `width` tiles of `buttons.LIB`, 32 pixels each. A style
+    /// is six sprites, in the order of a button's (left cap, right cap, middle tile: `style`, `+1`, `+2`), then the same three lit (`+3`...`+5`, the lighter green). Both are the same gadget (kind 3, drawn at `0x43a2ab`), lit while the
+    /// pointer is over it; nothing else marks a chosen row. A field's text is centred on `x + width / 2 + 3` with its baseline 22 below the top (`0x43cff0`); a row's starts 5 in, its baseline 16 below (`0x43d190`). The canvas's y is 10 above the baseline.
+    func field(on canvas: Canvas, text: String, x: Int, y: Int, width: Int, style: Int = 6, font: Int = 0, isRow: Bool = false) {
         guard let (library, palette) = assets.library("buttons"), library.sprites.indices.contains(style + 5) else { return }
-        let base = style + (selected || focused ? 3 : 0)
         let tiles = max(width, 1)
+        let base = style + (Self.isUnderPointer(x: x, y: y, width: tiles * Self.fieldTile, height: library.sprites[style].height) ? 3 : 0)
         for tile in 0..<tiles {
             let sprite = library.sprites[base + (tile == 0 ? 0 : (tile == tiles - 1 ? 1 : 2))]
             canvas.draw(sprite, palette: palette, x: x + tile * Self.fieldTile, y: y)
         }
-        let height = library.sprites[base].height
-        if let face = assets.font(font) {
-            canvas.draw(text: text + (focused ? "_" : ""), font: face, x: x + 8, y: y + (height - 12) / 2 + 1, style: selected || focused ? .bright : .normal)
-        }
+        guard let face = assets.font(font) else { return }
+        if isRow { canvas.draw(text: text, font: face, x: x + 5, y: y + 6, style: .field) }
+        else { canvas.draw(text: text, font: face, x: x + tiles * Self.fieldTile / 2 + 3, y: y + 12, align: .center, style: .field) }
     }
 
     /// Draws the elements of a GUI script screen: texts, buttons and icons. `texts` is the screen's text module; `overrides` replaces the
@@ -170,7 +177,7 @@ struct ScreenPainter {
                 canvas.fill(x: x0, y: y0, width: 1, height: h, frame); canvas.fill(x: x0 + w - 1, y: y0, width: 1, height: h, frame)
             }
             // A caption is one line, centred on the picture (`0x456b9a`...`0x456bf2`: `0x439610` adds the glyph widths of the text and, with its alignment argument 1, starts half of that to the left of the picture's centre; it never breaks a line).
-            // A long caption is simply wider than its picture ("Corporal Bratt must survive the mission."). The earlier break at 164 pixels was a guess from the tips page's slots.
+            // A long caption is simply wider than its picture ("Corporal Bratt must survive the mission.").
             canvas.draw(text: picture.caption, font: body, x: centre, y: bottom + 5, align: .center, style: .normal)
         }
     }
@@ -182,30 +189,32 @@ struct ScreenPainter {
         canvas.draw(text: assets.textModule("h")[0] ?? "Please wait...", font: font, x: 320, y: 400, align: .center, style: .bright)
     }
 
-    /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`; the campaign's layout of `0x45de20`): the verdict, the equipment points and commendations with
+    /// What the report of an instant-action game says besides the numbers.
+    struct InstantReport {
+        var playerName: String, map: String, turns: Int
+    }
+
+    /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`; `0x45de20`). The verdict is the script's (`0x45ea60`: texts 15, 16, 17 for a success, an
+    /// outstanding and a glorious one, 14 for a defeat). **Campaign** (game type 1): the verdict at the top, the equipment points and commendations with
     /// what this mission added, two blocks ("In Mission", "In Campaign", `0x45e690` at (85, 195) and (85, 260)) and the best units (`0x45eb90` at (320, 320)). A block is the
     /// ruled panel `AddOns2.lib` 10 left of and 20 above its place, the title and "Result" on the upper row, "Kills" and "Losses" with their counts on the lower one. The
     /// executable's text positions are baselines: the canvas's y is 10 less. The buttons are the main menu, load game, and "Continue" after a victory or "Try again" after a defeat.
-    func missionEnd(on canvas: Canvas, won: Bool, report: MissionReport? = nil, record: CampaignRecord = CampaignRecord(), points: Int = 0, pressed: Set<Int> = []) {
+    /// **Instant action** (`0x45deb1`): the player's name, one block titled with the verdict, then on one row the turns, the best units' heading and the map's name, and
+    /// only the button to the main menu (`0x45dd96` switches "Continue" and "Try again" off; "Load game" stays off).
+    func missionEnd(on canvas: Canvas, won: Bool, report: MissionReport? = nil, record: CampaignRecord = CampaignRecord(), points: Int = 0, instant: InstantReport? = nil, pressed: Set<Int> = []) {
         if let image = assets.image("Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
-        draw(screen: "MainMenu", script: "c", texts: "d", on: canvas, pressed: pressed, hiding: won ? [2] : [1])
+        draw(screen: "MainMenu", script: "c", texts: "d", on: canvas, pressed: pressed, hiding: Self.hiddenReportButtons(won: won, instant: instant != nil))
         let texts = assets.textModule("d")
         guard let small = assets.font(0), let heading = assets.font(1), let large = assets.font(2) else { return }
         // The executable's RGB565 text and edge colours.
         func ink(_ main: RGBA8, _ edge: RGBA8) -> TextStyle { TextStyle(main: main, edge: edge) }
         let white = RGBA8(r: 255, g: 255, b: 255), grey = RGBA8(r: 99, g: 101, b: 99)
         let value = ink(white, grey), label = ink(RGBA8(r: 206, g: 203, b: 206), grey)
-        canvas.draw(text: texts[won ? 15 : 14] ?? "", font: large, x: 320, y: 80, align: .center, style: ink(white, RGBA8(r: 107, g: 109, b: 107)))
-        guard let report else { return }
-        // Three double lines across the window.
-        for y in [130, 167, 298] {
-            canvas.fill(x: 80, y: y, width: 479, height: 1, RGBA8(r: 57, g: 60, b: 57))
-            canvas.fill(x: 80, y: y + 1, width: 479, height: 1, RGBA8(r: 82, g: 81, b: 82))
+        let verdict = texts[report.map { $0.bonus < 0 ? 14 : 14 + min(max($0.bonus / 100, 1), 3) } ?? (won ? 15 : 14)] ?? ""
+        func doubleLine(_ y: Int, _ upper: RGBA8, _ lower: RGBA8) {
+            canvas.fill(x: 80, y: y, width: 479, height: 1, upper)
+            canvas.fill(x: 80, y: y + 1, width: 479, height: 1, lower)
         }
-        canvas.draw(text: texts[45] ?? "", font: small, x: 320, y: 137, align: .right, style: label)
-        canvas.draw(text: "\(points)(+\(report.equipmentGained))", font: heading, x: 329, y: 137, style: value)
-        canvas.draw(text: texts[46] ?? "", font: small, x: 320, y: 152, align: .right, style: label)
-        canvas.draw(text: "\(record.commendations)(+\(report.decorations))", font: heading, x: 329, y: 152, style: value)
         func block(_ y: Int, title: String, kills: Int, losses: Int, result: Int) {
             let x = 85
             if let (panel, palette) = assets.library("addons2"), let sprite = panel.sprites.first {
@@ -219,14 +228,42 @@ struct ScreenPainter {
             canvas.draw(text: texts[21] ?? "", font: small, x: x + 160, y: y + 10, style: ink(RGBA8(r: 255, g: 40, b: 0), RGBA8(r: 132, g: 28, b: 0)))
             canvas.draw(text: String(losses), font: small, x: x + 310, y: y + 10, align: .right, style: value)
         }
+        func best(_ y: Int, _ report: MissionReport) {
+            canvas.draw(text: texts[43] ?? "", font: small, x: 320, y: y, align: .center, style: value)
+            for (row, soldier) in report.best.enumerated() {   // three at most, 12 pixels apart (`0x45ebf7`...`0x45ed0b`: `ebx += 0xc`, three records)
+                canvas.draw(text: "\"\(soldier.name)\" - \(soldier.kills)", font: small, x: 320, y: y + 15 + row * 12, align: .center,
+                            style: ink(RGBA8(r: 165, g: 162, b: 165), RGBA8(r: 82, g: 81, b: 82)))
+            }
+        }
+        if let instant {
+            // The positions follow from the four player slots of an instant-action game (`0x43ad20`): the block at y 110, the lines at 222, the last row's baseline at 240.
+            guard let report else { return }
+            canvas.draw(text: instant.playerName, font: heading, x: 320, y: 77, align: .center, style: value)
+            // The difficulty multiplies the kills in the campaign only (`0x43babf`).
+            block(110, title: verdict, kills: report.kills, losses: report.losses, result: report.statistics?.result(difficulty: 0, bonus: report.bonus) ?? report.result)
+            doubleLine(222, RGBA8(r: 24, g: 28, b: 24), RGBA8(r: 49, g: 48, b: 49))
+            canvas.draw(text: "\(texts[41] ?? "") \(instant.turns)", font: small, x: 558, y: 230, align: .right, style: value)
+            let map = texts[42] ?? ""
+            canvas.draw(text: map, font: small, x: 80, y: 230, style: value)
+            canvas.draw(text: "\"\(instant.map)\"", font: small, x: 85 + Canvas.width(of: map, font: small), y: 230, style: ink(RGBA8(r: 156, g: 154, b: 156), RGBA8(r: 49, g: 48, b: 49)))
+            best(230, report)
+            return
+        }
+        canvas.draw(text: verdict, font: large, x: 320, y: 80, align: .center, style: ink(white, RGBA8(r: 107, g: 109, b: 107)))
+        guard let report else { return }
+        // Three double lines across the window.
+        for y in [130, 167, 298] { doubleLine(y, RGBA8(r: 57, g: 60, b: 57), RGBA8(r: 82, g: 81, b: 82)) }
+        canvas.draw(text: texts[45] ?? "", font: small, x: 320, y: 137, align: .right, style: label)
+        canvas.draw(text: "\(points)(+\(report.equipmentGained))", font: heading, x: 329, y: 137, style: value)
+        canvas.draw(text: texts[46] ?? "", font: small, x: 320, y: 152, align: .right, style: label)
+        canvas.draw(text: "\(record.commendations)(+\(report.decorations))", font: heading, x: 329, y: 152, style: value)
         block(195, title: texts[30] ?? "", kills: report.kills, losses: report.losses, result: report.result)
         block(260, title: texts[31] ?? "", kills: record.kills, losses: record.losses, result: record.result)
-        canvas.draw(text: texts[43] ?? "", font: small, x: 320, y: 310, align: .center, style: value)
-        for (row, soldier) in report.best.enumerated() {   // three at most, 12 pixels apart (`0x45ebf7`...`0x45ed0b`: `ebx += 0xc`, three records)
-            canvas.draw(text: "\"\(soldier.name)\" - \(soldier.kills)", font: small, x: 320, y: 325 + row * 12, align: .center,
-                        style: ink(RGBA8(r: 165, g: 162, b: 165), RGBA8(r: 82, g: 81, b: 82)))
-        }
+        best(310, report)
     }
+
+    /// The buttons of the report's script that are not there: "Continue" (1) after a defeat or "Try again" (2) after a victory; after an instant-action game, both and "Load game" (3).
+    static func hiddenReportButtons(won: Bool, instant: Bool) -> Set<Int> { instant ? [1, 2, 3] : won ? [2] : [1] }
 
     /// Mission control, between the briefing and the battle (`Menu_b.lcl` "MainMenu", texts of `Txtmod_b`): the squad's name, how many
     /// grid positions the map has, the equipment points and the units in the squad, and the buttons to build the squad, deploy, save or end.

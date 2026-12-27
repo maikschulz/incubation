@@ -33,8 +33,6 @@ struct OrbitCamera {
     var fixedUp: SIMD3<Float>?
     /// Clipping distances for a fixed camera, fitted to the scene it sees (see `fitClipping`).
     var clip: (near: Float, far: Float)?
-    /// A back plane nearer than the scene's: only what lies in front of this depth is drawn (the test of a sprite against the lid that is in front of it).
-    var farLimit: Float?
 
     /// A cut-scene shot's camera.
     init(shot: ShotCamera) {
@@ -91,8 +89,7 @@ struct OrbitCamera {
         // The engine's front clip is 256 (`Eng3d.dll` `[0x414fe8]`) and its back clip the largest integer (`0x7fffffff`, set by the exe, `0x402f6b`); a near plane of 1% of the scene's radius cut away everything near the eye
         // as soon as a huge backdrop (`L096EE00`, 2.3 million wide) was in the scene, so the camera saw black.
         let near = clip?.near ?? min(max(distance - sceneRadius * 1.5, sceneRadius * 0.01), 256)
-        var far = ProcessInfo.processInfo.environment["INCUBATION_FAR"].flatMap { Float($0) } ?? clip?.far ?? distance + sceneRadius * 1.5
-        if let farLimit { far = max(min(far, farLimit), near + 1) }
+        let far = ProcessInfo.processInfo.environment["INCUBATION_FAR"].flatMap { Float($0) } ?? clip?.far ?? distance + sceneRadius * 1.5
         let f = 1 / tan(fieldOfView / 2)
         let projection = float4x4(columns: (
             SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0),
@@ -151,15 +148,31 @@ struct OrbitCamera {
     }
 }
 
+/// The depth buffer of a rendered picture, for what the engine draws after the solid polygons with the depth test on (the sprite blobs).
+struct SceneDepth {
+    let values: [Float]
+    let width: Int
+    let viewProjection: float4x4
+    let eye: SIMD3<Float>
+    let forward: SIMD3<Float>
+
+    /// The buffer's value at `viewDepth` in front of the eye.
+    func value(atViewDepth viewDepth: Float) -> Float {
+        let point = eye + forward * viewDepth
+        let clip = viewProjection * SIMD4(point.x, point.y, point.z, 1)
+        return viewDepth > 0 && clip.w > 0 ? clip.z / clip.w : 0
+    }
+
+    /// Whether what was drawn at pixel (x, y) is nearer than the buffer value `value`.
+    func hides(_ value: Float, x: Int, y: Int) -> Bool {
+        let index = y * width + x
+        return x >= 0 && y >= 0 && x < width && index < values.count && values[index] < value
+    }
+}
+
 /// Draws flat-shaded triangle meshes with a depth buffer.
 @MainActor
 final class SceneRenderer {
-    /// The scene's fixed exposure (the original's pictures are dark by design; the viewer and the menus' backdrops use 1.6 to keep detail readable, the battle 1.0: measured against a real screenshot of the same mission, 1.6 was 1.55 times too bright).
-    static let defaultExposure: Float = 1.6
-    var exposure: Float = SceneRenderer.defaultExposure
-    /// Draws a textured polygon as its picture with no directional light, as the Glide driver does (`ENG3DFX.DLL` `0x402910`...`0x402970` combine the texture alone; only Gouraud polygons, which no file has, read light). Off: the project's own mild shading by orientation, which the battle's exposure was measured with.
-    var unlit = false
-
     static let depthFormat = MTLPixelFormat.depth32Float
     /// Samples a pixel's edges are smoothed with: the polygons' edges were jagged in every 3D view (the battle's figures most, being small and moving).
     static let samples = 4
@@ -296,7 +309,7 @@ final class SceneRenderer {
         for triangle in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
             let corners = mesh.indices[triangle..<triangle + 3]
             switch mesh.vertices[Int(corners[corners.startIndex])].clampsEdges {
-            case 6: added += corners
+            case 6, 9: added += corners
             case 8: subtracted += corners
             default: solid += corners
             }
@@ -341,7 +354,7 @@ final class SceneRenderer {
 
     /// Draws several meshes in one pass; the first sets the clipping range (it is the scene, the rest sit in it).
     @discardableResult
-    func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil, firstDrawn: Int = 0, clear: MTLClearColor = SceneRenderer.background) -> MTLCommandBuffer? {
+    func draw(_ meshes: [GPUMesh], camera: OrbitCamera, into color: MTLTexture, depth: MTLTexture, presenting drawable: MTLDrawable? = nil, firstDrawn: Int = 0, clear: MTLClearColor = SceneRenderer.background, keepingDepth: Bool = false) -> MTLCommandBuffer? {
         guard let mesh = meshes.first, let commandBuffer = queue.makeCommandBuffer() else { return nil }
         guard let smooth = multisampledTargets(like: color) else { return nil }
         let pass = MTLRenderPassDescriptor()
@@ -354,17 +367,19 @@ final class SceneRenderer {
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.clearDepth = 1
         pass.depthAttachment.storeAction = .dontCare
+        if keepingDepth {
+            pass.depthAttachment.resolveTexture = depth
+            pass.depthAttachment.storeAction = .multisampleResolve
+        }
 
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         var viewProjection = camera.viewProjection(aspect: Float(color.width) / Float(color.height), sceneRadius: mesh.radius)
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depthState)
-        // Polygons are wound clockwise seen from the front; a vertex in mode 5 (a cut-scene's set piece) is only drawn from there, see the fragment function.
+        // Polygons are wound clockwise seen from the front; a vertex in mode 4, 5 or 9 (a figure or a cut-scene's set piece) is only drawn from there, see the fragment function.
         encoder.setCullMode(.none)
         encoder.setFrontFacing(.clockwise)
         encoder.setVertexBytes(&viewProjection, length: MemoryLayout<float4x4>.size, index: 1)
-        var exposureValue = SIMD2<Float>(exposure, unlit ? 1 : 0)
-        encoder.setFragmentBytes(&exposureValue, length: MemoryLayout<SIMD2<Float>>.size, index: 0)
         encoder.setFragmentSamplerState(sampler, index: 0)
         encoder.setFragmentSamplerState(clampedSampler, index: 1)
         // `firstDrawn` skips the leading meshes: they only give the clipping range (the figures' mask is rendered without the scene).
@@ -413,6 +428,33 @@ final class SceneRenderer {
         return bytes
     }
 
+    /// `renderToBytes` with the picture's depth buffer.
+    func renderWithDepth(_ meshes: [GPUMesh], camera: OrbitCamera, width: Int, height: Int) throws -> (bytes: [UInt8], depth: SceneDepth) {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: PaletteRenderer.pixelFormat, width: width, height: height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        let length = width * height * MemoryLayout<Float>.stride
+        guard let mesh = meshes.first, let target = device.makeTexture(descriptor: descriptor), let depth = makeDepthTexture(width: width, height: height),
+              let buffer = device.makeBuffer(length: length, options: .storageModeShared),
+              draw(meshes, camera: camera, into: target, depth: depth, keepingDepth: true) != nil,
+              let commandBuffer = queue.makeCommandBuffer(), let blit = commandBuffer.makeBlitCommandEncoder()
+        else { throw PaletteRenderer.Failure.setup("off-screen render failed") }
+        blit.copy(from: depth, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: width, height: height, depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: width * MemoryLayout<Float>.stride, destinationBytesPerImage: length)
+        blit.endEncoding()
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        if let error = commandBuffer.error { throw PaletteRenderer.Failure.setup("\(error)") }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        bytes.withUnsafeMutableBytes {
+            target.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        }
+        let values = Array(UnsafeBufferPointer(start: buffer.contents().assumingMemoryBound(to: Float.self), count: width * height))
+        let eye = camera.eye
+        return (bytes, SceneDepth(values: values, width: width, viewProjection: camera.viewProjection(aspect: Float(width) / Float(height), sceneRadius: mesh.radius),
+                                  eye: eye, forward: simd_normalize((camera.fixed?.target ?? camera.target) - eye)))
+    }
+
     private static let shaderSource = """
     #include <metal_stdlib>
     using namespace metal;
@@ -428,7 +470,6 @@ final class SceneRenderer {
 
     struct VertexOut {
         float4 position [[position]];
-        float3 normal;
         float3 color;
         // Centroid: a pixel an edge only partly covers samples the picture inside the polygon, as the Glide driver (no multisampling) does; at the pixel's centre the coordinate runs past the edge and wraps to the picture's far side, which drew a one-pixel line where two polygons meet.
         float2 uv [[centroid_perspective]];
@@ -442,7 +483,6 @@ final class SceneRenderer {
         MeshVertex v = vertices[vertexID];
         VertexOut out;
         out.position = viewProjection * float4(v.position, 1.0);
-        out.normal = v.normal;
         out.color = v.color;
         out.uv = v.uv;
         out.texture = v.texture;
@@ -450,43 +490,28 @@ final class SceneRenderer {
         return out;
     }
 
-    // A texture sample or the flat colour, with one directional light; lit from both sides because
-    // polygon winding is not known.
+    // A texture sample or the flat colour, with no light: the Glide driver combines the texture alone, or a flat polygon's constant colour (`ENG3DFX.DLL` `0x4028a8`...`0x4029b1`, `0x40c82e`); only Gouraud polygons,
+    // which no file of the game has, read a light.
     fragment float4 scene_fragment(VertexOut in [[stage_in]],
                                    texture2d_array<float> pictures [[texture(0)]],
                                    sampler pictureSampler [[sampler(0)]],
                                    sampler clampedSampler [[sampler(1)]],
-                                   constant float2& params [[buffer(0)]],
                                    bool frontFacing [[front_facing]]) {
-        if (in.clampEdges == 5 && !frontFacing) { discard_fragment(); }
-        float exposure = params.x;
-        bool unlit = params.y > 0.5;
-        float3 light = normalize(float3(-0.4, 0.8, -0.5));
-        float shade = 0.4 + 0.6 * abs(dot(normalize(in.normal), light));
-        // A flat polygon is its colour word as it is (the Glide driver sets it as a constant colour, `ENG3DFX.DLL` `0x40c82e`...: no light, no factor).
+        if ((in.clampEdges == 4 || in.clampEdges == 5 || in.clampEdges == 9) && !frontFacing) { discard_fragment(); }
         float3 base = in.color;
         float alpha = 1.0;
-        if (in.texture < 0) { shade = 1.0; } else { shade = 0.65 + 0.35 * abs(dot(normalize(in.normal), light)); }
         if (in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) {
             // The Glide driver allocates every texture with clamp addressing and bilinear filtering (`guTexAllocateMemory`, `ENG3DFX.DLL` `0x402508`): nothing repeats, an edge pixel never blends the picture's far side.
             float3 picture = pictures.sample(clampedSampler, in.uv, uint(in.texture)).rgb;
             // The colour word tints the picture; mid grey (and the stand-in for colour 0) leaves it as is.
-            // The pictures are dark by design; a fixed exposure keeps detail readable in the viewer.
-            base = saturate(picture * saturate(in.color * 2.0) * exposure);
+            base = saturate(picture * saturate(in.color * 2.0));
             // Mode 7 (the masked polygons, type 20: `_E3D_c_draw_texture_polygon_masked`): a texel that is black is not drawn, the rest is opaque (the lattices, grates and fences).
             if (in.clampEdges == 7 && max(picture.r, max(picture.g, picture.b)) < 0.004) { discard_fragment(); }
-            // A picture drawn on black (the effect sheets) is added to what lies behind it: black is see-through, bright parts show.
-            // A character's atlas (mode 4): its black is the chroma key, so the gaps between the claws show what lies behind.
-            if (in.clampEdges == 4 && max(picture.r, max(picture.g, picture.b)) < 0.002) {
-                // Only the black that is a cut-out (a gap in the atlas, a whole region of it) is see-through; an isolated black detail inside a coloured region (stitching on a sleeve) stays.
-                int blackTaps = 0;
-                for (int k = 0; k < 8; k++) {
-                    float angle = float(k) * 0.7853982;
-                    float2 tap = in.uv + 3.0 / 256.0 * float2(cos(angle), sin(angle));
-                    float3 around = pictures.sample(pictureSampler, tap, uint(in.texture)).rgb;
-                    if (max(around.r, max(around.g, around.b)) < 0.002) { blackTaps++; }
-                }
-                if (blackTaps >= 7) { discard_fragment(); }
+            // Mode 4 (a figure's cut-out polygons, see `CharacterModel.mesh`): a black texel is not drawn. The texel itself is tested, not the filtered sample, so a gap stays a gap however narrow.
+            if (in.clampEdges == 4) {
+                float2 size = float2(pictures.get_width(), pictures.get_height());
+                float3 texel = pictures.read(uint2(clamp(in.uv * size, float2(0.0), size - 1.0)), uint(in.texture)).rgb;
+                if (max(texel.r, max(texel.g, texel.b)) < 0.002) { discard_fragment(); }
             }
             if (in.clampEdges == 2) {
                 float lum = max(picture.r, max(picture.g, picture.b));
@@ -494,15 +519,14 @@ final class SceneRenderer {
                 if (lum < 0.04) { discard_fragment(); }
                 alpha = saturate((lum - 0.04) * 25.0);
                 // The marker's ring polygons carry the light colour word 0xC638 (about 0.77: twice that is 1.55), its spike mid grey (1.0): the word brightens the picture as it does a lit polygon's.
-                base = saturate(picture * saturate(in.color * 2.0) * exposure);
+                base = saturate(picture * saturate(in.color * 2.0));
             }
         }
         // Mode 6 (`alpha_plus`, `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`): alpha 0 makes the premultiplied blend add the colour to what lies behind (it would replace it with alpha 1).
-        if (in.clampEdges == 6) { alpha = 0.0; }
+        if (in.clampEdges == 6 || in.clampEdges == 9) { alpha = 0.0; }
         // Mode 8 (`alpha_minus`, type 32): the picture itself goes out; the blend multiplies what is behind by one minus it (`ENG3DFX.DLL` `0x402970`: the colour combine inverted, source factor ZERO, destination PREFOG_COLOR).
         if (in.clampEdges == 8 && in.texture >= 0 && uint(in.texture) < pictures.get_array_size()) { return float4(saturate(pictures.sample(clampedSampler, in.uv, uint(in.texture)).rgb), 1.0); }
-        if (unlit || (in.clampEdges != 0 && in.clampEdges != 4 && in.clampEdges != 5 && in.clampEdges != 7)) { shade = 1.0; }   // the sky box is not lit: its faces would otherwise differ in brightness
-        return float4(base * shade, alpha);
+        return float4(base, alpha);
     }
     """
 }

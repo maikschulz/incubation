@@ -16,7 +16,7 @@ private struct Seeded: RandomNumberGenerator {
 private let dataAvailable = FileManager.default.fileExists(atPath: GameData.defaultRoot.path)
 
 /// A small field with real rules: a soldier at (2, 2) and aliens placed by the test.
-private func field(aliens: [GridPoint], soldierWeapon: Int, heat: Int = 0) throws -> GameState {
+private func field(aliens: [GridPoint], soldierWeapon: Int, heat: Int = 0, type: Int? = nil) throws -> GameState {
     let data = try GameData(root: GameData.defaultRoot)
     let rules = try data.loadRules()
     let size = 12
@@ -26,8 +26,9 @@ private func field(aliens: [GridPoint], soldierWeapon: Int, heat: Int = 0) throw
         LevelMap.Unit(name: name, index: 0, typeID: type, owner: owner, x: x, y: y, movementPoints: 5, hitPoints: 20, firePoints: 3, frontArmour: 0, rearArmour: 0, weapon: 0, ammunition: 9,
                       skills: Skills(), equipment: [], record: [])
     }
-    let alienType = rules.unitTypes.values.first { $0.player == 255 && $0.special == 0 }?.id ?? 50
-    let units = aliens.map { unit("Alien", $0.x, $0.y, owner: .computer, type: alienType) }
+    // A small, living alien without a special ability, which every weapon marks.
+    let alienType = rules.unitTypes.values.filter { $0.player == 255 && $0.special == 0 && $0.size == 0 && $0.species == 1 }.map(\.id).min() ?? 50
+    let units = aliens.map { unit("Alien", $0.x, $0.y, owner: .computer, type: type ?? alienType) }
     var game = GameState(map: LevelMap(id: "_T_010", levelName: "Level01a", worldSet: "A00", width: size, height: size, cells: cells, units: units), rules: rules, squad: [0])
     try game.place(game.squad[0].id, at: GridPoint(2, 2))
     try game.startMission()
@@ -115,6 +116,8 @@ struct WeaponModeTests {
         var other = try field(aliens: [GridPoint(2, 5)], soldierWeapon: 47)
         let hunter = other.squad[0].id, prey = other.units.firstIndex { !$0.isHuman }!
         let limit = try #require(other.rules.weapons[47]?.heat)
+        #expect(other.attackPreview(attacker: hunter, target: prey) == nil, "too strong to be taken over")
+        other.units[prey].hitPoints = 3
         attackWithoutFailure(&other, hunter, prey)
         #expect(other.units[prey].isHuman, "the survivor changes sides")
         #expect(other.units[hunter].heat == limit, "and the weapon is at its heat limit at once")
@@ -146,5 +149,35 @@ struct WeaponModeTests {
     /// `0x42ff30` writes 0x1e for a chance up to 20, 0x1f up to 50, 0x20 up to 70, 0x21 up to 90 and 0x22 above; the computer's attack step takes the highest.
     @Test func theComputerRanksTargetsByClassesOfChance() {
         #expect([0, 20, 21, 50, 51, 70, 71, 90, 91, 100].map(GameState.chanceClass) == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+    }
+}
+
+@Suite(.enabled(if: dataAvailable))
+struct LaserMarkTests {
+    private func marked(weapon: Int, hitPoints: Int = 3, type: Int? = nil) throws -> Bool {
+        var game = try field(aliens: [GridPoint(2, 5)], soldierWeapon: weapon, type: type)
+        let alien = try #require(game.units.firstIndex { $0.owner == .computer })
+        game.units[alien].hitPoints = hitPoints
+        return game.attackPreview(attacker: game.squad[0].id, target: alien) != nil
+    }
+
+    /// A unit type of the game's table, not the concrete block or the Norc'Yn, which no weapon marks.
+    private func type(_ matches: (GameRules.UnitType) -> Bool) throws -> Int {
+        let rules = try GameData(root: GameData.defaultRoot).loadRules()
+        return try #require(rules.unitTypes.values.filter { $0.id != 35 && $0.id != 61 && matches($0) }.map(\.id).min())
+    }
+
+    @Test func theTakeOverMarksOnlyWeakSmallOrganicTargets() throws {
+        #expect(try marked(weapon: 47))
+        #expect(try !marked(weapon: 47, hitPoints: 4))
+        #expect(try !marked(weapon: 47, type: type { $0.size == 1 }))
+        #expect(try !marked(weapon: 47, type: type { $0.species == 2 }))
+        #expect(try marked(weapon: 14, hitPoints: 20), "the first mode has no limit")
+    }
+
+    @Test func theParalysingBeamMarksNoMachine() throws {
+        #expect(try marked(weapon: 45, hitPoints: 20))
+        #expect(try !marked(weapon: 45, type: type { $0.species == 3 }))
+        #expect(try marked(weapon: 10, type: type { $0.species == 3 }), "the first mode marks machines")
     }
 }

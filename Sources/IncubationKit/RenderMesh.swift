@@ -11,7 +11,7 @@ public struct MeshVertex: Sendable, Equatable {
     public var color: SIMD3<Float>
     public var uv: SIMD2<Float> = .zero
     public var texture: Int32 = -1
-    /// 1: the picture is sampled clamped to its edges (the sky box, whose faces must not bleed into each other), 2: the same, black see-through (effect sheets), 3: repeated but not lit (a planet), 4: repeated and lit with black see-through (a character's picture, an atlas drawn on black), 5: repeated and lit, back faces not drawn (a cut-scene's set piece), 0: repeated and lit, both sides.
+    /// Every picture is sampled clamped to its edges and drawn without light. 0: opaque, both sides; 1: the sky (marked for the main map's fires); 2: black see-through (effect sheets); 3: a cut-scene's planet; 4: a figure's cut-out polygons (back faces not drawn, black texels skipped: its masked polygons); 5: back faces not drawn (a figure, a cut-scene's set piece); 6: added to what lies behind; 7: masked (black texels skipped); 8: multiplies what lies behind by the inverted picture; 9: added like 6, back faces not drawn (a battle figure).
     public var clampsEdges: Int32 = 0
 
     public init(position: SIMD3<Float>, normal: SIMD3<Float>, color: SIMD3<Float>, uv: SIMD2<Float> = .zero, texture: Int32 = -1) {
@@ -53,7 +53,10 @@ public struct RenderMesh: Sendable, Equatable {
 
     /// Appends `prototype` with every vertex (object space, x right, y forward, z up) mapped to renderer
     /// space (x right, y up, z forward) by `map`; characters use this to place a part with its bone's transform.
-    public mutating func append(_ prototype: Prototype, skippingAbove ceiling: Float? = nil, mapping map: (SIMD3<Int32>) -> SIMD3<Float>) {
+    ///
+    /// With `eye`, only the polygons that face it are kept. The engine draws a polygon with a plane only from its front (`Eng3d.dll` `0x4051fc`), and every polygon of the `A_*` effect models has one; the planes agree with the
+    /// winding, which for the mapped points puts the front where Newell's normal points.
+    public mutating func append(_ prototype: Prototype, skippingAbove ceiling: Float? = nil, seenFrom eye: SIMD3<Float>? = nil, mapping map: (SIMD3<Int32>) -> SIMD3<Float>) {
         // The polygons that stay, with their points and the normal of their plane (Newell's method: robust for any planar polygon, however it is wound).
         var kept: [(polygon: Polygon, points: [SIMD3<Float>], normal: SIMD3<Float>)] = []
         for polygon in prototype.polygons {
@@ -67,14 +70,6 @@ public struct RenderMesh: Sendable, Equatable {
             let length = simd_length(normal)
             kept.append((polygon, points, length > 0 ? normal / length : SIMD3(0, 1, 0)))
         }
-        // The engine lights the corners, not the faces: its shading routines are Gouraud ones (`Eng3d.dll`: `transform_gouraud_vectors` takes a vector for every corner, rotates it and shades it by the
-        // dot product with one global light vector, plus a little ambient light; the object files here carry only the planes' normals, so a corner's vector is taken as the mean of the planes that meet there).
-        // Planes more than about 75 degrees apart are an edge (a crate, a wall) and stay sharp; the gentler turns of a body, a planet or a pipe are smoothed.
-        struct Corner: Hashable { let x: Int32, y: Int32, z: Int32 }
-        var around: [Corner: [Int]] = [:]
-        for (index, entry) in kept.enumerated() {
-            for vertex in entry.polygon.vertexIndices { let v = prototype.vertices[vertex]; around[Corner(x: v.x, y: v.y, z: v.z), default: []].append(index) }
-        }
         // **A textured polygon is not tinted by its colour word.** Read in `ENG3DFX.DLL`: every textured kind (8 `MT_text`, 16 `MT_text_persp`, 20 `MT_text_mask`, 24, 28, 32 `MT_text_alpha_minus`, 36) stores the word and draws through `0x40c7ab`, which never reads it (colour combine: the texture alone).
         // The user's screenshots first showed it for kind 16: the docks of `Enter the Power Station` (all 24 polygons 0x0800, R = 1 of 31) are lit like the platforms (0x7BEF), and the
         // building facades of `Way to the Power Station` (L064/L066EE00, 0x18A1, 0x10C2, 0x20C2) show their windows, where the multiplying tint drew them as flat brown; the real tube lid is not the dark red its 0x3800 would give. About one
@@ -85,6 +80,7 @@ public struct RenderMesh: Sendable, Equatable {
         defer { if !prototype.blocksSight, indices.count > firstIndex { unseen.append(firstIndex..<indices.count) } }
         for entry in kept {
             let polygon = entry.polygon, points = entry.points
+            if let eye, simd_dot(entry.normal, eye - points[0]) <= 0 { continue }
             // Type 12 is the engine's see-through flat polygon (`MT_poly_transp`, class 1 of the flush): its colour is added to what lies behind (`ENG3DFX.DLL` `0x4028e8`: `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`,
             // no depth write). The engine draws only the side that faces the eye, so of two polygons back to back one is kept here: both would add the colour twice.
             let seeThrough = polygon.kind == 12 && polygon.material < 0 && polygon.color != 0
@@ -96,11 +92,7 @@ public struct RenderMesh: Sendable, Equatable {
             let texture = polygon.material
             for (corner, point) in points.enumerated() {
                 let uv = SIMD2(Float(polygon.textureCoordinates[corner].u), Float(polygon.textureCoordinates[corner].v)) / Self.textureUnit
-                let v = prototype.vertices[polygon.vertexIndices[corner]]
-                var smooth = SIMD3<Float>(repeating: 0)
-                for other in around[Corner(x: v.x, y: v.y, z: v.z)] ?? [] where simd_dot(kept[other].normal, entry.normal) > Self.creaseCosine { smooth += kept[other].normal }
-                let length = simd_length(smooth)
-                vertices.append(MeshVertex(position: point, normal: length > 0 ? smooth / length : entry.normal, color: color, uv: uv, texture: texture))
+                vertices.append(MeshVertex(position: point, normal: entry.normal, color: color, uv: uv, texture: texture))
                 // The polygon record's type word 28 marks the glowing ones (the `licht` sheet's light strips, beams and flames on black, every polygon of `L049`, the beam cones): drawn unlit and added to what lies behind (mode 6, the engine's `alpha_plus`: Glide `grAlphaBlendFunction(ONE, ONE, ONE, ZERO)`, `ENG3DFX.DLL` `0x402901`).
                 if polygon.kind == 28 || seeThrough { vertices[vertices.count - 1].clampsEdges = 6 }
                 // Type 20 is the engine's masked draw (black texels are skipped, `ENG3DFX.DLL`'s masked list `0x40c7ab`).
@@ -122,9 +114,6 @@ public struct RenderMesh: Sendable, Equatable {
         let width = ((xs.max()! - xs.min()!) * (xs.max()! - xs.min()!) + (zs.max()! - zs.min()!) * (zs.max()! - zs.min()!)).squareRoot()
         return width < 2400
     }
-
-    /// Two planes whose normals are closer than this (cosine of 75 degrees) share their corners' light.
-    public static let creaseCosine: Float = 0.25
 
     /// Texture coordinates are stored in 1/32768ths of the picture.
     public static let textureUnit: Float = 32768

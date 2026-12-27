@@ -69,7 +69,7 @@ public struct CharacterCatalogue: Sendable {
         case .human, .computer:
             let fixed = Self.fixedModel(forType: unit.typeID, weapon: unit.weaponID)
             if fixed.fixed { return fixed.name.flatMap { models.contains($0) ? $0 : nil } }
-            // The model is the type's (`0x42d070` switches on the unit type): an alien the Mega Laser's second mode took over stays an alien in the squad.
+            // The model is the type's (`0x42d070` switches on the unit type): an alien the Enhanced Laser Gun's second mode took over stays an alien in the squad.
             if case .human = unit.owner, let alien = Self.alienModel(forType: unit.typeID), models.contains(alien) { return alien }
         default: break
         }
@@ -77,7 +77,7 @@ public struct CharacterCatalogue: Sendable {
         case .human(let player):
             // Sergeant Bratt, the squad leader, wears the silver armour (`P1`, which has the same bodies and weapons in another picture); the other soldiers are red (`P0`).
             let family = unit.typeID == GameState.heroTypeID ? Self.heroFamily : "P\(max(0, min(3, player - 1)))"
-            // The executable's table (`weaponModelNumbers`): a second mode (the Flame Thrower's 40) has no model of its own, it is the first mode's (7). A weapon the table lacks gets the plain model here (the executable's routine answers 0 for it; what its caller does then was not read).
+            // The executable's table (`weaponModelNumbers`): a second mode (the Flame Thrower's 40) has no model of its own, it is the first mode's (7). The table lacks only weapons no soldier model carries (claws, the ComBot's, mines); they get the plain model here.
             let modelNumber = Self.weaponModelNumbers[unit.weaponID] ?? 0
             for candidate in ["\(family)_\(number(modelNumber))", "\(family)_000"] where models.contains(candidate) { return candidate }
             return nil

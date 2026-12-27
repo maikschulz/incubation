@@ -47,9 +47,24 @@ import Testing
         #expect(roster.points == 1000 - 10 - 20, "both are paid for: the replaced item is not refunded (`0x45a9dd` pays the new cost only; the user's 80 - 30 = 50)")
         let jet = roster.buyEquipment(7, slot: 0, rules: rules2)
         #expect(jet && roster.loadouts[0].equipment.contains(1), "the Jet Pack sets the Long Range Scan flag")
+        let points = roster.points
+        let module = roster.buyEquipment(0, slot: 0, rules: rules2)
+        #expect(!module && roster.points == points && roster.loadouts[0].equipment.contains(1) && !roster.loadouts[0].equipment.contains(0), "with the Jet Pack the Scan Module is not bought (`0x45a9b6`)")
+    }
+
+    @Test func thereIsNoLimitOnTheNumberOfPieces() {
+        var roster = Roster(squad: [0], points: 1000)
+        roster.loadouts[0].equipment = [1, 3, 5, 6, 7, 8, 9, 10, 15]
+        roster.skillPoints[0] = 10
+        let swap = roster.buyEquipment(11, slot: 0, rules: rules2)
+        #expect(swap && roster.loadouts[0].equipment.count == 9, "another armour in its place")
+        roster.loadouts[0].equipment = [1, 3, 5, 6, 7, 8, 9, 15]
+        let ninth = roster.buyEquipment(11, slot: 0, rules: rules2)
+        #expect(ninth && roster.loadouts[0].equipment.count == 9)
     }
 
     private let rules2 = GameRules(script: """
+        SetEquipInfo ( 0, "Scan Module", 50, 0,0,0,2,0,0, 0, "A", 0);
         SetEquipInfo ( 1, "Long Range Scan", 100, 0,0,0,4,0,1, 3, "B", 1);
         SetEquipInfo ( 7, "Jet Pack", 190, 4,0,0,3,0,0, 4, "G", 6);
         SetEquipInfo ( 10, "Light Armor", 10, 1,0,0,0,0,0, 0, "J", 9);
@@ -95,6 +110,15 @@ import Testing
         #expect(roster.skills[0] == Skills(lightWeapon: 1, leadership: 2) && roster.skills[1].medical == 2 && roster.skills[2].heavyWeapon == 1)
         #expect(Roster.campaignStart(rules: rules, names: [], places: 2).count == 2, "a map with two grid positions takes the first two")
         #expect(roster.name(of: 1, rules: rules) == "West")
+    }
+
+    @Test func anEmptiedNameStaysEmpty() {
+        var roster = Roster.campaignStart(rules: rules, names: ["Bratt", "West", "Maxon"], places: 4)
+        roster.rename(slot: 1, to: "")
+        #expect(roster.name(of: 1, rules: rules) == "")
+        roster.rename(slot: 1, to: "Ng")
+        #expect(roster.name(of: 1, rules: rules) == "Ng")
+        #expect(Roster.campaignStart(rules: rules, names: [], places: 2).name(of: 1, rules: rules) == "Human Soldier (1)", "a soldier never named has his kind's")
     }
 
     @Test func recruitsAreTheExecutablesFixedSoldiersAndHireOnlyWhileThereIsPlaceAndMoney() {

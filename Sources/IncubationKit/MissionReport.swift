@@ -4,7 +4,7 @@ import Foundation
 /// with the most kills ("Best Units").
 ///
 /// The Kills, Losses and Result are the executable's counters (`MissionStatistics`): Result = kills x (difficulty + 1) - 2 x losses + 100 for a success (one real report shows 10 kills and a Result of 120: difficulty 1, no losses).
-/// *Assumed:* a blast's kills count for the soldier who set it off.
+/// Kills are those of the soldiers' own shots; what a blast kills goes to nobody (`0x46bfd7`).
 public struct MissionReport: Sendable, Equatable {
     public struct Soldier: Sendable, Equatable {
         public let name: String

@@ -105,7 +105,7 @@ public enum Battlefield {
     public static let floorMinimumArea: Float = 2 * cellSize * cellSize
 
     /// Where the floor of a cell is looked for: surfaces above this are roofs and upper decks, not what the soldiers stand on. The mesh is no longer cut at it (the engine draws everything), but the floor under a cell is still
-    /// the highest upward-facing surface below it (a stand-in: the engine takes the cell's height from the level's tables); without it `_C_140`'s soldiers stood on a roof 26,400 up and its camera looked through it.
+    /// the highest upward-facing surface below it (for the cells no unit can use; the cells of units take the height in their record, `PlaySession.cellFloors`, as the executable does, `0x47af25`); without it `_C_140`'s soldiers stood on a roof 26,400 up and its camera looked through it.
     public static let floorCeiling: Float = 9600
 
     /// The height of the highest upward-facing surface of `scene` under the centre of each cell (nil where there is none): the
@@ -290,22 +290,15 @@ public enum Battlefield {
             if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIPPROP"], skip.split(separator: ",").contains(where: { Int($0) == prop.number }) { continue }   // debug: leave these model numbers out
             let model: Prototype?
             if let known = models[prop.number] { model = known } else {
-                model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil || !$0.turningParts.isEmpty ? nil : $0 }
+                model = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects).flatMap { try? objects.prototype(named: $0) }.flatMap { $0.polygons.isEmpty || $0.closedVertices != nil || $0.part != nil || !$0.flaps.isEmpty || !$0.turningParts.isEmpty ? nil : $0 }
                 models[prop.number] = model
             }
             guard let model else { continue }
-            if isEntryPoint(prop, in: map), model.withCapLid() != nil { continue }   // an alien tube's grate is drawn with its lid by `propDoors`
             let cell = prop.cell
             let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
             mesh.append(model, skippingAbove: ceiling, mapping: propMapping(prop, ground: floor))
         }
         return mesh
-    }
-
-    /// Whether a prop stands on an alien entry point (action points 70: the tubes `OpenTube` opens).
-    static func isEntryPoint(_ prop: LevelMap.Prop, in map: LevelMap) -> Bool {
-        let cell = prop.cell
-        return (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) && map.cell(x: cell.x, y: cell.y).actionPoints == 70
     }
 
     /// The props whose model has moving parts (doors, hatches), with the model: the play view draws them shut or open (`propDoorMesh`).
@@ -314,10 +307,7 @@ public enum Battlefield {
         return map.props.compactMap { prop in
             guard !crateNumbers.contains(prop.number), let name = propModelName(number: prop.number, worldSet: map.worldSet, objects: objects),
                   let prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty else { return nil }
-            if prototype.closedVertices != nil || prototype.part != nil { return (prop, prototype) }
-            // An alien tube whose model has no moving part (`_C_101`'s grates) opens by its lid: the grate's flat plate.
-            if isEntryPoint(prop, in: map), let lidded = prototype.withCapLid() { return (prop, lidded) }
-            return nil
+            return prototype.closedVertices != nil || prototype.part != nil || !prototype.flaps.isEmpty ? (prop, prototype) : nil
         }
     }
 
@@ -497,13 +487,13 @@ public enum Battlefield {
         propDoorMesh(doors, map: map, ground: ground, pose: { isShut($0) ? 0 : 1 })
     }
 
-    /// The same with each door's pose between shut (0) and open (1).
-    public static func propDoorMesh(_ doors: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, ground: (GridPoint) -> Float = { _ in 0 }, pose: (LevelMap.Prop) -> Float) -> RenderMesh {
+    /// The same with each door's pose between shut (0) and open (1), and the turn of a laser tower's head (`headTurn`, the map's own unless a script has turned it).
+    public static func propDoorMesh(_ doors: [(prop: LevelMap.Prop, prototype: Prototype)], map: LevelMap, ground: (GridPoint) -> Float = { _ in 0 }, headTurn: (LevelMap.Prop) -> Int = { $0.partYaw }, pose: (LevelMap.Prop) -> Float) -> RenderMesh {
         var mesh = RenderMesh()
         for (prop, prototype) in doors {
             let cell = prop.cell
             let floor = (0..<map.width).contains(cell.x) && (0..<map.height).contains(cell.y) ? ground(cell) : 0
-            mesh.append(prototype.blended(pose(prop)), mapping: propMapping(prop, ground: floor))
+            mesh.append(prototype.blended(pose(prop), headYaw: headTurn(prop)), mapping: propMapping(prop, ground: floor))
         }
         return mesh
     }

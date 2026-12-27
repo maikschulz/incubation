@@ -93,8 +93,7 @@ extension GameState {
     /// Cover along the line of fire in percent: the largest cover of any cell in between (the terrain classes'
     /// `cover`, 40 for an enormous obstacle); nil when the line is blocked by a wall (cover 255).
     ///
-    /// *Approximation.* The game traces floating-point rays through its 3D scene (sampling at 0.4 and 0.6 of
-    /// the way along), which is not reproduced here.
+    /// The wall test of the terrain classes, for a map without a height table (the test fields). Real maps use the executable's ray (`LineOfSight`).
     func cover(from a: GridPoint, to b: GridPoint) -> Int? {
         var worst = 0
         for cell in cellsBetween(a, b) {
@@ -132,8 +131,20 @@ extension GameState {
     public func attackPreview(attacker id: Int, target targetID: Int) -> AttackPreview? {
         // The attack map (`0x430178`, `0x42ff30`), which marks what can be shot at, leaves a concrete block (type 35, `0x4301ee`) and the Norc'Yn's body (type 61, `0x4301e6`) out: they get no reticle, and a press
         // fires only on a cell that has one (`0x471740`...`0x471758`), so no shot is aimed at them. A blast that reaches one still asks `shotPreview`.
-        guard units.indices.contains(targetID), units[targetID].typeID != 35, units[targetID].typeID != 61 else { return nil }
+        guard units.indices.contains(id), units.indices.contains(targetID), units[targetID].typeID != 35, units[targetID].typeID != 61,
+              marks(weapon: units[id].weaponID, units[targetID]) else { return nil }
         return shotPreview(attacker: id, target: targetID)
+    }
+
+    /// The two laser modes leave targets out of the attack map (`0x43021b`...`0x430276`); the shot test `0x46a270` does not ask. The paralysing beam (weapon 45) marks no machine (species 3). The take-over (weapon 47) marks only a target with
+    /// fewer than 4 hit points that is neither large (size 1) nor inorganic (species 2: a barrel, a case).
+    private func marks(weapon id: Int, _ target: Combatant) -> Bool {
+        let type = rules.unitTypes[target.typeID]
+        switch id {
+        case 45: return type?.species != 3
+        case 47: return target.hitPoints < 4 && type?.size != 1 && type?.species != 2
+        default: return true
+        }
     }
 
     /// The shot test itself (`0x46a270`), for any unit on a cell.
@@ -144,24 +155,38 @@ extension GameState {
         guard attacker.isAlive, defender.isAlive, attacker.position != nil, defender.position != nil,
               attacker.owner != defender.owner,
               let distance = shotDistance(from: attacker, to: defender),
-              let weapon = effectiveWeapon(of: attacker, atDistance: distance), weapon.rangeMax > 0,
+              let weapon = markedWeapon(of: attacker), weapon.rangeMax > 0,
               distance >= weapon.rangeMin, distance <= weapon.rangeMax,
               shotCover(attacker: id, target: targetID) == 0 else { return nil }
 
-        // Accuracy X: the weapon's (capped at 100), doubled by a Target System (equipment 5).
-        var accuracy = min(weapon.accuracy, 100)
-        if accuracy < 100, attacker.equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
-        // A linear fall-off over the weapon's range: 100 - ((101 - X) / range) * distance.
-        let chance = 100 - ((101 - accuracy) / weapon.rangeMax) * distance   // a shot with any cover at all is no shot (`0x46a48a`: a chance under the cover's 254 or 255 gives 0)
-        return AttackPreview(distance: distance, hitChance: max(0, min(100, chance)), actionPointCost: weapon.actionPoints)
+        // A shot with any cover at all is no shot (`0x46a48a`: a chance under the cover's 254 or 255 gives 0).
+        return AttackPreview(distance: distance, hitChance: hitChance(of: id, weapon: weapon, distance: distance), actionPointCost: weapon.actionPoints)
     }
 
-    /// The weapon actually used at a distance: weapons with special 1 turn into the weapon named by their
-    /// parameter in close combat (the bayonet of the assault rifle and the Advanced Combat Gun, `Info.lcl`).
-    func effectiveWeapon(of unit: Combatant, atDistance distance: Int) -> GameRules.Weapon? {
+    /// The range formula of `0x46a270`. Accuracy X: the weapon's (capped at 100), doubled by a Target System (equipment 5); a linear fall-off over the weapon's range: 100 - ((101 - X) / range) * distance.
+    func hitChance(of id: Int, weapon: GameRules.Weapon, distance: Int) -> Int {
+        var accuracy = min(weapon.accuracy, 100)
+        if accuracy < 100, units[id].equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
+        return max(0, min(100, 100 - ((101 - accuracy) / max(weapon.rangeMax, 1)) * distance))
+    }
+
+    /// The weapon the attack map and the defenders' test judge (`0x42ff7b`; the third argument of `0x46a270`): the unit's own, and its close-combat weapon (special 1: the bayonet the parameter names) only when it is jammed or out
+    /// of ammunition. So the chance shown next to an alien is the rifle's.
+    func markedWeapon(of unit: Combatant) -> GameRules.Weapon? {
         guard let weapon = rules.weapons[unit.weaponID] else { return nil }
-        if weapon.special == 1, distance <= 1, let close = rules.weapons[weapon.parameter] { return close }
+        if weapon.special == 1, unit.weaponStatus != 0 || unit.ammunition == 0, let close = rules.weapons[weapon.parameter] { return close }
         return weapon
+    }
+
+    /// The weapon the shot itself uses (`0x46f7e0`, which the shot core runs before every shot, `0x46b5c7`): a weapon of special 1 becomes the one its parameter names when the target is one cell away (`0x44ae10`, less one for each
+    /// large unit) and the floors under the two are less than 2,560 apart (`0x46fa8c`); the shot's end puts it back.
+    func shotWeapon(of unit: Combatant, at victim: Combatant) -> GameRules.Weapon? {
+        guard let weapon = rules.weapons[unit.weaponID] else { return nil }
+        guard weapon.special == 1, let close = rules.weapons[weapon.parameter], let a = unit.position, let b = victim.position else { return weapon }
+        let delta = b &- a
+        var distance = Int(Double(delta.x * delta.x + delta.y * delta.y).squareRoot())
+        for one in [unit, victim] where rules.unitTypes[one.typeID]?.size == 1 { distance -= 1 }
+        return distance == 1 && abs(floorHeight(at: a) - floorHeight(at: b)) < 2560 ? close : weapon
     }
 
     /// Fires `attacker`'s weapon at `target`. The attacker turns to face the target first.
@@ -195,16 +220,17 @@ extension GameState {
         var survivors: [Int] = []
         for strike in strikes(weapon: weapon.id, attacker: id, target: cell, using: &generator) {
             guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id else { continue }
-            let chance = areaHitChance(attacker: id, victim: victim, weapon: weapon)
-            guard strike.kind >= Strike.field || Int.random(in: 0...99, using: &generator) <= chance + 10 else { numbers.append((strike.cell, .missed)); continue }
-            let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: strike.damage(of: weapon.damage), paralysing: strike.kind == Strike.paralysis, using: &generator)
+            let chance = rollChance(attacker: id, victim: victim, weapon: weapon)
+            let damage = shotDamage(of: strike, weapon: weapon, victim: victim)
+            guard isSureHit(strike, damage: damage, victim: victim) || Int.random(in: 0...99, using: &generator) <= chance + 10 else { numbers.append((strike.cell, .missed)); continue }
+            let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: damage, paralysing: strike.kind == Strike.paralysis, using: &generator)
             if !killed { numbers.append((strike.cell, dealt > 0 ? .points(dealt) : strike.kind == Strike.paralysis ? .paralyzed : .nothing)) }
             if !killed, dealt > 0 { survivors.append(victim) }
             if killed { experience += credit(kill: victim, to: id) }
             others.append((victim, killed))
             if killed {
                 let before = happenings.count
-                detonate(victim, credit: id, using: &generator)
+                detonate(victim, using: &generator)
                 blasts.append(contentsOf: happenings[before...])
                 happenings.removeSubrange(before...)
             }
@@ -236,7 +262,7 @@ extension GameState {
         return weapon.heat * (units[id].equipment.contains(Loadout.Item.cooler) ? 2 : 1)
     }
 
-    /// The malfunction roll of `0x46d1b0`: when the unit's heat is at its limit (the Mega Laser's second mode is put there first, `0x46b5df`) a roll of 0...39 (`0x463870 (0, 0x28)`: `a + r x b`) decides: 0...10 a weapon of the types 0, 2, 3 and 4 is **damaged**
+    /// The malfunction roll of `0x46d1b0`: when the unit's heat is at its limit (the Enhanced Laser Gun's second mode is put there first, `0x46b5df`) a roll of 0...39 (`0x463870 (0, 0x28)`: `a + r x b`) decides: 0...10 a weapon of the types 0, 2, 3 and 4 is **damaged**
     /// (status 5, "Weapon damaged", `Txtmod_h` 16) and any other **jammed** (status 2, "Weapon jammed", 15); 21...24 damaged; 30 "Technical problems with weapon" (14: the shooter dies, and a shield on the cell goes); every other roll clears the status.
     /// The shot is then given up (thrown here) while the status is not 0. A unit not at its limit keeps its status, which only the turns count down.
     mutating func rollWeaponMalfunction<G: RandomNumberGenerator>(of id: Int, limit: Int?, using generator: inout G) throws {
@@ -277,8 +303,7 @@ extension GameState {
             if shotCover(attacker: id, target: targetID) != 0 { throw AttackFailure.lineBlocked }
             throw AttackFailure.outOfRange
         }
-        let distance = shotDistance(from: units[id], to: units[targetID]) ?? 0
-        guard let weapon = effectiveWeapon(of: units[id], atDistance: distance) else { throw AttackFailure.notAvailable }
+        guard let weapon = shotWeapon(of: units[id], at: units[targetID]) else { throw AttackFailure.notAvailable }
         let usesAmmunition = weapon.id == units[id].weaponID   // the close-combat weapon (a bayonet) uses none
         guard !usesAmmunition || units[id].ammunition > 0 else { throw AttackFailure.noAmmunition }
         // A Cooler (record byte +0x34) doubles the limit (`0x475340`).
@@ -306,7 +331,7 @@ extension GameState {
         // Every shot heats the weapon by one up to its limit (0x46c2b7).
         if let heatLimit, units[id].heat < heatLimit { units[id].heat += 1 }
 
-        // The Mega Laser's second mode overheats the weapon at once (`0x46b5df`: heat to the limit before the shot).
+        // The Enhanced Laser Gun's second mode overheats the weapon at once (`0x46b5df`: heat to the limit before the shot).
         if usesAmmunition, weapon.id == 47, let heatLimit { units[id].heat = heatLimit }
         func alert() {
             guard usesAmmunition, units[id].isAlive else { return }
@@ -325,19 +350,20 @@ extension GameState {
         var others: [(unit: Int, killed: Bool)] = []
         var numbers: [(cell: GridPoint, kind: DamageNumber)] = []
         var blasts: [Happening] = []
-        // Every unit on a cell the weapon reaches gets its own roll (`0x46b458`): the one aimed at with the previewed chance, the others with the chance of the shot at them.
+        // Every unit on a cell the weapon reaches gets its own roll (`0x46b458`), the one aimed at and the others alike (`rollChance`).
+        var volley: Set<GridPoint> = []
         for strike in strikes(weapon: weapon.id, attacker: id, target: targetCell, using: &generator) {
             guard contains(strike.cell), let victim = units.firstIndex(where: { $0.isAlive && $0.position == strike.cell }), victim != id || [17, 22].contains(weapon.id) else { continue }
             let aimed = victim == targetID
-            // A unit that stands on the cell aimed at without being the target (the Spore Cannon's shell lands where the target stood) gets the roll of the shot at itself (`0x46ba75`: `0x46a270` for the unit on the cell).
-            let chance = aimed ? preview.hitChance : (aimedPositionDiffers ? (shotPreview(attacker: id, target: victim)?.hitChance ?? min(weapon.accuracy, 100)) : areaHitChance(attacker: id, victim: victim, weapon: weapon))
-            let sure = strike.kind >= Strike.field   // kinds 0x54 and 0x55 always hit
+            if [9, 41].contains(weapon.id) { volley.insert(strike.cell) }
+            let chance = rollChance(attacker: id, victim: victim, weapon: weapon)
+            let damage = shotDamage(of: strike, weapon: weapon, victim: victim)
             // The roll (`0x46ba5b`, `0x46bd12`): `random(0, 100)` is 0...99, and the shot misses when the chance **plus 10** is below it: a chance of 40 hits on 0...50, 51 of 100 rolls; 90 and above never miss.
-            guard sure || Int.random(in: 0...99, using: &generator) <= chance + 10 else {
+            guard isSureHit(strike, damage: damage, victim: victim) || Int.random(in: 0...99, using: &generator) <= chance + 10 else {
                 numbers.append((strike.cell, .missed))
                 continue
             }
-            let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: strike.damage(of: weapon.damage), paralysing: strike.kind == Strike.paralysis, using: &generator)
+            let (dealt, killed) = hit(victim, by: id, weapon: weapon, damage: damage, paralysing: strike.kind == Strike.paralysis, using: &generator)
             if !killed { numbers.append((strike.cell, dealt > 0 ? .points(dealt) : strike.kind == Strike.paralysis ? .paralyzed : .nothing)) }
             if !killed, dealt > 0 { survivors.append(victim) }
             if killed { experience += credit(kill: victim, to: id) }
@@ -345,7 +371,7 @@ extension GameState {
             if killed {
                 // The barrel goes up after the shot is seen (`0x40db08`: the kill dispatcher runs once the shot has landed): its happenings follow the shot's, not precede them.
                 let before = happenings.count
-                detonate(victim, credit: id, using: &generator)
+                detonate(victim, using: &generator)
                 blasts.append(contentsOf: happenings[before...])
                 happenings.removeSubrange(before...)
             }
@@ -359,6 +385,7 @@ extension GameState {
         // A shell that lands where the target no longer stands is a shot at that cell (at the unit that stands there, if any).
         let shotTarget = !aimedPositionDiffers ? targetID : (units.firstIndex { $0.isAlive && $0.position == targetCell && $0.id != id } ?? Self.cellTarget(targetCell))
         happenings.append(.shot(attacker: id, target: shotTarget, hit: result.hit, killed: result.defenderKilled, melee: melee, weapon: weapon.id, experience: result.hit ? experience : 0, levels: result.hit ? levels : 0))
+        if !volley.isEmpty { happenings.append(.volley(cells: volley.sorted { ($0.y, $0.x) < ($1.y, $1.x) })) }
         if !scorched.lit.isEmpty || !scorched.burned.isEmpty { happenings.append(.ignited(cells: scorched.lit, mines: scorched.burned)) }
         for number in numbers { happenings.append(.damageNumber(cell: number.cell, kind: number.kind)) }
         for other in others { happenings.append(.hurt(unit: other.unit, killed: other.killed, weapon: weapon.id)) }
@@ -385,14 +412,29 @@ extension GameState {
         units[id].weaponID = to
     }
 
-    /// The chance a weapon has to hit a unit it was not aimed at (the area weapons' other victims): the formula of the aimed shot without the range test, and the weapon's own accuracy when
-    /// the line is blocked (`0x46ba81`).
-    func areaHitChance(attacker id: Int, victim: Int, weapon: GameRules.Weapon) -> Int {
-        guard units[id].position != nil, units[victim].position != nil, shotCover(attacker: id, target: victim) == 0 else { return min(weapon.accuracy, 100) }
-        var accuracy = min(weapon.accuracy, 100)
-        if accuracy < 100, units[id].equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
-        let distance = shotDistance(from: units[id], to: units[victim]) ?? 0
-        return max(0, min(100, 100 - ((101 - accuracy) / max(weapon.rangeMax, 1)) * distance))
+    /// The chance the shot function rolls for a unit on a cell it reaches (`0x46ba75`...`0x46baa9`). It asks the shot test `0x46a270` **without** its line test (the fifth argument is 0): the range formula from the shooter to the unit
+    /// (its turn-start cell for the Spore Cannon), and only out of the weapon's range the weapon's own accuracy as it stands (`0x46ba81`). With a Banner of his side near, the shooter has that doubled (`0x46fad0`, `0x46baa5`;
+    /// the chance shown before the shot does not include it).
+    func rollChance(attacker id: Int, victim: Int, weapon: GameRules.Weapon) -> Int {
+        var chance = weapon.accuracy
+        if let distance = shotDistance(from: units[id], to: units[victim]), distance >= weapon.rangeMin, distance <= weapon.rangeMax, weapon.rangeMax > 0 {
+            var accuracy = min(weapon.accuracy, 100)
+            if accuracy < 100, units[id].equipment.contains(5) { accuracy = min(accuracy * 2, 100) }
+            chance = 100 - ((101 - accuracy) / weapon.rangeMax) * distance
+        }
+        return hasBannerNear(id) ? chance * 2 : chance
+    }
+
+    /// The damage a shot brings to a unit: the weapon's share for the cell, and 1,000 for a weapon of type 2 against unit type 66, the Bea'Coo (`0x46bbd4`).
+    func shotDamage(of strike: Strike, weapon: GameRules.Weapon, victim: Int) -> Int {
+        units[victim].typeID == 66 && weapon.type == 2 ? 1000 : strike.damage(of: weapon.damage)
+    }
+
+    /// Whether the unit is hit without a roll: the two kinds that do no damage (0x54, 0x55: `0x46bb6c`, `0x46bb80`), and a unit of special 12 or 13 (barrels, parabombs, cases) that the shot would damage (`0x46bc04`, `0x46bc2b`).
+    func isSureHit(_ strike: Strike, damage: Int, victim: Int) -> Bool {
+        if strike.kind >= Strike.field { return true }
+        let special = rules.unitTypes[units[victim].typeID]?.special
+        return (special == 12 || special == 13) && damage > 0 && !inField(victim)
     }
 
     /// `0x47b150(unit, amount)`: a soldier's fighting strength (+0x19) goes down by `amount`, to 0 at the least; a unit whose value is 255 (the computer's) keeps it. Below 2 it also cuts the action points (`refreshLimits`).
@@ -403,7 +445,7 @@ extension GameState {
     }
 
     /// One unit takes a hit of `damage` (after armour and a damage absorber, `0x46bd73`...): a hit of none does nothing but, for the paralysing kind, takes the victim's action points and
-    /// (unless an absorber is up) holds him for the turn; the Mega Laser's second mode then takes over a survivor without an absorber left (`0x46bdad`). Returns the damage dealt and whether it killed.
+    /// (unless an absorber is up) holds him for the turn; the Enhanced Laser Gun's second mode then takes over a survivor without an absorber left (`0x46bdad`). Returns the damage dealt and whether it killed.
     /// `directionless`: a blast (a mine, a barrel) passes the direction 0xff to the damage roll (`0x4704b6`...`0x4704c9`), which matches neither of the victim's rear facings, so **the front armour always counts**.
     /// The blast's routine (`0x4702c0`) asks no damage absorber, and under an energy shield it rolls a damage of 0, which still costs a fighting point (`0x470510`).
     mutating func hit<G: RandomNumberGenerator>(_ victim: Int, by id: Int, weapon: GameRules.Weapon, damage: Int, paralysing: Bool, directionless: Bool = false, using generator: inout G) -> (damage: Int, killed: Bool) {
@@ -448,8 +490,8 @@ extension GameState {
         return (dealt.damage, killed)
     }
 
-    /// A soldier gets the kill of an enemy (not of a barrel, a case or one of his own): his count and the experience of its kind go up. *Assumed:* a blast
-    /// counts for the soldier whose shot set it off.
+    /// A soldier gets the kill of an enemy (not of a barrel, a case or one of his own): his count and the experience of its kind go up. Only the shot's own results count (`0x46bfd7`, the one place that awards):
+    /// what a barrel's or a mine's blast kills goes to nobody.
     /// Returns the experience points the kill gave.
     @discardableResult
     mutating func credit(kill victim: Int, to shooter: Int) -> Int {
@@ -486,7 +528,7 @@ extension GameState {
                                             special: 0, parameter: 0)
 
     /// A destroyed unit of special 12 or 16 attacks the cells around it. Other barrels and cases there go off in turn.
-    mutating func detonate<G: RandomNumberGenerator>(_ id: Int, credit shooter: Int? = nil, using generator: inout G) {
+    mutating func detonate<G: RandomNumberGenerator>(_ id: Int, using generator: inout G) {
         guard let cell = units[id].position, let special = rules.unitTypes[units[id].typeID]?.special, special == 12 || special == 16 else { return }
         eventLog.append("\(units[id].name) explodes")
         if special == 12, let model = rules.unitTypes[units[id].typeID]?.modelFile { happenings.append(.exploded(unit: id, cell: cell, model: model)) }
@@ -506,8 +548,7 @@ extension GameState {
                 // The blast's victims are shown like any area weapon's: a hit or a kill on the unit (the barrels and cases among them go off in turn below).
                 happenings.append(.hurt(unit: victim, killed: !units[victim].isAlive, weapon: -1))
                 if !units[victim].isAlive {
-                    if let shooter { credit(kill: victim, to: shooter) }
-                    detonate(victim, credit: shooter, using: &generator)
+                    detonate(victim, using: &generator)
                 }
             }
         }

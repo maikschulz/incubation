@@ -43,35 +43,28 @@ public final class FigureStage {
         public var roll: Float = 0
         /// The jet pack's tilt, radians: the elevation of the line from take-off to landing (`0x403aa0`: the pitch word is the line's elevation turned negative, the engine's turn about x, which lifts the nose of a figure facing north); applied about the world's x after the yaw (`CharacterModel.placement`); 0 on the ground.
         public var pitch: Float = 0
-        /// Where in its stand animation the figure is: seconds added to the clock, different for every unit (the original's figures are out of step; the cause is not read, see `idleFrame`).
-        public var idlePhase: Double = 0
     }
 
     public struct Clip {
         public let animation: CharacterAnimation
         public let started: Double
         public let loops: Bool
-        /// Key frames a second: the walk's (30), or the fight clip's 6 a draw (120).
-        public var rate: Double = FigureStage.framesPerSecond
+        /// Key frames a second: the walk's 2 a draw (40), or the fight clip's 6 a draw (120).
+        public var rate: Double = FigureStage.walkFramesPerSecond
         public func frame(at now: Double) -> Float { Float((now - started) * rate) }
     }
 
     /// Draws a second of the battle's frame function (`0x40b6f0`, which presents every frame of the effects and camera sequences): it waits with `0x47f2e0 (10, 20)`, at least 1000 / 20 = 50 ms from the last (and not at all once a frame
     /// is 100 ms late), so **20 a second** (the main map's loop asks for 25, the idle interface loop `0x41a980` for 30). The sequences count these draws (the box's 5 + 20 + 15, the cameras' 40, the blob ticks inside the render `0x4032c0`).
     public static let drawsPerSecond: Double = 20
-    /// The pace of a character animation's own frames. *Not read:* `0x40b6f0` does not advance them (the Charisma engine does, inside the render); what the executable shows is that it sets the value 1.5 (`0x3fc00000`) on the animation
-    /// object before asking its length (`0x406300`, the vtable calls +0x2c and +0x24) and that the fight loop (`0x40e2f2`) draws `(int)` that length times; 20 draws x 1.5 = 30 is taken here, which is also the earlier estimate.
-    public static let framesPerSecond: Double = 30
+    /// The walk animation (`M0`): the move sets it as kind 0 (`0x46e581`), which the setter `0x4055e0` plays at speed 2.0, frames to a draw, with 100,000 repeats (`0x405938`...); the walk draws 20 times a second.
+    public static let walkFramesPerSecond: Double = 2 * drawsPerSecond
     /// The constant at `0x4b116c`: draws a fight clip lasts per key frame (its speed is 6.0 frames a draw).
     static let drawsPerClipFrame: Float = 0.1666666716
-    /// A standing figure plays its stand animation (`S0`, named by `0x42ddf0`) over and over: the animation setter `0x4055e0` gives it 100,000 repeats at speed 2.0, a speed being frames to a draw.
-    /// *Measured, not read:* in a video of the original (the start of `_C_100`, three soldiers and an alien, 60 frames a second) the soldiers' loops take 3.15 and 3.85 s (the animation is 90 frames) and the alien's 3.1 s (127 frames): 24 to 40 animation frames
-    /// a second, 30 on average, so 15 draws a second at 2.0 frames each are used. The executable's own draw rate was not found (its interface routine is limited to 30 a second, `0x47f2e0 (10, 30)`). Each loop is mostly a calm stretch with one burst of the arms (the
-    /// animation data itself), which is the video's "pauses".
-    public static let idleDrawsPerSecond: Double = 15
-    public static let idleFramesPerSecond: Double = 2 * idleDrawsPerSecond
+    /// Draws a second of a waiting battle: the interface loop `0x41a980` waits with `0x47f2e0 (10, 30)`.
+    public static let interfaceDrawsPerSecond: Double = 30
 
-    /// Whether some figure stands in an animation that moves (so the picture has to be redrawn while the battle waits).
+    /// Whether some figure can play a stand animation (so the battle's draws go on while it waits).
     public var hasIdleFigures: Bool {
         figures.values.contains { figure in figure.clip == nil && (actors[figure.modelName]?.standing?.duration ?? 0) > 0 }
     }
@@ -92,17 +85,6 @@ public final class FigureStage {
         return JumpFlight(frames: far / 480)
     }
 
-    /// A fixed, unit-specific offset (0 to 8 seconds) so that the figures do not move in step: the original's soldiers and aliens stand at different points of their animation (seen in a video of it). *What does that in the executable
-    /// was not found:* the stand setter `0x4055e0` starts every unit's animation at 0 with no random start (only the briefing's march gets `rand(0, 10)`), so the offsets here are a stand-in.
-    static func idlePhase(of id: Int) -> Double {
-        let hash = UInt32(truncatingIfNeeded: id) &* 2_654_435_761
-        return Double(hash >> 8 & 0xffff) / 65_536 * 8
-    }
-
-    /// The frame of a stand animation `duration` frames long at `now` seconds.
-    public static func idleFrame(at now: Double, duration: Float) -> Float {
-        duration > 0 ? Float((now * idleFramesPerSecond).truncatingRemainder(dividingBy: Double(duration))) : 0
-    }
     /// A step to the next cell takes 6 draws (`0x40ebb0`, `0x40ea30`).
     public static let walkSecondsPerCell = 6 / drawsPerSecond
     /// How fast a figure turns, radians a second.
@@ -113,9 +95,10 @@ public final class FigureStage {
 
     private enum Step {
         case stood(unit: Int, cell: GridPoint)
+        case turned(unit: Int, facing: Facing)
         case walk(unit: Int, path: [GridPoint])
         /// The jet pack's flight (`0x411460`).
-        case jump(unit: Int, from: GridPoint, to: GridPoint, facing: Facing?)
+        case jump(unit: Int, from: GridPoint, to: GridPoint)
         case shoot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int, experience: Int)
         /// The weapon ran out of ammunition or reached its heat limit: the camera circles the soldier while the message shows.
         case alert(unit: Int, hot: Bool)
@@ -166,8 +149,10 @@ public final class FigureStage {
         case bridge(centre: GridPoint, frames: Int, units: [Int])
         /// A barrel, case or block pushed (`0x46d530`): four draws a cell (at 0, 1/3, 2/3 and the whole of the way), dust behind it, `bomber.wav` looping; a hole takes it down 320 a draw for 50 draws.
         case push(unit: Int, pusher: Int, from: GridPoint, path: [GridPoint], fell: Bool)
-        /// A laser tower's beam (`0x428990`): the picture runs until the blobs are gone.
-        case barrierBeam(tower: GridPoint, direction: Int, length: Int)
+        /// A laser tower's head turns: no time passes (`0x413653`, `0x413670`).
+        case headTurned(cell: GridPoint, angle: Int)
+        /// A laser tower's beam and its victims' deaths (`0x413560`): the picture runs until the blobs are gone and the camera has arrived.
+        case barrierBeam(tower: GridPoint, direction: Int, length: Int, victims: [GameState.BarrierVictim])
         /// A shield went up on a cell: the sparks fly until they are gone.
         case sparks(cell: GridPoint)
         /// Everything one blast (or a lone event) hits: the results are worked through in one loop with no draw between (`0x40da75`...`0x40e0b1`; `ExecuteBomb` `0x4702c0` hands its whole list to one call, `0x40bd70`), so they bleed together.
@@ -216,9 +201,13 @@ public final class FigureStage {
         var fightLength = 0.4
         /// The fight loop's draws (`0x40e2f2`), counted from the impact: the sequence ends this long after the results were processed.
         var afterImpact = 0.0
+        /// When the fight loop's count begins: at the impact, or for a flying weapon after the draws of `0x40e24e` (`flyingWait`).
+        var loopStarted: Double?
         var numbers: [(GridPoint, GameState.DamageNumber)] = []
         /// The others a shot hits (an area weapon's), .
         fileprivate var others: [Casualty] = []
+        /// The cells an area weapon's shot is drawn at (`GameState.Happening.volley`).
+        var volley: [GridPoint] = []
         var scorch = Scorch()
         /// The units this shot's hit turns into others, at its impact.
         fileprivate var swaps: [Swap] = []
@@ -240,6 +229,8 @@ public final class FigureStage {
     private var pendingNumbers: [[(GridPoint, GameState.DamageNumber)]] = []
     /// The others each queued shot hits, in the same order.
     private var pendingVictims: [[Casualty]] = []
+    /// The cells each queued shot is drawn at one by one (`GameState.Happening.volley`), in the same order.
+    private var pendingVolleys: [[GridPoint]] = []
     /// A unit that takes another's place (a Squee'Coo hit down to five becomes a Squee'Ther). The dispatcher (`0x40da1d`...`0x40da52`) makes the change in the draw of the impact, before the loop over the shot's results (`0x40da75`), so it is
     /// part of the shot and not a step after it.
     private struct Swap { var old: Int; var cell: GridPoint; var new: Int? }
@@ -250,6 +241,10 @@ public final class FigureStage {
     public private(set) var hiddenFireCells: Set<GridPoint> = []
     /// How long they last: the countdown starts at 15 and ends the fight loop when it is used up (`0x40c503`, `0x40e305`).
     public static let floatingDraws = 15
+    /// The weapons whose shot clears the flag of the switch `0x40cc5f` (the chainsaw, the explosives, the claws and the bayonets, 36 and 37): their results are followed by the fight loop at once. Every other weapon first draws while effects
+    /// live, at least once and at most 21 times (`0x40e24e`...`0x40e262`), and only then counts the clip's draws.
+    static let closeWeapons: Set<Int> = [15, 17, 20, 21, 27, 30, 31, 32, 36, 37]
+    static let flyingWaitDraws = 21
     /// The `Events.txt` section (0 = `E0`) of the box being opened, while its window shows.
     public private(set) var eventMessage: Int?
     /// A camera move a script asked for, waiting for the screen to take it.
@@ -287,23 +282,23 @@ public final class FigureStage {
 
     /// Brings the figures in line with the state. While a playback runs only figures that are missing are
     /// added, so the ones being animated keep the place the picture last showed them at.
-    private var modelNames: [Int: (name: String, banner: Bool, phase: Double)] = [:]
+    private var modelNames: [Int: (name: String, banner: Bool)] = [:]
     public func reconcile(_ state: GameState, catalogue: CharacterCatalogue, hiding hidden: Set<Int> = []) {
         let playing = isBusy
-        if !playing { pendingAppearances = []; appearCells = [:]; insertedByScript = [] }
+        if !playing { pendingAppearances = []; appearCells = [:]; insertedByScript = []; riders = []; ridingMarks = [:]; heldBack = [:]; waitingMarks = [:] }
         var seen: Set<Int> = []
         // The models of every living unit, the hidden ones too: a jump shows its unit (`0x411460` makes it visible, `0x479370`) whether the squad saw it or not.
         for unit in state.units {
-            if let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil { modelNames[unit.id] = (name, unit.equipment.contains(Loadout.Item.banner), Self.idlePhase(of: unit.id)) }
+            if let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil { modelNames[unit.id] = (name, unit.equipment.contains(Loadout.Item.banner)) }
         }
-        for unit in state.units where unit.isAlive && (!hidden.contains(unit.id) || riderStarts[unit.id] != nil) {
-            guard let position = riderStarts[unit.id] ?? unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
+        for unit in state.units where unit.isAlive && !hidden.contains(unit.id) {
+            guard let position = unit.position, let name = catalogue.modelName(for: unit, rules: state.rules), actors[name] != nil else { continue }
             seen.insert(unit.id)
             if playing, pendingAppearances.contains(unit.id) { continue }   // its moment in the script's sequence has not come: `.appear` makes the figure
             if playing, figures[unit.id] != nil { continue }
             figures[unit.id] = Figure(modelName: name, banner: unit.equipment.contains(Loadout.Item.banner),
                                       x: Float(position.x) * Battlefield.cellSize, z: Float(position.y) * Battlefield.cellSize,
-                                      yaw: Float(unit.facing.rawValue) * .pi / 4, idlePhase: Self.idlePhase(of: unit.id))
+                                      yaw: Float(unit.facing.rawValue) * .pi / 4)
         }
         if !playing { figures = figures.filter { seen.contains($0.key) } }
     }
@@ -337,7 +332,7 @@ public final class FigureStage {
         if case .walk = active?.step { onSound?("walk-stop") }
         if !pushDustStopped { pushDustStopped = true; onSound?("push-stop") }
         pushed = [:]
-        queue = []; hiddenMineCells = []; burstingGlows = []; bridgeTurns = [:]
+        queue = []; hiddenMineCells = []; burstingGlows = []; bridgeTurns = [:]; headTurns = [:]
         active = nil
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
         blobs.clear()
@@ -345,6 +340,7 @@ public final class FigureStage {
         floatingNumbers = []
         pendingNumbers = []
         pendingVictims = []
+        pendingVolleys = []
         pendingSwaps = []
         waitingMarks = [:]
         pendingFires = []; hiddenFireCells = []; burningMineCells = []
@@ -356,8 +352,9 @@ public final class FigureStage {
         pendingBlasts = [:]
         pendingAppearances = []
         insertedByScript = []
-        riderStarts = [:]
         riders = []
+        ridingMarks = [:]
+        heldBack = [:]
         appearCells = [:]
         hiddenOrigins = [:]
     }
@@ -376,7 +373,7 @@ public final class FigureStage {
             switch happening {
             case .shot: source = .shot
             case .blast, .exploded: source = .blast; group = nil
-            case .hurt, .damageNumber, .ignited: break
+            case .hurt, .damageNumber, .ignited, .volley: break
             default: source = .alone
             }
             switch happening {
@@ -384,11 +381,14 @@ public final class FigureStage {
                 // `markedUnits` is still the picture from before what is being queued (`PlaySession.refresh` comes after).
                 if !walkers.contains(unit) { waitingMarks[unit] = markedUnits[unit] }
                 queue.append(.walk(unit: unit, path: path))
-            case .jumped(let unit, let from, let to, let facing): queue.append(.jump(unit: unit, from: from, to: to, facing: facing))
+            case .jumped(let unit, let from, let to):
+                if !walkers.contains(unit) { waitingMarks[unit] = markedUnits[unit] }
+                queue.append(.jump(unit: unit, from: from, to: to))
             case .shot(let attacker, let target, let hit, let killed, let melee, let weapon, let experience, let levels):
                 queue.append(.shoot(attacker: attacker, target: target, hit: hit, killed: killed, melee: melee, weapon: weapon, experience: experience))
                 pendingNumbers.append([])
                 pendingVictims.append([])
+                pendingVolleys.append([])
                 pendingSwaps.append([])
                 shoots = true
                 pendingFires.append(Scorch())
@@ -429,7 +429,13 @@ public final class FigureStage {
                 swapped = shoots && !pendingSwaps.isEmpty
                 if swapped { pendingSwaps[pendingSwaps.count - 1].append(Swap(old: unit, cell: cell)) } else { queue.append(.transform(unit: unit)) }
             case .blast(let cell): queue.append(.effect(cell: cell, kind: 1))
-            case .stood(let unit, let cell): queue.append(.stood(unit: unit, cell: cell))
+            case .stood(let unit, let cell):
+                // A unit the squad did not see as this began: the state may have it in sight already, but no figure is made before its own walk, jump or shot.
+                if figures[unit] == nil {
+                    pendingAppearances.insert(unit)
+                    if !walkers.contains(unit) { waitingMarks[unit] = markedUnits[unit] }
+                }
+                queue.append(.stood(unit: unit, cell: cell))
             case .rose(let unit, let hole, let spot, let body, let screams): queue.append(.rise(unit: unit, hole: hole, spot: spot, body: body, screams: screams))
             case .fell(let unit, let cell, let height, let screams): queue.append(.roofFall(unit: unit, cell: cell, height: height, screams: screams))
             case .appeared(let unit, let cell):
@@ -455,14 +461,15 @@ public final class FigureStage {
                     pushed[unit] = (model: model, position: SIMD3(x, ground(x, z), z))
                     queue.append(.push(unit: unit, pusher: pusher, from: from, path: path, fell: fell))
                 }
-            case .platform(let origin, let centre, let step, let distance, let carried, let objects, let starts):
-                // Every unit on the platform is drawn all the way, the aliens the squad has not seen too, and none of them is marked with the detected spike while it rides: the executable's slide loop (`0x412cee`...`0x412e25`) moves the models
-                // of the carried units with `0x4050a0` and reads no sight flag, and the sight is refreshed only after it (`0x4130e6`). *Not derived from the binary:* why the flags it leaves on the riders do not hide or mark them is not clear from the
-                // loop; that the real game shows them all, with no spike, on a moving platform is from watching it (`_C_107`'s second platform). A rider with no figure (the battle's own sight did not show it) gets one on the cell it rode from (`riderStarts`,
-                // used by `reconcile`); without a recorded start it appears where the platform has put it, once its slide is over (`pendingAppearances`; otherwise the reconcile made its figure at the landing cell at once and the slide then carried it on).
-                for (unit, cell) in starts where figures[unit] == nil { riderStarts[unit] = cell }
-                for unit in carried where figures[unit] == nil && riderStarts[unit] == nil { pendingAppearances.insert(unit) }
+            case .platform(let origin, let centre, let step, let distance, let carried, let objects):
+                // The units on the platform stay as the sight left them while it slides: the executable's routine (`0x412a00`) neither shows nor hides one and rebuilds no sight before the loop (`0x412cee`...`0x412e25`), which moves every
+                // rider's model whatever its draw state (`0x4050a0`). A unit the squad sees rides as its figure, a detected one as its spike, and one no soldier sees is not drawn (`0x407132` draws the kinds 1 and 3 only).
+                for unit in carried where !riders.contains(unit) && figures[unit] == nil {
+                    if let cell = markedUnits[unit] { ridingMarks[unit] = SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize }
+                    pendingAppearances.insert(unit)   // the reconcile must not make its figure on the landing cell the state already has it on
+                }
                 riders.formUnion(carried)
+                for unit in carried { heldBack[unit] = (heldBack[unit] ?? .zero) &+ GridPoint(step.x * distance, step.y * distance) }
                 registerPlatform(origin: origin, centre: centre, delta: step, distance: distance, objects: objects)
                 queue.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
             case .elevator(let cell, let delta):
@@ -472,7 +479,10 @@ public final class FigureStage {
             case .bridgeFall(let centre, let frames, let units):
                 bridgeFalls[centre] = BridgeFall()
                 queue.append(.bridge(centre: centre, frames: frames, units: units))
-            case .barrierBeam(let tower, let direction, let length): queue.append(.barrierBeam(tower: tower, direction: direction, length: length))
+            case .headTurned(let cell, let angle):
+                if headTurns[cell] == nil { headTurns[cell] = angle == 0 ? 2048 : 0 }   // the head stands as it was until its turn comes
+                queue.append(.headTurned(cell: cell, angle: angle))
+            case .barrierBeam(let tower, let direction, let length, let victims): queue.append(.barrierBeam(tower: tower, direction: direction, length: length, victims: victims))
             case .camera(let eye, let target): queue.append(.camera(eye: eye, target: target))
             case .cameraCircle(let center, let height): queue.append(.cameraCircle(center: center, height: height))
             case .hurt(let unit, let killed, let weapon):
@@ -480,7 +490,9 @@ public final class FigureStage {
                 if source == .shot, !pendingVictims.isEmpty { pendingVictims[pendingVictims.count - 1].append(casualty) }
                 else if source == .blast, let at = group, case .hurt(let others) = queue[at] { queue[at] = .hurt(others + [casualty]) }
                 else { group = queue.count; queue.append(.hurt([casualty])) }
+            case .volley(let cells): if !pendingVolleys.isEmpty { pendingVolleys[pendingVolleys.count - 1] = cells }
             case .damageNumber(let cell, let kind): if !pendingNumbers.isEmpty { pendingNumbers[pendingNumbers.count - 1].append((cell, kind)) }
+            case .turned(let unit, let facing): queue.append(.turned(unit: unit, facing: facing))
             case .progress(let done, let total): queue.append(.progress(done: done, total: total))
             }
         }
@@ -509,13 +521,13 @@ public final class FigureStage {
     private func settleDown(now: Double) -> Bool {
         computerProgress = nil; computerBarStored = 0; computerBarShown = -1
         walkFocus = nil
-        doorPoses = [:]; bridgeTurns = [:]
+        doorPoses = [:]; bridgeTurns = [:]; headTurns = [:]
         blobs.advance(to: now)
         return !blobs.isEmpty
     }
 
     private func begin(_ step: Step, now: Double) -> Active? {
-        switch step { case .walk, .progress, .appear, .stood: break; default: walkFocus = nil }   // the view keeps looking at the walker through the bar's steps, and gives it up for a shot or an effect
+        switch step { case .walk, .progress, .appear, .stood, .turned: break; default: walkFocus = nil }   // the view keeps looking at the walker through the bar's steps, and gives it up for a shot or an effect
         switch step {
         case .progress(let done, let total):
             // `0x47da00`: the bar shows the larger of the new count and the one stored before (the stored one is then replaced by the new).
@@ -530,13 +542,16 @@ public final class FigureStage {
         case .stood(let unit, let cell):
             hiddenOrigins[unit] = cell
             return nil
+        case .turned(let unit, let facing):
+            figures[unit]?.yaw = Float(facing.rawValue) * .pi / 4   // at once: `0x4792a0` sets the model's heading
+            return nil
         case .walk(let unit, let path):
             waitingMarks[unit] = nil
             revealAppeared(unit)
             // A unit the squad never saw has no figure; one that walks into sight (and is shot in defence there) gets it where it started, so the move and the shot are shown.
             if figures[unit] == nil, let origin = hiddenOrigins.removeValue(forKey: unit), computerUnits.contains(unit), let end = path.last, seenAt?(unit, end) == true, let model = modelNames[unit] {
                 let facing = Facing(delta: (path.first ?? end) &- origin)?.rawValue ?? 0
-                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: Float(facing) * .pi / 4, idlePhase: model.phase)
+                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: Float(facing) * .pi / 4)
             }
             hiddenOrigins[unit] = nil
             guard let figure = figures[unit], let actor = actors[figure.modelName] else { return nil }
@@ -564,11 +579,13 @@ public final class FigureStage {
             }
             if let walking = actor.walking { figures[unit]?.clip = Clip(animation: walking, started: now, loops: true) }
             return active
-        case .jump(let unit, let from, _, _):
+        case .jump(let unit, let from, _):
+            waitingMarks[unit] = nil
+            hiddenOrigins[unit] = nil
             revealAppeared(unit)
             // An alien the squad does not see is shown for the flight all the same (`0x411460` sets it visible first).
             if figures[unit] == nil, let model = modelNames[unit] {
-                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(from.x) * Battlefield.cellSize, z: Float(from.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
+                figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(from.x) * Battlefield.cellSize, z: Float(from.y) * Battlefield.cellSize, yaw: 0)
             }
             guard figures[unit] != nil else { return nil }
             // A computer unit takes off with one of the aliens' cries in place of `jump.wav` (`0x411708`, `0x41193f`: `rand(0, 3)`).
@@ -581,9 +598,10 @@ public final class FigureStage {
             let others = pendingVictims.isEmpty ? [] : pendingVictims.removeFirst()
             let scorch = pendingFires.isEmpty ? Scorch() : pendingFires.removeFirst()
             let swaps = pendingSwaps.isEmpty ? [] : pendingSwaps.removeFirst()
+            let volley = pendingVolleys.isEmpty ? [] : pendingVolleys.removeFirst()
             // The shooter is made visible before it fires (`0x46b643` calls `0x479370 (unit, 0)`), so an alien the squad does not see is shown for its shot; `.stood` told where it is.
             if let origin = hiddenOrigins.removeValue(forKey: attacker), figures[attacker] == nil, computerUnits.contains(attacker), let model = modelNames[attacker] {
-                var figure = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
+                var figure = Figure(modelName: model.name, banner: model.banner, x: Float(origin.x) * Battlefield.cellSize, z: Float(origin.y) * Battlefield.cellSize, yaw: 0)
                 if case .shoot(_, let target, _, _, _, _, _) = step, let goal = figures[target] ?? cellFigure(target) { figure.yaw = Self.heading(from: figure, to: goal) }
                 figures[attacker] = figure
             }
@@ -597,6 +615,7 @@ public final class FigureStage {
             active.swaps = swaps
             active.numbers = numbers
             active.others = others
+            active.volley = volley
             active.scorch = scorch
             return active
         case .opening(_, _, let sound):
@@ -707,6 +726,7 @@ public final class FigureStage {
             for cell in objects { groundObjectLag[cell] = platformLag[origin] }
             platformCarried = [:]
             for unit in carried { if let figure = figures[unit] { platformCarried[unit] = SIMD2(figure.x, figure.z) } }
+            carriedMarks = ridingMarks.filter { carried.contains($0.key) }
             platformDraw = 0
             let (x, z) = (Float(centre.x) * size, Float(centre.y) * size)
             // The platform's top is the floor at its landing (its cells got the prop's height there when the command ran).
@@ -735,16 +755,34 @@ public final class FigureStage {
             var started = Active(step: step, started: now, last: now)
             started.tiltRate = { let r = EngineRandom.value(-2, 4); return r == 0 ? -1 : r }()   // `rand (-2, 4)` is -2 + r x 4, truncated: -1, 0 or 1; 0 is taken as -1 (`0x414d18`)
             return started
-        case .barrierBeam(let tower, let direction, let length):
+        case .headTurned(let cell, let angle):
+            headTurns[cell] = angle
+            return nil
+        case .barrierBeam(let tower, let direction, let length, let victims):
             let size = Battlefield.cellSize
             let (x, z) = (Float(tower.x) * size, Float(tower.y) * size)
             blobs.advance(to: now)
-            blobs.barrierBeam(x: x, z: z, floor: ground(x, z), step: [SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1), SIMD2(1, 0)][min(max(direction, 0), 3)], count: length)
+            let towerHeight = wallHeight(tower) ?? ground(x, z)   // the tower cell's object, not the floor under it (`0x428a04`): the beam leaves the emitter head
+            blobs.barrierBeam(x: x, z: z, floor: towerHeight, step: [SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1), SIMD2(1, 0)][min(max(direction, 0), 3)], count: length)
+            onSound?("lbarrier")
+            // Every unit in the beam dies in this frame, with no dying movement: sparks from its cell (`0x42ab40`), the laser hit on its figure (`0x42a9d0`), and the figure is taken away (`0x4779c0`).
+            for victim in victims {
+                let (cellX, cellZ) = (Float(victim.cell.x) * size, Float(victim.cell.y) * size)
+                blobs.deathSparks(x: cellX, z: cellZ, floor: ground(cellX, cellZ))
+                let figure = figures[victim.unit]
+                let (hitX, hitZ) = (figure?.x ?? cellX, figure?.z ?? cellZ)
+                blobs.laserHit2(x: hitX, z: hitZ, height: ground(hitX, hitZ) + (figure?.lift ?? 0))
+                figures[victim.unit] = nil
+            }
+            // The camera keeps its eye and glides to the middle victim's cell (the number listed halved), or to the tower when the beam crossed nobody (`0x413802`, `0x41391f`); it is not put back.
+            let looked = victims.isEmpty ? tower : victims[victims.count / 2].cell
+            let (targetX, targetZ) = (Float(looked.x) * size, Float(looked.y) * size)
+            cameraRequest = CameraRequest(eye: nil, target: SIMD3(targetX, wallHeight(looked) ?? ground(targetX, targetZ), targetZ))
             return Active(step: step, started: now, last: now)
         case .paraBombs(let drops, let camera, _):
             // `0x415e90`: the bomber is made (`0x42a8e0`) with `bomber.wav` looping, and the camera sits at (-16,000, 0) at 320,000 up (the script's camera 0; 80,000 for 1) looking at the first live blob a draw at a time until the bomber's life is out
             // (`[0x4fe63c]`); then `0x4160f0` makes the bombs (`0x42b070`) and the camera loop of the bombs follows: `SetCamera (0, 0, 3,200, x, y, min (z, 8,000))` at the first live blob until a bomb has landed, after that the picture is drawn until no blob is left,
-            // a landing playing `crush.wav` (three voices in turn). *Assumed:* without the bomber's model (`L069EE00` is a model of world E00) the bombs come at once.
+            // a landing playing `crush.wav` (three voices in turn). The bomber is a model of world E00 (`L069EE00`), the world of the two maps that drop bombs; a world without it gets the bombs at once.
             blobs.advance(to: now)
             paraBombPlan = (drops, camera)
             if model("L069EE00.3DI") != nil {
@@ -785,7 +823,7 @@ public final class FigureStage {
             // The unit is made first (`InsertUnit`), then `0x411fb0` puts its model on the hole's cell 3,200 and its body height under the floor and the sounds are loaded. The camera keeps the eye it had.
             let size = Battlefield.cellSize
             pendingAppearances.remove(unit); appearCells[unit] = nil
-            if figures[unit] == nil, let model = modelNames[unit] { figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(hole.x) * size, z: Float(hole.y) * size, yaw: 0, idlePhase: model.phase) }
+            if figures[unit] == nil, let model = modelNames[unit] { figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(hole.x) * size, z: Float(hole.y) * size, yaw: 0) }
             figures[unit]?.lift = -(3200 + body)
             blobs.advance(to: now)
             // The sounds (`0x411fb0`): the scream is loaded first and played at once only for a unit whose figure slot is odd (`test [unit + 0x4b], 1`: the byte is the slot `0x406500` gave the figure, so the bit is the slot's parity, in effect an odd record
@@ -800,7 +838,7 @@ public final class FigureStage {
             let size = Battlefield.cellSize
             let (x, z) = (Float(cell.x) * size, Float(cell.y) * size)
             pendingAppearances.remove(unit); appearCells[unit] = nil
-            if figures[unit] == nil, let model = modelNames[unit] { figures[unit] = Figure(modelName: model.name, banner: model.banner, x: x, z: z, yaw: 0, idlePhase: model.phase) }
+            if figures[unit] == nil, let model = modelNames[unit] { figures[unit] = Figure(modelName: model.name, banner: model.banner, x: x, z: z, yaw: 0) }
             figures[unit]?.lift = height - ground(x, z)
             blobs.advance(to: now)
             if screams { onSound?("alien_scream") }
@@ -944,6 +982,8 @@ public final class FigureStage {
     public internal(set) var doorPoses: [GridPoint: Float] = [:]
     /// The drawbridge's first part's word while `Bridge` turns it (see `GameState.bridgeTurns`); the second part's is its negative.
     public internal(set) var bridgeTurns: [GridPoint: Float] = [:]
+    /// The turn a laser tower's head is shown at while its change waits in the playback (see `GameState.headTurns`).
+    public internal(set) var headTurns: [GridPoint: Int] = [:]
     /// The cells of the doors whose model has no hinged parts: they change height at once.
     public var instantDoors: Set<GridPoint> = []
     /// Shows every door at `pose` (0 shut, 1 open), for headless pictures.
@@ -1030,6 +1070,8 @@ public final class FigureStage {
             // After the swing a tube's command draws frames until no blob is left (`0x4110e5`...`0x4110f1`: `0x40b6f0`, `0x42b4a0`, round again), and only then frees its two sounds (`0x417750`) and lets the script go on, so the next
             // thing (the camera to the next grate, the alien) waits for the whole smoke (up to 25 ticks after the tenth draw).
             return draw < 19 || (tube && !blobs.isEmpty)
+        case .turned:
+            return false
         case .effect, .barrel, .appear, .stood, .transform:
             blobs.advance(to: now)
             return !blobs.isEmpty
@@ -1100,13 +1142,19 @@ public final class FigureStage {
             // The glide there (about 0.3 s), 40 draws of the circle and the glide back.
             return now - active.started < 0.3 + Double(Self.cinematicFrames) / Self.drawsPerSecond + 0.3
         case .progress:
-            // Each call redraws the interface once (`0x47c2c0`), one draw (a twentieth of a second) here, so the bar's states show; the call that fills the bar is held for about a third of a second (*estimated*: it keeps
-            // the full bar visible before the interface changes back).
+            // Each call redraws the interface once (`0x47c2c0`), one draw (a twentieth of a second) here, so the bar's states show; the call that fills the bar is held for about a third of a second, so the full bar is seen
+            // before the interface changes back (the original has no timed hold: its speed here is the machine's).
             return now - active.started < active.hold
         case .camera:
             // `0x40eee0` draws frames until the camera has arrived (a third of what is left each draw) and only then does the script go on (the door that opens next, the unit that is inserted next): the step lasts as long as the glide.
             return now - active.started < 0.1 || cameraIsMoving()
-        case .sparks, .barrierBeam:
+        case .headTurned:
+            return false
+        case .barrierBeam:
+            // `0x40eee0` to the cell, then frames while any effect lives (`0x413829`, `0x41396a`).
+            blobs.advance(to: now)
+            return !blobs.isEmpty || now - active.started < 0.1 || cameraIsMoving()
+        case .sparks:
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .push(let unit, let pusher, let from, let path, let fell):
@@ -1164,6 +1212,7 @@ public final class FigureStage {
             platformLag[origin] = -slide * (1 - travelled)
             for cell in objects { groundObjectLag[cell] = platformLag[origin] }
             for (unit, start) in platformCarried { figures[unit]?.x = start.x + slide.x * travelled; figures[unit]?.z = start.y + slide.y * travelled }
+            for (unit, start) in carriedMarks { ridingMarks[unit] = start + slide * travelled }
             let (px, pz) = (Float(centre.x) * size + slide.x * travelled, Float(centre.y) * size + slide.y * travelled)
             if let top = platformSlide?.top { platformSlide = (px, pz, top) }
             blobs.advance(to: now)
@@ -1239,7 +1288,7 @@ public final class FigureStage {
             let progress = Float((now - active.started) * Self.drawsPerSecond / Double(Self.cinematicFrames))
             cinematic?.progress = min(progress, 1)
             return progress < 1
-        case .jump(let unit, let from, let to, let facing):
+        case .jump(let unit, let from, let to):
             guard var figure = figures[unit] else { return false }
             let flight = Self.jumpFlight(from: from, to: to)
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
@@ -1256,7 +1305,6 @@ public final class FigureStage {
             if draw >= flight.frames {
                 flightFocus = nil
                 figure.x = Float(to.x) * Battlefield.cellSize; figure.z = Float(to.y) * Battlefield.cellSize; figure.lift = 0; figure.pitch = 0
-                if let facing { figure.yaw = Float(facing.rawValue) * .pi / 4 }   // the direction the player chose for the landing
                 figures[unit] = figure
                 if !active.landed { active.landed = true; onSound?(computerUnits.contains(unit) ? "jump-stop" : "drop") }   // the take-off's buffer is released at the landing
                 return !blobs.isEmpty   // the trail's last puffs fade out
@@ -1318,7 +1366,7 @@ public final class FigureStage {
                     active.shotSoundAt = 0   // a blow without a clip sounds at once; with one, see below
                     startShotCamera(attacker: attacker, target: target, now: now)
                     if let animation = (melee ? actor.striking : nil) ?? actor.fighting {
-                        // The fight animation is made by `0x4055e0` (`0x405b17`) with the speed **6.0** (key frames a draw: the idle's is 2.0) and a stored length of its key-frame length times 1/6 (`0x405b26`, the constant at
+                        // The fight animation is made by `0x4055e0` (`0x405b17`) with the speed **6.0** (key frames a draw: the walk's is 2.0) and a stored length of its key-frame length times 1/6 (`0x405b26`, the constant at
                         // `0x4b116c`): the draws that last as long as the clip. A clip of 60 frames is 10 draws (half a second). The preparing loop (`0x40bec9`) draws a third of that (`(int)length / 3`, none when it is under 3), and only then
                         // the shot is made: the message, the flying effects and the weapon's sounds (`0x40bf15`, `0x40cef4`..., `0x40e1e8`, `0x40e217`), at about the clip's BREAK frame (3 draws = frame 18 against BREAK 17 and 20). The fight loop
                         // (`0x40e2f2`) then draws the whole length again, longer while effects still run. The hit does not wait for the BREAK frame: the executable never reads it.
@@ -1337,7 +1385,7 @@ public final class FigureStage {
             if let at = active.shotSoundAt, elapsed >= at { active.shotSoundAt = nil; onShot?(attacker, weapon, melee) }
             if !active.shotMade, elapsed >= active.hitAt {
                 active.shotMade = true
-                let travel = Double(fireEffects(from: shooter, at: figures[target] ?? cellFigure(target), target: target, weapon: weapon, melee: melee, now: now)) * BlobSystem.tick
+                let travel = Double(fireEffects(from: shooter, at: figures[target] ?? cellFigure(target), target: target, weapon: weapon, melee: melee, volley: active.volley, shooterHeight: traits[attacker]?.height, now: now)) * BlobSystem.tick
                 active.impactAt = active.hitAt + travel
             }
             if active.shotMade, !active.fired, elapsed >= active.impactAt {
@@ -1352,6 +1400,8 @@ public final class FigureStage {
                 settle(active.scorch)
                 // A barrel the shot kills goes up at the impact, with the bullets' arrival, not after the whole shot.
                 if killed, pendingBlasts[target] != nil { playBlast(of: target, now: now) }
+                // The Plasma Gun's blasts go off at every unit it was fired at, hit or not (`0x40d590`).
+                if weapon == 9 { plasmaBlasts(at: active.volley, now: now) }
                 if hit, let victim = figures[target] { spawnEffects(at: victim, unit: target, killed: killed, now: now, weapon: weapon, from: figures[attacker]) }
                 // A killed unit is not drawn from here on: the dispatcher sets its model slot's status to 5 (`0x40dc9c`) as it starts the blood, and the battle draws a slot only with status 1 or 3 (`0x407132`).
                 if killed { figures[target] = nil }
@@ -1360,13 +1410,23 @@ public final class FigureStage {
                 apply(active.swaps)
                 active.swaps = []   // the new unit may have the old one's number (the creator takes the first free record)
             }
-            if elapsed >= active.fightLength, shooter.clip != nil {
+            // The loop draws on while effects live (`0x40e2f2`, `0x42b4a0`), so a kill's fountain or splatter is over before anything else happens.
+            blobs.advance(to: now)
+            if active.fired, active.loopStarted == nil {
+                let waited = (elapsed - active.impactAt) * Self.drawsPerSecond
+                if melee || Self.closeWeapons.contains(weapon) {
+                    active.loopStarted = active.impactAt
+                } else if waited >= Double(Self.flyingWaitDraws) || (waited >= 1 && !blobs.isRunning) {
+                    active.loopStarted = elapsed
+                }
+            }
+            let going = active.loopStarted.map { elapsed < max(active.fightLength, $0 + active.afterImpact, active.impactAt + Double(Self.floatingDraws) / Self.drawsPerSecond) || blobs.isRunning } ?? true
+            // The shooter holds the clip's last pose until the step is over: the release (`0x405d40`) comes after the loop (`0x40e321`).
+            if !going, shooter.clip != nil {
                 shooter.clip = nil
                 figures[attacker] = shooter
             }
-            // The loop draws on while effects live (`0x40e2f2`, `0x42b4a0`), so a kill's fountain or splatter is over before anything else happens.
-            blobs.advance(to: now)
-            return elapsed < max(active.fightLength, active.impactAt + max(active.afterImpact, Double(Self.floatingDraws) / Self.drawsPerSecond)) || !active.fired || blobs.isRunning
+            return going
         }
     }
 
@@ -1561,14 +1621,24 @@ public final class FigureStage {
             eventMessage = nil
             eventView = nil
             hiddenMineCells.subtract(mines)
-        case .platform(let origin, _, _, _, let carried, let objects):
-            for unit in carried where !queue.contains(where: { if case .platform(_, _, _, _, let later, _) = $0 { later.contains(unit) } else { false } }) { riderStarts[unit] = nil; riders.remove(unit) }
+        case .platform(let origin, _, let step, let distance, let carried, let objects):
             // The loop is stopped when the slide ends and `platform2.wav` plays once (`0x412ec1`...).
-            // The sight is refreshed at the end of each slide (`0x4130e6`): a unit that was not drawn while it rode is made now, unless a later slide of the same script carries it on.
-            var shown = false
-            for unit in carried where !queue.contains(where: { if case .platform(_, _, _, _, let later, _) = $0 { later.contains(unit) } else { false } }) { if pendingAppearances.remove(unit) != nil { shown = true } }
-            if !carried.isEmpty { shown = true }   // the spikes of the riders the squad still does not see, and the figures of those it no longer sees, come back / go with this refresh
-            if shown { onSightRefresh?() }
+            // The sight is rebuilt at the end of a slide when a unit is selected (`0x4130e6`, `0x471f70`): a rider not drawn on the way is made or marked now, unless a later slide of the same script carries it on. At the battle's
+            // start none is selected, and the riders stay as they were until the script is over.
+            if sightRefreshesAfterSlides {
+                var toRide: [Int: GridPoint] = [:]   // how far each unit has yet to be carried
+                for case .platform(_, _, let step, let distance, let later, _) in queue {
+                    for unit in later { toRide[unit] = (toRide[unit] ?? .zero) &+ GridPoint(step.x * distance, step.y * distance) }
+                }
+                for unit in carried where toRide[unit] == nil {
+                    riders.remove(unit)
+                    ridingMarks[unit] = nil
+                    pendingAppearances.remove(unit)
+                }
+                for unit in carried { heldBack[unit] = (heldBack[unit] ?? .zero) &- GridPoint(step.x * distance, step.y * distance) }
+                rebuildSight(toRide)
+                if !carried.isEmpty || !toRide.isEmpty { onSightRefresh?() }
+            }
             platformLag[origin] = nil
             platformSlide = nil
             for cell in objects { groundObjectLag[cell] = nil }
@@ -1593,7 +1663,13 @@ public final class FigureStage {
         case .rise(let unit, _, let spot, _, _):
             // Cut short, the alien stands on its cell.
             figures[unit]?.x = Float(spot.x) * Battlefield.cellSize; figures[unit]?.z = Float(spot.y) * Battlefield.cellSize; figures[unit]?.lift = 0
-        case .planted, .glowBurst, .sparks, .barrierBeam, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .drawbridge, .lever:
+        case .headTurned(let cell, let angle):
+            headTurns[cell] = angle
+        case .turned(let unit, let facing):
+            figures[unit]?.yaw = Float(facing.rawValue) * .pi / 4
+        case .barrierBeam(_, _, _, let victims):
+            for victim in victims { figures[victim.unit] = nil }
+        case .planted, .glowBurst, .sparks, .camera, .cameraCircle, .effect, .barrel, .appear, .transform, .stood, .progress, .opening, .doorSlide, .drawbridge, .lever:
             break
         case .walk(let unit, _):
             figures[unit]?.clip = nil
@@ -1663,10 +1739,13 @@ public final class FigureStage {
     /// The units the script inserted whose moment in the sequence has not come yet.
     /// The units the script inserts whose moment in the sequence has not come: they have no figure yet and must not be drawn as the overlay's stand-in box either.
     public private(set) var pendingAppearances: Set<Int> = []
-    /// The cell a platform's rider that the squad saw as the slide started (but whose figure was not made) stands on until its slide begins.
-    private var riderStarts: [Int: GridPoint] = [:]
-    /// The units a queued or running slide carries: no detected spike is drawn for them until their slide is over.
+    /// The units a queued or running slide carries: what they show is what they showed when it was queued, until the sight is rebuilt.
     private var riders: Set<Int> = []
+    /// The detected spikes that ride a platform, in world units (x, z): on the cell the unit rode from, then moved with the slide.
+    public private(set) var ridingMarks: [Int: SIMD2<Float>] = [:]
+    private var carriedMarks: [Int: SIMD2<Float>] = [:]
+    /// Whether a slide ends with the sight rebuilt (`0x4130e6`): only when a unit is selected, which none is at the battle's start.
+    public var sightRefreshesAfterSlides = true
     /// Where a computer unit the squad could not see stood before its next walk (`GameState.Happening.stood`).
     private var hiddenOrigins: [Int: GridPoint] = [:]
     /// Where the script inserted each unit that has not had a step of its own yet (`.appear`).
@@ -1691,7 +1770,7 @@ public final class FigureStage {
         pendingAppearances.remove(unit)
         guard let cell = appearCells.removeValue(forKey: unit) else { return }
         if figures[unit] == nil, let model = modelNames[unit], seenAt?(unit, cell) ?? true {
-            figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0, idlePhase: model.phase)
+            figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0)
         }
     }
     /// `GroundUnit`'s numbers (`0x411fb0`): the model starts 3,200 and its type's body height (`0x47ad70`: the height byte x 160) under the floor, climbs 1,120 a draw for 8 draws, then arcs for 6.
@@ -1707,6 +1786,39 @@ public final class FigureStage {
     public var onBlast: (() -> Void)?
     /// Called when the stage's figures should be brought in line with the state at once (a slide has ended and the units it carried may now be seen).
     public var onSightRefresh: (() -> Void)?
+
+    /// The sight of the computer's units with some platforms still to slide (`GameState.sight(ridesAhead:)`).
+    public var sightAfterSlide: (([Int: GridPoint]) -> [Int: GameState.UnitSight])?
+
+    /// How far each carried unit counts as not yet carried while the script's platforms are playing: the picture's sight is that of the battle with these still behind (`GameState.holdingBack`). A slide's end takes its ride off
+    /// where the sight is rebuilt there; where it is not, all stay until the script is over.
+    public var ridesAhead: [Int: GridPoint] { isBusy ? heldBack.filter { $0.value != .zero } : [:] }
+    private var heldBack: [Int: GridPoint] = [:]
+
+    /// The rebuild after a slide judges every unit of the computer where it stands then. One with a ride ahead is a figure, a spike or nothing where it waits; another the squad has lost goes (the refresh makes and marks the rest).
+    private func rebuildSight(_ toRide: [Int: GridPoint]) {
+        for (unit, sight) in sightAfterSlide?(ridesAhead) ?? [:] where !walkers.contains(unit) && !insertedByScript.contains(unit) {
+            guard toRide[unit] != nil else {
+                if case .seen = sight {} else { figures[unit] = nil }
+                continue
+            }
+            ridingMarks[unit] = nil
+            switch sight {
+            case .seen(let cell, let facing):
+                pendingAppearances.remove(unit)
+                if figures[unit] == nil, let model = modelNames[unit] {
+                    figures[unit] = Figure(modelName: model.name, banner: model.banner, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: Float(facing.rawValue) * .pi / 4)
+                }
+            case .detected(let cell):
+                figures[unit] = nil
+                pendingAppearances.insert(unit)
+                ridingMarks[unit] = SIMD2(Float(cell.x), Float(cell.y)) * Battlefield.cellSize
+            case .hidden:
+                figures[unit] = nil
+                pendingAppearances.insert(unit)
+            }
+        }
+    }
 
     /// The barrel's death (`0x40db08`: `0x429700` throws its own model, `0x429a80` makes the fire, the explosion sound plays).
     private func playBlast(of unit: Int, now: Double) {
@@ -1729,14 +1841,13 @@ public final class FigureStage {
         let cards = goreLevel == 3 || (goreLevel == 2 && alien)
         let (x, z) = (victim.x, victim.z), floor = ground(x, z)
         blobs.advance(to: now)
-        // The Mine Thrower's shell bursts in a fire explosion where it lands (the impact switch, `0x40e5d4`).
-        if weapon == 8 { blobs.mineBurst(x: x, z: z, floor: floor) }
+        // The Mine Thrower's shell bursts in a fire explosion where it lands (the impact switch, `0x40e5d4`). Its three effects start at the height of the cell's object (`[record + 0x18]`: `0x429ac5`, `0x42ad29`, `0x4296d7`), a wall's top included.
+        if weapon == 8 { blobs.mineBurst(x: x, z: z, floor: wallHeight(GridPoint(Int((x / Battlefield.cellSize).rounded()), Int((z / Battlefield.cellSize).rounded()))) ?? floor) }
         if weapon == 13 { blobs.enhancedMineImpact(x: x, z: z, floor: floor) }
         // `0x40d4fa`, `0x40d52c`, `0x40d55e` push (x, y, 0, mode): weapons 25 and 23 mode 1 (three rounds), 26 mode 0 (nine).
         if weapon == 23 || weapon == 25 || weapon == 26 { blobs.sporeExplosion(x: x, z: z, floor: floor, mode: weapon == 26 ? 0 : 1) }
-        if weapon == 14 { blobs.laserHit2(x: x, z: z, height: floor + trait.height) }
+        if weapon == 14 { blobs.laserHit2(x: x, z: z, height: floor + 640) }   // 640 over the cell's object (`0x40d72b`)
         if weapon == 44 { blobs.fireWheel(x: x, z: z, floor: floor) }
-        if weapon == 9 { blobs.plasmaExplosion2(x: x, z: z, height: floor + trait.height) }
         // The unorganic species 2 (barrels, cases, blocks) have a result of their own (`0x40c6c6`, `0x40c73a`): 4 for a hit, which the dispatcher ignores whatever the weapon, and 5 for a kill, which only a barrel (special 12, thrown
         // model and fire, `playBlast`) and a case (special 13, `0x4298d0`: ten pieces) answer; the others make nothing.
         if trait.species == 2 {
@@ -1795,15 +1906,38 @@ public final class FigureStage {
     }
 
     /// The weapons whose shot is a burst of tracer bullets (`Blob_CreateTracerBullet`, `0x4247c0`) and how many bullets the shot makes (the call's count: 10 for the rifles, 5 for the
-    /// combat guns that have no entry of their own, 9 for the Combot weapon and the Rapid Fire's burst, whose real random count is not read).
+    /// combat guns that have no entry of their own, 9 for the Combot weapon and, at each unit of its sweep, for the Rapid Fire's burst).
     static let tracerBullets: [Int: Int] = [0: 5, 1: 5, 2: 10, 3: 10, 5: 10, 6: 10, 12: 9, 41: 9]
 
-    /// What flies when a weapon fires, at the shot's BREAK frame. Returns how many ticks the first bullet needs to arrive (0: nothing flies, the hit is at once). Only the tracers are drawn so far;
-    /// the other weapons' creators (flames, grenades, lasers, plasma...) are not read.
-    private func fireEffects(from shooter: Figure, at victim: Figure?, target: Int, weapon: Int, melee: Bool, now: Double) -> Int {
+    /// The four lasers' shots (`Blobs.swift`): from the muzzle (10, 14, 47) or the shooter's body (45) to the target's body (10, 45) or to 800 over his floor (14, 47).
+    private func fireLaser(_ weapon: Int, from shooter: SIMD2<Float>, muzzle: SIMD3<Float>, to victim: SIMD2<Float>, targetHeight: Float) -> Int {
+        let floor = SIMD3(victim.x, ground(victim.x, victim.y), victim.y)
+        let body = floor + SIMD3(0, targetHeight, 0)
+        let distance = max(abs(victim.x - shooter.x), abs(victim.y - shooter.y))
+        switch weapon {
+        case 10: return blobs.laserBeam(from: muzzle, to: body, distance: distance)
+        case 45: return blobs.paralysisBeam(from: SIMD3(shooter.x, ground(shooter.x, shooter.y) + 2880, shooter.y), to: body, distance: distance)
+        case 14: return blobs.enhancedLaserBolt(from: muzzle, to: floor)
+        default: return blobs.takeoverBeam(from: muzzle, to: floor)
+        }
+    }
+
+    /// `0x42af10` on each of the cells, at the height of the body of the unit standing there.
+    private func plasmaBlasts(at cells: [GridPoint], now: Double) {
+        blobs.advance(to: now)
+        for cell in cells {
+            let (x, z) = (Float(cell.x) * Battlefield.cellSize, Float(cell.y) * Battlefield.cellSize)
+            let unit = figures.first { $0.value.x == x && $0.value.z == z }?.key
+            blobs.plasmaExplosion2(x: x, z: z, height: ground(x, z) + (unit.flatMap { traits[$0]?.height } ?? 1600))
+        }
+    }
+
+    /// What flies when a weapon fires, at the shot's BREAK frame. Returns how many ticks the first bullet needs to arrive (0: nothing flies, the hit is at once).
+    private func fireEffects(from shooter: Figure, at victim: Figure?, target: Int, weapon: Int, melee: Bool, volley: [GridPoint] = [], shooterHeight: Float? = nil, now: Double) -> Int {
         guard !melee, let victim else { return 0 }
-        let targetHeight = traits[target]?.height ?? 1600
-        // The muzzle is the node "M" of a soldier's model in the pose of the shot's animation at this moment (`0x42c660`); the aliens' models have none (the estimate stays).
+        // The shot goes to the target's whole body height (each creator's second `0x47ad30`); one at an empty cell takes the shooter's.
+        let targetHeight = traits[target]?.height ?? shooterHeight ?? 1600
+        // The muzzle is the node "M" of a soldier's model in the pose of the shot's animation at this moment (`0x42c660`). A model without it, as the aliens', fires from the shooter's body height over its cell (the start each creator holds before the call).
         func muzzlePoint(_ node: String) -> SIMD3<Float>? {
             guard let actor = actors[shooter.modelName] else { return nil }
             var animation = actor.fighting, frame: Float = 0
@@ -1811,8 +1945,16 @@ public final class FigureStage {
             let placement = CharacterModel.placement(x: shooter.x, z: shooter.z, yaw: shooter.yaw, pitch: shooter.pitch, roll: shooter.roll, height: ground(shooter.x, shooter.z) + shooter.lift)
             return actor.model.nodePosition(named: node, animation: animation, frame: frame, placement: placement)
         }
-        let muzzle = muzzlePoint("M") ?? SIMD3(shooter.x, ground(shooter.x, shooter.z) + 1280, shooter.z)
-        let aim = SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight * 0.6, victim.z)
+        let muzzle = muzzlePoint("M") ?? SIMD3(shooter.x, ground(shooter.x, shooter.z) + (shooterHeight ?? 1600), shooter.z)
+        let aim = SIMD3(victim.x, ground(victim.x, victim.z) + targetHeight, victim.z)
+        func floorPoint(_ cell: GridPoint) -> SIMD3<Float> {
+            let (x, z) = (Float(cell.x) * Battlefield.cellSize, Float(cell.y) * Battlefield.cellSize)
+            return SIMD3(x, ground(x, z), z)
+        }
+        // The Rapid Fire's burst: nine rounds at every unit of the sweep (`0x40d269`...`0x40d2d1`).
+        if weapon == 41, !volley.isEmpty {
+            return volley.map { blobs.tracerBullets(from: muzzle, to: floorPoint($0) + SIMD3(0, targetHeight, 0), count: 9) }.max() ?? 0
+        }
         if let count = Self.tracerBullets[weapon] {
             // The Combot weapon makes the burst twice in a row, from the model's nodes "M" and "MM", one gun each (`0x40d20d`, `0x40d23d`).
             let second = weapon == 12 ? muzzlePoint("MM") : nil
@@ -1821,11 +1963,14 @@ public final class FigureStage {
         }
         switch weapon {
         case 4: return blobs.doubleFire(from: muzzle, to: aim)
-        case 10, 45, 47: return blobs.laserBeam(from: muzzle, to: aim)
-        case 7, 40: return blobs.flameStream(from: muzzle, to: aim, count: weapon == 7 ? 4 : 10)
+        case 10, 45, 47, 14:
+            return fireLaser(weapon, from: SIMD2(shooter.x, shooter.z), muzzle: muzzle, to: SIMD2(victim.x, victim.z), targetHeight: targetHeight)
+        case 7, 40: return blobs.flameStream(from: muzzle, to: SIMD3(victim.x, ground(victim.x, victim.z), victim.z), count: weapon == 7 ? 4 : 10)
         case 9:
             let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)
-            return blobs.plasmaBolts(from: body, to: SIMD3(victim.x, ground(victim.x, victim.z), victim.z), aim: SIMD3(victim.x, ground(victim.x, victim.z), victim.z))
+            // A pair of bolts for every unit of the sweep, the n-th n / 3 ticks late (`0x40cf65`...`0x40cfea`).
+            let floors = volley.isEmpty ? [SIMD3(victim.x, ground(victim.x, victim.z), victim.z)] : volley.map(floorPoint)
+            return floors.enumerated().map { index, floor in blobs.plasmaBolts(from: body, to: floor, aim: floor, delay: index / 3) + index / 3 }.max() ?? 0
         case 11, 44:
             // The salvo (`0x426070`): six rockets from the shooter's body, a call for the target (variant 0) in the first mode and five calls with random points in the second.
             let body = SIMD3(shooter.x, ground(shooter.x, shooter.z) + 2880, shooter.z)   // a soldier's body height (the shooter's `0x47ad30`)
@@ -1876,7 +2021,9 @@ public final class FigureStage {
         blobs.advance(to: now)
         if let count = Self.tracerBullets[weapon] { blobs.tracerBullets(from: start, to: end, count: count) }
         else if weapon == 4 { blobs.doubleFire(from: start, to: end) }
-        else if weapon == 10 || weapon == 45 || weapon == 47 { blobs.laserBeam(from: start, to: end) }
+        else if weapon == 10 || weapon == 45 || weapon == 47 || weapon == 14 {
+            _ = fireLaser(weapon, from: SIMD2(start.x, start.z), muzzle: start, to: SIMD2(end.x, end.z), targetHeight: 2880)
+        }
         else if weapon == 7 || weapon == 40 { blobs.flameStream(from: start, to: end, count: weapon == 7 ? 4 : 10) }
         else if weapon == 16 { blobs.needles(from: start, to: end) }
         else if weapon == 43 { blobs.plasmaStream(from: SIMD3(start.x, start.y + 1600, start.z), to: SIMD3(end.x, end.y + 640, end.z)) }
@@ -1901,6 +2048,7 @@ public final class FigureStage {
 
     /// Starts the effects of a hit (and a kill) on a cell at `now`, without a shot (for headless pictures).
     public func spawnEffects(atCell cell: GridPoint, unit: Int? = nil, killed: Bool, now: Double, weapon: Int? = nil) {
+        if weapon == 9 { plasmaBlasts(at: [cell], now: now) }
         spawnEffects(at: Figure(modelName: "", banner: false, x: Float(cell.x) * Battlefield.cellSize, z: Float(cell.y) * Battlefield.cellSize, yaw: 0), unit: unit, killed: killed, now: now, weapon: weapon)
     }
 
@@ -1924,52 +2072,44 @@ public final class FigureStage {
     /// The sprite blobs to draw (a cell of the `anim` sheet each, added to the picture).
     public var spriteBlobs: [BlobSystem.Blob] { blobs.blobs.filter { $0.delay == 0 && $0.kind == .sprite && $0.life > 0 && $0.type != 59 } }
 
-    /// The model blobs (the pieces of `A_BLUT4` and `A_SPLAT5`) as geometry with their own pictures (the blood splashes of the effect sheet, black see-through); the tracer's rods and cases are flat colours, the heal crosses keep the red of their own polygons.
+    /// The model blobs (gore, rods, cases, sparks, cards) as geometry with their own polygons and pictures: the gore from the blood splashes of the effect sheet, black see-through, the glowing ones (type 28) added to the picture.
     private func appendBlobModels(to mesh: inout RenderMesh) {
         for blob in blobs.blobs where blob.delay == 0 {
             guard case .model(let name) = blob.kind, let prototype = model(name) else { continue }
             let (c, s) = (cos(blob.spin), sin(blob.spin))
-            let start = mesh.vertices.count
             let centre = blob.position
+            // The engine draws each polygon of an `A_*` model only from its front (`RenderMesh.append`): a flat card vanishes from behind, and of two glowing polygons back to back one is added.
+            let eye = name.hasPrefix("A_") ? viewEye : nil
             if name.hasPrefix("A_BLUT") || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" || blob.type == 18 {
                 // The pieces of type 18 turn all three angle words alike (`0x41ff28`: +140 a draw each); the other blood and explosion cards keep the zero words they are made with.
                 let words = SIMD3<Float>(repeating: blob.type == 18 ? blob.spin : 0)
-                // A card is one polygon whose plane faces the model's -y, and the engine draws a polygon with a plane only from its front (`0x4051fc`).
-                let isCard = name.hasPrefix("A_BLUT") || name.hasPrefix("A_EXPL")
-                if isCard, let viewEye, simd_dot(Self.engineTurn(SIMD3(0, -1, 0), words: words), viewEye - centre) <= 0 { continue }
-                mesh.append(prototype) { v in centre + Self.engineTurn(SIMD3(Float(v.x), Float(v.y), Float(v.z)), words: words) }
-            } else if blob.type == 52 || blob.type == 12 || (blob.type == 1 && name == "A_PLSMA1.3DI") {
-                // the bomber, and the second plasma mode's bolts and cards: the yaw, then the second angle word
-                mesh.append(prototype) { v in centre + Self.bomberPoint(SIMD3(Float(v.x), Float(v.y), Float(v.z)), spin: blob.spin, tilt: blob.tumble.z) }
-            } else if blob.type == 6 || blob.type == 77 || blob.type == 29 || blob.type == 39 || blob.type == 5 {
-                // a grenade (and a bomb's splinter) tumbles about its three axes
+                mesh.append(prototype, seenFrom: eye) { v in centre + Self.engineTurn(SIMD3(Float(v.x), Float(v.y), Float(v.z)), words: words) }
+            } else if blob.type == 52 {
+                // the bomber: the yaw, then the second angle word
+                mesh.append(prototype, seenFrom: eye) { v in centre + Self.bomberPoint(SIMD3(Float(v.x), Float(v.y), Float(v.z)), spin: blob.spin, tilt: blob.tumble.z) }
+            } else if blob.type == 38 || blob.type == 1 || blob.type == 12 {
+                // the lasers' rods and squares and the second plasma mode's bolts and cards (`Blob.tumble` holds the three words)
+                mesh.append(prototype, seenFrom: eye) { v in centre + Self.engineTurn(SIMD3(Float(v.x), Float(v.y), Float(v.z)), words: blob.tumble) }
+            } else if blob.type == 6 || blob.type == 77 || blob.type == 0 || blob.type == 29 || blob.type == 39 || blob.type == 5 {
+                // a grenade, a bomb's splinter and the pieces of a broken wall, roof or floor tumble about their three axes
                 let (sx, cx, sy, cy, sz, cz) = (sin(blob.tumble.x), cos(blob.tumble.x), sin(blob.tumble.y), cos(blob.tumble.y), sin(blob.tumble.z), cos(blob.tumble.z))
-                mesh.append(prototype) { v in
+                mesh.append(prototype, seenFrom: eye) { v in
                     let p = SIMD3(Float(v.x), Float(v.y), Float(v.z))
                     let a = SIMD3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx)
                     let b = SIMD3(a.x * cy + a.z * sy, a.y, -a.x * sy + a.z * cy)
                     let r = SIMD3(b.x * cz - b.y * sz, b.x * sz + b.y * cz, b.z)
                     return centre + SIMD3(r.x, r.z, r.y)
                 }
-            } else if blob.type == 15 || blob.type == 72 || (blob.type == 1 && name != "A_PLSMA1.3DI") || blob.type == 26 || blob.type == 27 || blob.type == 19 || blob.type == 61 {
-                // a tracer rod lies along its flight, a beam piece along its axis (the model's long axis is y)
-                let along = blob.type == 1 ? simd_normalize(blob.axis) : simd_normalize(blob.velocity + SIMD3(0, 0.001, 0))
+            } else if blob.type == 15 || blob.type == 72 || blob.type == 26 || blob.type == 27 || blob.type == 19 || blob.type == 61 {
+                // a tracer rod lies along its flight (the model's long axis is y)
+                let along = simd_normalize(blob.velocity + SIMD3(0, 0.001, 0))
                 let across = simd_normalize(simd_cross(SIMD3(0, 1, 0), along)), above = simd_cross(along, across)
-                mesh.append(prototype) { v in centre + across * Float(v.x) + along * Float(v.y) + above * Float(v.z) }
+                mesh.append(prototype, seenFrom: eye) { v in centre + across * Float(v.x) + along * Float(v.y) + above * Float(v.z) }
             } else {
-                mesh.append(prototype) { v in
+                mesh.append(prototype, seenFrom: eye) { v in
                     let (x, y) = (Float(v.x), Float(v.y))
                     return centre + SIMD3(x * c - y * s, Float(v.z), x * s + y * c)
                 }
-            }
-            if blob.type == 3 || blob.type == 18 || blob.type == 5 || blob.type == 29 || blob.type == 25 || blob.type == 39 || blob.type == 52 || blob.type == 72 || name.hasPrefix("A_BLUT") || name.hasPrefix("A_SPLAT") || name.hasPrefix("A_CROSS") || name == "A_FUNKE.3DI" || name == "A_HIT1.3DI" || name == "A_SKULL.3DI" || name == "A_ARROW.3DI" || name == "A_MINE1.3DI" || name == "A_MINE2.3DI" || name == "A_BLIZ03.3DI" || name == "A_PLSMA1.3DI" || name == "A_BLIZ01.3DI" || name == "A_BLIZ02.3DI" || name == "A_EXPL03.3DI" || name == "A_EXPL04.3DI" {
-                // The gore pieces carry their own pictures (material 12: the blood splashes of the effect sheet, drawn on black): shown with that picture, its black see-through, not as flat red.
-                // The marker's polygons are all type 28 (`alpha_plus`): the model is added to the picture like the beams (mode 6, set by `RenderMesh.append`), not drawn as an opaque cut-out.
-            _ = start
-                continue
-            }
-            for i in start..<mesh.vertices.count {
-                mesh.vertices[i].color = blob.type == 15 || blob.type == 19 ? SIMD3(1, 0.85, 0.45) : blob.type == 26 || blob.type == 27 ? SIMD3(1, 0.9, 0.8) : blob.type == 1 ? SIMD3(0.5, 1, 0.6) : blob.type == 11 ? SIMD3(0.8, 0.6, 0.2) : SIMD3(0.7, 0.04, 0.07); mesh.vertices[i].texture = -1; mesh.vertices[i].normal = SIMD3(0, 1, 0)
             }
         }
     }
@@ -2022,18 +2162,18 @@ public final class FigureStage {
     private var waitingMarks: [Int: GridPoint] = [:]
     private var walkers: Set<Int> {
         var units: Set<Int> = []
-        for step in queue.map({ $0 }) + (active.map { [$0.step] } ?? []) { if case .walk(let unit, _) = step { units.insert(unit) } }
+        for step in queue.map({ $0 }) + (active.map { [$0.step] } ?? []) { switch step { case .walk(let unit, _), .jump(let unit, _, _): units.insert(unit); default: break } }
         return units
     }
     /// The detected aliens and the cells they stand on in the state (`PlaySession.refresh`).
     public var markedUnits: [Int: GridPoint] = [:]
+    /// Where the spikes stand (x, z in world units): on the cells of `hiddenMarkers` and under the platforms that carry one.
+    public var markerPositions: [SIMD2<Float>] {
+        hiddenMarkers.map { SIMD2(Float($0.x), Float($0.y)) * Battlefield.cellSize } + ridingMarks.keys.sorted().compactMap { ridingMarks[$0] }
+    }
 
     /// The script's warning lights (`CreateBGB` type 2): `A_FLIGHT.3DI` turning about the vertical by `step` of 4096 each draw (`0x41e55a`; a positive step turns clockwise seen from above, like a mine), its flat beam (a glowing polygon, black see-through) sweeping round.
     public var beacons: [GameState.Beacon] = []
-
-    /// The half extents of the tower roof a warning light sits on (`L035EE00`, 4,222 x 3,702 at the height 5,280): in the real game the beam is cut off at the roof's edge (the user's screenshot from above: the pale wedge ends at the
-    /// edge of the dark square). *How the engine cuts it is not known* (the beam hangs 160 over the roof and is added to what lies behind, so nothing in the scene would hide the part beyond); the project clips the wedge to the roof's rectangle.
-    static let beaconRoof = SIMD2<Float>(2111, 1851)
 
     /// The cells with a shield on them (`GameState.fields`); the stage draws them because they turn.
     public var shieldCells: [GridPoint] = []
@@ -2052,7 +2192,7 @@ public final class FigureStage {
             let lag = groundObjectLag[cell] ?? .zero
             let (cx, cz) = (Float(cell.x) * size + lag.x, Float(cell.y) * size + lag.y)
             let base = ground(cx, cz)
-            mesh.append(shield) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z) - low, cz + Float(v.x) * s + Float(v.y) * c) }
+            mesh.append(shield, seenFrom: viewEye) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z) - low, cz + Float(v.x) * s + Float(v.y) * c) }
         }
     }
     private var shieldBirth: [GridPoint: Int] = [:]
@@ -2090,7 +2230,7 @@ public final class FigureStage {
             let lag = groundObjectLag[cell] ?? .zero
             let (cx, cz) = (Float(cell.x) * size + lag.x, Float(cell.y) * size + lag.y)
             let base = ground(cx, cz)
-            mesh.append(mine) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z) - low, cz + Float(v.x) * s + Float(v.y) * c) }
+            mesh.append(mine, seenFrom: viewEye) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z) - low, cz + Float(v.x) * s + Float(v.y) * c) }
         }
     }
     /// The draw each mine was first drawn on (its own turn starts there).
@@ -2128,7 +2268,7 @@ public final class FigureStage {
             }
             let shown = Prototype(name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax, vertices: turned, polygons: prototype.polygons)
             let start = mesh.vertices.count
-            mesh.append(shown) { v in SIMD3(cx + Float(v.x), base + Float(v.z), cz + Float(v.y)) }
+            mesh.append(shown, seenFrom: viewEye) { v in SIMD3(cx + Float(v.x), base + Float(v.z), cz + Float(v.y)) }
             // The fire's polygons are type 28: `RenderMesh` already marks them added to what lies behind (mode 6), which is why a fire is brighter than the "see-through black" (mode 2) they were given before.
             _ = start
         }
@@ -2159,8 +2299,6 @@ public final class FigureStage {
     private func appendBeacons(to mesh: inout RenderMesh, now: Double) {
         guard !beacons.isEmpty, let lamp = model("A_FLIGHT.3DI"), !lamp.polygons.isEmpty else { return }
         let draws = Int((now * Self.drawsPerSecond).rounded(.down))
-        let body = Prototype(name: lamp.name, radius: lamp.radius, boundsMin: lamp.boundsMin, boundsMax: lamp.boundsMax, vertices: lamp.vertices, polygons: lamp.polygons.filter { $0.kind != 28 })
-        let beams = lamp.polygons.filter { $0.kind == 28 }
         for beacon in beacons {
             let turn = (draws * beacon.step) % 4096
             // The word is the blob's yaw (+0x28 of the record = +0x24 of the scene object it embeds), turned by the same matrix as a prop's: the sense of `Battlefield.propMapping` (the word negated).
@@ -2168,42 +2306,7 @@ public final class FigureStage {
             let (c, s) = (cos(angle), sin(angle))
             let origin = beacon.position
             func place(_ v: SIMD3<Int32>) -> SIMD3<Float> { SIMD3(origin.x + Float(v.x) * c - Float(v.y) * s, origin.y + Float(v.z), origin.z + Float(v.x) * s + Float(v.y) * c) }
-            mesh.append(body) { place($0) }
-            for beam in beams {
-                // Clipped to the roof's rectangle about the light (Sutherland-Hodgman on x and z, the picture's coordinates carried along).
-                var corners: [(position: SIMD3<Float>, uv: SIMD2<Float>)] = beam.vertexIndices.enumerated().map { corner, index in
-                    (place(lamp.vertices[index]), SIMD2(Float(beam.textureCoordinates[corner].u), Float(beam.textureCoordinates[corner].v)) / RenderMesh.textureUnit)
-                }
-                let low = SIMD2(origin.x, origin.z) - Self.beaconRoof, high = SIMD2(origin.x, origin.z) + Self.beaconRoof
-                for edge in 0..<4 {
-                    func inside(_ p: SIMD3<Float>) -> Bool {
-                        switch edge { case 0: p.x >= low.x; case 1: p.x <= high.x; case 2: p.z >= low.y; default: p.z <= high.y }
-                    }
-                    func cut(_ a: (position: SIMD3<Float>, uv: SIMD2<Float>), _ b: (position: SIMD3<Float>, uv: SIMD2<Float>)) -> (position: SIMD3<Float>, uv: SIMD2<Float>) {
-                        let limit: Float, from: Float, to: Float
-                        switch edge { case 0: (limit, from, to) = (low.x, a.position.x, b.position.x); case 1: (limit, from, to) = (high.x, a.position.x, b.position.x)
-                                      case 2: (limit, from, to) = (low.y, a.position.z, b.position.z); default: (limit, from, to) = (high.y, a.position.z, b.position.z) }
-                        let t = (limit - from) / (to - from)
-                        return (a.position + (b.position - a.position) * t, a.uv + (b.uv - a.uv) * t)
-                    }
-                    var out: [(position: SIMD3<Float>, uv: SIMD2<Float>)] = []
-                    for i in corners.indices {
-                        let (a, b) = (corners[i], corners[(i + 1) % corners.count])
-                        if inside(a.position) { out.append(a); if !inside(b.position) { out.append(cut(a, b)) } }
-                        else if inside(b.position) { out.append(cut(a, b)) }
-                    }
-                    corners = out
-                    if corners.isEmpty { break }
-                }
-                guard corners.count >= 3 else { continue }
-                let first = UInt32(mesh.vertices.count)
-                for corner in corners {
-                    var vertex = MeshVertex(position: corner.position, normal: SIMD3(0, 1, 0), color: RenderMesh.color(fromRGB565: 0x7BEF), uv: corner.uv, texture: beam.material)
-                    vertex.clampsEdges = 6
-                    mesh.vertices.append(vertex)
-                }
-                for i in 1..<(corners.count - 1) { mesh.indices += [first, first + UInt32(i), first + UInt32(i + 1)] }
-            }
+            mesh.append(lamp, seenFrom: viewEye) { place($0) }
         }
     }
 
@@ -2213,22 +2316,22 @@ public final class FigureStage {
         appendShields(to: &mesh, now: now)
         appendFires(to: &mesh, now: now)
         appendGlows(to: &mesh, now: now)
-        guard !hiddenMarkers.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
+        let spikes = markerPositions
+        guard !spikes.isEmpty, let blip = model("A_BLIB.3DI"), !blip.polygons.isEmpty else { return }
         let angle = Float((now * Self.drawsPerSecond).rounded(.down)) * 50 * 2 * .pi / 4096
         let (c, s) = (cos(angle), sin(angle))
-        let size = Battlefield.cellSize
-        for cell in hiddenMarkers {
-            let (cx, cz) = (Float(cell.x) * size, Float(cell.y) * size)
+        for spike in spikes {
+            let (cx, cz) = (spike.x, spike.y)
             let base = ground(cx, cz)
-            // Every polygon of `A_BLIB` is type 28, so the mesh already marks it glowing (mode 6, added to what lies behind); the earlier "opaque with the black key" mode 2 was overwriting that here.
-            mesh.append(blip) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z), cz + Float(v.x) * s + Float(v.y) * c) }
+            // Every polygon of `A_BLIB` is type 28, so the mesh already marks it glowing (mode 6, added to what lies behind).
+            mesh.append(blip, seenFrom: viewEye) { v in SIMD3(cx + Float(v.x) * c - Float(v.y) * s, base + Float(v.z), cz + Float(v.x) * s + Float(v.y) * c) }
         }
     }
 
     /// Every figure posed at `now`: playing clips, otherwise standing.
     /// The height of the floor at renderer (x, z), for maps whose floors are not all level (`Battlefield.groundHeights`).
     public var floorAt: (Float, Float) -> Float = { _, _ in 0 }
-    /// Where an effect on a wall cell stands (`GameState.wallHeight`). The executable places a grate's smoke (`0x423770`) and the fires on the ground (`0x42f840`) at the cell object's position, height included.
+    /// Where an effect on a wall cell stands (`GameState.wallHeight`). The executable places a grate's smoke (`0x423770`), the fires on the ground (`0x42f840`) and a Mine Thrower shell's burst at the cell object's position, height included.
     public var wallHeight: (GridPoint) -> Float? = { _ in nil }
     /// The floor at (x, z): `floorAt`, except under a sliding platform, which is its own floor. The map's floor between a platform's two stops is the bottom of its shaft (-360,000 in `_C_105`); the soldiers and aliens
     /// riding it were drawn there, 112 cells down, and showed again only when the slide ended and the cells of the landing got the platform's height.
@@ -2238,14 +2341,41 @@ public final class FigureStage {
     }
     private var platformSlide: (x: Float, z: Float, top: Float)?
 
+    /// The four stand animation slots, and the clock their draws are counted by.
+    private(set) var standSlots = StandSlots()
+    private var standClock: (time: Double, draws: Double)?
+    /// The unit record the first slot is kept for (`_C_118`: the Norc'Yn, record 0; see `StandSlots`).
+    public var standFavourite: Int? {
+        get { standSlots.favourite }
+        set { standSlots.favourite = newValue }
+    }
+
+    /// Runs the draws due by `now`: 20 a second while something plays, 30 while the battle waits.
+    private func drawStandSlots(to now: Double) {
+        guard var clock = standClock else { standClock = (now, 0); return }
+        clock.draws += max(now - clock.time, 0) * (isBusy ? Self.drawsPerSecond : Self.interfaceDrawsPerSecond)
+        clock.time = now
+        // A long gap (another window) is not caught up with.
+        let due = min(Int(clock.draws + 1e-6), 300)
+        clock.draws -= Double(Int(clock.draws + 1e-6))
+        standClock = clock
+        for _ in 0..<due {
+            standSlots.draw { unit in
+                guard let figure = figures[unit], figure.clip == nil else { return nil }
+                return actors[figure.modelName]?.standing?.duration
+            }
+        }
+    }
+
     public func mesh(now: Double) -> RenderMesh {
         var mesh = RenderMesh()
         let behindTheEyes = walkerBehindTheEyes
+        drawStandSlots(to: now)
         for (unit, figure) in figures where unit != behindTheEyes {
             guard let actor = actors[figure.modelName] else { continue }
             var animation = actor.standing
             var frame: Float = 0
-            if figure.clip == nil, let standing = actor.standing { frame = Self.idleFrame(at: now + figure.idlePhase, duration: standing.duration) }
+            if figure.clip == nil, actor.standing != nil { frame = standSlots.frame(of: unit) }
             if let clip = figure.clip {
                 animation = clip.animation
                 frame = clip.frame(at: now)

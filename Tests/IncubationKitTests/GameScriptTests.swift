@@ -249,6 +249,46 @@ private let far = [String(repeating: ".", count: 30), "D" + String(repeating: ".
         #expect(game.cellPoints[5] == 91)
     }
 
+    /// The deaths are part of the beam's own happening (no `hurt`), and the tower's head turns half way round while the barrier is off (`0x413560`).
+    @Test func aLaserBarriersVictimsGoWithItsBeamAndItsHeadTurns() throws {
+        let rows = [".........", "D........"]
+        var level = map(rows, units: [alien(x: 4, y: 0)])
+        let head = LevelMap.Prop(letter: 69, number: 24, x: 2 * 3200, y: 0, z: 0, yaw: 0, partYaw: 2048)
+        level = LevelMap(id: level.id, levelName: level.levelName, worldSet: level.worldSet, width: level.width, height: level.height, cells: level.cells, units: level.units, props: [head])
+        var game = GameState(map: level, rules: rules, squad: [0], script: nil)
+        for (index, soldier) in game.squad.enumerated() { try game.place(soldier.id, at: game.deploymentCells[index]) }
+        try game.startMission()
+        let victim = try #require(game.units.firstIndex { $0.position == GridPoint(4, 0) })
+        #expect(game.headTurns == [GridPoint(2, 0): 2048], "as the map stores it")
+        let mark = game.happenings.count
+        game.fireBarrier(at: GridPoint(2, 0), direction: 3, on: 90, off: 91, initial: 91)
+        let fired = Array(game.happenings[mark...])
+        #expect(fired == [.headTurned(cell: GridPoint(2, 0), angle: 0),
+                          .barrierBeam(tower: GridPoint(2, 0), direction: 3, length: 6, victims: [GameState.BarrierVictim(unit: victim, cell: GridPoint(4, 0))])])
+        game.fireBarrier(at: GridPoint(2, 0), direction: 3, on: 90, off: 91, initial: 91)
+        #expect(game.headTurns[GridPoint(2, 0)] == 2048 && game.happenings.last == .headTurned(cell: GridPoint(2, 0), angle: 2048), "going off only turns the head")
+        var loaded = GameState(map: level, rules: rules, squad: [0], script: nil)
+        #expect(loaded.restore(game.snapshot) && loaded.headTurns == game.headTurns)
+    }
+
+    /// The original's save holds the whole map (`0x448ad0`): what a script has changed in the scenery comes back with the battle.
+    @Test func aBattleSaveKeepsWhatTheScriptsChangedInTheScenery() throws {
+        let rows = [".........", "D........"]
+        var game = try started(rows, units: [alien(x: 4, y: 0)], squad: [0], script: nil)
+        game.openedProps = [GridPoint(3, 1)]
+        game.bridgeTurns = [GridPoint(5, 0): 0, GridPoint(6, 0): 960]
+        game.growths = [GameState.Growth(cell: GridPoint(2, 1), model: "L111EX00.3DI")]
+        game.holes = [GridPoint(7, 1)]
+        game.beacons = [GameState.Beacon(position: SIMD3(1600, 3200, 4800), step: -102)]
+        game.overwrittenSoldiers = [0: game.units[0]]
+        let file = try JSONEncoder().encode(game.snapshot)
+        var loaded = try started(rows, units: [alien(x: 4, y: 0)], squad: [0], script: nil)
+        loaded.bridgeTurns = [GridPoint(5, 0): 960, GridPoint(6, 0): 960]   // as the map stores them: both raised
+        let restored = loaded.restore(try JSONDecoder().decode(GameState.Snapshot.self, from: file))
+        #expect(restored && loaded.openedProps == game.openedProps && loaded.bridgeTurns == game.bridgeTurns)
+        #expect(loaded.growths == game.growths && loaded.holes == game.holes && loaded.beacons == game.beacons && loaded.overwrittenSoldiers == game.overwrittenSoldiers)
+    }
+
     /// A new unit takes the lowest free record, a dead unit's too (`0x477830`), and its figure's slot is that number (`0x407aa0`): the odd ones scream.
     @Test func aNewUnitsFigureSlotIsItsRecord() throws {
         var game = try started(["..........", "D........."], units: [alien(x: 9, y: 0), alien(x: 8, y: 0)], squad: [0], script: nil)
@@ -493,7 +533,8 @@ private func ordered(x: Int, y: Int, order: Int, arg: Int = 0, alert: Int = 0, a
         var game = try started(far, units: [ordered(x: 29, y: 1, order: 0)], squad: [0], script: nil)
         var rng = Seeded(state: 1)
         try game.endTurn(using: &rng)
-        #expect(game.units[0].position == GridPoint(23, 1), "six straight steps toward the soldier at (0, 1): \(String(describing: game.units[0].position))")
+        // Five: the turn start gives the allowance (`0x475160`), one less than the Ray'Ther's six on the easiest difficulty, the first turn included.
+        #expect(game.units[0].position == GridPoint(24, 1), "five straight steps toward the soldier at (0, 1): \(String(describing: game.units[0].position))")
     }
 
     /// The bar counts the units that used points: it begins empty in the first turn too (the records' full movement points are one more than the allowance at difficulty 0) and ends full.

@@ -25,9 +25,11 @@ import Testing
         #expect(system.blobs.count == 24 && system.blobs.allSatisfy { $0.type == 29 && $0.life == 50 && $0.velocity.y == 300 && $0.position == SIMD3(3200, 1600, 6400) })
         #expect(system.blobs.prefix(20).allSatisfy { $0.kind == .model("A_DEBRIS.3DI") } && system.blobs.suffix(4).allSatisfy { $0.kind == .model("A_SPLAT1.3DI") })
         #expect(system.blobs.allSatisfy { (-200..<100).contains($0.velocity.x) && (-200..<100).contains($0.velocity.z) })
+        let delays = system.blobs.map(\.delay)
+        #expect(Set(delays) == [0, 1, 2, 3], "`rand(0, 4)` ticks late: \(delays)")
         system.advance(to: 0)
         system.advance(to: 3 * BlobSystem.tick + 0.001)
-        #expect(system.blobs.allSatisfy { $0.life == 47 && $0.velocity.y == 270 })
+        #expect(system.blobs.map(\.life) == delays.map { 47 + $0 } && system.blobs.map(\.velocity.y) == delays.map { 270 + 10 * Float($0) })
         #expect(Set(system.blobs.map(\.tumble)).count > 1, "each clod turns its own way")
     }
 
@@ -121,16 +123,19 @@ import Testing
         #expect(system.blobs[0].velocity.y == 480, "800 less 320")
     }
 
-    @Test func theShockWaveIsARingOfSixtyThatSlowsByAFifthteenthPerTick() {
+    @Test func theShockWaveIsARingOfSixtyThatSlowsByATwentiethPerTick() {
         var system = BlobSystem(seed: 9)
         system.shockWave(x: 0, z: 0, floor: 0, mode: 2)
         #expect(system.blobs.count == 60 && system.blobs.allSatisfy { $0.type == 13 && $0.life == 20 })
-        let speed = system.blobs.map { ($0.velocity.x * $0.velocity.x + $0.velocity.z * $0.velocity.z).squareRoot() }
-        #expect(speed.allSatisfy { abs($0 - 960) < 1 }, "160 x 6")
+        #expect(system.blobs[0].velocity == SIMD3(954, 0, -102), "six times (159, -17), as the creator makes it")
+        // Each card's long axis (the model's y) points the way it flies.
+        #expect(system.blobs.allSatisfy { blob in
+            let axis = SIMD2(-sin(blob.spin), cos(blob.spin)), flight = simd_normalize(SIMD2(blob.velocity.x, blob.velocity.z))
+            return simd_dot(axis, flight) > 0.999
+        })
         system.advance(to: 0)
         system.advance(to: BlobSystem.tick * 1.01)
-        let slowed = system.blobs[0].velocity
-        #expect(abs((slowed.x * slowed.x + slowed.z * slowed.z).squareRoot() - 912) < 2, "a twentieth gone")
+        #expect(system.blobs[0].velocity == SIMD3(907, 0, -97), "a twentieth gone, cut toward zero")
     }
 
     /// `Explosion2` (`0x4295d0`, `0x4202c8`): fifteen pieces with each angle word `rand(0, 4096)`, which all three gain 100 a tick.
@@ -207,6 +212,19 @@ import Testing
         var system = BlobSystem(seed: 9)
         system.smallKill(x: 0, z: 0, floor: 0)
         #expect(system.blobs.count == 30 && system.blobs.filter { $0.type == 17 }.count == 15 && system.blobs.filter { $0.type == 43 }.count == 15)
+        #expect(system.blobs.map(\.delay) == (0..<30).map { $0 / 4 }, "two rounds to a tick")
+        for round in 0..<15 {
+            let (low, high) = (system.blobs[round * 2], system.blobs[round * 2 + 1])
+            #expect(low.velocity.y >= 500 && low.velocity.y < 1000 && high.velocity.y == low.velocity.y + 1600)
+            #expect(low.position.y < 2400 && high.position.y < 2400)
+        }
+    }
+
+    @Test func theSmokeOfASinkingWallRisesAt320To479() {
+        var system = BlobSystem(seed: 6)
+        system.wallBurst(x: 0, z: 0, floor: 0)
+        let smoke = system.blobs.filter { $0.type == 10 }
+        #expect(smoke.count == 30 && smoke.allSatisfy { $0.velocity.y >= 320 && $0.velocity.y < 480 && $0.size == 30 * 160 && $0.life == 20 })
     }
 
     @Test func aTracerBurstFliesAt2240ATickAndEjectsCases() {
@@ -254,17 +272,55 @@ import Testing
         #expect(seeThrough.vertices.allSatisfy { $0.color.x > 0.7 && $0.color.y < 0.1 && $0.color.z < 0.1 }, "red, as the colour word says")
     }
 
+    /// The four lasers, as their creators make them in an emulator for a shooter at cell (10, 10) and a target at (16, 13): six cells off along the longer side.
+    @Test func theLasersEachMakeTheirOwnShot() {
+        let from = SIMD3<Float>(32000, 2880, 32000), body = SIMD3<Float>(51200, 2880, 41600)
+        var gun = BlobSystem(seed: 2)
+        #expect(gun.laserBeam(from: from, to: body, distance: 19200) == 1)
+        let rods = gun.blobs.filter { $0.type == 1 }
+        #expect(rods.count == 7 && rods.allSatisfy { $0.kind == .model("A_LASERG.3DI") && $0.life == 4 }, "(19200 - 3200) / 2400 = 6, so 7 rods")
+        #expect(rods.first?.position == from && rods.last?.position == SIMD3(46400, 2880, 39200))
+        let flare = gun.blobs.first { $0.type == 51 }
+        #expect(flare?.position == SIMD3(51200, 3680, 41600) && flare?.row == 5 && gun.blobs.filter { $0.type == 34 }.count == 50, "LaserHit2 800 over the body height, at once")
+        var near = BlobSystem(seed: 2)
+        near.laserBeam(from: from, to: SIMD3(35200, 2880, 32000), distance: 3200)
+        #expect(near.blobs.allSatisfy { $0.type != 1 }, "no rods to the next cell")
+
+        var paralysis = BlobSystem(seed: 2)
+        #expect(paralysis.paralysisBeam(from: from, to: body, distance: 19200) == 1)
+        let squares = paralysis.blobs.filter { $0.type == 38 }
+        #expect(squares.count == 7 && squares.allSatisfy { $0.kind == .model("A_BLASER.3DI") && $0.life == 5 && simd_length($0.velocity) > 60 })
+        let hit = paralysis.blobs.first { $0.type == 51 }!.position
+        #expect(abs(hit.x - body.x) <= 600 && abs(hit.y - body.y) <= 600 && abs(hit.z - body.z) <= 600)
+
+        var enhanced = BlobSystem(seed: 2)
+        #expect(enhanced.enhancedLaserBolt(from: from, to: SIMD3(51200, 0, 32000)) == 5, "19200 / 3200 - 1")
+        #expect(enhanced.blobs.map(\.type) == [50, 63, 63, 63, 63, 63, 63, 64] && enhanced.blobs.dropFirst().allSatisfy { $0.row == 5 && $0.life == 5 && $0.velocity.x == 3200 })
+        #expect(enhanced.blobs[2].position.x - enhanced.blobs[1].position.x == 480)
+
+        var takeover = BlobSystem(seed: 2)
+        #expect(takeover.takeoverBeam(from: from, to: SIMD3(36800, 0, 32000)) == 3, "4800 / 320 - 1 = 14 sprites, the end piece 14 / 5 ticks late")
+        #expect(takeover.blobs.filter { $0.type == 70 }.count == 14 && takeover.blobs.filter { $0.type == 71 }.count == 1)
+        takeover.advance(to: 0)
+        takeover.advance(to: 4.5 * BlobSystem.tick)
+        #expect(takeover.blobs.filter { $0.type == 51 }.count >= 2, "the end piece sets the hit off again on every tick")
+        #expect(takeover.blobs.count <= BlobSystem.recordLimit + 15)
+    }
+
     @Test func theOtherHumanWeaponsMakeTheirEffects() {
         var double = BlobSystem(seed: 2)
         let ticks = double.doubleFire(from: SIMD3(0, 1280, 0), to: SIMD3(12000, 1000, 0))
-        #expect(ticks == 5 && double.blobs.filter { $0.type == 15 }.count == 2 && double.blobs.filter { $0.type == 11 }.count == 2)
-        var laser = BlobSystem(seed: 2)
-        #expect(laser.laserBeam(from: SIMD3(0, 1280, 0), to: SIMD3(16000, 1280, 0)) == 1)
-        let pieces = laser.blobs.filter { $0.type == 1 }
-        #expect(pieces.count == 6 && pieces.allSatisfy { $0.life == 4 && simd_length($0.axis) > 0.99 }, "(16000 - 3200) / 2397 = 5, so 6 pieces 2400 apart")
+        #expect(ticks == 5 && double.blobs.filter { $0.type == 15 }.count == 10 && double.blobs.filter { $0.type == 11 }.count == 10, "five pairs")
+        #expect(double.blobs.filter { $0.type == 50 }.map(\.life) == [0, 1, 2, 3, 4])
         var flames = BlobSystem(seed: 2)
-        flames.flameStream(from: SIMD3(0, 1280, 0), to: SIMD3(9600, 1000, 0), count: 4)
-        #expect(flames.blobs.count == 12 && flames.blobs.allSatisfy { $0.type == 49 && $0.row == 0 })
+        flames.flameStream(from: SIMD3(0, 2880, 0), to: SIMD3(19200, 0, 0), count: 4)
+        #expect(flames.blobs.count == 20 && flames.blobs.allSatisfy { $0.type == 49 && $0.row == 0 && $0.life == 12 && $0.velocity.x == 1600 && $0.velocity.z == 0 })
+        #expect(flames.blobs.map(\.delay) == (0..<4).flatMap { [Int](repeating: $0, count: 5) })
+        #expect(flames.blobs[5].position.x == 960, "the later groups start 960 along")
+        var sweep = BlobSystem(seed: 2)
+        sweep.flameStream(from: SIMD3(0, 2880, 0), to: SIMD3(19200, 0, 0), count: 10)
+        // The creator run in the emulator for a target six cells along x: the other axis of the first group's speed is 73, of the last one's -226 (the engine turns whole numbers, so a few units are its rounding).
+        #expect(sweep.blobs.count == 50 && abs(sweep.blobs[0].velocity.z - 73) < 2 && abs(sweep.blobs[49].velocity.z + 226) < 6)
         var fire = BlobSystem(seed: 2)
         fire.fireExplosion(x: 0, z: 0, floor: 0)
         #expect(fire.blobs.count == 27 && fire.blobs.filter { $0.row == 0 }.count == 15 && fire.blobs.filter { $0.row == 2 }.count == 12)
@@ -295,7 +351,7 @@ import Testing
         let puffs = system.blobs.filter { $0.type == 58 }.sorted { $0.life > $1.life }
         #expect(puffs.map(\.life) == Array((0...11).reversed()))
         #expect(puffs.map(\.frame) == [0, 0, 0, 3, 4, 4, 5, 5, 6, 6, 7, 7])
-        #expect(puffs.first.map { $0.size == 6 * 160 && $0.velocity.y >= 160 && $0.velocity.y <= 320 && $0.velocity.x >= -48 && $0.velocity.x <= 96 } == true)
+        #expect(puffs.first.map { $0.size == 6 * 160 && $0.velocity.y >= 320 && $0.velocity.y < 480 && $0.velocity.x >= -48 && $0.velocity.x <= 96 } == true)
         #expect(puffs.map { Int($0.size / 160) } == Array(6...17), "a puff grows a size step (160) a tick from 5: \(puffs.map { $0.size / 160 })")
         // With a random range it then rests until the roll lights it again (one chance in `range` a tick), so on average a fire is idle for as long as `range` ticks.
         var rests = 0
@@ -510,12 +566,13 @@ import Testing
         #expect(bolts.count == 3 && bolts.map(\.delay) == [0, 5, 10] && bolts.allSatisfy { $0.life == 2 && $0.velocity.x == 4800 && $0.position.x == 5600 })
         #expect(cards.count == 10, "five pairs for 12,800 (the emulated creator)")
         #expect(cards.map(\.position.x).max() == 15200)
-        // the type-12 tick turns the second angle word and leaves the yaw along the line
-        let yaw = cards[0].spin
+        // the type-12 tick turns the second angle word and leaves the heading along the line (a quarter turn for +x)
+        let heading = cards[0].tumble.z
+        #expect(abs(heading - .pi / 2) < 0.001)
         system.advance(to: 0)
         system.advance(to: BlobSystem.tick * 1.01)
         let turned = system.blobs.filter { $0.type == 12 }
-        #expect(turned.allSatisfy { $0.spin == yaw } && turned[0].tumble.z != cards[0].tumble.z)
+        #expect(turned.allSatisfy { $0.tumble.z == heading } && turned[0].tumble.y != cards[0].tumble.y)
     }
 
     @Test func boltLifeFollowsTheDistance() {
@@ -645,7 +702,7 @@ import Testing
         var system = BlobSystem(seed: 9)
         system.roofBurst(x: 3200, z: 6400, height: 32000)
         #expect(system.blobs.count == 24)
-        #expect(system.blobs.allSatisfy { $0.position == SIMD3(3200, 32000, 6400) && $0.velocity.y <= 40 && $0.velocity.y >= -60 && $0.life == 50 })
+        #expect(system.blobs.allSatisfy { $0.position == SIMD3(3200, 32000, 6400) && $0.velocity.y <= 40 && $0.velocity.y >= -60 && $0.life == 50 && (0...3).contains($0.delay) })
         system.advance(to: 0)
         system.advance(to: 1)
         #expect(system.blobs.allSatisfy { $0.position.y < 32000 })
@@ -675,6 +732,15 @@ import Testing
         #expect(flares.map(\.position.y) == [-2400, -1600, -800])
         #expect(pieces.count == 18 && pieces.allSatisfy { $0.kind == .model("A_LASERG.3DI") && $0.life == 9 })
         #expect(Set(pieces.map(\.position.x)) == [28800, 25600, 22400, 19200, 16000, 12800])
+    }
+
+    /// `0x42ab40(cell x, cell y, 0)` run in an emulator: a hundred `A_SPARK.3DI` of type 34 from the cell, 1,600 a tick along their longer sideways axis, living 4 to 18 draws.
+    @Test func aBarriersVictimBurstsIntoAHundredSparks() {
+        var system = BlobSystem(seed: 5)
+        system.deathSparks(x: 6400, z: 3200, floor: 100)
+        #expect(system.blobs.count == 100)
+        #expect(system.blobs.allSatisfy { $0.kind == .model("A_SPARK.3DI") && $0.type == 34 && $0.position == SIMD3(6400, 100, 3200) && (4...18).contains($0.life) })
+        #expect(system.blobs.allSatisfy { abs(max(abs($0.velocity.x), abs($0.velocity.z)) - 1600) < 0.01 })
     }
 
     /// A model that is not in `modelNames` has no picture in the shared texture array and is drawn as a plain colour: the ParaBomb's parachute showed up flat red (found by playing the turn headlessly, 2026-12-07).

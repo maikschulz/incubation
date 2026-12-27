@@ -38,8 +38,8 @@ extension GameState {
         return Int(Double(d.x * d.x + d.y * d.y).squareRoot())
     }
 
-    /// Where the player's eyes and scanners are: the living soldiers on the field. (An earlier version also made the deployment cells scan with a range of 7, to explain the first mission's 8 markers; the user reports the hidden aliens show only
-    /// once Bratt is deployed, so the cells watch nothing: the observer is a soldier, `0x4794b0`.)
+    /// Where the player's eyes and scanners are: the living soldiers on the field. The deployment cells watch nothing: the observer is a soldier
+    /// (`0x4794b0`), and the hidden aliens of the first mission show only once Bratt is deployed.
     private func watchers() -> [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)] {
         let result: [(cell: GridPoint, eye: Int, scan: Int?, soldier: Bool)] = units.filter { $0.isAlive && $0.isHuman }.compactMap { unit in
             guard let cell = unit.position else { return nil }
@@ -116,6 +116,30 @@ extension GameState {
         let eyes = watchers()
         if isSeenByLine(probe, from: eyes) { return true }
         return eyes.contains { $0.soldier && $0.scan == 7 && Self.truncatedDistance($0.cell, cell) <= 5 }
+    }
+
+    /// What the squad makes of a unit of the computer, and the cell it stands on.
+    public enum UnitSight: Equatable, Sendable {
+        case seen(GridPoint, Facing), detected(GridPoint), hidden
+    }
+
+    /// The battle as the sight counts it while some of a script's platforms have yet to slide: every unit of `rides` still stands that far before the cell the state has it on.
+    public func holdingBack(_ rides: [Int: GridPoint]) -> GameState {
+        var then = self
+        for (id, shift) in rides where then.units.indices.contains(id) { then.units[id].position = then.units[id].position.map { $0 &- shift } }
+        return then
+    }
+
+    /// The sight the executable rebuilds after a slide (`0x4130e6`), with the platforms of `rides` still to come: of every unit of the computer, riders and others, as the soldiers see it from where they stand then.
+    public func sight(ridesAhead rides: [Int: GridPoint]) -> [Int: UnitSight] {
+        let then = holdingBack(rides)
+        let unseen = then.unseenUnits, marked = then.markedUnits
+        var sight: [Int: UnitSight] = [:]
+        for unit in then.units where unit.owner == .computer && unit.isAlive {
+            guard let cell = unit.position else { continue }
+            sight[unit.id] = !unseen.contains(unit.id) ? .seen(cell, unit.facing) : marked.contains(unit.id) ? .detected(cell) : .hidden
+        }
+        return sight
     }
 
     /// Wakes the aliens that wait to be seen: when a soldier has a clear line to one, its whole group (the computer units with

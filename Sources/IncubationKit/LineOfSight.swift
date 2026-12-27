@@ -60,13 +60,13 @@ extension GameState {
         return min(rayCover(from: a, z1: z1, to: b, z2: z2, offset: 0.4), rayCover(from: a, z1: z1, to: b, z2: z2, offset: 0.6))
     }
 
-    /// The cover of a shot from `attacker` at `target` as `0x46a270` asks it: both ends at their aim height on their floor, raised for the lobbing weapons; an alien shoots with the single ray. A map without heights (a test field) falls
+    /// The cover of a shot from `attacker` at `target` as `0x46a270` asks it: both ends at their aim height on their floor, raised for the lobbing weapons; an alien shoots with the single ray, one whose order is 9 (cover) with both (`0x46a3f4`...`0x46a417`). A map without heights (a test field) falls
     /// back to the terrain classes' wall test.
     func shotCover(attacker: Int, target: Int) -> Int {
         guard let from = units[attacker].position, let to = aimedPosition(of: units[target], by: units[attacker]) else { return 255 }
         guard !objectHeights.isEmpty else { return cover(from: from, to: to) == nil ? 255 : 0 }
         let lift = Self.isLobbing(weapon: units[attacker].weaponID) ? 0xc80 : 0
         return lineCover(from: from, z1: aimHeight(of: units[attacker]) + lift + floorHeight(at: from),
-                         to: to, z2: aimHeight(of: units[target]) + lift + floorHeight(at: to), single: units[attacker].owner == .computer)
+                         to: to, z2: aimHeight(of: units[target]) + lift + floorHeight(at: to), single: units[attacker].owner == .computer && units[attacker].orders.order != 9)
     }
 }

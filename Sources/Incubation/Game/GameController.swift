@@ -156,6 +156,12 @@ final class GameFlow {
         var report: MissionReport?
         var record = CampaignRecord()
         var points = 0
+        /// Set after an instant-action game, whose report is laid out differently.
+        var instant: ScreenPainter.InstantReport?
+    }
+
+    private func instantReport(turns: Int) -> ScreenPainter.InstantReport? {
+        instant.map { ScreenPainter.InstantReport(playerName: $0.playerName, map: assets.data.loadMissionNames().name(of: $0.map), turns: turns) }
     }
 
     enum Splash { case threeDfx, blueByte }
@@ -284,9 +290,10 @@ final class GameFlow {
                     guard let self, let screen else { return }
                     self.sounds.playMusic(program: Self.reportProgram)
                     let ending = Phase.end(won: outcome == .won, mission: mission, next: screen.session.state.nextMission,
-                                           report: ReportData(report: report, record: self.roster?.record ?? CampaignRecord(), points: self.roster?.points ?? 0))
+                                           report: ReportData(report: report, record: self.roster?.record ?? CampaignRecord(), points: self.roster?.points ?? 0,
+                                                              instant: self.instantReport(turns: screen.session.state.turn)))
                     // A squad that earned a commendation sees the medal first (the script's `SetGameControl (11, n)`).
-                    self.phase = outcome == .won && report.commendations > 0 ? .screen(CommendationScreen(assets: self.assets), role: .commendation, back: ending) : ending
+                    self.phase = outcome == .won && report.commendations > 0 && self.instant == nil ? .screen(CommendationScreen(assets: self.assets), role: .commendation, back: ending) : ending
                     self.dirty = true
                 }
                 dirty = true
@@ -382,7 +389,7 @@ final class GameFlow {
         case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
         case .loading: break   // no screen of its own (the user's report: a screen flashed between the briefing and the deployment that is not there in the original): the picture before stays up while the mission loads
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
-        case .end(let won, _, _, let data): painter.missionEnd(on: canvas, won: won, report: data.report, record: data.record, points: data.points)
+        case .end(let won, _, _, let data): painter.missionEnd(on: canvas, won: won, report: data.report, record: data.record, points: data.points, instant: data.instant)
         case .sequence(let player, let started, _):
             if !CutScene.isFullScreen(folder: player.scene.name) {
                 if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) }
@@ -507,7 +514,8 @@ final class GameFlow {
                 guard let self else { return }
                 self.battleFinished = true
                 self.sounds.stopMusic()
-                self.phase = .end(won: false, mission: mission, next: nil, report: ReportData(report: screen?.session.state.report, record: self.roster?.record ?? CampaignRecord(), points: self.roster?.points ?? 0))
+                self.phase = .end(won: false, mission: mission, next: nil, report: ReportData(report: screen?.session.state.report, record: self.roster?.record ?? CampaignRecord(), points: self.roster?.points ?? 0,
+                                                                                               instant: self.instantReport(turns: screen?.session.state.turn ?? 1)))
                 self.dirty = true
             }
             battleFinished = false
@@ -636,8 +644,8 @@ final class GameFlow {
             handle(screen.click(x: x, y: y), screen: screen, role: role, back: back)
         case .battle(let screen, _):
             screen.click(x: x, y: y, now: now)
-        case .end(let won, let mission, let next, _):
-            guard let id = buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: won ? [2] : [1]) else { return }
+        case .end(let won, let mission, let next, let data):
+            guard let id = buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: ScreenPainter.hiddenReportButtons(won: won, instant: data.instant != nil)) else { return }
             switch id {
             case 3: openLoadSave(.load, back: phase, mission: nil, screen: nil)
             case 0: sounds.playMusic(program: Self.menuProgram); phase = .menu
@@ -923,7 +931,7 @@ final class GameFlow {
         case .menu: buttonID(screen: "MainMenu", script: "a", x: x, y: y)
         case .briefing(_, let page): buttonID(screen: "Briefing", script: "b", x: x, y: y, skipping: page == .tips ? [2] : [3])
         case .control: buttonID(screen: "MainMenu", script: "b", x: x, y: y)
-        case .end(let won, _, _, _): buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: won ? [2] : [1])
+        case .end(let won, _, _, let data): buttonID(screen: "MainMenu", script: "c", x: x, y: y, skipping: ScreenPainter.hiddenReportButtons(won: won, instant: data.instant != nil))
         case .upgrade(let screen, _): screen.buttonID(atX: x, y: y)
         case .screen(let screen, _, _): screen.buttonID(atX: x, y: y)
         default: nil
@@ -939,6 +947,7 @@ final class GameFlow {
     /// The mouse moved: the button under it lights up (with the tick of `click_1.wav`, PlayGUIClickSound(0), as the pointer enters it) and windows with places to point at show them.
     func hover(x: Int, y: Int) -> Bool {
         pointer = (x, y)
+        ScreenPainter.pointer = (x, y)
         if OptionsBar.button(atX: x, y: y) != nil { dirty = true; return true }
         if case .upgrade(let screen, _) = phase { screen.hover(x: x, y: y) }
         let id = buttonUnder(x: x, y: y)
@@ -1008,8 +1017,7 @@ final class GameFlow {
         case .sequence, .supplyFlight: click(x: 0, y: 0)
         case .screen(let screen, let role, let back): handle(screen.key(characters, code: code), screen: screen, role: role, back: back)
         case .upgrade(let screen, _): screen.key(characters, code: code)
-        case .battle(let screen, _):
-            if code == 53 { sounds.stopAll(); sounds.playMusic(program: Self.menuProgram); phase = .menu } else { screen.key(characters == "\r" ? "\r" : characters) }
+        case .battle(let screen, _): screen.key(characters)
         default: break
         }
     }

@@ -216,8 +216,7 @@ extension GameState {
             let point = GridPoint(number(command, 1), number(command, 2))
             set(target, contains(point) && objectHeights.indices.contains(point.y * width + point.x) ? objectHeights[point.y * width + point.x] / 160 : 0)
         case "Platform":
-            // No cue here: `0x412a00` plays `platform.wav` looped for the slide and `platform2.wav` once at its end, and nothing else (the stage does both). A cue at the command (`platform.wav` once, as an earlier version had) is not in
-            // the executable and laid a second copy of the hiss over the loop.
+            // No cue here: `0x412a00` plays `platform.wav` looped for the slide and `platform2.wav` once at its end, and nothing else (the stage does both).
             movePlatform(centre: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), distance: number(command, 3))
 
         case "ParaBombs":
@@ -243,7 +242,7 @@ extension GameState {
 
         case "InsertUnitWithGroup":
             insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "",
-                       at: GridPoint(number(command, 5), number(command, 6)), facing: .north, group: number(command, 7))
+                       at: GridPoint(number(command, 5), number(command, 6)), facing: .north, group: number(command, 7), level: number(command, 3))
 
         case "InsertUnit":
             // `0x4418c0`: the last number is **not a facing** but the most units that come: 0 is exactly one; otherwise the difficulty (`0x460450`) picks `rand() % (n - 1)` (difficulty 0 with n over 2), `rand() % n` (difficulty 0
@@ -265,12 +264,12 @@ extension GameState {
                 }
             }
             for _ in 0..<max(count, 0) {
-                insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "", at: cell, facing: .north, group: 0)
+                insertUnit(player: number(command, 0), typeID: number(command, 1), name: command.text(at: 2) ?? "", at: cell, facing: .north, group: 0, level: number(command, 3))
             }
 
         case "NewCommands":
             // `0x4410e0` -> `0x47a850 (group, order, _, alert order, argument)`: every living unit of the group gets the order (+0x47), the argument (+0x48 and the alert's +0x4a, both the fifth number) and the alert order
-            // (+0x49, the fourth); the third number is not read.
+            // (+0x49, the fourth); the third number is not used.
             let group = number(command, 0)
             for id in units.indices where units[id].isAlive && units[id].group == group {
                 units[id].orders = AIOrders(order: number(command, 1), arg: number(command, 4), alertOrder: number(command, 3), alertArg: number(command, 4))
@@ -379,7 +378,6 @@ extension GameState {
                 collapse(cells: cells, clearPoints: true, fall: footBridge2Models[Int(code)].map { ($0, number(command, 1)) })
             }
         case "Barrier":
-            soundCues.append("lbarrier")
             fireBarrier(at: GridPoint(number(command, 0), number(command, 1)), direction: number(command, 2), on: number(command, 3), off: number(command, 4), initial: number(command, 5))
 
         // Animation, camera, sound, heights and similar: no effect on the rules this slice plays.
@@ -423,33 +421,51 @@ extension GameState {
     }
 
     /// `Barrier (x, y, direction, 90, 91, initial)` (the command `0x4423d0`, the routine `0x413560`, read in the original): a laser tower toggles. The tower's cell holds its state in its action points: a cell
-    /// with none gets `initial` first; a tower that is **on** (the fourth argument, 90) goes **off** (the fifth, 91) and nothing else happens; any other state goes **on** and the beam runs from the cell
-    /// beside the tower in `direction` (0 south, +y; 1 west, -x; 2 north, -y; 3 east, +x) until it leaves the map or meets a cell of terrain class 2, and **every living unit in its path dies** (the routine
-    /// counts each as a loss, `0x43b8d0`, and removes it from its cell, `0x4779c0`). The beam does not block anything afterwards: no other code tests the tower's state (the executable's only other use of 90 to 93
-    /// on a cell is the level loader, `0x40c54b`, which makes the tower object). The beam's picture is `BlobSystem.barrierBeam` (`0x428990`, ninth pass).
+    /// with none gets `initial` first; a tower that is **on** (the fourth argument, 90) goes **off** (the fifth, 91), its head turns half way round (`turnHead`) and nothing else happens; any other state goes
+    /// **on**, the head turns back and the beam runs from the cell beside the tower in `direction` (0 south, +y; 1 west, -x; 2 north, -y; 3 east, +x) until it leaves the map or meets a cell of terrain class 2,
+    /// and **every living unit in its path dies** (the routine counts each as a loss, `0x43b8d0`, and removes it from its cell, `0x4779c0`). The beam does not block anything afterwards: nothing tests the
+    /// tower's state (the codes 90 to 93 at `0x40c54b` are the floating words' and another byte of the cell). The picture and the camera are the figure stage's (`Happening.barrierBeam`).
     mutating func fireBarrier(at tower: GridPoint, direction: Int, on: Int, off: Int, initial: Int) {
         guard contains(tower) else { return }
         let slot = tower.y * width + tower.x
         if cellPoints[slot] == 0 { cellPoints[slot] = UInt8(truncatingIfNeeded: initial) }
-        if Int(cellPoints[slot]) == on { cellPoints[slot] = UInt8(truncatingIfNeeded: off); return }
+        if Int(cellPoints[slot]) == on {
+            cellPoints[slot] = UInt8(truncatingIfNeeded: off)
+            turnHead(at: tower, to: 2048)
+            return
+        }
         cellPoints[slot] = UInt8(truncatingIfNeeded: on)
+        turnHead(at: tower, to: 0)
         let steps = [GridPoint(0, 1), GridPoint(-1, 0), GridPoint(0, -1), GridPoint(1, 0)]
         guard steps.indices.contains(direction) else { return }
         var cell = tower
         var length = 0
-        var cells: [GridPoint] = []
+        var victims: [BarrierVictim] = []
         while true {
             let next = cell &+ steps[direction]
             guard contains(next), terrain[next.y * width + next.x] != 2 else { break }
-            cell = next; length += 1; cells.append(cell)
-        }
-        happenings.append(.barrierBeam(tower: tower, direction: direction, length: length))
-        for cell in cells {
+            cell = next; length += 1
             guard let victim = units.firstIndex(where: { $0.isAlive && $0.position == cell }) else { continue }
             units[victim].hitPoints = 0
             eventLog.append("\(units[victim].name) is killed by a laser barrier")
-            happenings.append(.hurt(unit: victim, killed: true, weapon: -1))
+            victims.append(BarrierVictim(unit: victim, cell: cell))
         }
+        happenings.append(.barrierBeam(tower: tower, direction: direction, length: length, victims: victims))
+    }
+
+    /// The word +0x2a of the prop `0x406f20` finds nearest to the tower cell's object (within 10,000 on each axis): the tower model's head.
+    private mutating func turnHead(at tower: GridPoint, to angle: Int) {
+        let (x, y, z) = (tower.x * 3200, tower.y * 3200, objectHeights.indices.contains(tower.y * width + tower.x) ? objectHeights[tower.y * width + tower.x] : 0)
+        var best: (distance: Int, prop: LevelMap.Prop)?
+        for prop in props {
+            let (dx, dy, dz) = (abs(prop.x - x), abs(prop.y - y), abs(prop.z - z))
+            guard dx < 10_000, dy < 10_000, dz < 10_000, best == nil || dx + dy + dz < best!.distance else { continue }
+            best = (dx + dy + dz, prop)
+        }
+        guard let cell = best?.prop.cell else { return }
+        let before = headTurns[cell] ?? 0
+        headTurns[cell] = angle
+        if before != angle { happenings.append(.headTurned(cell: cell, angle: angle)) }
     }
 
     /// `Statue2 (low, high)` (`0x4424b0` -> `0x413500` -> `0x413a40`, read): for each cell whose action points lie in the range, in the order of the map: the action points' lowest bit is flipped, and a set bit gives the line along +x and -x, a clear one
@@ -619,8 +635,6 @@ extension GameState {
         let origin = platformShifts.first { $0.key &+ $0.value == centre }?.key ?? centre
         platformShifts[origin] = (platformShifts[origin] ?? .zero) &+ shift
         var carried: [Int] = []
-        // Where each rider stands as the slide starts: every unit on the platform is drawn all the way, whether or not the squad has seen it (the figure stage makes the ones it has no figure for on these cells).
-        var starts: [Int: GridPoint] = [:]
         let sources = (-1...1).flatMap { dy in (-1...1).map { dx in centre &+ GridPoint(dx, dy) } }.filter(contains)
         let classes = sources.map { terrain[$0.y * width + $0.x] }
         for source in sources { terrain[source.y * width + source.x] = 4 }
@@ -632,10 +646,7 @@ extension GameState {
         for index in units.indices where units[index].isAlive {
             guard let position = units[index].position, sources.contains(position) else { continue }
             let landing = position &+ shift
-            if contains(landing) {
-                starts[index] = position
-                units[index].position = landing; carried.append(index)
-            }
+            if contains(landing) { units[index].position = landing; carried.append(index) }
         }
         // The cell's ground object goes with it: after the slide `0x412ec1`...`0x413087` copies each cell's bytes +0xd (class), +0xe (phase), +0xf (the object's slot) and +0x10 (state: 1 fire, 2 mine, 3 shield) to the cell it lands on and
         // clears the source (class 4, state 0xff), and the loop at `0x412d8e`, which `0x404c00` serves, moves the objects' models with the platform. *Not moved:* the glows (cell bytes +0x12/+0x13, not copied) and a destroyed entry point's fire (it is the cell's code).
@@ -650,7 +661,7 @@ extension GameState {
         for index in mines.indices { mines[index].cell = moved(mines[index].cell) }
         for index in fields.indices { fields[index].cell = moved(fields[index].cell) }
         for index in fires.indices { fires[index].cell = moved(fires[index].cell) }
-        happenings.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects, starts: starts))
+        happenings.append(.platform(origin: origin, centre: centre, step: step, distance: distance, carried: carried, objects: objects))
     }
 
     // MARK: Units appearing
@@ -659,9 +670,10 @@ extension GameState {
     private static let creatorCells = [(0, 0), (0, 1), (-1, 0), (0, -1), (1, 0), (1, -1), (-1, 1), (1, 1), (-1, -1)].map { GridPoint($0.0, $0.1) }
 
     /// The unit creator (`0x479cf0`): a new unit on `point` or, when that cell is not free (`isFreeNonWall`), on the first free one of its eight neighbours; with none, no unit comes and the result is nil. So fires round an entry point
-    /// narrow or shut it. `forced` (the call's eighth argument, 1 only for the Squee'Ther that takes a Squee'Coo's place, `0x46f33f`) puts it on the cell whatever is there.
+    /// narrow or shut it. `forced` (the call's eighth argument, 1 only for the Squee'Ther that takes a Squee'Coo's place, `0x46f33f`) puts it on the cell whatever is there. `level` (the fourth argument, only the
+    /// `InsertUnit` commands give one) is the new unit's starting experience: the creator stores it times 12 (`0x479e80`...`0x479e98`).
     @discardableResult
-    mutating func insertUnit(player: Int, typeID: Int, name: String, at point: GridPoint, facing: Facing, group: Int, forced: Bool = false) -> Int? {
+    mutating func insertUnit(player: Int, typeID: Int, name: String, at point: GridPoint, facing: Facing, group: Int, level: Int = 0, forced: Bool = false) -> Int? {
         guard let type = rules.unitTypes[typeID] else { return nil }
         guard let spot = forced ? point : Self.creatorCells.lazy.map({ point &+ $0 }).first(where: { isFreeNonWall($0) }) else { return nil }
         let weapon = rules.weapons[type.defaultWeapon]
@@ -674,6 +686,7 @@ extension GameState {
                                   firePoints: type.firePoints == 255 ? 255 : 3, equipment: [])
         combatant.group = group
         combatant.turnStart = spot
+        combatant.experienceTotal = max(0, level) * Roster.pointsPerSkillLevel & 0xff
         store(combatant)
         happenings.append(.appeared(unit: combatant.id, cell: spot))
         return combatant.id
@@ -706,6 +719,17 @@ extension GameState {
         } else {
             units.append(combatant)
         }
+        // `0x4759e0` fills the record: the fighting strength (`0x475120`: a twelfth of that byte, 3 at least) and, for a unit of the player's, a twelfth of it on top of the type's hit points, 15 at most (`0x475240`).
+        let id = combatant.id
+        if units[id].firePoints != 255 { units[id].firePoints = maxFirePoints(of: id) }
+        if units[id].isHuman, let type = rules.unitTypes[units[id].typeID] {
+            units[id].maxHitPoints = min(15, type.hitPoints + units[id].experienceTotal / Roster.pointsPerSkillLevel)
+            units[id].hitPoints = units[id].maxHitPoints
+        }
+        // A new unit has no points until its side's next turn starts (`0x479f31`).
+        units[id].actionPoints = 0
+        // Placed, it turns to the nearest enemy in sight, else to the nearest one anywhere (`0x479fa7`, `0x479fc2`).
+        autoTurn(id, to: nearestEnemyDirection(for: id, visibleOnly: true) ?? nearestEnemyDirection(for: id, visibleOnly: false))
     }
 
     // MARK: Using objects

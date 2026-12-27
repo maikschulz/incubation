@@ -43,14 +43,13 @@ extension GameState {
         units[id].position = target
         units[id].acted = true
         units[id].actionPoints = 0
-        // The facing byte (+0x46) is not written by `0x46ef50`, `0x411460` or the helpers they call (read): the flight only turns the *figure* to the jump's direction (`0x403aa0`, `0x4051e0`), so the unit keeps its facing for the rules.
-        // *Stand-in:* the player may choose the direction to face on landing (as for a walk). The release path (`0x471b00` -> `0x472f10`) passes no facing and the mechanism the original uses is not found (open question). Chosen, it is the unit's facing for the rules and the figure.
-        if let facing { units[id].facing = facing }
-        happenings.append(.jumped(unit: id, from: start, to: target, facing: facing))
+        happenings.append(.jumped(unit: id, from: start, to: target))
         wakeSeenAliens()
         var generator = SystemRandomNumberGenerator()
         triggerMines(of: id, along: [target], using: &generator)
         reactionFire(against: id, using: &generator)
         fire(.moveUnit(x: target.x, y: target.y, actionPoints: 0, unit: id))
+        // The flight (`0x411460`) turns only the figure, to the line of flight. The release turns the unit to the chosen mark when `0x472f10` has returned (`0x471c63`), so the reaction fire meets the old facing.
+        if let facing { units[id].facing = facing }
     }
 }

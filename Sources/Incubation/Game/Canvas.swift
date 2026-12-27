@@ -126,25 +126,39 @@ final class Canvas {
         }
     }
 
-    /// Adds a square picture (RGBA, `size` pixels across, a `cell` of `cellSize` pixels at (cellX, cellY) of it) to the screen, scaled to `pixels` across and centred on (x, y), keeping
+    /// Adds a square picture (RGBA, a `cell` of `cellSize` pixels at (cellX, cellY) of a sheet) to the screen, scaled to `pixels` across and centred on (x, y), keeping
     /// everything inside the clip rectangle (and not where `skipping` says a nearer thing covers it). Black adds nothing, so the pictures of fires and flashes need no mask.
+    /// Sampled **bilinearly**, clamped at the sheet's edges, as the Glide driver samples every texture (`guTexAllocateMemory`, `ENG3DFX.DLL` `0x402508`). The picture's
+    /// corners are the cell's first column and row and 31 texels on (`0x4040a0`), so the outermost pixels take a little of the neighbouring cell, as there.
     func addCell(of rgba: [UInt8], sheetWidth: Int, cellX: Int, cellY: Int, cellSize: Int, centreX: Int, centreY: Int, pixels across: Int, clip: (x: Int, y: Int, width: Int, height: Int), skipping: ((Int, Int) -> Bool)? = nil) {
-        guard across > 0 else { return }
+        guard across > 0, sheetWidth > 0 else { return }
         let left = centreX - across / 2, top = centreY - across / 2
+        let sheetHeight = rgba.count / 4 / sheetWidth
+        // The two texels around a destination pixel's centre and the weight of the second, in 256ths.
+        func texels(_ offset: Int, origin: Int, limit: Int) -> (Int, Int, Int) {
+            let at = origin * 256 + (offset * 2 + 1) * (cellSize - 1) * 128 / across - 128
+            let first = at >> 8
+            return (min(max(first, 0), limit - 1), min(max(first + 1, 0), limit - 1), at & 255)
+        }
         for dy in 0..<across {
             let yy = top + dy
             guard yy >= clip.y, yy < clip.y + clip.height else { continue }
-            let sy = cellY + dy * cellSize / across
+            let (y0, y1, wy) = texels(dy, origin: cellY, limit: sheetHeight)
             for dx in 0..<across {
                 let xx = left + dx
                 guard xx >= clip.x, xx < clip.x + clip.width else { continue }
                 if let skipping, skipping(xx, yy) { continue }
-                let sx = cellX + dx * cellSize / across
-                let source = (sy * sheetWidth + sx) * 4
+                let (x0, x1, wx) = texels(dx, origin: cellX, limit: sheetWidth)
+                let corners = (((y0 * sheetWidth + x0) * 4, (256 - wx) * (256 - wy)), ((y0 * sheetWidth + x1) * 4, wx * (256 - wy)),
+                               ((y1 * sheetWidth + x0) * 4, (256 - wx) * wy), ((y1 * sheetWidth + x1) * 4, wx * wy))
+                func sample(_ channel: Int) -> Int {
+                    (Int(rgba[corners.0.0 + channel]) * corners.0.1 + Int(rgba[corners.1.0 + channel]) * corners.1.1
+                        + Int(rgba[corners.2.0 + channel]) * corners.2.1 + Int(rgba[corners.3.0 + channel]) * corners.3.1) >> 16
+                }
                 let target = (yy * Self.width + xx) * 4
-                pixels[target] = UInt8(min(255, Int(pixels[target]) + Int(rgba[source + 2])))
-                pixels[target + 1] = UInt8(min(255, Int(pixels[target + 1]) + Int(rgba[source + 1])))
-                pixels[target + 2] = UInt8(min(255, Int(pixels[target + 2]) + Int(rgba[source])))
+                pixels[target] = UInt8(min(255, Int(pixels[target]) + sample(2)))
+                pixels[target + 1] = UInt8(min(255, Int(pixels[target + 1]) + sample(1)))
+                pixels[target + 2] = UInt8(min(255, Int(pixels[target + 2]) + sample(0)))
             }
         }
     }

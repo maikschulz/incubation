@@ -40,20 +40,10 @@ public enum Facing: Int, CaseIterable, Sendable, Codable {
     }
 }
 
-/// The rules of a mission that can be played without drawing it: who stands where, deployment, movement
-/// with action points, and turns. This is the first, small slice of the game; combat, the mission scripts
-/// and the computer's moves are not here yet.
+/// The rules of a mission, playable without drawing it: who stands where, deployment, orders and action points, combat, the mission's scripts and the computer's turn.
 ///
-/// Rules taken from the game's manual (section 7.3) and `Info.lcl`:
-///   * a unit has as many action points per turn as its movement points;
-///   * a step forward or sideways costs one action point, a diagonal step two;
-///   * terrain classes have a *delay* (`Info.lcl`): 0 for open ground, 1 for debris, 255 for the classes
-///     nothing can enter (walls, holes, enormous obstacles). A delay below 255 is added to the cost of
-///     entering the cell. *(Adding it is an assumption: the manual does not describe debris.)*
-///   * units block each other's cells.
-/// Assumptions not in the manual: a diagonal step is not allowed past an impassable orthogonal neighbour
-/// (no squeezing round a wall corner), turning on the spot is free, and a unit that ends its move may face
-/// any way.
+/// Movement is the executable's move map (`MoveMap`): a step forward or sideways costs one action point and a diagonal one two; the terrain's *delay* (`Info.lcl`: 0 for open ground, 1 for debris, 255 for the classes nothing
+/// can enter) is added to the cost of entering a cell; units block each other's cells; a diagonal step needs its two corner cells free; turning costs nothing.
 public struct GameState: Sendable {
     public enum Outcome: Sendable, Equatable, Codable { case won, lost }
 
@@ -277,7 +267,7 @@ public struct GameState: Sendable {
     public internal(set) var eventLog: [String] = []
     /// The mines laid and the energy fields up (`Placements.swift`).
     /// A piece of land that `GrowingLand` has grown: the cell and the model (`L022EH00.3DI`) the play view stands on it.
-    public struct Growth: Sendable, Equatable { public var cell: GridPoint; public var model: String }
+    public struct Growth: Sendable, Equatable, Codable { public var cell: GridPoint; public var model: String }
     public internal(set) var growths: [Growth] = []
     /// The holes `GroundUnit` opened (the cell it came out of): the play view stands the model `L110EX00.3DI` there (`Battlefield.holeMesh`).
     public internal(set) var holes: [GridPoint] = []
@@ -288,7 +278,7 @@ public struct GameState: Sendable {
     public internal(set) var beacons: [Beacon] = []
     /// A rotating warning light: the model `A_FLIGHT.3DI` (a lamp with a flat beam 2,400 long) as an endless blob (type 0x29, `0x41e55a`) that turns its vertical angle by `512 / divisor` of 4096 each tick, the divisor being 5 or -5 by a coin
     /// (`0x42a4c0`): 102 or -102 a tick, a round in two seconds at 20 ticks a second. `position` is the script's numbers times 16 (x, height, y).
-    public struct Beacon: Sendable, Equatable { public var position: SIMD3<Float>; public var step: Int }
+    public struct Beacon: Sendable, Equatable, Codable { public var position: SIMD3<Float>; public var step: Int }
     public internal(set) var fields: [EnergyField] = []
     /// The glows `SetGroundFire` scattered (`Glows.swift`).
     public internal(set) var glows: [Glow] = []
@@ -299,9 +289,14 @@ public struct GameState: Sendable {
     public internal(set) var openedProps: Set<GridPoint> = []
     /// The first moving part's turn about x (the record word +0x26, 4096 to a turn) of each prop that starts with one: the drawbridge stands raised (960) until `Bridge` lowers it (0) and raises it again (`0x410da0`).
     public internal(set) var bridgeTurns: [GridPoint: Int] = [:]
+    /// The first moving part's turn about the vertical (the record word +0x2a) of each prop that stores one or was given one: a laser tower's emitter head, 0 with its barrier on, 2048 (turned away) with it off (`Barrier`).
+    public internal(set) var headTurns: [GridPoint: Int] = [:]
     /// What happened to the units, in order, for an interface to play back: it sees the state after the fact
     /// and from here learns the way there.
     public internal(set) var happenings: [Happening] = []
+
+    /// A unit a laser barrier kills, and the cell it stands on.
+    public struct BarrierVictim: Sendable, Equatable { public var unit: Int; public var cell: GridPoint }
 
     public enum DamageNumber: Sendable, Equatable {
         case missed, nothing, paralyzed
@@ -315,8 +310,7 @@ public struct GameState: Sendable {
         /// A unit walked along `path`: the cells it entered, in order, ending at its destination.
         case moved(unit: Int, path: [GridPoint])
         /// A unit flew from one cell to another with the jet pack (`GameState.jump`).
-        /// `facing` is the direction the player chose for the landing (nil: the flight's own heading, as in the executable).
-        case jumped(unit: Int, from: GridPoint, to: GridPoint, facing: Facing? = nil)
+        case jumped(unit: Int, from: GridPoint, to: GridPoint)
         /// A shot (or a blow, when `melee`); `hit` and `killed` tell how it ended, `experience` the points its kill gave the soldier, `levels` the skill levels they raised (every 6 points of the soldier's skill points make one, `0x46c221`).
         case shot(attacker: Int, target: Int, hit: Bool, killed: Bool, melee: Bool, weapon: Int = 0, experience: Int = 0, levels: Int = 0)
         /// A unit's weapon ran out of ammunition (`hot` false) or reached its heat limit (`hot` true): the game stops to show it (text 7 "Out of ammo!", 6 "Weapon runs hot!").
@@ -348,10 +342,12 @@ public struct GameState: Sendable {
         case levered(unit: Int, cell: GridPoint, down: Bool)
         /// A soldier planted an explosion pack on an alien entry point (`ExecuteUse` case 70, `0x46e0bf`): the cell becomes 71 "destroyed", `explosion2.wav` plays and a fire explosion fills the cell (`0x416cf0`).
         case planted(unit: Int, cell: GridPoint)
-        /// A laser tower fired (`0x413560`, the beam `0x428990`): the beam of flares and pieces along `length` cells from the tower in `direction`; the deaths follow as `hurt`.
-        case barrierBeam(tower: GridPoint, direction: Int, length: Int)
+        /// A laser tower's head turns (`0x413653`, `0x413670`): the prop on `cell` shows its first part at `angle` from here on.
+        case headTurned(cell: GridPoint, angle: Int)
+        /// A laser tower fired (`0x413560`, the beam `0x428990`): the beam of flares and pieces along `length` cells from the tower in `direction`, and in the same frame the death of every unit it crosses (they have no `hurt` of their own).
+        case barrierBeam(tower: GridPoint, direction: Int, length: Int, victims: [BarrierVictim])
         /// A platform slid (`Platform`, `0x412a00`): the model that stood on `origin` at the start now moves `distance` cells by `step` (it was on `centre` before), carrying the units `carried` and the ground objects (mines, shields, fires) that now stand on the cells `objects`, at 320 units a draw.
-        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint], starts: [Int: GridPoint])
+        case platform(origin: GridPoint, centre: GridPoint, step: GridPoint, distance: Int, carried: [Int], objects: [GridPoint])
         /// An elevator ran (`Elevator`, `0x4125d0`): the cell's height changed by `delta`, with its model, the unit and the ground object on it, 800 a draw.
         case elevator(cell: GridPoint, delta: Int)
         /// A footbridge fell (`FootBridge`, `0x414a70`): the bridge model on `centre` drops and tilts for `frames` draws and the `units` on its nine cells fall with it, the camera on the model (they are dead in the state; nothing burns).
@@ -370,10 +366,14 @@ public struct GameState: Sendable {
         case fell(unit: Int, cell: GridPoint, height: Float, screams: Bool)
         /// A computer unit the squad could not see stood on `cell` before the move that follows: if the move ends in sight (an alien that walks into a soldier's defence fire) the picture needs to know where the unit came from, as it has no figure for a unit it never drew.
         case stood(unit: Int, cell: GridPoint)
+        /// A computer unit ends its turn facing the nearest soldier (`0x40b380`).
+        case turned(unit: Int, facing: Facing)
         /// The Use button pushed a barrel, a case or a block (`0x46d530`): `unit` rolls from `from` over the cells of `path` (a cell a time, four draws each, `bomber.wav` looping, dust behind it), the soldier `pusher` watching it from his cell; with `fell` the last cell is a hole and it falls out of sight.
         case pushed(unit: Int, pusher: Int, from: GridPoint, path: [GridPoint], fell: Bool)
         /// A mine was taken up with *Use* (`PlayDestroyMineSequence`, `0x416de0`): the puffs of `0x429d40`.
         case defused(cell: GridPoint)
+        /// The cells of the units an area weapon draws its shot at one by one, hit or missed: the Plasma Gun's bolts and blasts (`0x40cf65`, `0x40d590`) and the Rapid Fire burst's rounds (`0x40d269`), in the order of the map. Follows the `shot` it belongs to.
+        case volley(cells: [GridPoint])
         /// A unit beside the aim was hit by an area weapon's blast (the shot itself is the `shot` before it).
         case hurt(unit: Int, killed: Bool, weapon: Int)
         /// The word the game floats up from a cell after a shot (`0x40c549`...: every cell the attack marked with a result 0x5a...0x5d shows one): "Missed", the damage, a "0" for a hit that did nothing,
@@ -425,6 +425,7 @@ public struct GameState: Sendable {
         self.cellPoints = map.cells.map(\.actionPoints)
         self.props = map.props
         self.bridgeTurns = Dictionary(map.props.filter { $0.partTurns[0] != 0 }.map { ($0.cell, $0.partTurns[0]) }, uniquingKeysWith: { first, _ in first })
+        self.headTurns = Dictionary(map.props.filter { $0.partYaw != 0 }.map { ($0.cell, $0.partYaw) }, uniquingKeysWith: { first, _ in first })
         self.supplyBoxCells = map.cells.enumerated().filter { (10...18).contains(Int($0.element.actionPoints)) || (38...42).contains(Int($0.element.actionPoints)) }
             .map { GridPoint($0.offset % map.width, $0.offset / map.width) }
         self.objectHeights = map.objectHeights
@@ -481,8 +482,8 @@ public struct GameState: Sendable {
                                       ammunition: ammunition, frontArmour: type.frontArmour == 255 ? worn.front : type.frontArmour,
                                       rearArmour: type.rearArmour == 255 ? worn.rear : type.rearArmour, firePoints: 3, equipment: loadout.equipment)
             combatant.movementBase = type.movementPoints
-            if let names, slot < names.count, !names[slot].isEmpty { combatant.name = names[slot] }
-            combatant.voice = Speech.squadVoice(typeID: typeID, name: names.flatMap { slot < $0.count ? $0[slot] : nil } ?? "", slot: slot)
+            if let names, slot < names.count, !names[slot].isEmpty { combatant.name = Roster.shownName(names[slot]) }
+            combatant.voice = Speech.squadVoice(typeID: typeID, name: names.flatMap { slot < $0.count ? Roster.shownName($0[slot]) : nil } ?? "", slot: slot)
             if let skills, slot < skills.count { combatant.skills = skills[slot] }
             if let skillPoints, slot < skillPoints.count { combatant.skillBase = skillPoints[slot] * Roster.pointsPerSkillLevel }
             units.append(combatant)
@@ -552,6 +553,13 @@ public struct GameState: Sendable {
         var platformShifts: [GridPoint: GridPoint]? = nil
         var elevatorShifts: [GridPoint: Int]? = nil
         var crushedWalls: [GridPoint]? = nil
+        var headTurns: [GridPoint: Int]? = nil
+        var bridgeTurns: [GridPoint: Int]? = nil
+        var openedProps: [GridPoint]? = nil
+        var growths: [Growth]? = nil
+        var holes: [GridPoint]? = nil
+        var beacons: [Beacon]? = nil
+        var overwrittenSoldiers: [Int: Combatant]? = nil
     }
 
     /// Where each platform model has got to: the cell it stood on at the start (a `Platform` centre of the script) to the cells it has moved.
@@ -564,6 +572,13 @@ public struct GameState: Sendable {
                  runtime: runtime, equipmentPoints: equipmentPoints, mines: mines, fields: fields, fires: fires, glows: glows, statistics: statistics, countedDeaths: countedDeaths.sorted())
         made.platformShifts = platformShifts.isEmpty ? nil : platformShifts
         made.elevatorShifts = elevatorShifts.isEmpty ? nil : elevatorShifts
+        made.headTurns = headTurns.isEmpty ? nil : headTurns
+        made.bridgeTurns = bridgeTurns.isEmpty ? nil : bridgeTurns
+        made.openedProps = openedProps.isEmpty ? nil : openedProps.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
+        made.growths = growths.isEmpty ? nil : growths
+        made.holes = holes.isEmpty ? nil : holes
+        made.beacons = beacons.isEmpty ? nil : beacons
+        made.overwrittenSoldiers = overwrittenSoldiers.isEmpty ? nil : overwrittenSoldiers
         made.crushedWalls = crushedWalls.isEmpty ? nil : crushedWalls.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
         return made
     }
@@ -579,6 +594,13 @@ public struct GameState: Sendable {
         platformShifts = snapshot.platformShifts ?? [:]
         elevatorShifts = snapshot.elevatorShifts ?? [:]
         crushedWalls = Set(snapshot.crushedWalls ?? [])
+        headTurns = snapshot.headTurns ?? headTurns   // a save without them keeps the map's own, and the same below for what a mission's start makes
+        bridgeTurns = snapshot.bridgeTurns ?? bridgeTurns
+        beacons = snapshot.beacons ?? beacons
+        openedProps = Set(snapshot.openedProps ?? [])
+        growths = snapshot.growths ?? []
+        holes = snapshot.holes ?? []
+        overwrittenSoldiers = snapshot.overwrittenSoldiers ?? [:]
         statistics = snapshot.statistics ?? MissionStatistics(); countedDeaths = Set(snapshot.countedDeaths ?? [])
         happenings = []; soundCues = []
         return true
@@ -699,7 +721,8 @@ public struct GameState: Sendable {
         return traced.path
     }
 
-    /// Moves a unit along the move map's path, paying 1 (2 for a diagonal step) plus the delay of each cell entered. It ends facing `facing`, or the way of its last step.
+    /// Moves a unit along the move map's path, paying 1 (2 for a diagonal step) plus the delay of each cell entered. It ends facing `facing`, or the way of its last step. The chosen facing is given when the walk
+    /// and the reaction fire on it are over (`0x471c63`, after `0x472d40` has returned), so that fire meets the unit facing the way of its last step.
     public mutating func move(_ id: Int, to target: GridPoint, facing: Facing? = nil) throws {
         guard phase == .playing else { throw Failure.wrongPhase }
         guard units.indices.contains(id) else { throw Failure.unknownUnit(id) }
@@ -714,13 +737,14 @@ public struct GameState: Sendable {
         units[id].position = end
         units[id].acted = true
         units[id].actionPoints = max(0, units[id].actionPoints - walked.price)
-        units[id].facing = facing ?? Facing(delta: end &- last) ?? units[id].facing
+        units[id].facing = Facing(delta: end &- last) ?? units[id].facing
         happenings.append(.moved(unit: id, path: walked.cells))
         wakeSeenAliens()
         var generator = SystemRandomNumberGenerator()
         triggerMines(of: id, along: walked.cells, using: &generator)
         reactionFire(against: id, using: &generator)
         fire(.moveUnit(x: end.x, y: end.y, actionPoints: units[id].actionPoints, unit: id))
+        if let facing { units[id].facing = facing }
     }
 
     /// Turns a unit on the spot (also while deploying: the squad's facing is the player's choice).
@@ -750,7 +774,13 @@ public struct GameState: Sendable {
         side = .computer
         for index in units.indices where units[index].isAlive && units[index].owner == .computer { units[index].turnStart = units[index].position }   // `0x478230` for the computer's turn: its own units only
         // `0x4759b0` -> `0x46f210 (unit, 0, 5)` at the start of a unit's turn: a unit of special 2 (the Ee'Ther, "regenerates" in `Info.lcl`) has the type's full hit points again (`0x475240`: `0x51c022`).
-        for index in units.indices where units[index].isAlive && units[index].owner == .computer {
+        // Record by record (`0x4781c0`): the points (`0x4759b0`), so a unit the script made on the soldiers' turn acts now, and one brought forth into a later record gets them in the same pass.
+        var record = 0
+        while record < units.count {
+            let index = record
+            record += 1
+            guard units[index].isAlive, units[index].owner == .computer else { continue }
+            units[index].actionPoints = movementAllowance(of: index)
             if let type = rules.unitTypes[units[index].typeID], type.special == 2 { units[index].hitPoints = type.hitPoints }
             bringForth(from: index)   // the same call for a unit of special 6, the Tr'Yn
         }
@@ -760,7 +790,11 @@ public struct GameState: Sendable {
         // for the side that has just finished, with the new turn number. A glow the script makes there is therefore still dim (kind 2) through the new round's first side.
         turn += 1
         advanceGround(using: &generator)   // `0x470ab0`, `0x42ed60`: the glows burst, the fires and the shields wear off
-        for index in units.indices where units[index].isAlive {
+        record = 0
+        while record < units.count {
+            let index = record
+            record += 1
+            guard units[index].isAlive else { continue }
             if units[index].isHuman { units[index].turnStart = units[index].position }   // `0x4782ea`: the cell each of the side's units starts its turn on (the computer's were stamped as its own turn began)
             units[index].paralysed = false   // `0x47830d`: the state byte goes back to 0 when the side's turn starts
             if units[index].isHuman { units[index].weaponStatus = Self.nextWeaponStatus(units[index].weaponStatus) }
@@ -768,16 +802,28 @@ public struct GameState: Sendable {
             units[index].actionPoints = movementAllowance(of: index) + (units[index].rested && units[index].firePoints >= 2 ? 1 : 0)   // `0x475160`: the rest bonus only past fighting strength 1
             units[index].rested = false
             units[index].acted = false
+            // The same `0x46f210 (unit, 0, 5)` runs for the player's units, so an Ee'Ther or a Tr'Yn taken over by the Enhanced Laser Gun still regenerates or spawns. A unit of the player's heals to its type's hit points
+            // plus a twelfth of its experience byte, 15 at most (`0x475240`).
+            if units[index].isHuman, let type = rules.unitTypes[units[index].typeID] {
+                if type.special == 2 {
+                    units[index].maxHitPoints = min(15, type.hitPoints + units[index].experienceTotal / Roster.pointsPerSkillLevel)
+                    units[index].hitPoints = units[index].maxHitPoints
+                }
+                bringForth(from: index)
+            }
             if units[index].isHuman { units[index].defending = false; units[index].defenceOrder = 0 }   // the aliens' defence lasts through this turn (it ends when their next turn starts)
             // The weapons cool (0x478320): Double Fire, Rapid Fire and its second mode by two, the others by one.
             if units[index].heat > 0 { units[index].heat = max(0, units[index].heat - ([4, 6, 41].contains(units[index].weaponID) ? 2 : 1)) }
             // A second mode lasts one turn (0x478320): a weapon of 20 or more whose toggle is another weapon goes back to it.
             if units[index].weaponID >= 20, let first = rules.weaponToggles[units[index].weaponID], first != units[index].weaponID { units[index].weaponID = first }
         }
+        let scripted = happenings.count
         fire(.nextTurn)
         resolveOutcome()
         guard phase == .playing else { return }
         fire(.nextPlayer(player: 255))
         resolveOutcome()
+        // The soldiers' turn starts after both handlers (`0x47d996`), so a unit of theirs one of them has just made (Dr. Reich) has its points (`0x4759b0`).
+        for case .appeared(let unit, _) in happenings.dropFirst(scripted) where units[unit].isHuman { units[unit].actionPoints = movementAllowance(of: unit) }
     }
 }

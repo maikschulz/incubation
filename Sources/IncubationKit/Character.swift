@@ -312,18 +312,6 @@ extension CharacterModel {
         return locals
     }
 
-    /// Whether a node has an ancestor named like a biped bone (`Bip01 Pelvis`): a figure's part, not a set piece.
-    func hangsOffBiped(_ index: Int) -> Bool {
-        var current = nodes[index].parent
-        var steps = 0
-        while let name = current, steps < 64 {
-            if name.hasPrefix("Bip") { return true }
-            current = nodeIndex(named: name).flatMap { nodes[$0].parent }
-            steps += 1
-        }
-        return false
-    }
-
     /// The model-space transform of every node (parents before children, as stored).
     public func globalTransforms(animation: CharacterAnimation?, frame: Float, inPlace: Bool = false) -> [simd_float4x4] {
         let locals = localTransforms(animation: animation, frame: frame, inPlace: inPlace)
@@ -367,21 +355,20 @@ extension CharacterModel {
                 let p = matrix * SIMD4(Float(v.x), Float(v.y), Float(v.z), 1)
                 return SIMD3(p.x, p.y, p.z)
             }
-            // A planet is one picture wrapped round a coarse ball whose polygons carry no tint (colour 0): lit per polygon it shows every facet, so it is drawn unlit (mode 3: no shading, the picture repeats).
+            // A planet is one picture wrapped round a coarse ball whose polygons carry no tint (colour 0). Mode 3 keeps it apart from a set piece: it is drawn from both sides.
             let planet = part.name.lowercased().contains("planet")
-            // Black is see-through (the Glide chroma key: `ENG3DFX.DLL` `0x4029c0` switches `grChromakeyMode(1)` with value 0 on around one pass of the polygon lists, `0x40c69d`...`0x40c6b2`).
-            // *Which polygons* land in that pass: the polygons whose type word is 20 do by the dispatch table at `0x41013c` (column 5 of its 11 by 4, `0x40b37a`...), and the others take the class from a global the
-            // game sets before it draws (`[0x411064]`, stored in each polygon's list entry at `0x40aa3e`), which was not traced to its setter. What is known from pictures: the aliens' atlases are drawn on black
-            // and keyed whatever their polygons' type words say (every polygon of the cut-scene alien is type 16), while the soldiers' polygons are not keyed, or their black armour would be holes (the user's report
-            // of see-through soldiers). So a human soldier model (`P0`...`P3`) is keyed only where its polygons are type 20 (mode 7 from `RenderMesh.append`), every other figure in all its parts (assumed from the aliens).
-            let soldier = name.count > 2 && name.hasPrefix("P") && (name.dropFirst().first?.isNumber ?? false)
-            if planet {
-                for i in first..<mesh.vertices.count { mesh.vertices[i].clampsEdges = 3 }
-            } else if hangsOffBiped(index) {
-                for i in first..<mesh.vertices.count where soldier ? mesh.vertices[i].clampsEdges == 7 : mesh.vertices[i].clampsEdges != 6 { mesh.vertices[i].clampsEdges = 4 }
-            } else {
-                // A set piece is one-sided (mode 5): seen from outside, the tunnel's roof is not there. A figure is not: its limbs are open sleeves and show their inside.
-                for i in first..<mesh.vertices.count where mesh.vertices[i].clampsEdges == 0 { mesh.vertices[i].clampsEdges = 5 }
+            // The engine draws a polygon from its front side only (each carries its plane, and on all 35,517 polygons of the figure files that test agrees with the winding), so a figure is one-sided like a set piece.
+            // Black: the masked polygons (type 20) leave it out. The other textured polygons (type 16) are opaque in every path of both renderers (`Eng3d.dll` `0x41061b`...`0x4107a9`, its fillers `0x408b38` and
+            // `0x409733`; `ENG3DFX.DLL` `0x40c128`...`0x40c2a1`, whose chroma key `0x4029c0` is on only around class 4 of the flush, `0x40c69d`...`0x40c6b2`): the black
+            // between an alien's claws is drawn, like a soldier's black armour.
+            for i in first..<mesh.vertices.count {
+                if planet {
+                    mesh.vertices[i].clampsEdges = 3
+                } else if mesh.vertices[i].clampsEdges == 0 || mesh.vertices[i].clampsEdges == 7 {
+                    mesh.vertices[i].clampsEdges = mesh.vertices[i].clampsEdges == 7 ? 4 : 5
+                } else if mesh.vertices[i].clampsEdges == 6, mesh.vertices[i].texture >= 0, name.uppercased().hasPrefix("P") {
+                    mesh.vertices[i].clampsEdges = 9   // a battle figure's glowing polygons (the Ee'Ther), from the front only
+                }
             }
         }
         return mesh

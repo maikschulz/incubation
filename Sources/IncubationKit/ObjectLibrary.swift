@@ -28,7 +28,7 @@ public struct Polygon: Sendable, Equatable {
     public let planeID: Int
     /// Distance of the plane from the origin, in object units.
     public let planeDistance: Int
-    /// The record's type word: 16 for most polygons, also 8, 20, 28, 32. **28 marks the glowing polygons** (all of them show the `licht` sheet's light strips, beams and flames on black); the others are *unknown*.
+    /// The record's type word, the drawing kind (`Eng3d.dll` `0x40508c`, docs/reference/rendering.md): 0 flat, 4 Gouraud, 8 and 16 textured, 12 and 24 transparent, 20 masked (colour keyed), 28 added light, 32 darkening.
     public let kind: Int
     /// A 16-bit RGB565 colour: 0 or a tint. Mid grey (0x7BEF, about 0.5) is the usual value for level
     /// geometry, so it works as a tint that is neutral at 0.5 (the renderer multiplies the picture by
@@ -59,15 +59,15 @@ public struct Prototype: Sendable, Equatable {
     public var closedVertices: [SIMD3<Int32>]? = nil
 
     /// A moving part that turns about its own origin: the last block of vertices (from `firstVertex` on), whose coordinates are relative to its origin, which lies at `offset` in the object (the record
-    /// before the end of the file: the offset's three s32, the block's first vertex index, a count and a 0). The supply crate's lid and the ammunition boxes' lid are one; in the executable it is the first
+    /// before the end of the file: the offset's three s32, the block's first vertex index, its first plane's index and a 0). The supply crate's lid and the ammunition boxes' lid are one; in the executable it is the first
     /// moving part, whose angles are the record's words +0x26, +0x28, +0x2a (`0x410780` turns the first for a box's lid).
     public struct Part: Sendable, Equatable {
         public var firstVertex: Int
         public var offset: SIMD3<Int32>
     }
     public var part: Part? = nil
-    /// A fire model's flame cards (`A_FIRE1`...`A_FIRE3`): the part records at the end of the file (s32 x, y, z, first vertex, count, 0, one for each moving part; the engine turns a part by the three angle words of the scene object's record, +0x26... for the
-    /// first, +0x2c... for the second), each part running from its first vertex to the next part's. Their vertices are relative to the part's origin (the glow quad stands at the pivot's height: 80, 120 and 200 in the three models), the
+    /// A fire model's flame cards (`A_FIRE1`...`A_FIRE3`): the part records at the end of the file (s32 x, y, z, first vertex, first plane, 0, one for each moving part; the engine turns a part by the three angle words of the scene object's record, +0x26... for the
+    /// first, +0x2c... for the second), each part being one vertex block of the file. Their vertices are relative to the part's origin (the glow quad stands at the pivot's height: 80, 120 and 200 in the three models), the
     /// scene-object loop of `0x407100` gives the fire's two parts a new random z angle every draw (kind 1, `0x4071af`), which is the flicker. Empty for every other model.
     public struct TurningPart: Sendable, Equatable {
         public var vertices: Range<Int>
@@ -77,9 +77,8 @@ public struct Prototype: Sendable, Equatable {
     /// A wall lever (`L109EX00`, the console with the arrow display and the handle in front of it): its one moving part is the handle, which the lever animation (`0x416ad0`) turns 80 angle words a draw for 10 draws, 800 in all (70 degrees), about the x axis through the
     /// part's origin; the code 36 (up) is the stored pose and 37 (down) is turned the whole way (`leverPose`). The file stores its vertices below the object's box, which the door reading takes for a retracted leaf.
     public var isLever = false
-    /// For an alien tube's grate (`L045EA00`, `_C_101`'s entry points): the polygons of the lid, which `withCapLid` adds as the moving part. The lid turns up like a tube's (the executable's `OpenTube`, 51 words a draw for 19 draws about
-    /// x) and **stays where the swing ends** (969 words, 85 degrees: standing against the wall behind the tube; the user's screenshot of the real game, corrected: an earlier version took the lid away at the end of the swing).
-    public var lidPolygons: Range<Int>? = nil
+    /// A plant tube's hatch (`L015EH00`): two flaps, each a moving part, stored shut and relative to its hinge. `OpenPlantTube` (`0x411150`) adds 51 to the first part's x angle word (`+0x26`) and takes 51 from the second's (`+0x2c`) for 19 draws.
+    public var flaps: [Leaf] = []
     /// Whether the engine's ray meets the model. `_E3D_check_collision` (`Eng3d.dll` `0x406635`) walks the collision tree the file
     /// names at 0x2a (an offset from 0x2a itself) and answers no hit when that word is 0: the doors, the levers, the hatches, the
     /// fires, the panel and a few pieces of scenery, 29 models in all. A camera therefore looks through a shut door.
@@ -90,61 +89,6 @@ public struct Prototype: Sendable, Equatable {
         var result = Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: moved, polygons: polygons)
         result.blocksSight = blocksSight
         return result
-    }
-
-    /// The same model with a lid of its own as the moving part. The lid is a solid plug (the user's screenshots show a thick piece, not a plate): a frustum that fills the funnel of the ring, its top flush with the rim (the model's highest
-    /// corners) and its sides sloping down to the corners of the model's flat eight-sided floor, with the round mesh grate on the top and the underside and the ring's hazard picture on the sides. It hinges on the far edge of its top, so
-    /// that the positive swing lifts it; the floor stays under it. *Which edge the real lid hinges on, and the picture of its sides, are not known* (the half-open screenshot shows it standing on one side). Nil when the model has no such floor or already moves.
-    public func withCapLid() -> Prototype? {
-        guard part == nil, leaves.isEmpty, closedVertices == nil,
-              let index = polygons.indices.last(where: { polygons[$0].vertexIndices.count >= 8 && Set(polygons[$0].vertexIndices.map { vertices[$0].z }).count == 1 }) else { return nil }
-        let cap = polygons[index]
-        let floorCorners = cap.vertexIndices.map { vertices[$0] }
-        guard let rimZ = vertices.map(\.z).max() else { return nil }
-        let rim = vertices.filter { $0.z == rimZ }
-        guard rim.count == floorCorners.count, rimZ > floorCorners[0].z else { return nil }
-        // Each floor corner with the rim corner in the same direction from the middle.
-        func angle(_ v: SIMD3<Int32>) -> Float { atan2(Float(v.y), Float(v.x)) }
-        let tops: [SIMD3<Int32>] = floorCorners.map { corner in
-            rim.min { abs(angle($0) - angle(corner)) < abs(angle($1) - angle(corner)) }!
-        }
-        let inset: Float = 0.985, lift: Int32 = 10
-        func scaled(_ v: SIMD3<Int32>, z: Int32) -> SIMD3<Int32> { SIMD3(Int32((Float(v.x) * inset).rounded()), Int32((Float(v.y) * inset).rounded()), z) }
-        let upper = tops.map { scaled($0, z: rimZ + lift) }, lower = floorCorners.map { scaled($0, z: $0.z + lift) }
-        guard let farthest = upper.map(\.y).max() else { return nil }
-        let hinge = SIMD3<Int32>(0, farthest, rimZ + lift)
-        var all = vertices
-        let first = all.count
-        for corner in upper { all.append(corner &- hinge) }
-        for corner in lower { all.append(corner &- hinge) }
-        let n = floorCorners.count
-        func uv(_ pixels: [(Int, Int)]) -> [TextureCoordinate] { pixels.map { TextureCoordinate(u: UInt16($0.0 * 128), v: UInt16($0.1 * 128)) } }
-        var polys = polygons
-        let firstLid = polys.count
-        let mesh = Self.meshGrate(cap.textureCoordinates)
-        func face(_ ids: [Int], _ coordinates: [TextureCoordinate], color: UInt16) -> Polygon {
-            Polygon(planeID: cap.planeID, planeDistance: cap.planeDistance, kind: cap.kind, color: color, material: cap.material, vertexIndices: ids, textureCoordinates: coordinates)
-        }
-        polys.append(face(Array(first..<(first + n)), mesh, color: 31727))                                   // the top: the mesh grate
-        for i in 0..<n {                                                                                      // the sides: the ring's hazard picture
-            let j = (i + 1) % n
-            polys.append(face([first + i, first + n + i, first + n + j, first + j], uv([(218, 0), (213, 0), (213, 21), (218, 21)]), color: 31727))
-        }
-        polys.append(face(Array((first + n)..<(first + 2 * n)).reversed(), Array(mesh.reversed()), color: 31727))   // the underside
-        var result = Prototype(name: name, radius: radius, boundsMin: boundsMin, boundsMax: boundsMax, vertices: all, polygons: polys)
-        result.part = Part(firstVertex: first, offset: hinge)
-        result.blocksSight = blocksSight
-        result.lidPolygons = firstLid..<polys.count
-        return result
-    }
-
-    /// The picture of the lid: the hatch's own lid polygon points at the green radar disc of the `wall` atlas (30 x 30 pixels at 183...212, 160...190), but the user's screenshots of the real game show a dark round mesh grate on it. The tube
-    /// exit `L052EA00` has the same dark-red-tinted cap polygon (colour word 14336) with the coordinates of that mesh (42...73, 221...251); so the lid takes the mesh's 31 x 30 pixels (the same octagon, moved by -140, +61 pixels). *Inferred from the
-    /// sister model and the screenshots, not from a rule of the executable.*
-    static func meshGrate(_ coordinates: [TextureCoordinate]) -> [TextureCoordinate] {
-        let inRadar = coordinates.allSatisfy { (183...212).contains(Int($0.u) * 256 / 32768) && (160...190).contains(Int($0.v) * 256 / 32768) }
-        guard inRadar else { return coordinates }
-        return coordinates.map { TextureCoordinate(u: UInt16(Int($0.u) - 140 * 128), v: UInt16(Int($0.v) + 61 * 128)) }
     }
 
     /// A door leaf (`0x410a20`, the door sequence: a door prop has two moving parts whose vertical angle words `+0x2a` and `+0x30` the sequence changes by +100 and -100 a draw for 10 draws, 1,000 of 4,096 = 87.9 degrees):
@@ -158,19 +102,36 @@ public struct Prototype: Sendable, Equatable {
     /// The angle the leaves swing open by: 1,000 of 4,096 of a turn (10 draws of 100).
     public static let swingAngle: Float = 1000 * 2 * .pi / 4096
 
-    /// The door between shut (0) and open (1): every vertex of the leaves moves that part of the way from its closed place to its open one (the slide of `0x410a20` is a linear one, 100 a draw for 10 draws; a swing is approximated the same way).
     /// The angle a tube's or hatch's lid opens by: `OpenTube` (`0x410f10`) adds 51 to the part's x angle word (`+0x26`) for 19 draws, 969 of 4,096; a word turns a part by its negative (as the crate's lid).
     public static let lidAngle: Float = 51 * 19 * 2 * .pi / 4096
 
-    /// A model with one moving part and no leaves (a tube's lid): the part's vertices, stored relative to its origin, turned about the x axis through it by `open` of `lidAngle` and set at the part's offset.
-    public func lidPose(_ open: Float) -> Prototype {
+    /// The plant tube's hatch between shut (0) and open (1): each flap turned about the x axis through its hinge, the two in opposite senses (a word turns a part by its negative, as for the lid).
+    public func flapPose(_ open: Float) -> Prototype {
+        var moved = vertices
+        for flap in flaps {
+            let turn = -flap.sign * open * Self.lidAngle
+            let (sine, cosine) = (sin(turn), cos(turn))
+            for i in flap.range {
+                let (y, z) = (Float(vertices[i].y), Float(vertices[i].z))
+                moved[i] = SIMD3(vertices[i].x + flap.hinge.x, flap.hinge.y + Int32((y * cosine - z * sine).rounded()), flap.hinge.z + Int32((y * sine + z * cosine).rounded()))
+            }
+        }
+        return reposed(moved)
+    }
+
+    /// A model with one moving part and no leaves (a tube's lid, a laser tower's head): the part's vertices, stored relative to its origin, turned about the x axis through it by `open` of `lidAngle`, then about the
+    /// vertical by `yaw` (the record word +0x2a, 4096 to a turn: a tower's head is 0 or half way round) and set at the part's offset.
+    public func lidPose(_ open: Float, yaw: Int = 0) -> Prototype {
         guard let part else { return self }
         let turn = -open * Self.lidAngle
         let (sine, cosine) = (sin(turn), cos(turn))
+        let about = -Float(yaw) * 2 * .pi / 4096
+        let (yawSine, yawCosine) = (sin(about), cos(about))
         var moved = vertices
         for i in part.firstVertex..<vertices.count {
-            let (y, z) = (Float(vertices[i].y), Float(vertices[i].z))
-            moved[i] = SIMD3(vertices[i].x + part.offset.x, part.offset.y + Int32((y * cosine - z * sine).rounded()), part.offset.z + Int32((y * sine + z * cosine).rounded()))
+            let (x, y, z) = (Float(vertices[i].x), Float(vertices[i].y), Float(vertices[i].z))
+            let (lifted, height) = (y * cosine - z * sine, y * sine + z * cosine)
+            moved[i] = SIMD3(part.offset.x + Int32((x * yawCosine - lifted * yawSine).rounded()), part.offset.y + Int32((x * yawSine + lifted * yawCosine).rounded()), part.offset.z + Int32(height.rounded()))
         }
         return reposed(moved)
     }
@@ -190,9 +151,11 @@ public struct Prototype: Sendable, Equatable {
         return reposed(moved)
     }
 
-    public func blended(_ open: Float) -> Prototype {
+    /// The model between shut (0) and open (1). Door leaves turn about their hinges (`0x410a20`, 100 words a draw for 10 draws); a sliding door's vertices move in a straight line from their closed places.
+    public func blended(_ open: Float, headYaw: Int = 0) -> Prototype {
         if isLever { return leverPose(open) }
-        if closedVertices == nil, part != nil { return lidPose(open) }
+        if !flaps.isEmpty { return flapPose(open) }
+        if closedVertices == nil, part != nil { return lidPose(open, yaw: headYaw) }
         guard let closedVertices else { return self }
         if open >= 1 { return self }
         if open == 0 || (open < 0 && leaves.isEmpty) { return closed() }
@@ -347,11 +310,11 @@ public struct ObjectLibrary: Sendable {
             // Such an object keeps its parts' vertices in blocks one after another, each behind a small plane table
             // (u16 k, k planes, u16 count); the polygons number the vertices across all of them. A moving part (a door leaf) may
             // lie outside the object's box in the pose stored here, so these blocks get two boxes of slack.
-            // The part records at the file's end (s32 x, y, z, the block's first vertex, a count 0...12, 0) say where every block starts in the numbering of the polygons.
+            // The part records at the file's end (s32 x, y, z, the block's first vertex, its first plane, 0) say where every block starts in the numbering of the polygons.
             func partRecord(first: Int) -> Bool {
                 var at = max(vertexEnd, bytes.count - 0x100)
                 while at + 24 <= bytes.count {
-                    if Int(s32(at + 12)) == first, (0...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [s32(at), s32(at + 4), s32(at + 8)].allSatisfy({ abs($0) < 10_000 }) { return true }
+                    if Int(s32(at + 12)) == first, (0...64).contains(Int(s32(at + 16))), s32(at + 20) == 0, [s32(at), s32(at + 4), s32(at + 8)].allSatisfy({ abs($0) < 10_000 }) { return true }
                     at += 1
                 }
                 return false
@@ -364,7 +327,7 @@ public struct ObjectLibrary: Sendable {
                     guard tableAt + 2 <= bytes.count else { break }
                     let planes = u16(tableAt)
                     let countAt = tableAt + 2 + 6 * planes
-                    guard (1...16).contains(planes), countAt + 2 <= bytes.count,
+                    guard (1...64).contains(planes), countAt + 2 <= bytes.count,
                           let block = vertexBlock(at: countAt + 2, count: u16(countAt), margin: (high &- low) &* 2) else { continue }
                     blocks.append(vertices.count..<vertices.count + block.count)
                     vertices += block
@@ -415,6 +378,22 @@ public struct ObjectLibrary: Sendable {
             o += 1
         }
         var prototype = Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: vertices, polygons: polygons)
+        // The plant tube's hatch is no door, though its flaps' vertices (relative to their hinges) look like retracted leaves: its two part records name the hinges, at the two ends.
+        if name.hasPrefix("L015EH"), blocks.count == 3 {
+            for (index, block) in blocks.dropFirst().enumerated() {
+                var at = max(vertexEnd, bytes.count - 0x100)
+                while at + 24 <= bytes.count {
+                    let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
+                    if Int(s32(at + 12)) == block.lowerBound, (1...64).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
+                        prototype.flaps.append(Prototype.Leaf(range: block, hinge: SIMD3(x, y, z), sign: index == 0 ? 1 : -1))
+                        break
+                    }
+                    at += 1
+                }
+            }
+            if prototype.flaps.count == 2 { return prototype }
+            prototype.flaps = []
+        }
         // A block that hangs below the object's own bottom and ends well under its top is a door leaf stored retracted.
         var closed = vertices
         var retracted = false
@@ -426,8 +405,8 @@ public struct ObjectLibrary: Sendable {
         }
         if retracted {
             prototype.closedVertices = closed
-            // The part records at the file's end give each leaf's hinge (s32 x, y, z, the leaf's first vertex, a count 0...12, 0): the leaf's vertices are relative to it, so the shut door is the vertices plus the hinge and
-            // it swings about it (`0x410a20`). Without such records the old reading (leaves stored retracted, slid back up) stays.
+            // The part records at the file's end give each leaf's hinge (s32 x, y, z, the leaf's first vertex, its first plane, 0): the leaf's vertices are relative to it, so the shut door is the vertices plus the hinge and
+            // it swings about it (`0x410a20`). Without such records the leaves are taken as stored retracted and slid back up.
             var leaves: [Prototype.Leaf] = []
             // A door whose first block is its frame (`L068EE00`, the front door: the frame, then its two leaves) has no part record for that block; it stays as it is.
             var frames = 0
@@ -435,7 +414,7 @@ public struct ObjectLibrary: Sendable {
                 var at = max(vertexEnd, bytes.count - 0x100), found = false
                 while at + 24 <= bytes.count {
                     let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
-                    if Int(s32(at + 12)) == block.lowerBound, (0...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
+                    if Int(s32(at + 12)) == block.lowerBound, (0...64).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
                         leaves.append(Prototype.Leaf(range: block, hinge: SIMD3(x, y, z), sign: leaves.count % 2 == 0 ? 1 : -1))
                         found = true
                         break
@@ -461,11 +440,11 @@ public struct ObjectLibrary: Sendable {
             }
         }
         if retracted, name.hasPrefix("L109"), prototype.leaves.isEmpty, blocks.count == 2 {
-            // The lever: the handle's block hangs below the box like a retracted leaf, but its part record (hinge x, y, z, first vertex, count, 0) says it turns about a point on the console.
+            // The lever: the handle's block hangs below the box like a retracted leaf, but its part record (hinge x, y, z, first vertex, first plane, 0) says it turns about a point on the console.
             var at = max(vertexEnd, bytes.count - 0x100)
             while at + 24 <= bytes.count {
                 let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
-                if Int(s32(at + 12)) == blocks[1].lowerBound, (1...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
+                if Int(s32(at + 12)) == blocks[1].lowerBound, (1...64).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }), (x, y, z) != (0, 0, 0) {
                     prototype = Prototype(name: name, radius: radius, boundsMin: low, boundsMax: high, vertices: vertices, polygons: polygons)
                     prototype.part = Prototype.Part(firstVertex: blocks[1].lowerBound, offset: SIMD3(x, y, z))
                     prototype.isLever = true
@@ -475,11 +454,11 @@ public struct ObjectLibrary: Sendable {
             }
         }
         if !retracted, blocks.count > 1, let last = blocks.last {
-            // The part record sits in the last 0x80 bytes: s32 x, y, z, then first vertex, count (1...12) and 0.
+            // The part record sits in the last 0x80 bytes: s32 x, y, z, then first vertex, first plane and 0.
             var at = max(vertexEnd, bytes.count - 0x80)
             while at + 24 <= bytes.count {
                 let (x, y, z) = (s32(at), s32(at + 4), s32(at + 8))
-                if Int(s32(at + 12)) == last.lowerBound, (1...12).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }) {
+                if Int(s32(at + 12)) == last.lowerBound, (1...64).contains(Int(s32(at + 16))), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < 10_000 }) {
                     prototype.part = Prototype.Part(firstVertex: last.lowerBound, offset: SIMD3(x, y, z))
                     break
                 }
@@ -491,7 +470,7 @@ public struct ObjectLibrary: Sendable {
             var at = max(vertexEnd, bytes.count - 0x100)
             while at + 24 <= bytes.count {
                 let (x, y, z, first, count) = (s32(at), s32(at + 4), s32(at + 8), Int(s32(at + 12)), Int(s32(at + 16)))
-                if (1..<vertices.count).contains(first), (1...12).contains(count), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < (name.hasPrefix("L026E") ? 20_000 : 10_000) }), first > (starts.last?.first ?? 0) {
+                if (1..<vertices.count).contains(first), (1...64).contains(count), s32(at + 20) == 0, [x, y, z].allSatisfy({ abs($0) < (name.hasPrefix("L026E") ? 20_000 : 10_000) }), first > (starts.last?.first ?? 0) {
                     starts.append((first, SIMD3(x, y, z)))
                     at += 24
                 } else { at += 1 }

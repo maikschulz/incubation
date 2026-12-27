@@ -25,6 +25,22 @@ import simd
         #expect(camera.aim == SIMD3(30800, 100, 46900))
     }
 
+    @Test func theFreeViewStandsHighOverThePointAndLooksAhead() {
+        // `0x453150`...`0x453270`: the point is held inside the map, the eye 24,000 up (above any level's limit), the aim on the floor 3,200 further along the depth.
+        let view = UserView.freeView(over: SIMD2(32000, 16000), width: 20, height: 20)
+        #expect(view.eye == SIMD3(32000, 24000, 16000))
+        #expect(view.aim == SIMD3(32000, 0, 19200))
+        let corner = UserView.freeView(over: SIMD2(0, 90000), width: 20, height: 20)
+        #expect(corner.eye == SIMD3(800, 24000, 60800))
+    }
+
+    @Test func aTurnStartsInTheCornerOfTheMap() {
+        // `0x41a71b`: the floor of the cell (1, 1), looking straight up; the glide from there to any view is shown (32,000 in height would be a jump).
+        #expect(UserView.startUpCamera.eye == SIMD3(3200, 0, 3200))
+        #expect(UserView.startUpCamera.aim == SIMD3(3200, 3200, 3200))
+        #expect(ViewGlide(eye: UserView.startUpCamera.eye, aim: UserView.startUpCamera.aim, eyeGoal: SIMD3(30000, UserView.freeHeight, 30000), aimGoal: .zero) != nil)
+    }
+
     @Test func aFreeLineKeepsTheCorner() {
         let aim = SIMD3<Float>(64000, 1600, 64000)
         let eye = UserView.eye(aim: aim, floor: 0, direction: 0, width: 40, height: 40, scene: RayScene())

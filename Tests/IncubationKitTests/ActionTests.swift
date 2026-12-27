@@ -14,6 +14,7 @@ private let rules = GameRules(script: """
     SetWeaponInfo (41, "Rapid Fire Machine Gun", 1,20, 3, 4, 0, 3,0,0,0, 2, 1, 1, 9, 3, 40, 0, 0);
     SetWeaponInfo2 (6, "W_RFM_0", 41, 1, 6, "G");
     SetWeaponInfo2 (41, "W_RFM_0", 6, 2, 6, "*");
+    SetWeaponInfo ( 9, "Plasma Gun", 1,10, 100, 8, 1, 0,0,0,0, 1, 3, 0, 10, 2, 0, 0, 0);
     SetWeaponInfo (10, "High Energy Laser", 1,40, 90, 10, 1, 0,5,3,1, 1, 3, 4, 255, 3, 70, 0, 0);
     SetWeaponInfo (17, "Explosives", 1,1, 100, 40, 1, 0,0,0,0, 1, 3, 0, 255, 255, 0, 0, 0);
     SetWeaponInfo (36, "ParaBomb", 1,1, 100, 100, 1, 0,0,0,0, 1, 2, 0, 255, 0, 0, 0, 0);
@@ -121,10 +122,13 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
     @Test func closeCombatSwitchesToTheBayonet() throws {
         var game = try game(units: [alien(x: 1, y: 1)])
         let bratt = game.squad[0].id   // at (0, 0) with the rifle; the alien stands diagonally next to it
-        #expect(game.attackPreview(attacker: bratt, target: 0)?.hitChance == 99, "bayonet: accuracy 100, range 1")
+        // The mark judges the rifle even next to the alien (100 - (97 / 20) = 96); the shot itself takes the bayonet (`0x46f7e0`).
+        #expect(game.attackPreview(attacker: bratt, target: 0)?.hitChance == 96)
+        #expect(game.shotWeapon(of: game.units[bratt], at: game.units[0])?.id == 30)
         game.units[0].position = GridPoint(5, 0)
         // The rifle at distance 5: accuracy 4 over range 20: 100 - (97 / 20) * 5 = 80.
         #expect(game.attackPreview(attacker: bratt, target: 0)?.hitChance == 80)
+        #expect(game.shotWeapon(of: game.units[bratt], at: game.units[0])?.id == 2)
         game.units[0].position = GridPoint(1, 0)
         var rng = Seeded(state: 1)
         game.units[0].hitPoints = 100
@@ -392,7 +396,7 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(shots == [GameState.cellTarget(start)], "a shot at the empty cell: \(shots)")
     }
 
-    /// The player's click passes the unit's own cell to the shot function (`0x473197`), so a Spore Cannon taken over by the Mega Laser hits where the target stands, with the chance worked out from its old cell.
+    /// The player's click passes the unit's own cell to the shot function (`0x473197`), so a Spore Cannon taken over by the Enhanced Laser Gun hits where the target stands, with the chance worked out from its old cell.
     @Test func aTakenOverSporeCannonHitsWhereTheTargetStands() throws {
         let cyCoo = LevelMap.Unit(name: "Cy'Coo", index: 0, typeID: 55, owner: .computer, x: 12, y: 1, movementPoints: 6, hitPoints: 40, firePoints: 255,
                                   frontArmour: 100, rearArmour: 100, weapon: 25, ammunition: 255, skills: Skills(), equipment: [], record: [])
@@ -988,12 +992,21 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
     @Test func anEeTherHasAllItsHitPointsAgainWhenItsTurnStarts() throws {
         let ee = LevelMap.Unit(name: "Ee'Ther", index: 0, typeID: 53, owner: .computer, x: 23, y: 1, movementPoints: 6, hitPoints: 20, firePoints: 255,
                                frontArmour: 3, rearArmour: 3, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
-        var state = try game(units: [ee])
+        let other = LevelMap.Unit(name: "Ee'Ther", index: 1, typeID: 53, owner: .computer, x: 25, y: 1, movementPoints: 6, hitPoints: 20, firePoints: 255,
+                                  frontArmour: 3, rearArmour: 3, weapon: 20, ammunition: 255, skills: Skills(), equipment: [], record: [])
+        var state = try game(units: [ee, other])   // a second one stays an alien, so the mission goes on after the take-over
         let id = try #require(state.units.firstIndex { $0.typeID == 53 })
         state.units[id].hitPoints = 3   // the laser's two points a shot, ten shots over
         var generator = Seeded(state: 7)
         try state.endTurn(using: &generator)
         #expect(state.units[id].hitPoints == 20, "special 2 regenerates (`0x4759b0` -> `0x46f210` kind 5)")
+
+        // Taken over by the Enhanced Laser Gun it regenerates when the player's turn starts, to the type's points plus a twelfth of its experience byte, 15 at most (`0x475240`).
+        state.units[id].owner = .human(player: 1)
+        state.units[id].experienceTotal = 24
+        state.units[id].hitPoints = 3
+        try state.endTurn(using: &generator)
+        #expect(state.units[id].hitPoints == 15)
     }
 }
 
@@ -1012,5 +1025,78 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
         #expect(brood.count == 3)
         #expect(brood.first == GridPoint(21, 1) || brood.first == GridPoint(21, 0), "two cells to the west of it")
         #expect(brood.allSatisfy { abs($0.x - 21) <= 1 })
+    }
+}
+
+/// The turns the executable makes by itself (`0x47a8e0`, `0x4792a0`).
+@Suite struct AutoFacingTests {
+    @Test func aSelectedSoldierTurnsToTheBestTarget() throws {
+        var state = try game(units: [alien(x: 8, y: 0), alien(x: 0, y: 1)])
+        let soldier = state.squad[0].id
+        state.units[soldier].position = GridPoint(0, 0)
+        state.units[soldier].facing = .south
+        // The adjacent alien has the higher chance and is nearer.
+        state.faceBestTarget(soldier)
+        #expect(state.units[soldier].facing == .north)
+        state.units[soldier].facing = .south
+        state.units[soldier].actionPoints = 0
+        state.faceBestTarget(soldier)
+        #expect(state.units[soldier].facing == .south, "no points, no turn")
+    }
+
+    @Test func aNewUnitFacesTheNearestSoldier() throws {
+        var state = try game()
+        let made = state.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(12, 1), facing: .north, group: 0)
+        let inserted = try #require(made)
+        #expect(state.units[inserted].facing == .west)
+        #expect(state.units[inserted].experienceTotal == 0 && state.units[inserted].firePoints == 255)
+    }
+
+    /// The fourth number of `InsertUnit` is the starting level; the creator stores it times 12 in a byte (`0x479e80`).
+    @Test func theCreatorStoresTheLevelAsExperience() throws {
+        var state = try game()
+        let second = state.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(12, 1), facing: .north, group: 0, level: 2)
+        let most = state.insertUnit(player: 255, typeID: 50, name: "", at: GridPoint(14, 1), facing: .north, group: 0, level: 255)
+        #expect(state.units[try #require(second)].experienceTotal == 24)
+        #expect(state.units[try #require(most)].experienceTotal == 244)
+    }
+
+    @Test func anAlienEndsItsTurnFacingTheNearestSoldier() throws {
+        var state = try game(units: [alien(x: 12, y: 1)])
+        let id = try #require(state.units.firstIndex { $0.owner == .computer })
+        state.units[id].facing = .north
+        state.units[id].actionPoints = 3
+        state.endUnitTurn(id)
+        #expect(state.units[id].facing == .west && state.units[id].actionPoints == 0)
+        #expect(state.happenings.contains(.turned(unit: id, facing: .west)))
+    }
+}
+
+/// The area weapons (`0x46aa10`).
+@Suite struct SweepTests {
+    /// Your own cell has no direction (`0x46a760` gives 0xff), so the plasma gun never reaches the one who fires it.
+    @Test func thePlasmaGunNeverReachesItsOwnShooter() throws {
+        var state = try game(units: [alien(x: 0, y: 1)])
+        let soldier = state.squad[0].id
+        state.units[soldier].position = GridPoint(0, 0)
+        state.units[soldier].facing = .north
+        var generator = Seeded(state: 1)
+        let cells = state.strikes(weapon: 9, attacker: soldier, target: GridPoint(0, 1), using: &generator).map(\.cell)
+        #expect(cells.contains(GridPoint(0, 1)) && !cells.contains(GridPoint(0, 0)))
+    }
+
+    /// The Plasma Gun's bolts and the Rapid Fire burst's rounds are drawn at every unit of the sweep, hit or not (`0x40cf65`, `0x40d269`): the shot names their cells, in the order of the map.
+    @Test(arguments: [9, 41]) func anAreaShotNamesEveryCellItIsDrawnAt(weapon: Int) throws {
+        var state = try game(units: [alien(x: 9, y: 1), alien(x: 8, y: 1)])
+        let soldier = state.squad[0].id
+        state.units[soldier].position = GridPoint(5, 1)
+        state.units[soldier].weaponID = weapon
+        state.units[soldier].ammunition = 9
+        state.units[soldier].actionPoints = 20
+        var generator = Seeded(state: 1)
+        state.happenings.removeAll()
+        _ = try state.shoot(soldier, at: 1, using: &generator)
+        let volleys = state.happenings.compactMap { happening -> [GridPoint]? in if case .volley(let cells) = happening { cells } else { nil } }
+        #expect(volleys == [[GridPoint(8, 1), GridPoint(9, 1)]])
     }
 }

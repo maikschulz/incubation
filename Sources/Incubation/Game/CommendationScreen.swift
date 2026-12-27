@@ -3,7 +3,7 @@ import IncubationKit
 
 /// The commendation screen, between "Mission completed" and the mission report (`Menu_c.lcl` `Decoration`, texts 70, 71 and 73 of `Txtmod_d`): the title (font 2, y = 26), "Your squad earned a commendation." (font 1, centred at y = 280),
 /// the button "Continue" (x = 220, y = 360), and in the middle the medal turning: the frame function at `0x45d7a0` draws sprite (frame / 2) of `medal.LIB` (palette `Medal.pal`) with its middle at (320, 180) (`0x140` less half its width, `0xb4` less
-/// half its height), counts one frame up each time and starts again when the sprites are used up. *Assumed:* the menu loop's 30 frames a second (`0x47f2e0 (10, 30)`).
+/// half its height), counts one frame up each time and starts again when the sprites are used up. The original calls no frame limiter for this screen (`0x45d7b0`), so its rate is the machine's; here it is 30 frames a second.
 @MainActor
 final class CommendationScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Decoration", "c") }

@@ -4,7 +4,7 @@
 
 ## Engine behaviour
 
-* DirectSound volumes and pans are hundredths of a decibel (the options bar steps in [`screens.md`](screens.md)). The project's `AudioEngine` hands out 16 voices, a free one first, and cuts the oldest only when all are busy (an earlier eight-voice round robin cut the briefing's voice after about eight beeps of the typing sound).
+* DirectSound volumes and pans are hundredths of a decibel (the options bar steps in [`screens.md`](screens.md)). The project's `AudioEngine` hands out 16 voices, a free one first, and cuts the oldest only when all are busy.
 * **Levels in the project**: the effects level is applied to the samples of a sound as it starts (`AudioEngine.scaled`), not to the voice: an AVAudioPlayerNode that has not played yet takes a volume set while it is idle as a ramp from full volume, so after the options bar turned the effects down the first sound on each of the 16 voices was still heard (the user's report). Level 0 plays nothing; a loop already running keeps its level.
 * **Loop flag**: `0x417710(handle, 1)` is DirectSound `Play(0, 0, DSBPLAY_LOOPING)` (`0x436ef0`), `0x417750` a `Release` that stops the sound (`0x4370d0`).
 
@@ -16,7 +16,7 @@
 
 ## Music
 
-The CD tracks are `music/Track02.ogg`...`Track13.ogg` (`CDTrackProgram("6.5.3")` in mission scripts; cut-scene tracks 9-19, see [`cut-scenes.md`](cut-scenes.md); programs: menus `2,3,4,5,6,7`, mission report `7,3,2`, credits `8`, mission control `5,4,2,5`). Whether the `Arack*.ogg` set belongs to the add-on missions is a guess.
+The CD tracks are `music/Track02.ogg`...`Track13.ogg` (`CDTrackProgram("6.5.3")` in mission scripts; cut-scene tracks 9-19, see [`cut-scenes.md`](cut-scenes.md); programs: menus `2,3,4,5,6,7`, mission report `7,3,2`, credits `8`, mission control `5,4,2,5`). The executable plays CD tracks by number and names no file. In this release those calls go to `audio.dll`, a stand-in for Windows' multimedia library ("ogg-winmm virtual CD") that plays `MUSIC\Arack00.ogg`...`Arack98.ogg`, as far as they exist, as the disc's tracks (the format string at `0x6ab48070`, its scan at `0x6ab41958`); a second copy, `sound.dll`, plays `Track*.ogg` and nothing imports it. `Arack02`...`08` are byte-identical to `Track02`...`08`, so menus, mission reports and credits sound the same from either. `Arack09`...`14` differ from `Track09`...`14` (2.3 to 3.2 minutes each) and there is no `Arack15` or higher, while the cut-scenes ask for tracks 9-19. The project plays `Track*.ogg`, whose lengths fit the cut-scenes (see [`cut-scenes.md`](cut-scenes.md)).
 
 ## Battle sounds
 

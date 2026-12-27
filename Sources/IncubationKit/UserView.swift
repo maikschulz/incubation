@@ -29,13 +29,27 @@ public enum UserView {
         SIMD3((level + 6) * 1600 * (direction <= 1 ? 1 : -1), (heightLevel + 3) * 1600, level * 1600 * (direction == 0 || direction == 3 ? 1 : -1))
     }
 
-    /// The camera a battle starts with (`0x41a6a0` -> `0x452420`, read): no cell of a level holds a type of 70...73 in the executable's cell array (the byte is the terrain class, 0...4), so the camera is set over the middle of the eye's limits,
-    /// `(lowest + (size - 1) x 3,200) / 2` on both axes, as high as the middle of the height limits `(lowest + highest) / 2`, looking at the ground 100 further along the depth and 100 above the floor (`0x403560`): a view almost straight
-    /// down (89 degrees or more). The view setter `0x450f60` that follows has no soldier to go to (the place `[0x5162fc]`, `[0x516300]` is still (0, 0), whose cell holds none: `0x477ae0` refuses it) and leaves the camera as it is.
+    /// The first camera of a battle (`0x452420`), from which the free view rises (`freeView`: `0x450f60` -> `0x453150` finds the selected place still empty, -1, -1 from `0x4712a0`, and reads this camera back).
+    /// `0x452420` takes the first cell in cell order whose byte is 70...73 (the placement field, `0x4310f0`) and puts the eye on the cell's object, looking straight down. This is what a map without such a cell
+    /// gets instead: the middle of the eye's limits on both axes, `(lowest + (size - 1) x 3,200) / 2`, as high as `(lowest + highest) / 2`, aim 100 further along the depth and 100 above the floor.
     public static func deploymentCamera(width: Int, height: Int, highest: Float = UserView.highest) -> (eye: SIMD3<Float>, aim: SIMD3<Float>) {
         let size = Battlefield.cellSize
         let x = (lowest + Float(width - 1) * size) / 2, z = (lowest + Float(height - 1) * size) / 2
         return (SIMD3(x, (lowest + highest) / 2, z), SIMD3(x, 100, z + 100))
+    }
+
+    /// The camera the battle start-up sets before anything else (`0x41a71b`): on the floor of the cell (1, 1), looking straight up. Every player turn starts with the start-up, so the view of the turn's
+    /// first soldier glides in from here.
+    public static let startUpCamera = (eye: SIMD3<Float>(3200, 0, 3200), aim: SIMD3<Float>(3200, 3200, 3200))
+
+    /// The free view's eye height and how far ahead of the eye it looks (`0x453270`).
+    public static let freeHeight: Float = 24000
+    public static let freeLead: Float = 3200
+
+    /// The free view over a point of the map (`0x453150`: the point is clamped as the eye is, `0x453420`, then `0x453270` sets the height, whatever the level's limit, and aims at the floor ahead).
+    public static func freeView(over point: SIMD2<Float>, width: Int, height: Int) -> (eye: SIMD3<Float>, aim: SIMD3<Float>) {
+        let stand = clamp(SIMD3(point.x, lowest, point.y), width: width, height: height)
+        return (SIMD3(stand.x, freeHeight, stand.z), SIMD3(stand.x, 0, stand.z + freeLead))
     }
 
     /// The executable's clamp of the eye (`0x453420`).
@@ -69,7 +83,7 @@ public enum UserView {
             eye = clamp(target + SIMD3(radius * sin(yaw), from.y, -radius * cos(yaw)), width: width, height: height, highest: highest)
             sign = -sign
             // After the 70th turn the loop ends without testing the eye it made, and the routine **does not write the eye back** (`0x453699`: the stores are at `0x4536a1`, reached only when the rays are free): the
-            // camera keeps the eye it came with (read 2026-12-08; the earlier port kept the last turned eye).
+            // camera keeps the eye it came with.
             if turns >= attempts { return start }
         }
         return eye

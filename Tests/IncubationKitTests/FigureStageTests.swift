@@ -78,6 +78,20 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
     }
 }
 
+@Suite struct StandingFigureTests {
+    /// The stand slots run on the draws counted as the picture is made: a lone unit gets its turn and stands still again.
+    @Test func aWaitingFigureMovesNowAndThen() throws {
+        let stage = try stage()
+        stage.reconcile(GameState(map: field(units: [alien(x: 5, y: 1)]), rules: rules), catalogue: catalogue)
+        var moving = 0, still = 0
+        for draw in 0..<6000 {
+            _ = stage.mesh(now: Double(draw) / FigureStage.interfaceDrawsPerSecond)
+            if stage.standSlots.frame(of: 0) > 0 { moving += 1 } else { still += 1 }
+        }
+        #expect(moving > 0 && still > 0, "moving \(moving), still \(still)")
+    }
+}
+
 @Suite struct ParaBombSequenceTests {
     /// `ParaBombs` lays its mines after the bombs (`0x470803`, once `0x4160f0` has no blob left): the picture hides them until the sequence is over.
     @Test func theMinesShowOnlyWhenTheBombsAreDone() throws {
@@ -137,6 +151,23 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let target = GridPoint(start.x + 2, start.y)
         try game.move(soldier, to: target)
         #expect(game.happenings == [.moved(unit: soldier, path: [GridPoint(start.x + 1, start.y), target])])
+    }
+
+    /// The flight turns the figure once, along the line from take-off to landing (`0x41169f`), and it lands that way; the chosen direction is the unit's only after the reaction fire (`0x471c63`).
+    @Test func aJumpFliesAndLandsAlongItsLine() throws {
+        let game = try started()
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = game.squad[2].id
+        let start = game.units[soldier].position!
+        stage.enqueue([.jumped(unit: soldier, from: start, to: GridPoint(start.x + 6, start.y))])
+        _ = stage.advance(now: 0)
+        _ = stage.advance(now: 0.3)
+        let eastward = Float.pi / 2
+        #expect(stage.figures[soldier]!.lift > 0, "in the air")
+        #expect(abs(stage.figures[soldier]!.yaw - eastward) < 0.001, "faces where it flies")
+        play(stage, from: 0.3)
+        #expect(abs(stage.figures[soldier]!.yaw - eastward) < 0.001)
     }
 
     /// The step function of the walk (`0x40ebb0`) sets the camera each draw for every unit that walks: the view looks at the player's soldier as he goes, whatever the "Enemy Move" option says.
@@ -287,21 +318,13 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(game.happenings.last == .weaponAlert(unit: shooter, hot: false))
     }
 
-    @Test func aStandingFigureLoopsItsStandAnimationAtSixtyFramesASecond() {
-        // `P0_S0_000` is 90 frames: 1.5 s a round at 2 frames a draw and 30 draws a second.
-        #expect(FigureStage.idleFrame(at: 0, duration: 90) == 0)
-        #expect(abs(FigureStage.idleFrame(at: 1, duration: 90) - 30) < 0.01, "15 draws a second, 2.0 frames each")
-        #expect(abs(FigureStage.idleFrame(at: 3, duration: 90)) < 0.01 || abs(FigureStage.idleFrame(at: 3, duration: 90) - 90) < 0.01, "and round again")
-        #expect(FigureStage.idlePhase(of: 1) != FigureStage.idlePhase(of: 2), "the figures are out of step")
-        #expect(FigureStage.idleFrame(at: 5, duration: 0) == 0)
-    }
-
-    @Test func aFightLastsAsManyDrawsAsTheClipHasFramesAndTheClipEndsSooner() throws {
+    /// How long a shot's firing pose is on, in draws: until the step is over (the release `0x405d40` follows the loop, `0x40e321`).
+    private func firingDraws(weapon: Int, melee: Bool) throws -> Double {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
         stage.reconcile(game, catalogue: catalogue)
         let shooter = game.squad[2].id, target = game.units.firstIndex { !$0.isHuman }!
-        stage.enqueue([.shot(attacker: shooter, target: target, hit: false, killed: false, melee: false)])
+        stage.enqueue([.shot(attacker: shooter, target: target, hit: false, killed: false, melee: melee, weapon: weapon)])
         var began: Double?, ended: Double?, now = 0.0
         while stage.advance(now: now) && now < 20 {
             let playing = stage.figures[shooter]?.clip != nil
@@ -309,9 +332,17 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
             if !playing, began != nil, ended == nil { ended = now }
             now += 1.0 / 60
         }
-        // The synthetic clip has 60 frames, 10 draws at the speed 6.0 (`0x405b1e`, `0x405b26`): the preparing loop draws 3 of them, the fight loop 10 more, and the clip holds its last pose after its own 10.
-        let lasted = (ended ?? now) - (began ?? now)
-        #expect(began != nil && abs(lasted - 13.0 / 20) < 0.05, "the fight animation was on for \(lasted) s")
+        return ((ended ?? now) - (try #require(began))) * 20
+    }
+
+    @Test func aFightLastsAsManyDrawsAsTheClipHasFramesAfterTheFlyingWeaponsWait() throws {
+        // The synthetic clip has 60 frames, 10 draws at the speed 6.0 (`0x405b1e`, `0x405b26`): the preparing loop draws 3 of them, then comes the fight loop, which lasts the clip's 10 draws and, here longer, the 15 of the floating
+        // words (`0x40c503`). A bayonet's results are followed by that loop at once.
+        let close = try firingDraws(weapon: 30, melee: true)
+        #expect(abs(close - 18) < 1, "a close weapon: \(close) draws")
+        // A gun first waits for its flying effects and then, while effects live, at least one and at most 21 draws (`0x40e24e`).
+        let gun = try firingDraws(weapon: 0, melee: false)
+        #expect(gun > close, "a gun: \(gun) draws against \(close)")
     }
 
     /// The weapon's sound starts after the preparing loop of `length / 3` draws (`0x40bec9`), a third of the clip's draws (a 60-frame clip is 10 draws at 6 frames a draw), not when the animation begins.
@@ -580,6 +611,26 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         while stage.advance(now: now) && now < 10 { shown = shown || stage.figures[alienID] != nil; now += 1.0 / 60 }
         #expect(shown, "the alien has a figure while it fires")
         #expect(stage.cameraRequest != nil, "and the camera goes to it though the squad cannot see it")
+    }
+
+    /// `0x413560`: the beam's victims burst into sparks and their figures go in the frame it fires, with no dying movement; the camera glides to the middle one's cell and stays there. The tower's head keeps its old turn until then.
+    @Test func aLaserBarrierTakesItsVictimsAwayAsItFiresAndLooksAtTheMiddleOne() throws {
+        let game = try started(units: [alien(x: 5, y: 0), alien(x: 7, y: 0), alien(x: 9, y: 0)])
+        let stage = try stage()
+        stage.reconcile(game, catalogue: catalogue)
+        stage.wallHeight = { $0 == GridPoint(2, 0) ? 3200 : nil }
+        let victims = game.units.indices.filter { !game.units[$0].isHuman }.map { GameState.BarrierVictim(unit: $0, cell: game.units[$0].position!) }
+        stage.enqueue([.headTurned(cell: GridPoint(2, 0), angle: 0), .barrierBeam(tower: GridPoint(2, 0), direction: 3, length: 9, victims: victims)])
+        #expect(stage.headTurns[GridPoint(2, 0)] == 2048 && victims.allSatisfy { stage.figures[$0.unit] != nil })
+        #expect(stage.advance(now: 0))
+        #expect(stage.headTurns[GridPoint(2, 0)] == 0 && victims.allSatisfy { stage.figures[$0.unit] == nil })
+        #expect(stage.blobs.blobs.filter { $0.type == 34 }.count == 3 * 150, "100 from each cell and the laser hit's 50")
+        #expect(stage.blobs.blobs.filter { $0.type == 51 && $0.size == 1600 }.map(\.position.y) == [800, 1600, 2400], "from the tower cell's height, at the emitter head")
+        let request = try #require(stage.cameraRequest)
+        #expect(request.eye == nil && !request.restore && request.target?.x == 7 * Battlefield.cellSize && request.target?.z == 0)
+        var now = 0.0
+        while stage.advance(now: now) && now < 10 { now += 1.0 / 60 }
+        #expect(now < 2 && stage.blobs.isEmpty)
     }
 
     /// A shot at a cell with no unit by an alien within three cells (`0x40c3e1`...`0x40c3ef`): the unit-view camera goes behind the attacker, 9 half-cells back and 5 up.
@@ -932,7 +983,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         let stage = try stage()
         stage.reconcile(game, catalogue: catalogue)
         let size = Battlefield.cellSize
-        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [], objects: [], starts: [:])])
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [], objects: [])])
         #expect(stage.platformLag[GridPoint(1, 0)] == SIMD2(-3 * size, 0), "the model stands at its start from the moment the move is queued, not at its landing")
         #expect(!stage.isInScriptSequence)
         #expect(stage.advance(now: 0))
@@ -958,7 +1009,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         stage.reconcile(game, catalogue: catalogue)
         let soldier = game.squad[0].id
         #expect(stage.cellOnPlatformStart(of: soldier) == nil, "no platform queued")
-        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [soldier], objects: [], starts: [:])])
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [soldier], objects: [])])
         let figure = try #require(stage.figures[soldier])
         #expect(stage.cellOnPlatformStart(of: soldier) == GridPoint(Int((figure.x / Battlefield.cellSize).rounded()), Int((figure.z / Battlefield.cellSize).rounded())))
     }
@@ -996,7 +1047,7 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(stage.figures[unit] == nil)
         var refreshed = 0
         stage.onSightRefresh = { refreshed += 1 }
-        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [], starts: [:])])
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [])])
         stage.reconcile(game, catalogue: catalogue)   // the picture refreshes while the slide is queued: the figure must not appear at the landing cell
         #expect(stage.figures[unit] == nil && stage.pendingAppearances.contains(unit))
         var now = 0.0
@@ -1004,26 +1055,116 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(!stage.pendingAppearances.contains(unit) && refreshed == 1, "the slide is over: the picture is refreshed")
     }
 
-    /// Every rider is drawn all the way, even when the sight did not show it and the picture made no figure: it is made on the cell it rides from, not at the landing cell the state already has it on, and no detected spike
-    /// stands on the landing cell while it rides.
-    @Test func anAlienRidesFromItsStartCellWithoutASpike() throws {
+    /// The platform routine neither shows nor hides a unit (`0x412a00`): a rider no soldier sees is not drawn while it rides.
+    @Test func anUnseenRiderIsNotDrawnAndShowsNoSpikeWhileItRides() throws {
         let game = try started(units: [alien(x: 4, y: 0)])
         let stage = try stage()
         let hidden = game.units.filter { $0.owner == .computer }.map(\.id)
         stage.reconcile(game, catalogue: catalogue, hiding: Set(hidden))
         let unit = try #require(hidden.first)
         let landing = try #require(game.units[unit].position)
-        let start = GridPoint(landing.x - 3, landing.y)
-        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [], starts: [unit: start])])
-        stage.reconcile(game, catalogue: catalogue)
-        let figure = try #require(stage.figures[unit])
-        #expect(!stage.pendingAppearances.contains(unit))
-        #expect(Int((figure.x / Battlefield.cellSize).rounded()) == start.x && Int((figure.z / Battlefield.cellSize).rounded()) == start.y)
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [])])
         stage.markedUnits = [unit: landing]
-        #expect(stage.hiddenMarkers.isEmpty, "no spike while it rides")
+        stage.reconcile(game, catalogue: catalogue)   // the landing cell may be in sight: no figure may appear there
+        #expect(stage.figures[unit] == nil && stage.markerPositions.isEmpty)
+    }
+
+    /// A detected rider's spike moves with the platform (`0x4050a0` sets the scene object's position whatever its draw state). The sight is rebuilt at the end of the slide only when a unit is selected (`0x4130e6`).
+    @Test(arguments: [true, false]) func aDetectedRidersSpikeRidesThePlatform(selected: Bool) throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.sightRefreshesAfterSlides = selected
+        let hidden = game.units.filter { $0.owner == .computer }.map(\.id)
+        stage.reconcile(game, catalogue: catalogue, hiding: Set(hidden))
+        let unit = try #require(hidden.first)
+        let landing = try #require(game.units[unit].position)
+        let start = GridPoint(landing.x - 3, landing.y)
+        stage.markedUnits = [unit: start]
+        var refreshed = 0
+        stage.onSightRefresh = { refreshed += 1 }
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [])])
+        stage.markedUnits = [unit: landing]   // the picture refreshes with the state's cell while the slide is queued
+        let size = Battlefield.cellSize
+        #expect(stage.markerPositions == [SIMD2(Float(start.x), Float(start.y)) * size])
         var now = 0.0
         while stage.advance(now: now) && now < 60 { now += 0.04 }
-        #expect(stage.hiddenMarkers == [landing], "the spike is back when the slide is over and the squad still does not see it")
+        #expect(stage.figures[unit] == nil)
+        #expect(stage.markerPositions == [SIMD2(Float(landing.x), Float(landing.y)) * size], "the spike has arrived with the platform")
+        #expect(refreshed == (selected ? 1 : 0))
+    }
+
+    /// The sight is rebuilt after every slide (`0x4130e6`), so an alien that waits on a later platform changes before its own ride.
+    @Test(arguments: [true, false]) func aWaitingRiderIsJudgedAfterAnEarlierSlide(seen: Bool) throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        let unit = try #require(game.units.firstIndex { $0.owner == .computer })
+        stage.reconcile(game, catalogue: catalogue, hiding: [unit])
+        let landing = try #require(game.units[unit].position)
+        let start = GridPoint(landing.x - 3, landing.y)
+        stage.markedUnits = [unit: start]
+        var asked: [[Int: GridPoint]] = []
+        stage.sightAfterSlide = { asked.append($0); return [unit: seen ? .seen(start, .north) : .hidden] }
+        var refreshed = 0
+        stage.onSightRefresh = { refreshed += 1 }
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [], objects: []),
+                       .platform(origin: GridPoint(2, 0), centre: GridPoint(2, 0), step: GridPoint(1, 0), distance: 3, carried: [unit], objects: [])])
+        let size = Battlefield.cellSize
+        #expect(stage.figures[unit] == nil && stage.markerPositions == [SIMD2(Float(start.x), Float(start.y)) * size])
+        var now = 0.0
+        while refreshed == 0 && stage.advance(now: now) && now < 60 { now += 0.04 }
+        #expect(asked == [[unit: GridPoint(3, 0)]])
+        #expect(stage.markerPositions.isEmpty)
+        #expect((stage.figures[unit] != nil) == seen)
+        if seen { #expect(stage.figures[unit]?.x == Float(start.x) * size, "it waits where it stands") }
+    }
+
+    /// The rebuild counts a soldier who has yet to ride where he still stands (`0x4130e6`): an alien off the platforms that he loses sight of by the first slide is gone before his own.
+    @Test(arguments: [true, false]) func theSightBetweenSlidesCountsAWaitingSoldierWhereHeStands(selected: Bool) throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        stage.sightRefreshesAfterSlides = selected
+        stage.reconcile(game, catalogue: catalogue)
+        let soldier = try #require(game.units.firstIndex { $0.owner != .computer })
+        let other = try #require(game.units.firstIndex { $0.owner == .computer })
+        var asked: [[Int: GridPoint]] = []
+        stage.sightAfterSlide = { asked.append($0); return [other: .hidden] }
+        var refreshed = 0
+        stage.onSightRefresh = { refreshed += 1 }
+        stage.enqueue([.platform(origin: GridPoint(1, 0), centre: GridPoint(1, 0), step: GridPoint(1, 0), distance: 3, carried: [], objects: []),
+                       .platform(origin: GridPoint(2, 0), centre: GridPoint(2, 0), step: GridPoint(0, 1), distance: 2, carried: [soldier], objects: [])])
+        #expect(stage.ridesAhead == [soldier: GridPoint(0, 2)])
+        var now = 0.0
+        while stage.advance(now: now) && (selected ? asked.isEmpty : now < 2) && now < 60 { now += 0.04 }
+        #expect(asked == (selected ? [[soldier: GridPoint(0, 2)]] : []))
+        #expect((stage.figures[other] == nil) == selected)
+        while stage.advance(now: now) && now < 60 { now += 0.04 }
+        #expect(stage.ridesAhead.isEmpty)
+    }
+
+    /// An alien no soldier saw jumps into sight: it is not standing on its landing spot while the ones before it move (the user's report).
+    @Test(arguments: [true, false]) func anUnseenAlienThatComesIntoSightIsNotThereBeforeItsOwnMove(jumps: Bool) throws {
+        let game = try started(units: [alien(x: 4, y: 0)])
+        let stage = try stage()
+        let unit = try #require(game.units.firstIndex { $0.owner == .computer })
+        let soldier = try #require(game.units.firstIndex { $0.owner != .computer })
+        stage.computerUnits = [unit]
+        stage.seenAt = { _, _ in true }
+        stage.reconcile(game, catalogue: catalogue, hiding: [unit])
+        let landing = try #require(game.units[unit].position)
+        let start = GridPoint(landing.x + 3, landing.y)
+        stage.markedUnits = [unit: start]
+        stage.enqueue([.moved(unit: soldier, path: [try #require(game.units[soldier].position)]), .stood(unit: unit, cell: start),
+                       jumps ? .jumped(unit: unit, from: start, to: landing) : .moved(unit: unit, path: [landing])])
+        stage.markedUnits = [:]
+        stage.reconcile(game, catalogue: catalogue)   // the state has it in sight on the landing cell already
+        let size = Battlefield.cellSize
+        #expect(stage.figures[unit] == nil)
+        #expect(stage.markerPositions == [SIMD2(Float(start.x), Float(start.y)) * size], "its spike stays until it moves")
+        var now = 0.0
+        while stage.figures[unit] == nil && stage.advance(now: now) && now < 60 { now += 0.04 }
+        #expect(stage.figures[unit]?.x == Float(start.x) * size, "it starts from where it was")
+        while stage.advance(now: now) && now < 60 { now += 0.04 }
+        #expect(stage.figures[unit]?.x == Float(landing.x) * size && stage.markerPositions.isEmpty)
     }
 
     /// An alien walks in sight and ends on a cell no soldier sees: the state has it there and marks it, but the spike stays away until the walk is over (the user's report: a spike before the move looked like one alien too many).
@@ -1134,9 +1275,26 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(simd_length(turned(SIMD3(0, 10000, 0), SIMD3(3000, 100, 900)) - SIMD3(9990, 355, -209)) < 6)
     }
 
+    /// Of two polygons back to back only the one that faces the eye is drawn (`0x4051fc`), whatever the model: a glowing card is not added twice.
+    @Test func onlyThePolygonFacingTheEyeIsKept() throws {
+        let corners: [SIMD3<Int>] = [SIMD3(-800, 0, -500), SIMD3(800, 0, -500), SIMD3(800, 0, 500), SIMD3(-800, 0, 500)]
+        let card = makeObject(vertices: corners, polygons: [polygonRecord(indices: [0, 1, 2, 3]), polygonRecord(indices: [3, 2, 1, 0])])
+        let library = makeLibrary([("A_FUNKE.3DI", card)])
+        let prototype = try ObjectLibrary(directory: library.directory, payload: library.payload).prototype(named: "A_FUNKE.3DI")
+        func triangles(_ eye: SIMD3<Float>?) -> Int {
+            var mesh = RenderMesh()
+            mesh.append(prototype, seenFrom: eye) { SIMD3(Float($0.x), Float($0.z), Float($0.y)) }
+            return mesh.indices.count / 3
+        }
+        #expect(triangles(nil) == 4)
+        #expect(triangles(SIMD3(0, 0, -20000)) == 2)
+        #expect(triangles(SIMD3(0, 0, 20000)) == 2)
+    }
+
     /// A blood card is one polygon with a plane facing -y: the engine draws it only for an eye on that side (`0x4051fc`).
     @Test func aBloodCardIsSeenFromOneSideOnly() throws {
-        let card = makeObject(vertices: [SIMD3(-800, 0, -500), SIMD3(800, 0, -500), SIMD3(800, 0, 500), SIMD3(-800, 0, 500)], polygons: [polygonRecord(indices: [0, 1, 2, 3])])
+        // Wound as `A_BLUT4`'s polygon is.
+        let card = makeObject(vertices: [SIMD3(-800, 0, -500), SIMD3(800, 0, -500), SIMD3(800, 0, 500), SIMD3(-800, 0, 500)], polygons: [polygonRecord(indices: [3, 2, 1, 0])])
         let library = makeLibrary([("A_BLUT4.3DI", card)])
         let stage = FigureStage(actors: [:], objects: try ObjectLibrary(directory: library.directory, payload: library.payload))
         stage.goreLevel = 3
@@ -1146,5 +1304,17 @@ private func play(_ stage: FigureStage, from start: Double = 0, limit: Int = 300
         #expect(!stage.mesh(now: 0).vertices.isEmpty, "from the lower rows")
         stage.viewEye = SIMD3(9600, 16000, 30000)
         #expect(stage.mesh(now: 0).vertices.isEmpty, "from the higher rows")
+    }
+
+    /// The Mine Thrower's burst starts at the cell object's height (`0x4296d7`): on a wall its top, on open ground the floor.
+    @Test func aShellBurstsAtTheHeightOfTheCellsObject() throws {
+        let library = makeLibrary([])
+        let stage = FigureStage(actors: [:], objects: try ObjectLibrary(directory: library.directory, payload: library.payload))
+        stage.wallHeight = { $0 == GridPoint(3, 1) ? 8008 : nil }
+        stage.spawnEffects(atCell: GridPoint(3, 1), killed: false, now: 0, weapon: 8)
+        let onWall = stage.blobs.blobs.filter { $0.type == 5 }
+        #expect(onWall.count == 15 && onWall.allSatisfy { $0.position.y == 8008 })
+        stage.spawnEffects(atCell: GridPoint(5, 1), killed: false, now: 0, weapon: 8)
+        #expect(stage.blobs.blobs.filter { $0.type == 5 && $0.position.y == 0 }.count == 15)
     }
 }

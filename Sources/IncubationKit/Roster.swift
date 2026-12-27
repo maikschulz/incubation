@@ -7,14 +7,10 @@ import Foundation
 /// Equipment comes in exclusive groups, and a second buy of the same item takes it away again.
 ///
 /// The campaign's own start is in the executable (`CreateUnitPoolForCampaign` 0x478710, which fills the unit pool at 0x51f2a0 with three soldiers whose names
-/// are `Txtmod_h` 60-62): Bratt (type 23: light weapon 1, leadership 2), West (medical 2) and Maxon (heavy weapon 1). *Assumed:* the points a campaign starts with
-/// (the executable's start value was not found), the soldiers' unit types other than Bratt's (their type byte is left 0, `Human Soldier (1)`, which is also the type of 388 of the
-/// maps' 440 human units) and what a recruit costs.
+/// are `Txtmod_h` 60-62): Bratt (type 23: light weapon 1, leadership 2), West (medical 2) and Maxon (heavy weapon 1). The other two keep the type byte 0, `Human Soldier (1)`.
 public struct Roster: Sendable, Equatable, Codable {
     /// 100: the executable's start-up code stores 0x64 in the player's record (0x43ae96) and a real upgrade window at the start of a campaign shows `Equipment Points: 100`.
     public static let startingPoints = 100
-    /// Most pieces of equipment one soldier carries: seven, the most any of the 600 human units in the maps carries (the skill requirements limit it in practice).
-    public static let equipmentSlots = 7
 
     public var types: [Int]
     public var names: [String]
@@ -102,9 +98,19 @@ public struct Roster: Sendable, Equatable, Codable {
         count > 0 || map.units.contains { unit in if case .human = unit.owner { unit.hitPoints > 0 } else { false } }
     }
 
-    /// The unit's name: its own, or its type's.
+    /// The unit's name: its own, or its type's; nothing for a name the player emptied.
     public func name(of slot: Int, rules: GameRules) -> String {
-        names[slot].isEmpty ? rules.unitTypes[types[slot]]?.name ?? "" : names[slot]
+        names[slot].isEmpty ? rules.unitTypes[types[slot]]?.name ?? "" : Self.shownName(names[slot])
+    }
+
+    /// What `names` holds for a name the player emptied (the original stores the empty string, which here stands for the type's name). The name field takes no underscore, its caret, so it is never typed.
+    public static let blankName = "_"
+    public static func shownName(_ stored: String) -> String { stored == blankName ? "" : stored }
+
+    /// Return on the name field (`0x4390d0`): what was typed is the name, also when it is nothing.
+    public mutating func rename(slot: Int, to name: String) {
+        guard names.indices.contains(slot) else { return }
+        names[slot] = name.isEmpty ? Self.blankName : name
     }
 
     /// The experience of a soldier: the kept figure, else the one a soldier of his kind starts with.
@@ -192,7 +198,7 @@ public struct Roster: Sendable, Equatable, Codable {
 
     public func weapon(of slot: Int, rules: GameRules) -> Int { loadouts[slot].weapon ?? rules.unitTypes[types[slot]]?.defaultWeapon ?? 0 }
 
-    /// Buys `id` for the soldier: a weapon replaces the one carried (its cost comes back, *assumed*) and raises his skills to its requirements for skill points. False when the
+    /// Buys `id` for the soldier: a weapon replaces the one carried (its cost comes back, `0x45aac7`) and raises his skills to its requirements for skill points. False when the
     /// equipment points or the skill points do not reach.
     public mutating func buyWeapon(_ id: Int, slot: Int, rules: GameRules) -> Bool {
         guard let new = rules.weapons[id], slot < loadouts.count else { return false }
@@ -206,13 +212,14 @@ public struct Roster: Sendable, Equatable, Codable {
     }
 
     /// Buys equipment. Another item of the same exclusive group goes (the executable clears the group's flags, `0x475611`...`0x47563d`) **without a refund**: the window pays only the new item's cost (`0x45a9dd` ->
-    /// `0x43b060`; the refund of `0x43b010` exists only on the weapon path, `0x45aac7`). The Jet Pack brings the Long Range Scan with it (the code sets that flag, 0x475603, while buying item 7). False when something does not
-    /// reach, or the soldier carries too much.
+    /// `0x43b060`; the refund of `0x43b010` exists only on the weapon path, `0x45aac7`). The Jet Pack brings the Long Range Scan with it (the code sets that flag, 0x475603, while buying item 7), and a soldier with the Jet Pack
+    /// cannot swap it for the Scan Module: that buy does nothing and costs nothing (`0x45a9b6`). There is no limit on the number of pieces. False when nothing was bought.
     public mutating func buyEquipment(_ id: Int, slot: Int, rules: GameRules) -> Bool {
         guard let item = rules.equipment[id], slot < loadouts.count, !loadouts[slot].equipment.contains(id), skillPoints[slot] >= skillCost(item.requirement, slot: slot) else { return false }
         var kit = loadouts[slot].equipment
+        if id == Loadout.Item.scanModule, kit.contains(Loadout.Item.jetPack) { return false }
         for group in Self.exclusiveEquipment where group.contains(id) { kit.removeAll { group.contains($0) } }
-        guard kit.count < Self.equipmentSlots, points >= item.cost else { return false }
+        guard points >= item.cost else { return false }
         points -= item.cost
         raiseSkills(to: item.requirement, slot: slot)
         kit.append(id)

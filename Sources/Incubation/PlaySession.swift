@@ -363,9 +363,6 @@ final class PlaySession {
         }
         self.baseGroundHeights = floors
         self.floorBox.heights = floors
-        // A door model stands where something can work it: a cell whose action points are a door's (30...33, the Use button) or one the script opens by name. The other door-numbered cells of the cell table (`_C_101`: (10, 5), (19, 5), (10, 15),
-        // (19, 15) and the border cells (0, 11)...(0, 13), all with 0 action points and named by no command) are not doors anyone can use, and showed as strays.
-        let workable = (try? data.loadMissionScript(forMap: mapPath))?.openTargets ?? []
         self.sceneryMesh = built.mesh
         var standing = built.mesh
         standing.append(Battlefield.crushWallMesh(walls, draws: [:], gone: []))
@@ -424,6 +421,8 @@ final class PlaySession {
             let stage = FigureStage(actors: actors, objects: objects)
             stage.goreLevel = data.goreLevel()
             stage.soundVolumes = state.rules.soundVolumes
+            // On The Nest the executable keeps the first stand slot for unit record 0, the Norc'Yn (`0x406fc0`, type 61).
+            if mapPath.contains("_C_118"), state.units.first?.typeID == 61 { stage.standFavourite = 0 }
             stage.instantDoors = Set(doorProps.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map(\.prop.cell))
             if let heights = built.groundHeights {
                 let (width, height) = (built.map.width, built.map.height)
@@ -460,8 +459,20 @@ final class PlaySession {
         guard state.restore(snapshot) else { return false }
         stage?.skip()
         selected = state.firstToMove ?? state.squad.first(where: \.isAlive)?.id
-        refresh()
+        startUpAfterLoading()
         return true
+    }
+
+    /// Every way of putting a whole state back ends in the battle start-up (`0x419d90`): the load window's three battle codes (`0x44a601`, `0x44a612`, `0x44a656`), and recall position, undo turn and undo mission
+    /// (`0x41da94`...`0x41da9c`) switch to state 7. So the acid takes its fire points again, this state is what "undo turn" goes back to, and the first soldier is selected with the camera set on them.
+    private func startUpAfterLoading() {
+        loggedEvents = state.eventLog.count
+        playedCues = state.soundCues.count
+        refresh()   // the figures stand where the state has them before the skulls turn round any
+        let mark = state.happenings.count
+        startUp()
+        play(from: mark)
+        refresh()
     }
 
     /// The options bar's difficulty (0, 1 or 2): the damage rolls' widening and which buttons answer (see `GameState.difficulty`).
@@ -484,20 +495,21 @@ final class PlaySession {
     /// True while units walk and shoot; the viewer then redraws every frame and calls `advance`.
     var isAnimating: Bool { stage?.isBusy ?? false }
     /// True while hidden aliens' markers are on the field: they turn, so the picture is redrawn every frame.
-    var hasTurningMarkers: Bool { !(stage?.hiddenMarkers.isEmpty ?? true) || !(stage?.beacons.isEmpty ?? true) || !(stage?.mineCells.isEmpty ?? true) || !(stage?.fireObjects.isEmpty ?? true) || !(stage?.glowObjects.isEmpty ?? true) || !(stage?.shieldCells.isEmpty ?? true) }
-    /// True after an `advance` that drew a new frame of the standing figures' idle animation (about 20 times a second): the screen has to be drawn again.
+    var hasTurningMarkers: Bool { !(stage?.markerPositions.isEmpty ?? true) || !(stage?.beacons.isEmpty ?? true) || !(stage?.mineCells.isEmpty ?? true) || !(stage?.fireObjects.isEmpty ?? true) || !(stage?.glowObjects.isEmpty ?? true) || !(stage?.shieldCells.isEmpty ?? true) }
+    /// True after an `advance` that drew a new frame of the standing figures' idle animation (30 times a second): the screen has to be drawn again.
     private(set) var idleRedrawn = false
     private var lastIdleDraw = -1
 
     /// Units with a character model are drawn as that character; the rest (scenery, models that did not
     /// load) as the overlay's objects and pillars. The state's changes are queued on the stage and shown there.
-    /// Gives every cell a unit can be on the height in its record (`GameState`, which `Elevator`, `SetHeight` and the doors change). A wall or a hole keeps what `floors` has, as do the few cells whose word is no height.
+    /// Gives every cell a unit can be on, or stands on (on a wall too), the height in its record (`GameState`, which `Elevator`, `SetHeight` and the doors change). A wall or a hole without a unit keeps what `floors` has, as do the few cells whose
+    /// word is no height.
     private static func cellFloors(_ floors: inout [Float?], state: GameState, excluding: Set<GridPoint> = []) {
         let occupied = Set(state.units.filter(\.isAlive).compactMap(\.position))
         for y in 0..<state.height {
             for x in 0..<state.width {
                 let cell = GridPoint(x, y), index = y * state.width + x
-                guard !excluding.contains(cell), state.isPassableTerrain(cell) || occupied.contains(cell) && state.terrain[index] != 2 else { continue }
+                guard !excluding.contains(cell), state.isPassableTerrain(cell) || occupied.contains(cell) else { continue }
                 let word = state.debugObjectWord(at: cell)
                 if word != -1, abs(word) <= 64000 { floors[index] = Float(word) }
             }
@@ -527,9 +539,11 @@ final class PlaySession {
         updateFloors()
         var drawn: Set<Int> = []
         // Aliens none of the soldiers sees are not drawn; the ones near enough are marked on the floor.
-        let unseen = state.unseenUnits, marked = state.markedUnits
+        // While a script's platforms have yet to slide, the sight is that of the battle with their riders not yet carried.
+        let sight = stage.map { state.holdingBack($0.ridesAhead) } ?? state
+        let unseen = sight.unseenUnits, marked = sight.markedUnits
         if let stage {
-            stage.markedUnits = Dictionary(uniqueKeysWithValues: marked.compactMap { id in state.units[id].position.map { (id, $0) } })
+            stage.markedUnits = Dictionary(uniqueKeysWithValues: marked.compactMap { id in sight.units[id].position.map { (id, $0) } })
             stage.beacons = state.beacons
             stage.mineCells = state.mines.map(\.cell)
             stage.fireObjects = Battlefield.fireObjects(state: state)
@@ -566,7 +580,7 @@ final class PlaySession {
         // A tube's lid (a model with a part and no leaves) is open only when a script opened it (`OpenTube`); a door's pose follows its cell.
         let leverCells = Set(doorProps.filter { $0.prototype.isLever }.map(\.prop.cell))
         let lidCells = Set(doorProps.filter { $0.prototype.closedVertices == nil && !$0.prototype.isLever }.map(\.prop.cell))
-        var mesh = Battlefield.propDoorMesh(doorProps, map: map, ground: { _ in 0 }, pose: { prop in
+        var mesh = Battlefield.propDoorMesh(doorProps, map: map, ground: { _ in 0 }, headTurn: { [state, stage] prop in stage?.headTurns[prop.cell] ?? state.headTurns[prop.cell] ?? 0 }, pose: { prop in
             let cell = prop.cell
             // A wall lever's handle is up for the code 36 and turned down for 37, or where the stage's turn has got to.
             if leverCells.contains(cell) { return poses[cell] ?? (state.cellPoints[cell.y * state.width + cell.x] == 37 ? 1 : 0) }
@@ -611,10 +625,10 @@ final class PlaySession {
             if isSquadSpent { confirm() }
         }
         guard stage.isBusy else {
-            if !stage.hiddenMarkers.isEmpty || !stage.beacons.isEmpty || !stage.mineCells.isEmpty || !stage.fireObjects.isEmpty || !stage.glowObjects.isEmpty || !stage.shieldCells.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
+            if !stage.markerPositions.isEmpty || !stage.beacons.isEmpty || !stage.mineCells.isEmpty || !stage.fireObjects.isEmpty || !stage.glowObjects.isEmpty || !stage.shieldCells.isEmpty { redrawFigures(now: now) }   // the markers and the warning lights turn
             else if stage.hasIdleFigures {
-                // The standing figures play their stand animation: a new picture with each of the frame function's draws.
-                let draw = Int((now * FigureStage.idleDrawsPerSecond).rounded(.down))
+                // Up to four figures play their stand animation (`StandSlots`): a new picture with each of the interface's draws.
+                let draw = Int((now * FigureStage.interfaceDrawsPerSecond).rounded(.down))
                 if draw != lastIdleDraw { lastIdleDraw = draw; redrawFigures(now: now); idleRedrawn = true }
             }
             return false
@@ -623,7 +637,7 @@ final class PlaySession {
         if overlayStale { overlayStale = false; refresh() }   // a barrel went up: its model leaves the picture
         if moving {
             if !stage.elevatorLag.isEmpty { updateFloors() }
-            if !stage.doorPoses.isEmpty || !stage.bridgeTurns.isEmpty || !stage.platformLag.isEmpty || !stage.elevatorLag.isEmpty || !stage.bridgeFalls.isEmpty || !stage.wallDraws.isEmpty { redrawDoors() }
+            if !stage.doorPoses.isEmpty || !stage.bridgeTurns.isEmpty || !stage.platformLag.isEmpty || !stage.elevatorLag.isEmpty || !stage.bridgeFalls.isEmpty || !stage.wallDraws.isEmpty || !stage.headTurns.isEmpty { redrawDoors() }
             redrawFigures(now: now)
             return true
         }
@@ -632,7 +646,7 @@ final class PlaySession {
     }
 
     /// Queues what the state just did for the stage to play.
-    private func play(from mark: Int) {
+    private func play(from mark: Int, sightRefreshes: Bool = true) {
         for happening in state.happenings[mark...] { sound(for: happening) }
         for line in state.eventLog.suffix(state.eventLog.count - min(loggedEvents, state.eventLog.count)) {
             if line.contains("finds") || line.contains("trains") || line.contains("gains") { onSound?("box") }
@@ -661,40 +675,39 @@ final class PlaySession {
         stage.elevatorHeight = { [elevatorProps, state] cell in Float((elevatorProps.first { $0.prop.cell == cell }?.prop.z ?? 0) + (state.elevatorShifts[cell] ?? 0)) }
         stage.computerUnits = Set(state.units.filter { $0.owner == .computer }.map(\.id))
         stage.seenAt = { [state] id, cell in state.isSeen(id, at: cell) }
+        stage.sightAfterSlide = { [state] in state.sight(ridesAhead: $0) }
         stage.cameraSees = cameraSees
         stage.cameraIsFree = cameraIsFree
         stage.enemyMoveShown = enemyMoves
         stage.playerView = playerView
+        stage.sightRefreshesAfterSlides = sightRefreshes
         stage.enqueue(Array(state.happenings[mark...]))
     }
 
     private var loggedEvents = 0
-    /// The state when the current turn began, and when the mission did (after the deployment): what the side buttons "undo last turn" and "undo mission" go back to.
+    /// The state when the current turn began, and when the mission did (after the deployment), both from before the start-up's poison: what the side buttons "undo last turn" and "undo mission" go back to.
     private var turnStart: GameState?
     private var missionStart: GameState?
 
     /// The state "remind position" stored (`0x41dad0`: `0x448ad0(0x20)` writes a whole saved state, the same kind as the undo buttons' records, 31 and 33): "recall position" (`0x41da9c` -> `0x448e60(0x20)`) puts the battle
-    /// back to it. It is **not a camera bookmark** (nothing of the camera block `0x5106d8`...`0x510778` is written by the state routines, and the earlier port stored the camera). The remind button prints no message.
+    /// back to it. It is **not a camera bookmark** (nothing of the camera block `0x5106d8`...`0x510778` is written by the state routines). The remind button prints no message.
     private var rememberedState: GameState?
     var hasRememberedPosition: Bool { rememberedState != nil }
     func rememberPosition() { if !isAnimating { rememberedState = state } }
     @discardableResult
     func recallPosition() -> Bool { restore(rememberedState) }
 
-    /// Goes back to the start of the turn (or the mission). False when nothing has happened since.
+    /// Goes back to the start of the turn (or the mission). False when there is no such state.
     @discardableResult
     func undoTurn() -> Bool { restore(turnStart) }
     @discardableResult
     func undoMission() -> Bool { restore(missionStart) }
 
     private func restore(_ saved: GameState?) -> Bool {
-        func signature(_ s: GameState) -> [Int] { [s.turn, s.happenings.count, s.eventLog.count, s.units.reduce(0) { $0 + $1.actionPoints + $1.hitPoints }] }
-        guard let saved, !isAnimating, signature(saved) != signature(state) else { return false }
+        guard let saved, !isAnimating else { return false }
         state = saved
         selected = nil
-        loggedEvents = state.eventLog.count
-        playedCues = state.soundCues.count
-        refresh()
+        startUpAfterLoading()
         return true
     }
     private var playedCues = 0
@@ -706,7 +719,8 @@ final class PlaySession {
         case .moved(let id, _):
             guard stage == nil, let step = UnitSounds.step(type: state.units[id].typeID) else { break }   // the stage plays the footsteps as the walk goes
             onSound?(step.name)
-        case .damageNumber, .defenceFire, .ignited, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .barrierBeam, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .fell, .stood, .defused, .progress, .glowBurst, .transformed: break
+        case .damageNumber, .defenceFire, .ignited, .elevator, .opened, .doorMoved, .healed, .poisoned, .moveWorld, .found, .planted, .paraBombs, .headTurned, .platform, .pushed, .shielded, .camera, .cameraCircle, .blast, .exploded, .appeared, .rose, .fell, .stood, .turned, .volley, .defused, .progress, .glowBurst, .transformed: break
+        case .barrierBeam: if stage == nil { onSound?("lbarrier") }   // with a stage it starts with the beam
         case .crushedWall: if stage == nil { onSound?("crushwall") }   // with a stage it starts with the fall
         case .bridgeMoved: if stage == nil { onSound?("drawbridge") }   // with a stage it loops through the movement
         case .levered: if stage == nil { onSound?("lever") }
@@ -812,6 +826,8 @@ final class PlaySession {
         let mark = state.happenings.count
         var orderMade = false, weaponUsed = false
         defer {
+            // After a shot with points left the soldier turns to his best target (`0x4717f7`...`0x471852`).
+            if weaponUsed, let selected { state.faceBestTarget(selected) }
             play(from: mark); refresh(); endTurnDue = true
             if orderMade { noteOrderMade(); if !weaponUsed || reselectPending { cameraRefreshRequested = true } }
         }
@@ -840,7 +856,11 @@ final class PlaySession {
             if state.phase == .playing, unit.actionPoints == 0 { return false }
             let alreadySelected = selected == unit.id
             selected = unit.id
-            if !alreadySelected { speakOnSelect(unit.id, byClick: true) }   // a press on the selected soldier changes no selection: no voice, no arrows
+            if !alreadySelected {   // a press on the selected soldier changes no selection: no voice, no arrows, no turn
+                speakOnSelect(unit.id, byClick: true)
+                state.faceBestTarget(unit.id)   // `0x4719a2`
+                refresh()
+            }
             return false
         }
         do {
@@ -960,13 +980,14 @@ final class PlaySession {
     /// Then the camera is set again for the view mode (`0x4533d0`).
     func nextUnit() {
         guard !interruptsAnimation() else { return }
-        if state.phase == .deployment { stepPool(by: 1); return }
+        if state.phase == .deployment { return }   // the executable's next unit (Tab and its button, command 12) answers only once the battle has begun (`0x451a70`)
         let squad = state.squadInRecordOrder.map(\.id)
         guard !squad.isEmpty else { return }
         let start = selected.flatMap { squad.firstIndex(of: $0) } ?? -1
         let order = (1...squad.count).map { squad[(start + $0 + squad.count) % squad.count] }
         guard let pick = order.first(where: { state.units[$0].isAlive && state.units[$0].actionPoints > 0 }) ?? selected.flatMap({ state.units[$0].isAlive ? $0 : nil }) ?? squad.first(where: { state.units[$0].isAlive }) else { return }
         selected = pick
+        state.faceBestTarget(pick)   // every selection through `0x471e00` ends in the turn (`0x471e99`)
         speakOnSelect(pick, byClick: false)
         cameraRefreshRequested = true
         refresh()
@@ -1024,6 +1045,7 @@ final class PlaySession {
         }
         guard let pick = best?.id else { return }
         selected = pick
+        state.faceBestTarget(pick)   // every selection through `0x471e00` ends in the turn (`0x471e99`)
         speakOnSelect(pick, byClick: false)
         cameraRefreshRequested = true
         refresh()
@@ -1035,14 +1057,14 @@ final class PlaySession {
         refresh()
     }
 
-    /// What the battle start-up (`0x419d90`) does at the start of each of the player's turns, the first included: the acid takes fire points from the soldiers standing in it and the skulls turn round them (the user's
-    /// report of the real game; `ExecutePoision`), and the states the undo buttons go back to are stored.
+    /// What the battle start-up (`0x419d90`) does at the start of each of the player's turns, the first included, and after a state is loaded: the states the undo buttons go back to are stored (`0x419df7`...`0x419e49`; the
+    /// mission's only on the first turn), then the acid takes fire points from the soldiers standing in it and the skulls turn round them (`ExecutePoision`, `0x41a6d1`; the user's report of the real game).
     private func startUp() {
         guard state.phase == .playing else { return }
-        state.executePoison()
-        turnStartDue = true
-        if missionStart == nil { missionStart = state }
+        if missionStart == nil && state.turn == 1 { missionStart = state }
         turnStart = state
+        turnStartDue = true
+        state.executePoison()
     }
 
     /// The battle start-up runs again at the start of every player turn: the turn screen that follows the computer's moves and the scripts sends itself a click (`0x47c425`, `SendMessageA` 0x201), `0x47d503` answers with state 7,
@@ -1054,6 +1076,7 @@ final class PlaySession {
         turnStartDue = false
         guard state.phase == .playing, state.side == .human, let pick = state.firstToMove else { return false }
         selected = pick
+        state.faceBestTarget(pick)
         reselectPending = false
         cameraRefreshRequested = false
         speakOnSelect(pick, byClick: false)
@@ -1061,24 +1084,17 @@ final class PlaySession {
         return true
     }
 
-    /// Cmd+E (the executable's Ctrl+E, key code 5 at `0x41d0ba`): the battle start-up runs again for the player whose turn it is.
-    func startUpAgain() {
-        if interruptsAnimation() { return }
-        let mark = state.happenings.count
-        startUp()
-        play(from: mark)
-        refresh()
-    }
-
     /// Return: begin the mission once the squad is placed, otherwise end the turn.
     func confirm() {
         if interruptsAnimation() { return }
         let mark = state.happenings.count
-        defer { play(from: mark); refresh() }
+        var startsMission = false   // no unit is selected yet for the first turn's script
+        defer { play(from: mark, sightRefreshes: !startsMission); refresh() }
         do {
             let logged = state.eventLog.count
             switch state.phase {
             case .deployment:
+                startsMission = true
                 try state.startMission()
                 if selected == nil { selected = state.squad.first { $0.isAlive }?.id }   // the battle begins with a soldier selected
             case .playing: try state.endTurn()

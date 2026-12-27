@@ -146,10 +146,9 @@ final class LoadSaveScreen: MenuScreen {
 
     /// The text input (`0x4392e0`, `0x4390d0`): characters from 0x20 to 0xff except the underscore (the separator of "<slot>_<name>") are added while the whole "<slot>_<name>" is shorter than
     /// 128 characters and at most 180 pixels wide (`[0x505804]`, `[0x505800]`); backspace takes the last off. Return saves the game under the name and Escape gives it up, and either one closes
-    /// the window (`0x448563`...`0x448570`). Without the input, Return is a click on the row under the pointer (`0x44864a`); Escape closing the window is this project's addition.
+    /// the window (`0x448563`...`0x448570`). Without the input, Return is a click on the row under the pointer (`0x44864a`) and no other key answers, Escape neither (`0x448613`...`0x448641`).
     override func key(_ characters: String, code: UInt16) -> MenuAction {
         guard let slot = editing else {
-            if code == 53 { return .back }
             if code == 36 || code == 76, let row = hoveredRow { return choose(row: row) }
             return .none
         }

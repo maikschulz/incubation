@@ -60,7 +60,7 @@ public struct MainMapOrbit: Equatable {
 
     public init(height: Float) { self.height = Int(height) }
 
-    /// One frame (25 a second assumed) with the pointer's movement since the last one, in pixels of the 640 x 480 screen.
+    /// One frame (25 a second, `0x47f2e0 (10, 25)`) with the pointer's movement since the last one, in pixels of the 640 x 480 screen.
     public mutating func step(dx: Int, dy: Int) {
         let wanted = 2 * dx
         swing = abs(wanted) > abs(swing) ? wanted : swing / 2
