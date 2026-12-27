@@ -25,5 +25,5 @@ What works and what does not, as of the last commit. Rules and method: [`CLAUDE.
 - **Not compared with the real game:** ParaBombs, the laser barrier beam, the platform slide (timing and look; its start camera was matched to screenshots), the eyes a walking unit is seen through (the walker is not drawn), the computer's first `NextPlayer` at mission start, the sinking walls of `CrushWall` (their smoke looks very bright), the roof falls, the Unit Menu's sell icons, the blood and explosion cards seen from one side.
 - **Polygon kinds** are read in full (type 8 is plain textured, 32 `alpha_minus`; textured kinds ignore their colour word; only type 20 is chroma-keyed); what makes the aliens' claws see-through in the real game is not found.
 - **Fires and smoke on an alien tube's grate:** the owner sees their position or depth wrong; comparing one frame of each found no difference (open).
-- **Not implemented:** multiplayer, hot seat, network, play by mail; the Recruit row's weapon block and badge; the options' animation level and resolution effects.
+- **Not implemented:** multiplayer, hot seat, network, play by mail; the original's save files; the report's one block a player in instant action and network games.
 - **Unread code:** the other large uncited functions are editor, network and library code ([`docs/binary-map.md`](docs/binary-map.md)).

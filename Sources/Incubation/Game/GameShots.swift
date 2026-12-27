@@ -87,7 +87,7 @@ enum GameShots {
                 }
             }
         case "cellinfo":
-            // cellinfo:<mission>:x,y prints a cell's record and the model the catalogue gives its object number.
+            // cellinfo:<mission>:x,y prints a cell's record.
             let parts = name.split(separator: ":").map(String.init)
             let map = try data.loadLevelMap("Missions/\(parts[1]).lev")
             if parts[2] == "boxes" {
@@ -97,8 +97,7 @@ enum GameShots {
             }
             let c = parts[2].split(separator: ",").compactMap { Int($0) }
             let cell = map.cell(x: c[0], y: c[1])
-            print("cell", c, "object", cell.objectNumber, "word", cell.objectWord, "points", cell.actionPoints, "terrain", cell.terrainClass)
-            if let catalogue = try? data.loadCatalogue(worldSet: map.worldSet), catalogue.entries.indices.contains(cell.objectNumber) { let e = catalogue.entries[cell.objectNumber]; print("catalogue", e.fileName, e.type, e.description) }
+            print("cell", c, "height byte", cell.heightByte, "word", cell.objectWord, "points", cell.actionPoints, "terrain", cell.terrainClass)
         case "heightmap":
             // heightmap:<mission>[:x,y,w,h] prints the object word of every cell in hundreds (the height the line of sight compares with; `.` none), with the units' cells marked: `A` aliens, `S` the squad's start cells.
             let parts = name.split(separator: ":").map(String.init)
@@ -534,15 +533,12 @@ enum GameShots {
                 }
             }
         case "aliencells":
-            // aliencells:<mission>: the object word, terrain class and action points of the cell under each unit, and the object's name.
+            // aliencells:<mission>: the object word, terrain class and action points of the cell under each unit.
             let id = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_100"
             let map = try data.loadLevelMap("Missions/\(id).lev")
-            let catalogue = try? data.loadCatalogue(worldSet: map.worldSet)
-            let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
             for unit in map.units {
                 let cell = map.cells[unit.y * map.width + unit.x]
-                let object = cell.objectNumber == 0 ? "-" : (Battlefield.resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects) ?? "?")
-                print(id, "unit type", unit.typeID, "at", unit.x, unit.y, "terrain", cell.terrainClass, "object", String(cell.objectWord, radix: 16), object, "ap", cell.actionPoints)
+                print(id, "unit type", unit.typeID, "at", unit.x, unit.y, "terrain", cell.terrainClass, "object word", String(cell.objectWord, radix: 16), "ap", cell.actionPoints)
             }
         case "visinfo":
             // visinfo:<mission>: how the height table and the walls line up, and what the squad sees at the start.
@@ -553,7 +549,7 @@ enum GameShots {
             try? state.startMission()
             let walls = map.cells.indices.filter { map.cells[$0].terrainClass == 2 }
             let withHeight = walls.filter { (map.objectHeights.indices.contains($0) ? map.objectHeights[$0] : 0) > 0 }
-            let objects = map.cells.indices.filter { map.cells[$0].objectNumber != 0 }
+            let objects = map.cells.indices.filter { map.cells[$0].heightByte != 0 }
             let objectsWithHeight = objects.filter { (map.objectHeights.indices.contains($0) ? map.objectHeights[$0] : 0) > 0 }
             let aliens = state.units.filter { !$0.isHuman && $0.position != nil }
             print(id, "size", map.width, "x", map.height, "heights", map.objectHeights.count, "walls", walls.count, "walls with height", withHeight.count, "object cells", objects.count, "with height", objectsWithHeight.count,
@@ -571,21 +567,6 @@ enum GameShots {
             var codes: [Int: [String]] = [:]
             for i in map.cells.indices where map.cells[i].actionPoints != 0 { codes[Int(map.cells[i].actionPoints), default: []].append("\(i % map.width),\(i / map.width)") }
             print("  action point codes:", codes.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value.count)\($0.value.count < 6 ? $0.value.description : "")" }.joined(separator: " "))
-            var numbers: [Int: [String]] = [:]
-            for i in map.cells.indices where map.cells[i].objectNumber != 0 { numbers[map.cells[i].objectNumber, default: []].append("\(i % map.width),\(i / map.width)") }
-            print("  object numbers:", numbers.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value.count)\($0.value.count < 10 ? $0.value.description : "")" }.joined(separator: " "))
-            if let catalogue = try? data.loadCatalogue(worldSet: map.worldSet) {
-                for n in (18...34) where n < catalogue.entries.count {
-                    let e = catalogue.entries[n]
-                    var info = ""
-                    if let library = try? data.loadObjectLibrary(worldSet: map.worldSet), let p = try? library.prototype(named: e.fileName) { info = "polys \(p.polygons.count) verts \(p.vertices.count) min \(p.boundsMin) max \(p.boundsMax)" }
-                    print("  catalogue \(n): \(e.fileName) / \(e.type) / \(e.description) \(info)")
-                }
-            }
-            for number in [25, 29, 12, 11, 15] {
-                let cells = map.cells.indices.filter { map.cells[$0].objectNumber == number }
-                print("  object \(number): (x,y) word byte0 /", cells.prefix(20).map { "(\($0 % map.width),\($0 / map.width)) \(map.cells[$0].objectWord & 0xff)" }.joined(separator: " "))
-            }
             let others = state.units.filter { !$0.isHuman && $0.owner != .computer && $0.position != nil }
             print("  non-computer, non-human units:", others.count, Dictionary(grouping: others, by: { "\($0.name)/type \($0.typeID)/\($0.owner)" }).mapValues(\.count))
             print("  those at:", others.prefix(12).map { "\($0.position!.x),\($0.position!.y)" })
@@ -679,7 +660,7 @@ enum GameShots {
         case "leveloptions":
             let map = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_O_002"
             LevelOptionsScreen(assets: assets, options: InstantAction(map: map)).draw(on: canvas, now: 0)
-        case "credits": CreditsScreen(assets: assets, now: 0).draw(on: canvas, now: 6)
+        case "credits": CreditsScreen(assets: assets, now: 0).draw(on: canvas, now: Double(name.split(separator: ":").dropFirst().first ?? "") ?? 12)
         case "slideshow": SlideShowScreen(assets: assets).draw(on: canvas, now: 0)
         case "map":
             let mission = name.split(separator: ":").dropFirst().first.map(String.init) ?? "_C_101"
@@ -739,13 +720,13 @@ enum GameShots {
                 for frame in 1...frames { screen.draw(on: canvas, now: Double(frame) / 25) }
             }
         case "loadsave":
-            // loadsave:load|save[:hover=<slot>] shows the window over the main menu (with an empty folder of saves).
+            // loadsave:load|save[:hover=<row>] shows the window over the main menu (with an empty folder of saves).
             let parts = name.split(separator: ":").map(String.init)
             painter.mainMenu(on: canvas)
             let store = SaveStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("incubation-empty-saves", isDirectory: true))
             let window = LoadSaveScreen(assets: assets, mode: parts.contains("save") ? .save : .load, store: store, current: nil)
             window.backdrop = canvas.pixels
-            if let h = parts.first(where: { $0.hasPrefix("hover=") }).flatMap({ Int($0.dropFirst(6)) }) { _ = window.hover(x: 320, y: 127 + h * 15 + 4) }
+            if let h = parts.first(where: { $0.hasPrefix("hover=") }).flatMap({ Int($0.dropFirst(6)) }) { _ = window.hover(x: 320, y: 129 + h * 15 + 4) }
             window.draw(on: canvas, now: 0)
         case "texture":
             // texture:<world set>:<first>[:<count>]: the world's pictures from number first, side by side (to find what a polygon shows).

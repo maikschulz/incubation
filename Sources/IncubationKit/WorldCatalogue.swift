@@ -5,8 +5,8 @@ import Foundation
 ///
 ///     OBJ ("L040EA00.3DI",    "Equipment",    "Tube wall - 4 m");
 ///
-/// The order matters: a map cell's object number is a 0-based position in this list (see
-/// `Battlefield.objectName`).
+/// The executable reads these files to fill the level editor's list boxes (`0x465140`); the game builds no model
+/// from them. The project uses them to tell worlds E and F apart (their lists are editor parts) and for the schematic stand-in's textures.
 public struct WorldCatalogue: Sendable, Equatable {
     public struct Entry: Sendable, Equatable {
         public let fileName: String

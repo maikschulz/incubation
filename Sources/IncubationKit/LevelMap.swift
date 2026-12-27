@@ -40,6 +40,8 @@ public struct LevelMap: Sendable, Equatable {
     static let widthOffset = 0x35B
     /// The highest the camera's eye may stand (a u32 at 0x224; the game's level struct at `0x4fced0`, read as 0x360 bytes by `0x4195a0`: `[0x4fd0f4]`, set by the map designer's "camera height (meter)" field as meters x 1,600). 19,200 to 64,000 in the shipped maps.
     static let cameraHeightOffset = 0x224
+    /// The campaign step a mission belongs to, a byte (`[0x4fd0f3]`; `0x419b30` reads it, `0x419b20` writes it): the campaign map takes its step from the level that is loaded when it opens (`0x454221`) and writes it back when it closes (`0x45766e`).
+    static let campaignStepOffset = 0x223
     /// What the level struct holds before a file is read (`0x41994a`).
     public static let defaultCameraHeight = 19200
     /// The game options the level struct carries (`0x4fced0` + offset): the equipment points of the four players (dwords from 0x20a, `0x419b00(player)`), the skill points (0x21a, `0x419b50`) and the technical level (0x21e, `0x419b70`),
@@ -64,7 +66,7 @@ public struct LevelMap: Sendable, Equatable {
         /// quarters of the unit positions; the rest are recorded here as nil.
         public let unitIndex: Int?
         /// The four bytes at +1: the cell's obstacle height, one signed number (`0x46c720` reads it, `SetHeight` writes `h x 160`), non-zero in roughly one cell in five.
-        /// Its byte 1, the height / 256, is the object number (see `objectNumber`): every cell a script addresses with `Barrier` holds 12, every `OpenPlantTube` cell 6, `FixedStatue` 28.
+        /// Its byte 1 is the height / 256 (`heightByte`): every cell a script addresses with `Barrier` holds 12, every `OpenPlantTube` cell 6, `FixedStatue` 28.
         public let objectWord: UInt32
         /// The field's action points: the value the mission scripts read and write with `GetActPt` /
         /// `SetActPt` for mission state and use-costs (100 and 101 are common). Non-zero in 86% of the
@@ -72,10 +74,8 @@ public struct LevelMap: Sendable, Equatable {
         /// area (see `LevelMap.deploymentCells`).
         public let actionPoints: UInt8
 
-        /// The object number in `objectWord`'s second byte, 0 when the cell holds no object. Identifies
-        /// the kind of object (it matches the catalogue numbers of `WorldDesc` only partly, e.g. 3 is the
-        /// Elevator in world D).
-        public var objectNumber: Int { Int((objectWord >> 8) & 0xFF) }
+        /// `objectWord`'s second byte, 0 on a cell without an obstacle. It is a height (the word / 256), not the number of a model.
+        public var heightByte: Int { Int((objectWord >> 8) & 0xFF) }
     }
 
     /// Who controls a unit (`Info.lcl`: "Player").
@@ -173,6 +173,8 @@ public struct LevelMap: Sendable, Equatable {
     public let height: Int
     /// The highest the eye may stand in this level (`[0x4fd0f4]`).
     public let cameraHeight: Int
+    /// The campaign step the level carries: 1-34 and 40-79 in the campaigns' missions, 0 in the maps that are none.
+    public let campaignStep: Int
     /// The level's own equipment points for each of the four players, its skill points and its technical level (zero in the maps that do not set them).
     public let equipmentPoints: [Int]
     public let skillPoints: Int
@@ -181,11 +183,10 @@ public struct LevelMap: Sendable, Equatable {
     public let cells: [Cell]
     public let units: [Unit]
     /// An obstacle height for each cell, in object units (3,280 for a 2 m wall), row-major like `cells`; empty when the
-    /// file has no such table. It equals the real height for walls, ramps and posts, but rises with the object number in
-    /// general, so it is approximate. It comes from the 70-byte per-cell records that fill the end of every `.lev`: a 40 x 40 array
+    /// file has no such table. It equals the real height for walls, ramps and posts, but is not always the drawn height. It comes from the 70-byte per-cell records that fill the end of every `.lev`: a 40 x 40 array
     /// (cell (x, y) is record `y * width + x`) whose bytes 66...69 repeat the cell's x and y, whose x and y coordinates (in
     /// object units, 3,200 a cell) sit at +16 and +20 and whose height sits at +24. Negative and absurd values mark cells the
-    /// game flags differently (those cells hold object numbers of 200 and up).
+    /// game flags differently (their `heightByte` is 200 and up).
     public let objectHeights: [Int]
 
     /// A prop: one of the up to 150 scene objects (crates, doors, hatches, levers, markers...) the game creates when the map is loaded (`0x404e30`, whose records are 66 bytes), listed in the table in front of the per-cell one
@@ -256,7 +257,7 @@ public struct LevelMap: Sendable, Equatable {
     }
 
     init(id: String, followUpMission: String? = nil, levelName: String, worldSet: String, width: Int, height: Int, cells: [Cell], units: [Unit], objectHeights: [Int] = [], props: [Prop] = [], cameraHeight: Int = LevelMap.defaultCameraHeight,
-         equipmentPoints: [Int] = [0, 0, 0, 0], skillPoints: Int = 0, techLevel: Int = 0) {
+         equipmentPoints: [Int] = [0, 0, 0, 0], skillPoints: Int = 0, techLevel: Int = 0, campaignStep: Int = 0) {
         precondition(cells.count == width * height)
         self.id = id
         self.followUpMission = followUpMission
@@ -265,6 +266,7 @@ public struct LevelMap: Sendable, Equatable {
         self.width = width
         self.height = height
         self.cameraHeight = cameraHeight
+        self.campaignStep = campaignStep
         self.equipmentPoints = equipmentPoints
         self.skillPoints = skillPoints
         self.techLevel = techLevel
@@ -353,6 +355,7 @@ public struct LevelMap: Sendable, Equatable {
         self.levelName = string(at: Self.levelNameOffset, limit: Self.stringBufferSize)
         self.worldSet = string(at: Self.worldSetOffset, limit: 4)
         self.cameraHeight = word(Self.cameraHeightOffset)
+        self.campaignStep = Int(bytes[Self.campaignStepOffset])
         self.equipmentPoints = (0..<4).map { word(Self.equipmentPointsOffset + 4 * $0) }
         self.skillPoints = word(Self.skillPointsOffset)
         self.techLevel = word(Self.techLevelOffset)

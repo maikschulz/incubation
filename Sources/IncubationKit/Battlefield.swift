@@ -2,14 +2,12 @@ import Foundation
 import simd
 
 /// A 3D view of a mission map built from the map's own data: optionally a block of ground per cell (shaped
-/// and coloured by terrain class; the app uses the level scene as ground instead), the scenery the cell
-/// object words name, and the units. What is established and used here:
+/// and coloured by terrain class; the app uses the level scene as ground instead), the scenery of the map's prop
+/// table, and the units. What is established and used here:
 ///   * a cell is 3,200 vertex units (4 m): the "4 m" wall objects measure 6 x 4 half-cells;
 ///   * terrain classes and their names come from `Info.lcl`;
-///   * a cell object's number is a 0-based position in the world's catalogue (`WorldCatalogue`) when it is
-///     in range, and otherwise an L-number (`L<number>E<world set>.3DI`, e.g. `L100EX00.3DI`). Pinned by
-///     the first mission, where the pipes the game draws (two end caps around two pipe pieces) sit on cells
-///     numbered 15, 12, 12, 15 = "Tube wall ending", "Tube wall - 4 m", "Tube wall - 4 m", "Tube wall ending";
+///   * no model comes from a cell's record: the executable builds a map's models from its prop table alone (`0x404d30`,
+///     called by the level loader `0x407c70`; names from `0x407540`);
 ///   * scenery units use their unit type's model file; other units are drawn as pillars.
 public enum Battlefield {
     public static let cellSize: Float = 3200
@@ -58,30 +56,14 @@ public enum Battlefield {
         return result + state.fires.map { ($0.cell, $0.phase) }
     }
 
-    /// The L-number file name for a cell object number, e.g. 10 in world "D00" -> "L010ED00.3DI".
-    public static func objectName(number: Int, worldSet: String) -> String {
-        "L" + String(repeating: "0", count: max(0, 3 - String(number).count)) + String(number) + "E\(worldSet).3DI"
-    }
-
-    /// The library object a cell's object number stands for: the catalogue entry at that position when
-    /// there is one, else the L-number name (the shared `EX` objects of numbers 100 and up are tried too).
-    public static func resolveObjectName(number: Int, worldSet: String, catalogue: WorldCatalogue?, objects: ObjectLibrary?) -> String? {
-        if let catalogue, number < catalogue.entries.count {
-            let name = catalogue.entries[number].fileName
-            return objects?.contains(name) ?? true ? name : nil
-        }
-        let candidates = [objectName(number: number, worldSet: worldSet), objectName(number: number, worldSet: "X00")]
-        return candidates.first { objects?.contains($0) ?? true }
-    }
-
     /// The top of each cell's schematic block: by terrain class, except in worlds E and F, whose catalogues are lists of editor
-    /// parts (24 m floors, facades) rather than of things standing on cells, so that a cell with an object is a plain block as
+    /// parts (24 m floors, facades) rather than of things standing on cells, so that a cell with an obstacle is a plain block as
     /// high as the height table says (terraces and walls; the level's real scenery is not in the cells).
     public static func cellTops(map: LevelMap, catalogue: WorldCatalogue?) -> [Float] {
         var tops = map.cells.map { topHeight(ofTerrainClass: Int($0.terrainClass)) }
         if usesHeightCodes(catalogue) {
-            for (index, cell) in map.cells.enumerated() where cell.objectNumber != 0 && cell.objectNumber < 200 {
-                let height = map.objectHeights.indices.contains(index) ? map.objectHeights[index] : cell.objectNumber * 267
+            for (index, cell) in map.cells.enumerated() where cell.heightByte != 0 && cell.heightByte < 200 {
+                let height = map.objectHeights.indices.contains(index) ? map.objectHeights[index] : cell.heightByte * 267
                 if height > 0 { tops[index] = Float(height) }
             }
         }
@@ -118,10 +100,6 @@ public enum Battlefield {
     public static func usesHeightCodes(_ catalogue: WorldCatalogue?) -> Bool {
         (catalogue?.entries.filter { $0.type.lowercased().hasPrefix("part") }.count ?? 0) >= 20
     }
-
-    /// Objects wider than this (in cells) are drawn as a marker: they are shafts and the like that
-    /// cannot simply be stood on one cell (the Elevator, object 3, is 11 cells long).
-    static let largestPlacedObject: Float = 4 * cellSize
 
     /// Two cells' worth of floor: the smallest surface taken for a floor by default.
     public static let floorMinimumArea: Float = 2 * cellSize * cellSize
@@ -185,16 +163,6 @@ public enum Battlefield {
     }
 
     public struct Statistics: Sendable, Equatable {
-        public var sceneryPlaced = 0
-        public var sceneryMissing = 0
-        public var sceneryTooLarge = 0
-        /// Cells of worlds E and F, drawn as plain blocks as high as the height table says.
-        public var sceneryAsHeights = 0
-        /// Cells of supply boxes, which stand as the supply crate and take nothing from the catalogue.
-        public var supplyBoxes = 0
-        /// How often each catalogue entry (by description, else object number) was drawn as a stand-in box.
-        public var missingNames: [String: Int] = [:]
-        public var tooLargeNames: [String: Int] = [:]
         public var unitsWithModels = 0
         public var unitsAsPillars = 0
         /// Whether the ground is the level's own scene (set by the loader) rather than the schematic cell blocks.
@@ -202,8 +170,8 @@ public enum Battlefield {
     }
 
     public static func mesh(map: LevelMap, rules: GameRules, objects: ObjectLibrary?, catalogue: WorldCatalogue? = nil,
-                            groundBlocks: Bool = true, includeUnits: Bool = true, includeDoors: Bool = true,
-                            groundHeights: [Float?]? = nil, sceneryFromProps: Bool = false) -> (mesh: RenderMesh, statistics: Statistics) {
+                            groundBlocks: Bool = true, includeUnits: Bool = true,
+                            groundHeights: [Float?]? = nil) -> (mesh: RenderMesh, statistics: Statistics) {
         var mesh = RenderMesh()
         var stats = Statistics()
         let size = cellSize
@@ -265,115 +233,6 @@ public enum Battlefield {
             let h = (groundHeights?[spot.y * map.width + spot.x] ?? tops[spot.y * map.width + spot.x]) + 60
             let r = size * 0.3
             mesh.appendQuad(SIMD3(c.x - r, h, c.y - r), SIMD3(c.x - r, h, c.y + r), SIMD3(c.x + r, h, c.y + r), SIMD3(c.x + r, h, c.y - r), color: SIMD3(1, 0.1, 0.1))
-        }
-
-        let wallCap = objects.flatMap { endCapTemplate(catalogue: catalogue, objects: $0) }
-        let post = objects.flatMap { wallPost(catalogue: catalogue, objects: $0) }
-        /// How many of the four neighbours of a cell hold a piece of tube wall.
-        func isWall(_ i: Int, _ j: Int) -> Bool {
-            guard (0..<map.width).contains(i), (0..<map.height).contains(j), let catalogue else { return false }
-            let number = map.cell(x: i, y: j).objectNumber
-            return number > 0 && number < catalogue.entries.count && catalogue.entries[number].description.localizedCaseInsensitiveContains("tube wall")
-        }
-        func describe(_ number: Int) -> String {
-            guard let catalogue, number < catalogue.entries.count else { return "#\(number)" }
-            return "#\(number) \(catalogue.entries[number].description)"
-        }
-        /// The catalogue's models by the height of their top, for cells whose number does not name what stands on them (see below).
-        var heightModels: [Int: [String]] = [:]
-        if let objects, let catalogue {
-            for entry in catalogue.entries where entry.type == "Equipment" && !entry.description.lowercased().hasPrefix("dead") {
-                if let prototype = try? objects.prototype(named: entry.fileName), !prototype.polygons.isEmpty { heightModels[Int(prototype.boundsMax.z), default: []].append(entry.fileName) }
-            }
-        }
-        func modelByHeight(_ height: Int) -> String? { (-1...1).lazy.compactMap { heightModels[height + $0]?.first }.first }
-        /// Cells already covered by a big object placed from another cell of the same cluster.
-        var claimed = [Bool](repeating: false, count: map.cells.count)
-        for y in 0..<map.height where !sceneryFromProps {
-            cellLoop: for x in 0..<map.width {
-                let cell = map.cell(x: x, y: y)
-                guard cell.objectNumber != 0 else { continue }
-                // A supply box's cell holds a height (the crate's) and nothing to draw from the catalogue: the box itself is the supply crate that `appendMarkers` stands there.
-                if isSupplyBox(cell) { stats.supplyBoxes += 1; continue }
-                if heightCoded { stats.sceneryAsHeights += 1; continue }
-                if let skip = ProcessInfo.processInfo.environment["INCUBATION_SKIP"].flatMap({ Int($0) }), skip == cell.objectNumber { continue }
-                let ground = groundHeights?[y * map.width + x] ?? tops[y * map.width + x]
-                var name = resolveObjectName(number: cell.objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: objects)
-                // A cell's object word is the height of what stands on it (`LevelMap.objectHeights`, which the line of sight compares with), and for the catalogue's "Dead" and symbol entries the number does not say what
-                // stands there: in the first mission the 16 cells of number 29 (7489 high, two blocks of 2 x 4 cells) hold the Small storage house, the only model of that height and of the blocks' size (12.8 x 6.4 m), and the
-                // 8 cells of number 11 (2862) hold crates. So such a cell takes the catalogue model whose top is that high; a "Dead" cell with none is not drawn (a screenshot shows no corpses there).
-                if let catalogue, cell.objectNumber < catalogue.entries.count {
-                    let entry = catalogue.entries[cell.objectNumber]
-                    let isDead = entry.description.lowercased().hasPrefix("dead")
-                    if isDead || entry.type == "Symbolobject" {
-                        if let byHeight = modelByHeight(Int(cell.objectWord)) {
-                            name = byHeight
-                            // Two neighbouring cells of crate height are one long crate (`Crate - 2x4 m`), not two (a screenshot of the first mission shows one long box where the cells (14, 12) and (14, 13) are).
-                            if let objects, let small = catalogue.entries.first(where: { $0.description.hasPrefix("Crate - 2x2") })?.fileName, name == small,
-                               let longName = catalogue.entries.first(where: { $0.description.hasPrefix("Crate - 2x4") })?.fileName, let long = try? objects.prototype(named: longName), !long.polygons.isEmpty {
-                                if claimed[y * map.width + x] { continue }
-                                for (dx, dy) in [(1, 0), (0, 1)] where x + dx < map.width && y + dy < map.height {
-                                    let other = (y + dy) * map.width + x + dx
-                                    guard !claimed[other], map.cells[other].objectWord == cell.objectWord else { continue }
-                                    claimed[y * map.width + x] = true; claimed[other] = true
-                                    let middle = SIMD2((Float(x) + Float(x + dx)) / 2 * size, (Float(y) + Float(y + dy)) / 2 * size)
-                                    let midX = (Int(long.boundsMin.x) + Int(long.boundsMax.x)) / 2, midY = (Int(long.boundsMin.y) + Int(long.boundsMax.y)) / 2
-                                    let floorHeight = Float(groundHeights?[y * map.width + x] ?? tops[y * map.width + x]), lowest = Float(long.boundsMin.z)
-                                    mesh.append(long, mapping: { v in
-                                        let (ox, oy) = (Float(Int(v.x) - midX), Float(Int(v.y) - midY))
-                                        return dx == 1 ? SIMD3(middle.x + ox, floorHeight + Float(v.z) - lowest, middle.y + oy) : SIMD3(middle.x + oy, floorHeight + Float(v.z) - lowest, middle.y + ox)
-                                    })
-                                    stats.sceneryPlaced += 2   // both cells (the second is skipped when its turn comes)
-                                    continue cellLoop
-                                }
-                            }
-                        }
-                        else if isDead { stats.sceneryPlaced += 1; continue }
-                    }
-                }
-                if let objects, let name, var prototype = try? objects.prototype(named: name), !prototype.polygons.isEmpty {
-                    // A door stands closed; the play view draws the doors itself, open or shut as the game has them (`doors`).
-                    if prototype.closedVertices != nil {
-                        if !includeDoors { stats.sceneryPlaced += 1; continue }
-                        prototype = prototype.closed()
-                    }
-                    let extent = prototype.boundsMax &- prototype.boundsMin
-                    let c = center(x: x, y: y, in: map)
-                    if isAreaObject(prototype) || (Float(max(extent.x, extent.y)) > largestPlacedObject && Float(max(extent.x, extent.y)) <= 30 * cellSize) {
-                        // A ramp, hangar or crate tower covers many cells that all carry its number: one copy per cluster.
-                        if !claimed[y * map.width + x] {
-                            placeArea(prototype, cellX: x, cellY: y, number: cell.objectNumber, in: map, ground: ground, claimed: &claimed, mesh: &mesh)
-                        }
-                        stats.sceneryPlaced += 1
-                    } else if Float(max(extent.x, extent.y)) > largestPlacedObject {
-                        mesh.appendBox(min: SIMD3(c.x - 700, ground, c.y - 700), max: SIMD3(c.x + 700, ground + 2400, c.y + 700), color: SIMD3(0.3, 0.75, 0.85))
-                        stats.sceneryTooLarge += 1
-                        stats.tooLargeNames["\(name) \(describe(cell.objectNumber))", default: 0] += 1
-                    } else {
-                        placeScenery(prototype, cellX: x, cellY: y, in: map, ground: ground, wallCap: wallCap, belongs: isWall(x, y) ? isWall : nil, mesh: &mesh)
-                        // The game closes a wall with a big post (the "Tube wall crossing"), one cell wide, on its ending's cell. A
-                        // straight piece that merely ends in the open is closed flat by its tube's cap instead (see `placeScenery`).
-                        if let post, let catalogue, cell.objectNumber < catalogue.entries.count,
-                           catalogue.entries[cell.objectNumber].description.localizedCaseInsensitiveContains("wall ending") {
-                            place(post, atCell: c, ground: ground, in: &mesh)
-                        }
-                        stats.sceneryPlaced += 1
-                    }
-                } else {
-                    // A number with no model at all (the symbol "Arrow", and the filler numbers that mark solid parts of the hall)
-                    // or a symbol with nothing to draw is not shown: the cell's own block already shows that it is blocked. A model
-                    // that exists but cannot be read still gets a box, so that it is noticed.
-                    var reason = name == nil ? "not in library" : "no polygons"
-                    var unreadable = objects == nil   // no library at all: every object is a stand-in
-                    if let objects, let name { do { _ = try objects.prototype(named: name) } catch { reason = "\(error)"; unreadable = true } }
-                    if unreadable {
-                        let c = center(x: x, y: y, in: map)
-                        mesh.appendBox(min: SIMD3(c.x - 500, ground, c.y - 500), max: SIMD3(c.x + 500, ground + 1200, c.y + 500), color: SIMD3(0.8, 0.7, 0.5))
-                    }
-                    stats.sceneryMissing += 1
-                    stats.missingNames["\(name ?? "-") [\(reason)] \(describe(cell.objectNumber))", default: 0] += 1
-                }
-            }
         }
 
         for unit in map.units where includeUnits {
@@ -649,37 +508,6 @@ public enum Battlefield {
         return mesh
     }
 
-    // MARK: Doors
-
-    /// The cells of a map that hold a door, with the object that stands there.
-    public static func doorCells(map: LevelMap, objects: ObjectLibrary?, catalogue: WorldCatalogue?) -> [(index: Int, prototype: Prototype)] {
-        // (In worlds E and F the cell numbers are not objects at all.)
-        guard let objects, !usesHeightCodes(catalogue) else { return [] }
-        return map.cells.indices.compactMap { index in
-            let number = map.cells[index].objectNumber
-            guard number != 0, let name = resolveObjectName(number: number, worldSet: map.worldSet, catalogue: catalogue, objects: objects),
-                  let prototype = try? objects.prototype(named: name), prototype.closedVertices != nil else { return nil }
-            return (index, prototype)
-        }
-    }
-
-    /// The doors of a map, each closed while its cell is still blocked terrain in `state` and open (its leaves retracted below the
-    /// floor, as stored) once a script has cleared it. Placed exactly as `mesh` places them.
-    public static func doors(_ doors: [(index: Int, prototype: Prototype)], map: LevelMap, state: GameState, groundHeights: [Float?]? = nil) -> RenderMesh {
-        self.doors(doors, map: map, pose: { cell in state.terrain[cell.y * map.width + cell.x] != 2 || state.openedProps.contains(cell) ? 1 : 0 }, groundHeights: groundHeights)
-    }
-
-    /// The same with each door's pose between shut (0) and open (1), as a slide or a swing in progress shows it.
-    public static func doors(_ doors: [(index: Int, prototype: Prototype)], map: LevelMap, pose: (GridPoint) -> Float, groundHeights: [Float?]? = nil) -> RenderMesh {
-        var mesh = RenderMesh()
-        for (index, prototype) in doors {
-            let cell = GridPoint(index % map.width, index / map.width)
-            let ground = groundHeights?[index] ?? topHeight(ofTerrainClass: Int(map.cells[index].terrainClass))
-            placeScenery(prototype.blended(pose(cell)), cellX: cell.x, cellY: cell.y, in: map, ground: ground, mesh: &mesh)
-        }
-        return mesh
-    }
-
     // MARK: Play overlay
 
     /// The moving parts of a game in progress, drawn over the static battlefield: units (humans white, the
@@ -816,198 +644,6 @@ public enum Battlefield {
             mesh.appendBox(min: SIMD3(nose.x - 180, base + 900, nose.y - 180), max: SIMD3(nose.x + 180, base + 1300, nose.y + 180), color: color * 0.6)
         }
         return mesh
-    }
-
-    /// How well a footprint (renderer x and z ranges, relative to nothing: absolute) lies over cells of the same
-    /// terrain class: the area on such cells minus the area on others and outside the map, in cells.
-    private static func fit(x0: Float, x1: Float, z0: Float, z1: Float, class cls: UInt8, in map: LevelMap, belongs: ((Int, Int) -> Bool)? = nil) -> Float {
-        var score: Float = 0
-        let size = cellSize
-        for j in Int((z0 / size).rounded()) - 1...Int((z1 / size).rounded()) + 1 {
-            for i in Int((x0 / size).rounded()) - 1...Int((x1 / size).rounded()) + 1 {
-                let width = min(x1, (Float(i) + 0.5) * size) - max(x0, (Float(i) - 0.5) * size)
-                let depth = min(z1, (Float(j) + 0.5) * size) - max(z0, (Float(j) - 0.5) * size)
-                guard width > 0, depth > 0 else { continue }
-                let area = width * depth / (size * size)
-                let same = (0..<map.width).contains(i) && (0..<map.height).contains(j) && (belongs?(i, j) ?? (map.cell(x: i, y: j).terrainClass == cls))
-                score += same ? area : -area
-            }
-        }
-        return score
-    }
-
-    /// The closed end of a wall piece: the polygon that caps the tube of the catalogue's "wall ending", with
-    /// the cross-section it closes. The straight wall pieces are open tubes, so a wall's free ends get a copy.
-    struct EndCap {
-        let polygon: Polygon
-        /// The polygon's corners, all at object x `x`.
-        let corners: [SIMD3<Int32>]
-        /// True when the cap closes the high-x end (it faces +x).
-        let facesPositiveX: Bool
-    }
-
-    /// The cap polygon of `prototype`, if one end of it is closed: a polygon of five or more corners (the tube's
-    /// cross-section is a hexagon) lying flat across the lowest or highest x.
-    static func endCap(of prototype: Prototype) -> EndCap? {
-        for polygon in prototype.polygons where polygon.vertexIndices.count >= 5 {
-            let corners = polygon.vertexIndices.map { prototype.vertices[$0] }
-            guard let x = corners.first?.x, corners.allSatisfy({ $0.x == x }) else { continue }
-            if x == prototype.boundsMax.x { return EndCap(polygon: polygon, corners: corners, facesPositiveX: true) }
-            if x == prototype.boundsMin.x { return EndCap(polygon: polygon, corners: corners, facesPositiveX: false) }
-        }
-        return nil
-    }
-
-    /// The post a wall ends in: the catalogue's "wall crossing", a one-cell tube standing upright.
-    static func wallPost(catalogue: WorldCatalogue?, objects: ObjectLibrary) -> Prototype? {
-        guard let entry = catalogue?.entries.first(where: { $0.description.localizedCaseInsensitiveContains("wall crossing") }),
-              let prototype = try? objects.prototype(named: entry.fileName), !prototype.polygons.isEmpty else { return nil }
-        return prototype
-    }
-
-    /// The cap of the catalogue's "wall ending" piece, to close the ends of straight wall pieces with.
-    static func endCapTemplate(catalogue: WorldCatalogue?, objects: ObjectLibrary) -> EndCap? {
-        guard let entry = catalogue?.entries.first(where: { $0.description.localizedCaseInsensitiveContains("wall ending") }),
-              let prototype = try? objects.prototype(named: entry.fileName) else { return nil }
-        return endCap(of: prototype)
-    }
-
-    /// Scenery on a cell. On open floor an object stands with the middle of its footprint over the cell. On
-    /// blocked cells (walls, consoles) the object is an asymmetric piece: the original's wall segments reach
-    /// 1.5 cells to one side of their origin and half a cell to the other, and the end pieces 1.25 and 0.5, so that
-    /// pieces anchored at their origins and turned to run along their wall cover exactly the blocked cells, where
-    /// centring them made walls overhang their ends into open cells. The turn (the cell stores none) and the
-    /// anchor are chosen by which fit lies best over cells of the cell's own terrain class, or over the cells `belongs`
-    /// names (the cells of the same wall: other blocked cells, such as marker symbols, then do not pull a piece sideways).
-    ///
-    /// The tubes of a wall are open at their ends. An end piece carries a cap on one end only, so it is turned half a
-    /// turn about the middle of its footprint (which keeps the footprint) if the cap would face into the wall, and
-    /// an end of a straight piece that faces open ground is closed with a copy of `wallCap`.
-    /// An object wider than a cell and a half in both directions: ramps, hangars, platforms, crate towers. The cells under it all
-    /// hold its number, so it is placed once for the whole cluster (`placeArea`), not once per cell like the pieces of a wall.
-    /// A long thin piece (a rail, a beam, a wall of more than four cells) is placed that way too.
-    static func isAreaObject(_ prototype: Prototype) -> Bool {
-        let extent = prototype.boundsMax &- prototype.boundsMin
-        return Float(min(extent.x, extent.y)) >= 1.75 * cellSize
-    }
-
-    /// Places an area object once, for the cluster of cells with its number that holds (`cellX`, `cellY`): of its four turns and every
-    /// way of laying its origin on a cell so that the footprint covers this cell, the one that covers the most cells still
-    /// unclaimed with the same number (and the fewest empty or differently numbered ones). The cells it covers are claimed.
-    static func placeArea(_ prototype: Prototype, cellX: Int, cellY: Int, number: Int, in map: LevelMap, ground: Float,
-                          claimed: inout [Bool], mesh: inout RenderMesh) {
-        let (lo, hi) = (prototype.boundsMin, prototype.boundsMax)
-        func turned(_ x: Float, _ y: Float, _ quarter: Int) -> SIMD2<Float> {
-            switch quarter { case 1: SIMD2(-y, x); case 2: SIMD2(-x, -y); case 3: SIMD2(y, -x); default: SIMD2(x, y) }
-        }
-        let size = cellSize
-        var best: (score: Float, quarter: Int, origin: SIMD2<Int>, covered: [Int])?
-        for quarter in 0..<4 {
-            let corners = [turned(Float(lo.x), Float(lo.y), quarter), turned(Float(hi.x), Float(lo.y), quarter),
-                           turned(Float(lo.x), Float(hi.y), quarter), turned(Float(hi.x), Float(hi.y), quarter)]
-            /// A piece thinner than a cell counts as one cell wide, centred on its middle.
-            func span(_ values: [Float]) -> (Float, Float) {
-                let (low, high) = (values.min()!, values.max()!)
-                return high - low < size ? ((low + high) / 2 - size / 2, (low + high) / 2 + size / 2) : (low, high)
-            }
-            let (x0, x1) = span(corners.map(\.x)), (y0, y1) = span(corners.map(\.y))
-            // Origins (in cells) whose footprint contains this cell's centre.
-            for ox in Int((Float(cellX) - x1 / size).rounded(.up))...Int((Float(cellX) - x0 / size).rounded(.down)) {
-                for oy in Int((Float(cellY) - y1 / size).rounded(.up))...Int((Float(cellY) - y0 / size).rounded(.down)) {
-                    var score: Float = 0
-                    var covered: [Int] = []
-                    for j in (oy + Int((y0 / size).rounded(.up)))...(oy + Int((y1 / size).rounded(.down))) {
-                        for i in (ox + Int((x0 / size).rounded(.up)))...(ox + Int((x1 / size).rounded(.down))) {
-                            guard (0..<map.width).contains(i), (0..<map.height).contains(j) else { score -= 1.5; continue }
-                            let index = j * map.width + i, other = map.cells[index].objectNumber
-                            if other == number {
-                                if claimed[index] { score -= 0.2 } else { score += 1; covered.append(index) }
-                            } else {
-                                score -= other == 0 ? 1 : 0.6
-                            }
-                        }
-                    }
-                    if best == nil || score > best!.score + 0.01 { best = (score, quarter, SIMD2(ox, oy), covered) }
-                }
-            }
-        }
-        guard let best else { return }
-        for index in best.covered { claimed[index] = true }
-        claimed[cellY * map.width + cellX] = true
-        let origin = SIMD2(Float(best.origin.x), Float(best.origin.y)) * size
-        let lift = Float(lo.z) - ground
-        mesh.append(prototype) { v in
-            let p = turned(Float(v.x), Float(v.y), best.quarter) + origin
-            return SIMD3(p.x, Float(v.z) - lift, p.y)
-        }
-    }
-
-    static func placeScenery(_ prototype: Prototype, cellX: Int, cellY: Int, in map: LevelMap, ground: Float, wallCap: EndCap? = nil,
-                             belongs: ((Int, Int) -> Bool)? = nil, mesh: inout RenderMesh) {
-        let c = center(x: cellX, y: cellY, in: map)
-        let cls = map.cell(x: cellX, y: cellY).terrainClass
-        guard cls != 0 else { place(prototype, atCell: c, ground: ground, in: &mesh); return }
-
-        let (lo, hi) = (prototype.boundsMin, prototype.boundsMax)
-        let middle = SIMD2(Float(lo.x + hi.x) / 2, Float(lo.y + hi.y) / 2)
-        func turned(_ x: Float, _ y: Float, _ quarter: Int) -> SIMD2<Float> {
-            switch quarter { case 1: SIMD2(-y, x); case 2: SIMD2(-x, -y); case 3: SIMD2(y, -x); default: SIMD2(x, y) }
-        }
-        func corners(_ quarter: Int, _ shift: SIMD2<Float>) -> [SIMD2<Float>] {
-            [turned(Float(lo.x), Float(lo.y), quarter), turned(Float(hi.x), Float(lo.y), quarter),
-             turned(Float(lo.x), Float(hi.y), quarter), turned(Float(hi.x), Float(hi.y), quarter)].map { $0 + shift + c }
-        }
-        // Candidates: (quarter turns, anchored at the origin) for the four turns, and the old centred one.
-        var best: (score: Float, quarter: Int, shift: SIMD2<Float>) = (-.infinity, 0, -middle)
-        for (quarter, anchored) in [(0, false), (0, true), (1, true), (2, true), (3, true)] {
-            let shift = anchored ? SIMD2<Float>(0, 0) : -middle
-            let box = corners(quarter, shift)
-            let score = fit(x0: box.map(\.x).min()!, x1: box.map(\.x).max()!, z0: box.map(\.y).min()!, z1: box.map(\.y).max()!, class: cls, in: map, belongs: belongs)
-            if score > best.score + 0.01 { best = (score, quarter, shift) }
-        }
-        let box = corners(best.quarter, best.shift)
-        let footprintMiddle = SIMD2((box.map(\.x).min()! + box.map(\.x).max()!) / 2, (box.map(\.y).min()! + box.map(\.y).max()!) / 2)
-        func world(_ x: Float, _ y: Float, flipped: Bool) -> SIMD2<Float> {
-            let p = turned(x, y, best.quarter) + best.shift + c
-            return flipped ? 2 * footprintMiddle - p : p
-        }
-        /// Whether the ground half a cell beyond the piece's end at object x `end` is not part of its wall.
-        func facesOpenGround(_ end: Int32, flipped: Bool) -> Bool {
-            let sign: Float = end == hi.x ? 1 : -1
-            let point = world(Float(end), middle.y, flipped: flipped)
-            let outward = world(Float(end) + sign, middle.y, flipped: flipped) - point
-            let probe = point + outward * (cellSize / 2 / max(simd_length(outward), 0.001))
-            let (i, j) = (Int((probe.x / cellSize).rounded()), Int((probe.y / cellSize).rounded()))
-            return !((0..<map.width).contains(i) && (0..<map.height).contains(j) && (belongs?(i, j) ?? (map.cell(x: i, y: j).terrainClass == cls)))
-        }
-
-        let ownCap = endCap(of: prototype)
-        let ownEnd: Int32? = ownCap.map { $0.facesPositiveX ? hi.x : lo.x }
-        let flipped = ownEnd.map { !facesOpenGround($0, flipped: false) } ?? false
-
-        let lift = Float(lo.z) - ground
-        func map3(_ v: SIMD3<Int32>) -> SIMD3<Float> {
-            let p = world(Float(v.x), Float(v.y), flipped: flipped)
-            return SIMD3(p.x, Float(v.z) - lift, p.y)
-        }
-        mesh.append(prototype, mapping: map3)
-
-        // Close the open tube ends that face open ground, if the template's cross-section is the piece's.
-        guard let wallCap else { return }
-        let section = Set(wallCap.corners.map { SIMD2($0.y, $0.z) })
-        for end in [lo.x, hi.x] where end != ownEnd && facesOpenGround(end, flipped: flipped) {
-            let here = Set(prototype.vertices.filter { $0.x == end }.map { SIMD2($0.y, $0.z) })
-            guard here == section else { continue }
-            let reversed = (end == hi.x) != wallCap.facesPositiveX
-            let order = reversed ? Array(wallCap.corners.indices.reversed()) : Array(wallCap.corners.indices)
-            let capPrototype = Prototype(
-                name: prototype.name, radius: prototype.radius, boundsMin: prototype.boundsMin, boundsMax: prototype.boundsMax,
-                vertices: order.map { SIMD3(end, wallCap.corners[$0].y, wallCap.corners[$0].z) },
-                polygons: [Polygon(planeID: wallCap.polygon.planeID, planeDistance: wallCap.polygon.planeDistance, kind: wallCap.polygon.kind,
-                                   color: wallCap.polygon.color, material: wallCap.polygon.material, vertexIndices: Array(0..<order.count),
-                                   textureCoordinates: order.map { wallCap.polygon.textureCoordinates[$0] })])
-            mesh.append(capPrototype, mapping: map3)
-        }
     }
 
     /// A crate with a lid: the body (the polygons not on the part's vertices) and the lid (the part: the last block of vertices, relative to its own origin, which lies at the part's offset in the object, the lid's

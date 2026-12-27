@@ -94,11 +94,9 @@ final class PlaySession {
     private let floorBox = FloorBox()
     private var groundHeights: [Float?]? { get { floorBox.heights } set { floorBox.heights = newValue } }
     private var baseGroundHeights: [Float?]?
-    private let doorCells: [(index: Int, prototype: Prototype)]
     /// For headless checks: the doors of the map, by cell, with their model's name and number of hinged leaves.
     var doorList: [String] {
-        doorCells.map { "cell door (\($0.index % map.width), \($0.index / map.width)) \($0.prototype.name) leaves \($0.prototype.leaves.count) code \(state.cellPoints[$0.index])" }
-            + doorProps.map { "prop door \($0.prop.cell) \($0.prototype.name) leaves \($0.prototype.leaves.count)" }
+        doorProps.map { "prop door \($0.prop.cell) \($0.prototype.name) leaves \($0.prototype.leaves.count)" }
     }
     private let doorProps: [(prop: LevelMap.Prop, prototype: Prototype)]
     /// The platform models (the scenery leaves them out): drawn where `Platform` commands have moved them.
@@ -372,10 +370,6 @@ final class PlaySession {
         var standing = built.mesh
         standing.append(Battlefield.crushWallMesh(walls, draws: [:], gone: []))
         self.scene = RayScene(standing)
-        self.doorCells = Battlefield.doorCells(map: built.map, objects: objects, catalogue: built.catalogue).filter { cell in
-            let point = GridPoint(cell.index % built.map.width, cell.index / built.map.width)
-            return (30...33).contains(Int(built.map.cells[cell.index].actionPoints)) || workable.contains(point)
-        }
         self.doorProps = Battlefield.propDoors(map: built.map, objects: objects)
         self.platformProps = platforms
         self.elevatorProps = Battlefield.platformProps(map: built.map, objects: objects, centres: script?.elevatorCells ?? [])
@@ -388,7 +382,6 @@ final class PlaySession {
         // texture array holds every picture the battlefield and the figures use.
         var pooled = built.mesh
         // The doors are drawn from the overlay, but their pictures belong in the shared texture array.
-        pooled.append(Battlefield.doors(doorCells, map: built.map, state: state, groundHeights: floors))
         pooled.append(Battlefield.propDoorMesh(doorProps, map: built.map, ground: { _ in 0 }, isShut: { _ in true }))
         // The things the Use button pushes (barrels, a case, a block) are drawn by the stage while they roll: their pictures belong in the shared array too.
         if let objects {
@@ -431,8 +424,7 @@ final class PlaySession {
             let stage = FigureStage(actors: actors, objects: objects)
             stage.goreLevel = data.goreLevel()
             stage.soundVolumes = state.rules.soundVolumes
-            stage.instantDoors = Set(doorCells.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map { GridPoint($0.index % built.map.width, $0.index / built.map.width) })
-                .union(doorProps.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map(\.prop.cell))
+            stage.instantDoors = Set(doorProps.filter { $0.prototype.leaves.isEmpty && $0.prototype.closedVertices != nil }.map(\.prop.cell))
             if let heights = built.groundHeights {
                 let (width, height) = (built.map.width, built.map.height)
                 // Bilinear between the four nearest cell centres, so a figure climbs a ramp instead of jumping.
@@ -574,8 +566,7 @@ final class PlaySession {
         // A tube's lid (a model with a part and no leaves) is open only when a script opened it (`OpenTube`); a door's pose follows its cell.
         let leverCells = Set(doorProps.filter { $0.prototype.isLever }.map(\.prop.cell))
         let lidCells = Set(doorProps.filter { $0.prototype.closedVertices == nil && !$0.prototype.isLever }.map(\.prop.cell))
-        var mesh = Battlefield.doors(doorCells, map: map, pose: { poses[$0] ?? stateOpen($0) }, groundHeights: groundHeights)
-        mesh.append(Battlefield.propDoorMesh(doorProps, map: map, ground: { _ in 0 }, pose: { prop in
+        var mesh = Battlefield.propDoorMesh(doorProps, map: map, ground: { _ in 0 }, pose: { prop in
             let cell = prop.cell
             // A wall lever's handle is up for the code 36 and turned down for 37, or where the stage's turn has got to.
             if leverCells.contains(cell) { return poses[cell] ?? (state.cellPoints[cell.y * state.width + cell.x] == 37 ? 1 : 0) }
@@ -583,7 +574,7 @@ final class PlaySession {
             // A front door a script opened (`OpenFrontDoor`) swings the other way from a door opened by its cell's code.
             if state.openedProps.contains(cell) { return -(poses[cell] ?? 1) }
             return poses[cell] ?? stateOpen(cell)
-        }))
+        })
         mesh.append(Battlefield.crushWallMesh(crushWalls, draws: stage?.wallDraws ?? [:], gone: state.crushedWalls))
         updateRayWalls()
         mesh.append(Battlefield.hingedMesh(hingedProps, turns: { [state, stage] cell in let turn = stage?.bridgeTurns[cell] ?? Float(state.bridgeTurns[cell] ?? 0); return [turn, -turn] }))

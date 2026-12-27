@@ -201,6 +201,7 @@ public struct Roster: Sendable, Equatable, Codable {
         points += old - new.cost
         raiseSkills(to: new.requirement, slot: slot)
         loadouts[slot].weapon = id
+        loadouts[slot].hiredFor = nil
         return true
     }
 
@@ -217,6 +218,7 @@ public struct Roster: Sendable, Equatable, Codable {
         kit.append(id)
         if id == 7, !kit.contains(1) { kit.append(1) }
         loadouts[slot].equipment = kit
+        loadouts[slot].hiredFor = nil
         return true
     }
 
@@ -225,6 +227,7 @@ public struct Roster: Sendable, Equatable, Codable {
         guard slot < loadouts.count, let index = loadouts[slot].equipment.firstIndex(of: id) else { return false }
         points += rules.equipment[id]?.cost ?? 0
         loadouts[slot].equipment.remove(at: index)
+        loadouts[slot].hiredFor = nil
         return true
     }
 
@@ -250,16 +253,17 @@ public struct Roster: Sendable, Equatable, Codable {
         if commendationList != nil { commendationList?.append(0) }
         skillRemainders?.append(0)
         types.append(candidate.type); names.append(name); skills.append(candidate.skills); skillPoints.append(candidate.skillPoints)
-        loadouts.append(Loadout(weapon: candidate.weapon, equipment: candidate.equipment))
+        loadouts.append(Loadout(weapon: candidate.weapon, equipment: candidate.equipment, hiredFor: candidate.cost))
         return true
     }
 
     /// The most soldiers of one player the pool holds (`0x1e`, `0x4789cx`: the scan for a free record stops at 30).
     public static let poolSize = 30
 
-    /// What a soldier fetches when he is sold back (`0x45b713`: ten times the byte +0x5a of his record). The byte is the value `0x4776e0` works out, (weapon + equipment + 50) / 10, a jet pack taking the cost of item 1 off again
-    /// (`0x47771b`); the recruit's creator (`0x478b30`) and every purchase in the Upgrade menu (`0x45abd4`) write it. *Inferred:* that it is current for every soldier (a hired mercenary's is written by neither until something is bought for him).
+    /// What a soldier fetches when he is sold back (`0x45b713`: ten times the byte +0x5a of his record). A hired mercenary's byte is the price he was hired for in tens (`0x45bb6d`, written as the window puts him into the pool); the
+    /// basic recruit's creator (`0x478b30`) and every purchase in the Upgrade menu (`0x45abd4`) write the value `0x4776e0` works out, (weapon + equipment + 50) / 10, a jet pack taking the cost of item 1 off again (`0x47771b`).
     public func saleValue(of slot: Int, rules: GameRules) -> Int {
+        if let price = loadouts[slot].hiredFor { return price }
         let kit = loadouts[slot].equipment
         var sum = rules.weapons[weapon(of: slot, rules: rules)]?.cost ?? 0
         sum += kit.reduce(0) { $0 + (rules.equipment[$1]?.cost ?? 0) }

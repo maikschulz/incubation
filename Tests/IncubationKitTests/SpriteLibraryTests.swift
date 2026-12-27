@@ -111,6 +111,8 @@ private let twoSprites: [(w: Int, h: Int, anchor: (Int32, Int32), pixels: [UInt8
             ("Libs/mouse.LIB", "mouse.pal"),
             ("Libs/uicons.LIB", "uicons.pal"),
             ("Libs/uicons2.LIB", "UIcons.pal"),
+            ("Libs/addons.LIB", "buttons.pal"),
+            ("Libs/addons2.LIB", "GUI/plate_2.bmp"),
             ("Libs/Items/item_e12.LIB", "items_e.pal"),
             ("Libs/Items/item_w2.LIB", "items_w.pal"),
             ("Libs/Items/item_w10.LIB", "items_w.pal"),
@@ -140,8 +142,8 @@ struct OriginalLibraryTests {
         let data = try GameData(root: GameData.defaultRoot)
         let withoutPalette = try data.spriteLibraryPaths().filter { try data.palette(forLibrary: $0) == nil }
 
-        // Fonts and addons have no palette of their own; every other library must resolve one.
+        // Fonts take their colours from the caller; every other library must resolve a palette.
         #expect(Set(withoutPalette.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent.lowercased() })
-            == ["font_0", "font_1", "font_2", "font_3", "addons", "addons2"])
+            == ["font_0", "font_1", "font_2", "font_3"])
     }
 }

@@ -66,7 +66,7 @@ sprite, else the centre**. Reticles 43-47 of `mp.LIB` anchor at (12, 5) of 25 x 
 
 Libraries carry no palette. `Graphics/<name>.pal` is paired by name with the exceptions in `GameData.paletteName(forLibrary:)`
 (`Items/item_e*` -> `items_e.pal`, `Items/item_w*` -> `items_w.pal`, 13-16 `itm_w_<N>.pal`, `uicons2` -> `UIcons.pal`).
-`font_0..3` need no palette: a glyph's pixels are 1 (the letter) and 2 (its edge), coloured by the caller. `addons` and `addons2` have no `.pal` either, and which palette draws them is not known.
+`font_0..3` need no palette: a glyph's pixels are 1 (the letter) and 2 (its edge), coloured by the caller. The blit `0x4475d0` turns indices into colours through one table (`0x447bb0` sets it): the background picture's palette (`0x43c630`) or `buttons.pal` (`0x43c660`). `addons2` (one ruled panel, 492 x 53) is drawn under the background's palette, by the mission report (`0x45e690`). `addons` (two window frames and two small squares) is loaded and freed by the menu and mission-control screens (`0x44b2c0`, `0x4540b4`) and **never drawn**; its colours are `buttons.pal`'s.
 
 ## `.lev` mission maps (`LevelMap`)
 
@@ -74,22 +74,25 @@ Raw dumps of the editor's structs: little-endian, fixed offsets, unused bytes ar
 **level struct**, loaded by the executable at `0x4fced0` (address - 0x4fced0 = file offset).
 
     0x000  string[261]  mission that follows ("" for skirmish)     0x105 string[261] own id ("_C_104")
-    0x244  string[261]  level name ("Level05b")                    0x349 string      world set ("E00")
-    0x20a  4 x u32      equipment points (four 1500s)              0x21a skill points   0x21e tech level
-    0x222  game type (1 campaign, 2 skirmish, 3 multiplayer, 4 test, 5 arena)   0x223 mission number
-    0x224  camera ceiling (the highest eye of the user view; default 19,200, maps hold 19,200-64,000)
+    0x20a  4 x u32      equipment points (four 1500s)              0x21a u32 skill points   0x21e u32 tech level
+    0x222  u8 game type (1 campaign, 2 skirmish, 3 multiplayer, 4 test, 5 arena)   0x223 u8 campaign step (the mission's: 1-34, 40-79)
+    0x224  u32 camera ceiling (the highest eye of the user view; default 19,200, maps hold 19,200-64,000)
+    0x228  28 bytes unused (0 in every map; no instruction addresses them)
+    0x244  string[261]  level name ("Level05b")                    0x349 string[10]  world set ("E00")
+    0x353  u32          run time only: the loaded mission script's handle (`0x4196fa`, released `0x417dd1`)
     0x357  u32 height   0x35B u32 width   (height first)
+    0x35f  u8           a letter the level editor keeps (default 'a'); the loader hands it to `0x42c490`, which returns 1 without using it
     0x360  width x height cells, 23 bytes each, row-major
     then   unit records, 91 bytes each, up to the first whose first byte is 0
     then   ~200 KB of fixed-capacity tables (below)
 
-`0x44d740` copies the level's equipment points, skill points and tech level to one human player unless the game type is skirmish (*read*).
+`0x44d740` copies the level's equipment points, skill points and tech level to one human player unless the game being played is a network game (*read*; [`screens.md`](screens.md), "Level Options").
 
 **Cell** (23 bytes): `+0` flag (1), `+1` u32 **object word**, `+5` u16 cell number (= index), `+7` u16 occupant (unit index, 0xFFFF none),
 `+9`/`+10` x, y, `+11` **action points** (the per-field value scripts read and write; 1 = deployment cell), `+13` terrain class 0...4.
 
 The object word is **the cell's obstacle height** for the engine's line-of-sight test (`0x46c720` reads `[cell + 1]`) and `SetHeight(x, y, h)`
-writes `h x 160` there (`0x4428b0`). Both take all four bytes as one signed number (negative on lowered cells); byte 1 is simply the word / 256, the object number (below). A per-cell table at the end of the file (`LevelMap.objectHeights`, the last 2,500 x 70 bytes: x, y at
+writes `h x 160` there (`0x4428b0`). Both take all four bytes as one signed number (negative on lowered cells); byte 1 is simply the word / 256 (`LevelMap.Cell.heightByte`), a height and not the number of a model. A per-cell table at the end of the file (`LevelMap.objectHeights`, the last 2,500 x 70 bytes: x, y at
 +68/+69, world x, y at +16/+20, height at +24 s32) repeats it; it is the engine's obstacle height, not always the drawn height.
 
 **Prop table** (`LevelMap.props`): in front of the per-cell table, 150 records of 66 bytes behind a header of 724 bytes (0x2d4, read into `0x4fa528`; loader `0x407c70`: header, props, per-cell table). **Only the first `n` records exist in the game**, `n` the header's word at +0x28c (`[0x4fa7b4]`): the rest are what the editor's delete leaves behind (`0x406c30` moves the later records down and lowers the count; 59 of 153 maps have some) or were never used (0xCD). In `_C_105` seventeen of them stand on the deployment terminal.
@@ -105,7 +108,9 @@ The stat bytes are per-unit copies of the type's stats, which a mission may chan
 
 Byte `+70` takes 0...7 and is the start facing in the engine's own numbering (a permutation of the compass; ring order 4, 2, 7, 1, 5, 0, 6, 3 from
 the neighbour tables `0x46a930` / `0x46a9a0`); human facing is the player's choice and not mission data. The other bytes hold run-time values
-(+23 experience, +24 skill points, +56 commendations, +62 heat, ...): see [`rules.md`](rules.md).
+(+23 experience, +24 skill points, +56 commendations, +62 heat, ...): see [`rules.md`](rules.md). Among them **+80** is the distance walked since the side's turn started, 10 for a straight step and 15 for a diagonal one (`0x46e7a1`, zeroed at
+`0x4782f2`; only the test of special 4 reads it, and no unit type has that special), and **+86** the slot of the figure's running animation in the table at `0x4fa830` (`0x477970` sets it, `0x477980` clears it, `0x477990` reads it; 0 none).
+No instruction was found that reads or writes **+59, +60 or +84**: the shipped maps hold leftovers there on a few alien records.
 
 **Deployment cells**: cells with action points exactly 1 form the area where the player places the squad (`_C_100` has three, (11,9), (11,10),
 (12,10), matching the real deployment screen with row 0 at the bottom edge); 19 maps have none. **The squad is not in the map** (it comes from the
@@ -168,15 +173,12 @@ What a scene is differs by world: **worlds A-D**: the scene is the ground (floor
 grid, the **distant backdrop** (towers, long structures 100,000-800,000 units out, e.g. `LEVEL05A` instances 000-054); **the ground of
 those maps is the map's prop table**, below. The scene's `.3DW` is also read as the ray scene of the user view's wall test.
 
-**What a cell's object number selects** (A-D worlds): the 0-based position in the world's catalogue (`WorldDesc/<world set>.lcl`) when the number is
-within the list, else an L-number (`L<number>E<world>.3DI`, `EX` for 100 and up); pinned by the pipes of `_C_100` (15, 12, 12, 15 = "Tube
-wall ending", "Tube wall - 4 m" x 2, "Tube wall ending"). World D's catalogue is numbered contiguously from L001. About 25% of all cells use numbers
-beyond their world's list (up to 182) and **that rule does not explain them**.
+**Where the models come from.** A map's models are built from its **prop table alone**: the level loader `0x407c70` hands the first `n` records to `0x404d30`, the only caller of the routine that forms the `L<number>...` file names (`0x407540`). Nothing is built from a cell's record, so the four maps without props (`_C_180`, `_I_001`, and the campaign maps `_C_XXX` and `_C_YYY`) show their scene, units and items only. The world catalogues (`WorldDesc/<world set>.lcl`) fill the level editor's list boxes (`0x465140`).
 
 **Props** (`prop` table, the scenery of every map; `Battlefield.propScenery`): 11,619 props over the 153 missions, ~76 a map; each has x and y a
 multiple of 3,200, no tilt, only a yaw word and its own absolute `z`. Models: `L<number>E<world letter>00` below 100, `L<number>EX00` from 100
 (`L011EE00` a 38,000-wide floor, `L022EE00` a 12-cell wall, `L070EE00` a 198,000-long beam, `L096EE00` the sky ring). In A-D worlds props sit on
-the scene and agree with the cell numbers (pipes and walls coincide; props add wall consoles, hatches, some crates); in E and F they **are** the
+the scene (pipes, walls, wall consoles, hatches, some crates); in E and F they **are** the
 ground. Doors (models with moving parts) are drawn shut or open by the terrain of their cell (`propDoorMesh`); crates and ammunition boxes by
 `overlay`. Props with z 0 on a multi-level hall (`_C_118`) stand on the floor found under their cell. **A prop's `z` is absolute** (0 in most maps, 6,400 in `_O_051`, 11,200 in `_C_165`, 4,799 on a floor of 4,800 in `_C_126`): over a shaft the scene's floor is the bottom of the shaft (`groundHeights` -360,000 in `_C_105`, `_C_107`, `_O_003`, `_O_009`, `_O_060`; -548,800 in `_C_106`, `_O_065`; about -50,000 to -136,000 in `_C_155`, `_C_163`-`_C_165`, `_O_051`, `_O_052`), so props are placed at their own `z`, and a prop's own top surface replaces a cell's floor where it lies more than 20,000 above it (`SceneRenderer.battlefield`; the docks `L002EB00` of `_C_105`). `INCUBATION_NOPROPS=1` draws the cell-block stand-in instead.
 
@@ -186,15 +188,10 @@ the scene. A wall or a hole, and the few cells whose word is no height (above 64
 surface of at least two cells' area below `Battlefield.floorCeiling` (9,600), so girder tops and roofs do not count; props with an absolute z count as floor over a shaft, and so do the tops of the footbridges a script lets collapse
 (`FootBridge`, drawn apart from the scenery). Platforms are their own floor (`updateFloors`); the cells one covers at the start keep the picture's floor, so the shaft is under them once it has left. `battle:<m>:floor=x,y,w,h` prints the floors.
 
-**Wall pieces and posts** (A-D): the straight "Tube wall - 4 m" (`L040EA00`) reaches 1.5 cells to one side of its origin and 0.5 to the other, the
-ending (`L043EA00`) 1.25 and 0.5; the cell stores no turn, so `Battlefield.placeScenery` tries the four quarter turns and picks the one lying best
-over cells of the same class. Each ending cell also gets the "Tube wall crossing" post (`L042EA00`); straight ends facing open ground are closed
-with the ending's cap polygon, no post (a screenshot of `_C_101` showed walls ending flat). Objects wider than 1.5 cells both ways (ramps,
-crate towers, hangars) are placed once per cluster (`Battlefield.placeArea`). The schematic cell blocks (Wall +2,400, Hole -1,600, Deep -6,400,
-Debris +480, Enormous +4,000) remain as the stand-in where a map has no props.
+**Schematic blocks.** Where a map has no scene to stand on (and with `INCUBATION_SCHEMATIC=1`) the project draws a block per cell by terrain class (Wall +2,400, Hole -1,600, Deep -6,400, Debris +480, Enormous +4,000); the original has no such view.
 
-Debug switches for `--battlefield`: `INCUBATION_MARK=1`, `INCUBATION_ROW=<y>`, `INCUBATION_VIEW=yaw,pitch,zoom,cellX,cellY`, `INCUBATION_SKIP=<n>`,
-`INCUBATION_STANDINS=1`, `INCUBATION_SCENEINFO=1|all`, `INCUBATION_FORCE_SCENE=1`, `INCUBATION_SCENE_SCALE=<n>`, `INCUBATION_SCHEMATIC=1`,
+Debug switches for `--battlefield`: `INCUBATION_MARK=1`, `INCUBATION_VIEW=yaw,pitch,zoom,cellX,cellY`,
+`INCUBATION_SCENEINFO=1|all`, `INCUBATION_FORCE_SCENE=1`, `INCUBATION_SCENE_SCALE=<n>`, `INCUBATION_SCHEMATIC=1`,
 `INCUBATION_NOBACKDROP=1`, `INCUBATION_MESHINFO=1`.
 
 ## `VISN` textures (`texture.lib`, `VISNDecoder`, `TextureLibrary`)

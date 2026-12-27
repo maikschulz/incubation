@@ -125,7 +125,7 @@ final class UpgradeScreen {
         // The statistics (texts 11-14 and 16-19 of the script) belong to the info view of a weapon.
         let shownWeapon = mode == .weapons ? selected.flatMap { rules.weapons[$0] } : nil
         let stats: [Int: String] = showsText && shownWeapon != nil
-            ? [12: "\(shownWeapon!.rangeMin)-\(shownWeapon!.rangeMax)", 14: "\(shownWeapon!.accuracy)%", 17: String(shownWeapon!.damage), 19: String(shownWeapon!.actionPoints)] : [:]
+            ? [12: "\(shownWeapon!.rangeMin)-\(shownWeapon!.rangeMax)", 14: "\(shownWeapon!.accuracy)%", 17: Canvas.damageText(shownWeapon!.damage), 19: String(shownWeapon!.actionPoints)] : [:]
         for id in [11, 12, 13, 14, 16, 17, 18, 19] { overrides[id] = stats.isEmpty ? "" : stats[id] ?? assets.textModule("b")[[11: 123, 13: 125, 16: 127, 18: 129][id] ?? 0] ?? "" }
         painter.draw(screen: "UpGrade", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiding)
         // The name stands in its field (a screenshot of the real menu: centred, green; the lit field with a caret while it is typed).
@@ -170,24 +170,9 @@ final class UpgradeScreen {
             let weaponID = roster.weapon(of: slot, rules: rules)
             if let weapon = rules.weapons[weaponID] {
                 canvas.draw(text: weapon.name, font: small, x: 123, y: 274, align: .center, style: .bright)
-                // `uicons.LIB` 7 (the battle panel's frame; `uicons2.LIB` 7 lacks the bars) includes the two ammunition bars at its bottom right.
-                if let (frames, framePalette) = assets.library("uicons"), frames.sprites.indices.contains(7) { canvas.draw(frames.sprites[7], palette: framePalette, x: 90, y: 289) }
-                else { canvas.draw(icons.sprites[7], palette: palette, x: 90, y: 289) }
-                // The same panel routine as the battle's (`0x474300`): the picture of the record's `+0x42` with its own anchor on the frame's (x + 33, y + 7).
-                if let (guns, gunPalette) = assets.library("uweapons") {
-                    let wanted = rules.weaponPictures[weaponID] ?? weaponID
-                    let gun = guns.sprites[guns.sprites.indices.contains(wanted) ? wanted : 0]
-                    canvas.draw(gun, palette: gunPalette, x: 90 + 33 - Int(gun.anchorX), y: 289 + 7 - Int(gun.anchorY))
-                }
-                // A weapon with a second mode shows its two lamps, A lit (`uicons.LIB` 25; 24 is B lit), left of the action points (a screenshot of the real menu).
-                if let other = rules.weaponToggles[weaponID], other != weaponID, let (lamps, lampPalette) = assets.library("uicons"), lamps.sprites.indices.contains(25) {
-                    canvas.draw(lamps.sprites[25], palette: lampPalette, x: 63, y: 313)
-                }
-                canvas.draw(text: String(weapon.actionPoints), font: small, x: 98, y: 316, style: .bright)
-                canvas.draw(text: String(weapon.damage), font: small, x: 123, y: 316, style: .bright)
-                let ammunition = weapon.ammunition == 255 ? "-" : "\(roster.loadouts[slot].equipment.contains(Loadout.Item.ammoPack) ? weapon.ammunition * 2 : weapon.ammunition)"
-                let ammunitionText = "\(ammunition)/\(ammunition)"
-                canvas.draw(text: ammunitionText, font: small, x: 162 - Canvas.width(of: ammunitionText, font: small), y: 316, style: .bright)
+                // The panel routine of the battle's (`0x474220`, called at `0x459109` with the frame at (90, 289)). `uicons.LIB` 7 (`uicons2.LIB` 7 lacks the bars) includes the two ammunition bars at its bottom right.
+                let ammunition = weapon.ammunition == 255 ? 255 : weapon.ammunition * (roster.loadouts[slot].equipment.contains(Loadout.Item.ammoPack) ? 2 : 1)
+                canvas.drawWeaponBlock(assets: assets, rules: rules, x: 90, y: 289, weaponID: weaponID, ammunition: ammunition, maximum: ammunition, status: 0)
             }
             // The badge is his action points a turn (`0x4757e0` prints the record's byte +0x15, which `0x4759e0` derives afresh after every purchase, `0x475160`): the type's movement, one more with a Servo System, one fewer in Heavy Armor. Light armour
             // changes the armour lamps on his portrait instead (`0x474dd0`), not this number.

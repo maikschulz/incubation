@@ -249,7 +249,7 @@ struct OriginalMissionScriptTests {
     }
 
     /// Each scenery command is aimed at one kind of object, and the object word tells which.
-    @Test func sceneryCommandsTargetCellsWithAFixedObjectNumber() throws {
+    @Test func sceneryCommandsTargetCellsWithAFixedHeight() throws {
         let (_, items) = try scripts()
         let expected: [String: Int] = ["Barrier": 12, "OpenPlantTube": 6, "FixedStatue": 28, "CrushWall": 12]
         var seen: [String: (match: Int, total: Int)] = [:]
@@ -259,7 +259,7 @@ struct OriginalMissionScriptTests {
                       x < item.map.width, y < item.map.height else { continue }
                 var entry = seen[command.name] ?? (0, 0)
                 entry.total += 1
-                if item.map.cell(x: x, y: y).objectNumber == number { entry.match += 1 }
+                if item.map.cell(x: x, y: y).heightByte == number { entry.match += 1 }
                 seen[command.name] = entry
             }
         }

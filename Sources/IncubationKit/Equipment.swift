@@ -6,10 +6,13 @@ import Foundation
 public struct Loadout: Sendable, Equatable, Codable {
     public var weapon: Int?
     public var equipment: [Int]
+    /// The price a mercenary was hired for, which is what he is sold back for while nothing is bought for him (the record's byte +0x5a holds it in tens); nil for a soldier whose value is worked out from what he carries.
+    public var hiredFor: Int?
 
-    public init(weapon: Int? = nil, equipment: [Int] = []) {
+    public init(weapon: Int? = nil, equipment: [Int] = [], hiredFor: Int? = nil) {
         self.weapon = weapon
         self.equipment = equipment
+        self.hiredFor = hiredFor
     }
 
     /// Ids named in `Info.lcl`.

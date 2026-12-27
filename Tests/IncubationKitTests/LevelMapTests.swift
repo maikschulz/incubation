@@ -292,9 +292,9 @@ struct OriginalLevelMapTests {
             #expect(map.objectHeights.count == map.cells.count, "\(path)")
         }
         let map = try data.loadLevelMap("Missions/_C_101.lev")
-        // Tube walls (catalogue entries 12, 13) are 3,281 high (mostly 3,280 in the table), a post on them (entry 15, the bends) 4,081; the
+        // Tube walls (height byte 12, 13) are 3,281 high (mostly 3,280 in the table), a post on them (15, the bends) 4,081; the
         // hall's solid corner blocks are 19,840.
-        for (index, cell) in map.cells.enumerated() where [12, 13, 15].contains(cell.objectNumber) {
+        for (index, cell) in map.cells.enumerated() where [12, 13, 15].contains(cell.heightByte) {
             #expect((3000...4200).contains(map.objectHeights[index]), "cell \(index % map.width), \(index / map.width): \(map.objectHeights[index])")
         }
         #expect(map.objectHeights[map.width * 0 + 3] == 19_840)

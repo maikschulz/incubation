@@ -35,8 +35,6 @@ final class BattleScreen {
     /// The magnifier (command 13, `0x45391c`: a flag at `0x5106cc` the button and the key G toggle, with the pointer turning into `mouse.LIB` 10 and back): while it is on, a click in the picture on a visible alien
     /// (`0x432ab0`: the cell's unit belongs to the computer and its visible state is 0) opens the window of the data base text (`info`); clicks elsewhere in the picture do nothing; the buttons still work.
     private(set) var magnifier = false
-    /// The cursor level 3 of the options bar: the system draws the pointer, the game does not (`0x45f0f0` returns at once).
-    var systemCursor = false
     /// The open information window: the name and the wrapped lines.
     private var info: (title: String, lines: [String])?
     private var pointer: (x: Int, y: Int)?
@@ -1139,7 +1137,7 @@ final class BattleScreen {
 
     /// The pointer while the magnifier is on (`0x45f030` with 10: the cursor picture 10 of `mouse.LIB`).
     private func drawMagnifierCursor(on canvas: Canvas) {
-        guard magnifier, !systemCursor, let pointer, let (library, palette) = assets.library("mouse"), library.sprites.indices.contains(10) else { return }
+        guard magnifier, let pointer, let (library, palette) = assets.library("mouse"), library.sprites.indices.contains(10) else { return }
         canvas.draw(library.sprites[10], palette: palette, x: pointer.x, y: pointer.y, anchored: true)
     }
 
@@ -1291,17 +1289,9 @@ final class BattleScreen {
         canvas.drawGauge(assets: assets, x: 134, y: 405, experience: unit.experienceTotal, skillLevels: unit.skillBase / Roster.pointsPerSkillLevel, commendations: unit.commendations)
         // weapon
         canvas.draw(text: weapon?.name ?? "-", font: small, x: 197, y: 403, style: .bright)
-        if let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(7) { canvas.draw(lib.sprites[7], palette: palette, x: 206, y: 417) }
-        // `0x474300`: the picture is sprite `+0x42` of the weapon's record (0 when the library has fewer), drawn with its anchor on the frame's (x + 33, y + 7); a weapon with a second mode (its toggle is another weapon)
-        // gets the lamps of `uicons` 25 (the first mode, weapons below 40) or 24 at (frame x - 22, frame y + 31) (`0x474726`...`0x474784`).
-        if let (lib, palette) = assets.library("uweapons"), let weapon {
-            let wanted = state.rules.weaponPictures[weapon.id] ?? weapon.id
-            let sprite = lib.sprites[lib.sprites.indices.contains(wanted) ? wanted : 0]
-            canvas.draw(sprite, palette: palette, x: 239 - Int(sprite.anchorX), y: 424 - Int(sprite.anchorY))
-        }
-        if let weapon, let toggle = state.rules.weaponToggles[weapon.id], toggle != weapon.id, let (lib, palette) = assets.library("uicons"), lib.sprites.indices.contains(25) {
-            canvas.draw(lib.sprites[weapon.id < 40 ? 25 : 24], palette: palette, x: 184, y: 448)
-        }
+        // The maximum is doubled by an ammunition pack.
+        let maximum = weapon.map { $0.ammunition == 255 ? 255 : $0.ammunition * (unit.equipment.contains(Loadout.Item.ammoPack) ? 2 : 1) } ?? 255
+        canvas.drawWeaponBlock(assets: assets, rules: state.rules, x: 206, y: 417, weaponID: unit.weaponID, ammunition: unit.ammunition, maximum: unit.ammunition == 255 ? 255 : maximum, status: unit.weaponStatus)
         // The heat ramp (`0x474220`): 30 * heat / limit columns (at most 30) from x = 247, each one pixel wide, in RGB (255, 8 * column, 0) - red to yellow - and as high as the ramp has risen:
         // one row at first, one more every 5 columns, then every 5, 4, 3, 2 and 1 columns, to 16 rows; the bottom row is y = 439.
         if let limit, limit > 0, unit.heat > 0 {
@@ -1316,13 +1306,6 @@ final class BattleScreen {
                 countdown -= 1
                 canvas.fill(x: 247 + column, y: 440 - height, width: 1, height: height, RGBA8(r: 255, g: UInt8(min(255, column * 8)), b: 0))
             }
-        }
-        if let weapon {
-            canvas.draw(text: "\(weapon.actionPoints)", font: small, x: 215, y: 443, style: .cost)
-            canvas.draw(text: "\(weapon.damage)", font: small, x: 238, y: 443, style: .bright)
-            // An ammunition pack doubles what he carries.
-            let maximum = weapon.ammunition == 255 ? 255 : weapon.ammunition * (unit.equipment.contains(Loadout.Item.ammoPack) ? 2 : 1)
-            canvas.draw(text: unit.ammunition == 255 ? "-" : "\(unit.ammunition)/\(maximum)", font: small, x: 262, y: 443, style: .bright)
         }
         centred("uicons", 17, 314, 446)
         canvas.draw(text: "\(unit.actionPoints)", font: small, x: 314, y: 439, align: .center, style: .bright)

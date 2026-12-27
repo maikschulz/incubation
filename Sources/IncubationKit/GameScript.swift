@@ -775,8 +775,8 @@ extension GameState {
     }
 
     /// Using a door (cells 30...33; `ExecuteUse` sends all four to one case, which calls the door sequence `0x410a20` before the script's `Use` handler runs): an odd code (31 closed, 33 jammed closed) goes one down, the cell
-    /// becomes terrain class 1 and its height 0 (the door is open); an even one goes one up, the cell becomes class 2 and its height rises by 3,200 (`0xc80`): the door is shut. The door's own slide (the prop moves 100 a draw
-    /// with the door sound `0x43`) is not drawn; `Battlefield.doors` shows the state. The user's report: Use on a door of `_C_101` did nothing.
+    /// becomes terrain class 1 and its height 0 (the door is open); an even one goes one up, the cell becomes class 2 and its height rises by 3,200 (`0xc80`): the door is shut. The door's slide (the prop moves 100 a draw
+    /// with the door sound `0x43`) is the figure stage's, drawn by `Battlefield.propDoorMesh`.
     mutating func toggleDoor(at cell: GridPoint) {
         let index = cell.y * width + cell.x
         guard (30...33).contains(Int(cellPoints[index])) else { return }

@@ -22,12 +22,6 @@ private func unit(_ name: String, x: Int, y: Int, owner: LevelMap.Owner) -> Leve
 private let noRules = GameRules(script: "")
 
 @Suite struct BattlefieldTests {
-    @Test func objectNamesFollowTheCatalogueConvention() {
-        #expect(Battlefield.objectName(number: 10, worldSet: "D00") == "L010ED00.3DI")
-        #expect(Battlefield.objectName(number: 3, worldSet: "A00") == "L003EA00.3DI")
-        #expect(Battlefield.objectName(number: 116, worldSet: "X00") == "L116EX00.3DI")
-    }
-
     @Test func readsTheCatalogueInOrder() {
         let catalogue = WorldCatalogue(text: """
             [LCL]
@@ -42,107 +36,6 @@ private let noRules = GameRules(script: "")
         #expect(catalogue.entries[1].type == "Symbolobject")
     }
 
-    @Test func wallPiecesAreTurnedToCoverTheirOwnWallAndNotOverhangIt() throws {
-        // A wall ending reaching half a cell to one side of its origin and 1.25 cells to the other (the
-        // original's "Tube wall ending"), standing on both ends of a wall of four blocked cells (class 2).
-        let quad = makeObject(vertices: [SIMD3(-1600, -700, 0), SIMD3(4000, -700, 0), SIMD3(4000, 700, 0), SIMD3(-1600, 700, 0)],
-                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
-        let (directory, payload) = makeLibrary([("ENDING", quad)])
-        let prototype = try ObjectLibrary(directory: directory, payload: payload).prototype(named: "ENDING")
-        let wall = map(width: 6, height: 3, terrain: { x, y in y == 1 && (1...4).contains(x) ? 2 : 0 })
-
-        func extent(ofCellX x: Int, cellY y: Int = 1) -> (low: SIMD3<Float>, high: SIMD3<Float>) {
-            var mesh = RenderMesh()
-            Battlefield.placeScenery(prototype, cellX: x, cellY: y, in: wall, ground: 0, mesh: &mesh)
-            return (mesh.boundsMin, mesh.boundsMax)
-        }
-        let size = Battlefield.cellSize
-        let left = extent(ofCellX: 1), right = extent(ofCellX: 4)
-        #expect(abs(left.low.x - 0.5 * size) < 1 && abs(left.high.x - 2.25 * size) < 1, "the left ending runs right along the wall: \(left)")
-        #expect(abs(right.low.x - 2.75 * size) < 1 && abs(right.high.x - 4.5 * size) < 1, "the right one is turned half a turn: \(right)")
-        #expect(left.low.z > 0.7 * size && left.high.z < 1.3 * size, "and stays within its row")
-
-        // On open floor the middle of the footprint goes over the cell, as before.
-        var open = RenderMesh()
-        Battlefield.placeScenery(prototype, cellX: 5, cellY: 0, in: wall, ground: 0, mesh: &open)
-        #expect(abs((open.boundsMin.x + open.boundsMax.x) / 2 - 5 * size) < 1)
-    }
-
-    @Test func wallTubesAreClosedAtTheOuterEndsOfTheirWall() throws {
-        // The original's tubes: a hexagonal cross-section along x. The ending has a cap on its high-x end only,
-        // the straight piece none (both ends open).
-        let profile: [(y: Int, z: Int)] = [(-737, 80), (-737, 2480), (-237, 3280), (263, 3280), (763, 2480), (763, 80)]
-        func tube(from low: Int, to high: Int, capped: Bool) -> [UInt8] {
-            let vertices = [low, high].flatMap { x in profile.map { SIMD3(x, $0.y, $0.z) } }
-            var polygons: [[UInt8]] = []
-            if capped { polygons.append(polygonRecord(indices: [7, 8, 9, 10, 11, 6])) }   // the real ending's winding
-            polygons.append(polygonRecord(indices: [1, 7, 6, 0]))   // a side, so a straight piece has some surface
-            return makeObject(vertices: vertices, polygons: polygons)
-        }
-        let (directory, payload) = makeLibrary([("ENDING", tube(from: -1608, to: 3992, capped: true)),
-                                                ("STRAIGHT", tube(from: -4817, to: 1583, capped: false))])
-        let library = try ObjectLibrary(directory: directory, payload: payload)
-        let ending = try library.prototype(named: "ENDING"), straight = try library.prototype(named: "STRAIGHT")
-        let cap = try #require(Battlefield.endCap(of: ending), "the ending's cap is found")
-        #expect(cap.facesPositiveX)
-        #expect(Battlefield.endCap(of: straight) == nil)
-
-        let wall = map(width: 6, height: 3, terrain: { x, y in y == 1 && (1...4).contains(x) ? 2 : 0 })
-        let size = Battlefield.cellSize
-        /// The corners of closing polygons (five or more) across the tube at world x, facing the given way.
-        func caps(_ prototype: Prototype, cellX: Int, at x: Float, facing sign: Float) -> Int {
-            var mesh = RenderMesh()
-            Battlefield.placeScenery(prototype, cellX: cellX, cellY: 1, in: wall, ground: 0, wallCap: cap, mesh: &mesh)
-            return mesh.vertices.filter { abs($0.position.x - x) < 40 && $0.normal.x * sign > 0.9 }.count
-        }
-        // Left ending (cell 1) and right ending (cell 4): the cap is at the wall's outer end, facing away from it.
-        #expect(caps(ending, cellX: 1, at: 0.5 * size, facing: -1) == 6, "left: cap faces out")
-        #expect(caps(ending, cellX: 1, at: 2.25 * size, facing: 1) == 0, "and not into the wall")
-        #expect(caps(ending, cellX: 4, at: 4.5 * size, facing: 1) == 6, "right: cap faces out")
-        #expect(caps(ending, cellX: 4, at: 2.75 * size, facing: -1) == 0)
-        // A straight piece at the left end gets a closing copy on the open end only.
-        #expect(caps(straight, cellX: 1, at: 0.5 * size, facing: -1) == 6, "the open end is closed")
-        #expect(caps(straight, cellX: 1, at: 2.5 * size, facing: 1) == 0, "the end inside the wall stays open")
-    }
-
-    @Test func aWallEndingStandsInAPostOneCellWide() throws {
-        // The original's walls end in big posts: the catalogue's "Tube wall crossing" on every "Tube wall ending" cell.
-        let catalogue = WorldCatalogue(text: "OBJ (\"CROSS\", \"Equipment\", \"Tube wall crossing\");\nOBJ (\"END\", \"Equipment\", \"Tube wall ending\");")
-        let post = makeObject(vertices: [SIMD3(-1600, -1600, 0), SIMD3(1600, -1600, 0), SIMD3(1600, 1600, 4000), SIMD3(-1600, 1600, 4000)],
-                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
-        let end = makeObject(vertices: [SIMD3(-1600, -700, 0), SIMD3(4000, -700, 0), SIMD3(4000, 700, 3000), SIMD3(-1600, 700, 3000)],
-                             polygons: [polygonRecord(indices: [0, 1, 2, 3])])
-        let (directory, payload) = makeLibrary([("CROSS", post), ("END", end)])
-        let library = try ObjectLibrary(directory: directory, payload: payload)
-        let wall = map(width: 5, height: 3, terrain: { x, y in y == 1 && (1...3).contains(x) ? 2 : 0 }, objectNumber: { x, y in y == 1 && x == 1 ? 1 : 0 })
-        let size = Battlefield.cellSize
-
-        let mesh = Battlefield.mesh(map: wall, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false).mesh
-        let top = Battlefield.topHeight(ofTerrainClass: 2) + 4000   // the post stands on its cell's ground
-        let atTop = mesh.vertices.filter { abs($0.position.y - top) < 1 }.map(\.position.x)
-        #expect(atTop.contains { abs($0 - size * 0.5) < 1 } && atTop.contains { abs($0 - size * 1.5) < 1 }, "the post spans cell 1 exactly: \(atTop)")
-
-        let without = Battlefield.mesh(map: wall, rules: noRules, objects: library, catalogue: WorldCatalogue(text: "OBJ (\"CROSS\", \"Equipment\", \"Pillar\");\nOBJ (\"END\", \"Equipment\", \"Tube wall ending\");"),
-                                       groundBlocks: false, includeUnits: false).mesh
-        #expect(without.vertices.count < mesh.vertices.count, "no crossing in the catalogue, no post")
-    }
-
-    @Test func aStraightWallPieceEndingInTheOpenGetsNoPost() throws {
-        let catalogue = WorldCatalogue(text: "OBJ (\"CROSS\", \"Equipment\", \"Tube wall crossing\");\nOBJ (\"STRAIGHT\", \"Equipment\", \"Tube wall - 4 m\");")
-        let post = makeObject(vertices: [SIMD3(-1600, -1600, 0), SIMD3(1600, -1600, 0), SIMD3(1600, 1600, 9000), SIMD3(-1600, 1600, 9000)],
-                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
-        let straight = makeObject(vertices: [SIMD3(-4800, -700, 0), SIMD3(1600, -700, 0), SIMD3(1600, 700, 3000), SIMD3(-4800, 700, 3000)],
-                                  polygons: [polygonRecord(indices: [0, 1, 2, 3])])
-        let (directory, payload) = makeLibrary([("CROSS", post), ("STRAIGHT", straight)])
-        let library = try ObjectLibrary(directory: directory, payload: payload)
-        // A wall along row 2 of a 7 x 5 field from x = 0 (against the edge) to x = 4 (free end).
-        let wall = map(width: 7, height: 5, terrain: { x, y in y == 2 && x <= 4 ? 2 : 0 }, objectNumber: { x, y in y == 2 && x <= 4 ? 1 : 0 })
-        let mesh = Battlefield.mesh(map: wall, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false).mesh
-        let top = Battlefield.topHeight(ofTerrainClass: 2) + 9000
-        // Only an ending (a "wall ending" cell) stands in a post; a straight piece that stops in the open is closed flat.
-        #expect(!mesh.vertices.contains { abs($0.position.y - top) < 1 }, "no post anywhere on the wall")
-    }
-
     @Test func aSceneIsTheGroundOnlyIfItCoversTheGridWithoutSprawling() {
         let field = map(width: 20, height: 20)   // cells centred at 3,200 * cell: -1,600 ... 62,400
         // Level01e: floor, walls and roof span the grid exactly.
@@ -152,22 +45,6 @@ private let noRules = GameRules(script: "")
         // World E's level scenes: props spread over many times the grid (cutscene sets), and a scene that misses it.
         #expect(!Battlefield.sceneCovers(field, low: SIMD2(-897_798, -895_677), high: SIMD2(821_586, 791_186)))
         #expect(!Battlefield.sceneCovers(field, low: SIMD2(100_000, 100_000), high: SIMD2(160_000, 160_000)))
-    }
-
-    @Test func aCellNumberIsAPositionInTheCatalogueAndOtherwiseAnLNumber() throws {
-        let catalogue = WorldCatalogue(text: "OBJ (\"L040EA00.3DI\", \"Equipment\", \"a\");\nOBJ (\"L043EA00.3DI\", \"Equipment\", \"b\");")
-        let object = makeObject(vertices: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1)], polygons: [polygonRecord(indices: [0, 1, 2])])
-        let (directory, payload) = makeLibrary([("L040EA00.3DI", object), ("L043EA00.3DI", object), ("L100EX00.3DI", object)])
-        let library = try ObjectLibrary(directory: directory, payload: payload)
-
-        func resolve(_ number: Int) -> String? {
-            Battlefield.resolveObjectName(number: number, worldSet: "A00", catalogue: catalogue, objects: library)
-        }
-        #expect(resolve(0) == "L040EA00.3DI", "position 0, not the L-number 0")
-        #expect(resolve(1) == "L043EA00.3DI")
-        #expect(resolve(100) == "L100EX00.3DI", "beyond the catalogue: the shared EX object of that L-number")
-        #expect(resolve(77) == nil, "nothing by that number")
-        #expect(Battlefield.resolveObjectName(number: 3, worldSet: "D00", catalogue: nil, objects: nil) == "L003ED00.3DI")
     }
 
     @Test func eachCellIsFourMetresAndRowZeroIsAtZ0() {
@@ -221,11 +98,6 @@ private let noRules = GameRules(script: "")
         #expect(marks.allSatisfy { $0.position.y == 60 })
     }
 
-    @Test func sceneryWithoutALibraryObjectBecomesAMarker() {
-        let built = Battlefield.mesh(map: map(width: 2, height: 2, objectNumber: { x, y in x == 0 && y == 0 ? 12 : 0 }), rules: noRules, objects: nil)
-        #expect(built.statistics.sceneryMissing == 1 && built.statistics.sceneryPlaced == 0)
-        #expect(built.mesh.vertices.contains { $0.color == SIMD3(0.8, 0.7, 0.5) })
-    }
 }
 
 extension BattlefieldTests {
@@ -234,17 +106,24 @@ extension BattlefieldTests {
         var scene = RenderMesh()
         let top: Float = 1500
         scene.appendQuad(SIMD3(-1600, top, -1600), SIMD3(-1600, top, 1600), SIMD3(4800, top, 1600), SIMD3(4800, top, -1600), color: SIMD3(1, 1, 1))
-        let field = map(width: 3, height: 1, terrain: { _, _ in 2 }, objectNumber: { x, _ in x == 1 ? 1 : 0 })
+        let field = map(width: 3, height: 1, terrain: { _, _ in 2 }, units: [unit("a", x: 1, y: 0, owner: .computer)])
         let heights = Battlefield.groundHeights(of: scene, map: field)
         // Cells 0 and 1 (x = 0, 3,200) are under the quad; it ends at x = 4,800, so cell 2 (x = 6,400) is not.
         #expect(heights == [1500, 1500, nil])
 
+        let built = Battlefield.mesh(map: field, rules: noRules, objects: nil, groundBlocks: false, groundHeights: heights)
+        #expect(built.mesh.boundsMin.y == 1500, "on the scene's floor, not on the wall cell's schematic block of 2,400")
+    }
+
+    /// The executable builds a map's models from its prop table alone (`0x404d30`).
+    @Test func noModelComesFromACellsRecord() throws {
         let catalogue = WorldCatalogue(text: "OBJ (\"A\", \"Equipment\", \"a\");\nOBJ (\"BOX\", \"Equipment\", \"Box\");")
         let box = makeObject(vertices: [SIMD3(-400, -400, 0), SIMD3(400, -400, 0), SIMD3(400, 400, 800), SIMD3(-400, 400, 800)], polygons: [polygonRecord(indices: [0, 1, 2, 3])])
         let (directory, payload) = makeLibrary([("A", box), ("BOX", box)])
         let library = try ObjectLibrary(directory: directory, payload: payload)
-        let built = Battlefield.mesh(map: field, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false, groundHeights: heights)
-        #expect(built.mesh.boundsMin.y == 1500, "on the scene's floor, not on the wall cell's schematic block of 2,400")
+        let field = map(width: 2, height: 2, objectNumber: { x, y in x == 0 && y == 0 ? 1 : 0 })
+        let built = Battlefield.mesh(map: field, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false)
+        #expect(built.mesh.vertices.isEmpty)
     }
 
     @Test func aDoorIsStoredRetractedAndDrawnClosedUnlessTheGameHasItOpen() throws {
@@ -293,24 +172,7 @@ extension BattlefieldTests {
         #expect(shut.boundsMin.x == 3200 - 1500 && shut.boundsMax.x == 3200 + 1500)
     }
 
-    @Test func aRampThatCoversManyCellsIsPlacedOnceForTheWholeCluster() throws {
-        // A 5 x 3 cell ramp (origin on the middle row's first cell) whose fifteen cells all carry its number.
-        let catalogue = WorldCatalogue(text: "OBJ (\"BEAM\", \"Equipment\", \"a\");\nOBJ (\"RAMP\", \"Equipment\", \"Ramp\");")
-        let ramp = makeObject(vertices: [SIMD3(-1600, -4800, 0), SIMD3(14400, -4800, 0), SIMD3(14400, 4800, 6400), SIMD3(-1600, 4800, 6400)],
-                              polygons: [polygonRecord(indices: [0, 1, 2, 3])])
-        let beam = makeObject(vertices: [SIMD3(-100, -100, 0), SIMD3(100, -100, 0), SIMD3(0, 100, 100)], polygons: [polygonRecord(indices: [0, 1, 2])])
-        let (directory, payload) = makeLibrary([("BEAM", beam), ("RAMP", ramp)])
-        let library = try ObjectLibrary(directory: directory, payload: payload)
-        let field = map(width: 9, height: 5, terrain: { _, _ in 1 }, objectNumber: { x, y in (1...5).contains(x) && (1...3).contains(y) ? 1 : 0 })
-        let built = Battlefield.mesh(map: field, rules: noRules, objects: library, catalogue: catalogue, groundBlocks: false, includeUnits: false)
-        #expect(built.mesh.vertices.count == 4, "one copy of the ramp, not fifteen")
-        #expect(built.statistics.sceneryPlaced == 15 && built.statistics.sceneryTooLarge == 0)
-        let size = Battlefield.cellSize
-        #expect(abs(built.mesh.boundsMin.x - (size - 1600)) < 1 && abs(built.mesh.boundsMax.x - (5 * size + 1600)) < 1,
-                "it covers cells 1...5 across: \(built.mesh.boundsMin.x) ... \(built.mesh.boundsMax.x)")
-    }
-
-    @Test func inWorldsEAndFACellObjectsAreDrawnAsPlainBlocksOfTheTableHeight() throws {
+    @Test func inWorldsEAndFAnObstacleCellsStandInBlockHasTheTableHeight() throws {
         // A catalogue of editor parts, as the one of world E.
         let parts = (1...25).map { "OBJ (\"P\($0)\", \"PART_A\", \"Floor \($0)\");" }.joined(separator: "\n")
         let catalogue = WorldCatalogue(text: parts)
@@ -321,21 +183,11 @@ extension BattlefieldTests {
         plain = LevelMap(id: plain.id, levelName: plain.levelName, worldSet: "E00", width: 2, height: 2, cells: plain.cells, units: [],
                          objectHeights: [3200, 0, 0, 0])
         let built = Battlefield.mesh(map: plain, rules: noRules, objects: nil, catalogue: catalogue, includeUnits: false)
-        #expect(built.statistics.sceneryAsHeights == 1 && built.statistics.sceneryTooLarge == 0 && built.statistics.sceneryMissing == 0)
-        #expect(built.mesh.vertices.map(\.position.y).max() == 3200, "the block is as high as the table says, and no catalogue piece is drawn")
+        #expect(built.mesh.vertices.map(\.position.y).max() == 3200, "the block is as high as the table says")
     }
 }
 
 extension BattlefieldTests {
-    @Test func anObjectNumberWithNoModelIsCountedButNotDrawn() throws {
-        // The library knows other objects, but not the one the cell names (the filler numbers of a hall, the Arrow symbol).
-        let object = makeObject(vertices: [SIMD3(-160, 112, -48), SIMD3(160, -48, 32), SIMD3(-160, -48, 32)], polygons: [polygonRecord(indices: [0, 1, 2])])
-        let (directory, payload) = makeLibrary([("L001EA00.3DI", object)])
-        let library = try ObjectLibrary(directory: directory, payload: payload)
-        let built = Battlefield.mesh(map: map(width: 2, height: 2, objectNumber: { x, y in x == 0 && y == 0 ? 77 : 0 }), rules: noRules, objects: library)
-        #expect(built.statistics.sceneryMissing == 1 && built.statistics.sceneryPlaced == 0)
-        #expect(!built.mesh.vertices.contains { $0.color == SIMD3(0.8, 0.7, 0.5) })
-    }
 }
 
 /// Runs against the real install when it is present.
@@ -554,21 +406,6 @@ struct OriginalBattlefieldTests {
         #expect(map.props.filter { $0.cell == GridPoint(16, 5) }.map(\.number) == [29])
     }
 
-    @Test func theFirstMissionsPipesResolveToTubeWalls() throws {
-        let data = try GameData(root: GameData.defaultRoot)
-        let map = try data.loadLevelMap("Missions/_C_100.lev")
-        let catalogue = try data.loadCatalogue(worldSet: map.worldSet)
-        let library = try data.loadObjectLibrary(worldSet: map.worldSet)
-
-        for row in [8, 11] {
-            let names = (11...14).map {
-                Battlefield.resolveObjectName(number: map.cell(x: $0, y: row).objectNumber, worldSet: map.worldSet, catalogue: catalogue, objects: library)
-            }
-            #expect(names == ["L043EA00.3DI", "L040EA00.3DI", "L040EA00.3DI", "L043EA00.3DI"], "row \(row)")
-        }
-        #expect(catalogue.entries[12].description == "Tube wall - 4 m" && catalogue.entries[15].description == "Tube wall ending")
-    }
-
     @Test func everyShippedMapBuildsABattlefield() throws {
         let data = try GameData(root: GameData.defaultRoot)
         let rules = try data.loadRules()
@@ -579,8 +416,6 @@ struct OriginalBattlefieldTests {
             let built = Battlefield.mesh(map: map, rules: rules, objects: libraries[map.worldSet], catalogue: try? data.loadCatalogue(worldSet: map.worldSet))
             #expect(built.mesh.vertices.count >= map.width * map.height * 4, "\(path)")
             #expect(built.mesh.indices.allSatisfy { Int($0) < built.mesh.vertices.count }, "\(path)")
-            let objects = map.cells.filter { $0.objectNumber != 0 }.count
-            #expect(built.statistics.sceneryPlaced + built.statistics.sceneryTooLarge + built.statistics.sceneryMissing + built.statistics.sceneryAsHeights + built.statistics.supplyBoxes == objects, "\(path)")
             #expect(built.statistics.unitsAsPillars + built.statistics.unitsWithModels == map.units.count, "\(path)")
         }
     }

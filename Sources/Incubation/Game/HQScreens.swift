@@ -28,7 +28,6 @@ final class MapScreen: MenuScreen {
 /// **The rows are the executable's** (`0x455c00`, called by `0x4565f3` with x = 65 and y = 85 + 60 row; the unit types, names, equipment and prices are `RecruitUnits`): the name (`Txtmod_h` 140...163) at (x + 66, y - 14), the
 /// carried items as small pictures (`0x475a60` at x + 210, y: the same places as the Unit Menu's), "Cost:" (`Txtmod_b` 92 and `"%s:"`) at (x + 280, y - 12) and the price at (x + 330, y - 12), white when the points reach it and red
 /// when not, the `$` icon (`buttons.LIB` 54, the script's gadget) only while they reach it (`0x43ab30` shows the gadget, `0x43aaf0` hides it), and two lines 295 wide at x = 100, y + 31 and y + 32 under every row but the last.
-/// *Not drawn:* the row's weapon block and badge (`0x474220`, `0x474af0`); the figures of `0x474dd0` are drawn.
 @MainActor
 final class RecruitScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Recruit", "b") }
@@ -80,10 +79,9 @@ final class RecruitScreen: MenuScreen {
         }
     }
 
-    /// The soldier's figures: the block `0x474dd0` of the battle's unit panel, called by the row (`0x455d2b`) with the origin (x, y) and by the battle panel (`0x4757a4`) with (60, 415). Inside it the plate (`uicons.LIB` 11), the soldier
-    /// (12), the fire points (at x + 0x35, y - 7: `0x47500b`) and the hit points `cur/max` (y + 0x20) stand where the battle panel has them, which was measured on screenshots of the real game, so what is at (88, 441) there is at
-    /// (x + 28, y + 26) here. The hit points are white above half of the maximum and red below (`0x47506c`). The armour lamps and the fire-point lamps (`drawProfileLamps`) are drawn. *Not drawn:* the weapon block `0x474220` (called with the origin
-    /// (x + 90, y - 9) and an empty name) and the action points' badge `0x474af0` (at (x + 175, y - 5)): the places of their parts inside the row were not tied to the battle panel's pixels.
+    /// The soldier's blocks: the ones of the battle's unit panel, which the row (`0x455d2b`) calls with its own origins. `0x474dd0` (plate, soldier, fire points, hit points, armour and fire-point lamps) at (x, y),
+    /// the weapon's block `0x474220` at (x + 90, y - 9) with an empty name, and the action points' badge `0x474af0` at (x + 175, y - 5). Inside `0x474dd0` the parts stand where the battle panel (origin (60, 415))
+    /// has them, which was measured on screenshots of the real game. The hit points are white above half of the maximum and red below (`0x47506c`).
     private func drawFigures(of candidate: Roster.Candidate, x: Int, y: Int, on canvas: Canvas, small: SpriteLibrary) {
         let figures = RecruitUnits.figures(of: candidate, rules: rules)
         func centred(_ library: String, _ index: Int, _ cx: Int, _ cy: Int) {
@@ -97,6 +95,14 @@ final class RecruitScreen: MenuScreen {
         if figures.firePoints != 255 { canvas.draw(text: "\(figures.firePoints)", font: small, x: x + 53, y: y - 7, style: figures.firePoints <= 1 ? .alarm : .amber) }
         canvas.drawProfileLamps(assets: assets, x: x, y: y, front: figures.frontArmour, rear: figures.rearArmour, firePoints: figures.firePoints)
         canvas.draw(text: "\(figures.hitPoints)/\(figures.hitPoints)", font: small, x: x + 1, y: y + 32, style: .bright)   // white above half of the maximum, red below (`0x47506c`)
+        // A new soldier's magazine is full; an ammunition pack doubles it.
+        let ammunition = rules.weapons[candidate.weapon].map { $0.ammunition == 255 ? 255 : $0.ammunition * (candidate.equipment.contains(Loadout.Item.ammoPack) ? 2 : 1) } ?? 255
+        canvas.drawWeaponBlock(assets: assets, rules: rules, x: x + 90, y: y - 9, weaponID: candidate.weapon, ammunition: ammunition, maximum: ammunition, status: 0)
+        // The badge: `uicons` 17 with its top left on the origin, the number centred 11 right of it with the baseline 14 below.
+        if let (library, palette) = assets.library("uicons"), library.sprites.indices.contains(17) {
+            canvas.draw(library.sprites[17], palette: palette, x: x + 175, y: y - 5)
+            canvas.draw(text: "\(figures.actionPoints)", font: small, x: x + 186, y: y - 1, align: .center, style: .bright)
+        }
     }
 
     override func click(x: Int, y: Int) -> MenuAction {

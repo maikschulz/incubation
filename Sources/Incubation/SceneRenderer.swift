@@ -619,7 +619,7 @@ extension SceneLoader {
     static let battlefieldCeiling: Float = ProcessInfo.processInfo.environment["INCUBATION_CEILING"].flatMap { Float($0) } ?? .infinity
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
-    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false, forceScene: Bool = false, movable: Set<GridPoint> = []) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, catalogue: WorldCatalogue?) {
+    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false, forceScene: Bool = false, movable: Set<GridPoint> = []) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
@@ -642,7 +642,7 @@ extension SceneLoader {
             if !loaded.mesh.vertices.isEmpty, ProcessInfo.processInfo.environment["INCUBATION_NOBACKDROP"] == nil { distantScene = loaded.mesh }
             scene = nil   // not this map's ground (the props are, in worlds E and F): draw the cells or the props instead
         }
-        // The map's own prop table is the scenery (and, in worlds E and F, the whole ground); the cells' numbers only guess at it (see `Battlefield.propScenery`).
+        // The map's prop table is the scenery (and, in worlds E and F, the whole ground); no models come from the cells (`0x404d30` builds them from the props alone, see `Battlefield.propScenery`).
         let fromProps = !schematic && !map.props.isEmpty && objects != nil && ProcessInfo.processInfo.environment["INCUBATION_NOPROPS"] == nil
         let heightCoded = Battlefield.usesHeightCodes(catalogue)
         let propGround: RenderMesh? = fromProps && scene == nil && heightCoded ? objects.map { Battlefield.propScenery(map: map, objects: $0, ceiling: battlefieldCeiling, excluding: movable) } : nil
@@ -662,8 +662,8 @@ extension SceneLoader {
         if ProcessInfo.processInfo.environment["INCUBATION_HEIGHTS"] != nil, let heights = heights as [Float?]? {
             for y in stride(from: map.height - 1, through: 0, by: -1) { print((0..<map.width).map { String(format: "%4.0f", (heights[y * map.width + $0] ?? -1) / 100) }.joined(separator: " ")) }
         }
-        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil && propGround == nil, includeUnits: !staticOnly, includeDoors: !staticOnly,
-                                     groundHeights: heights, sceneryFromProps: fromProps)
+        var built = Battlefield.mesh(map: map, rules: rules, objects: objects, catalogue: catalogue, groundBlocks: scene == nil && propGround == nil, includeUnits: !staticOnly,
+                                     groundHeights: heights)
         if fromProps, let objects {
             built.mesh.append(propGround ?? scenery ?? Battlefield.propScenery(map: map, objects: objects, ground: { _ in 0 }, ceiling: battlefieldCeiling, excluding: movable))
         }
@@ -671,6 +671,6 @@ extension SceneLoader {
         else if fromProps, let distantScene { built.mesh.append(distantScene) }
         built.statistics.groundFromScene = scene != nil || propGround != nil
         if ProcessInfo.processInfo.environment["INCUBATION_MESHINFO"] != nil { print("mesh", built.mesh.vertices.count, "min", built.mesh.boundsMin, "max", built.mesh.boundsMax) }
-        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights, catalogue)
+        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights)
     }
 }

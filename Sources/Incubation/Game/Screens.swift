@@ -182,46 +182,49 @@ struct ScreenPainter {
         canvas.draw(text: assets.textModule("h")[0] ?? "Please wait...", font: font, x: 320, y: 400, align: .center, style: .bright)
     }
 
-    /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`), laid out after a screenshot of the real one: the verdict, the equipment points and
-    /// commendations with what this mission added, two blocks ("In Mission", "In Campaign") with kills, losses and the Result, and the best units. The buttons are the
-    /// main menu, load game, and "Continue" after a victory or "Try again" after a defeat.
+    /// The report at the end of a mission (`Menu_c.lcl`, texts of `Txtmod_d`; the campaign's layout of `0x45de20`): the verdict, the equipment points and commendations with
+    /// what this mission added, two blocks ("In Mission", "In Campaign", `0x45e690` at (85, 195) and (85, 260)) and the best units (`0x45eb90` at (320, 320)). A block is the
+    /// ruled panel `AddOns2.lib` 10 left of and 20 above its place, the title and "Result" on the upper row, "Kills" and "Losses" with their counts on the lower one. The
+    /// executable's text positions are baselines: the canvas's y is 10 less. The buttons are the main menu, load game, and "Continue" after a victory or "Try again" after a defeat.
     func missionEnd(on canvas: Canvas, won: Bool, report: MissionReport? = nil, record: CampaignRecord = CampaignRecord(), points: Int = 0, pressed: Set<Int> = []) {
         if let image = assets.image("Graphics/GUI/plate_2.bmp") { canvas.draw(image) } else { canvas.clear() }
         draw(screen: "MainMenu", script: "c", texts: "d", on: canvas, pressed: pressed, hiding: won ? [2] : [1])
         let texts = assets.textModule("d")
         guard let small = assets.font(0), let heading = assets.font(1), let large = assets.font(2) else { return }
-        canvas.draw(text: texts[won ? 15 : 14] ?? "", font: large, x: 320, y: 74, align: .center, style: won ? .bright : .amber)
+        // The executable's RGB565 text and edge colours.
+        func ink(_ main: RGBA8, _ edge: RGBA8) -> TextStyle { TextStyle(main: main, edge: edge) }
+        let white = RGBA8(r: 255, g: 255, b: 255), grey = RGBA8(r: 99, g: 101, b: 99)
+        let value = ink(white, grey), label = ink(RGBA8(r: 206, g: 203, b: 206), grey)
+        canvas.draw(text: texts[won ? 15 : 14] ?? "", font: large, x: 320, y: 80, align: .center, style: ink(white, RGBA8(r: 107, g: 109, b: 107)))
         guard let report else { return }
-        let line = RGBA8(r: 70, g: 78, b: 74)
-        func rule(_ y: Int) { canvas.fill(x: 78, y: y, width: 487, height: 1, line) }
-        rule(130); rule(167)
-        canvas.draw(text: texts[45] ?? "", font: small, x: 322, y: 134, align: .right)
-        canvas.draw(text: "\(points)(+\(report.equipmentGained))", font: heading, x: 330, y: 132, style: .bright)
-        canvas.draw(text: texts[46] ?? "", font: small, x: 322, y: 150, align: .right)
-        canvas.draw(text: "\(record.commendations)(+\(report.decorations))", font: heading, x: 330, y: 148, style: .bright)
-        func cell(_ x: Int, _ y: Int, _ w: Int, _ h: Int) {
-            canvas.fill(x: x, y: y, width: w, height: h, RGBA8(r: 8, g: 12, b: 10))
-            let edge = RGBA8(r: 90, g: 98, b: 94)
-            canvas.fill(x: x, y: y, width: w, height: 1, edge); canvas.fill(x: x, y: y + h - 1, width: w, height: 1, edge)
-            canvas.fill(x: x, y: y, width: 1, height: h, edge); canvas.fill(x: x + w - 1, y: y, width: 1, height: h, edge)
+        // Three double lines across the window.
+        for y in [130, 167, 298] {
+            canvas.fill(x: 80, y: y, width: 479, height: 1, RGBA8(r: 57, g: 60, b: 57))
+            canvas.fill(x: 80, y: y + 1, width: 479, height: 1, RGBA8(r: 82, g: 81, b: 82))
         }
+        canvas.draw(text: texts[45] ?? "", font: small, x: 320, y: 137, align: .right, style: label)
+        canvas.draw(text: "\(points)(+\(report.equipmentGained))", font: heading, x: 329, y: 137, style: value)
+        canvas.draw(text: texts[46] ?? "", font: small, x: 320, y: 152, align: .right, style: label)
+        canvas.draw(text: "\(record.commendations)(+\(report.decorations))", font: heading, x: 329, y: 152, style: value)
         func block(_ y: Int, title: String, kills: Int, losses: Int, result: Int) {
-            cell(78, y, 326, 20); cell(404, y, 161, 20)
-            canvas.draw(text: title, font: small, x: 84, y: y + 5, style: .bright)
-            canvas.draw(text: texts[23] ?? "", font: small, x: 410, y: y + 5, style: .bright)
-            canvas.draw(text: String(result), font: small, x: 559, y: y + 5, align: .right, style: .bright)
-            cell(78, y + 20, 160, 19); cell(238, y + 20, 166, 19); cell(404, y + 20, 161, 19)
-            canvas.draw(text: texts[20] ?? "", font: small, x: 84, y: y + 25, style: .green)
-            canvas.draw(text: String(kills), font: small, x: 232, y: y + 25, align: .right, style: .bright)
-            canvas.draw(text: texts[21] ?? "", font: small, x: 244, y: y + 25, style: .red)
-            canvas.draw(text: String(losses), font: small, x: 398, y: y + 25, align: .right, style: .bright)
+            let x = 85
+            if let (panel, palette) = assets.library("addons2"), let sprite = panel.sprites.first {
+                canvas.draw(sprite, palette: palette, x: x - 10, y: y - 20)
+            }
+            canvas.draw(text: title, font: small, x: x, y: y - 10, style: value)
+            canvas.draw(text: texts[23] ?? "", font: small, x: x + 320, y: y - 10, style: ink(RGBA8(r: 255, g: 251, b: 255), RGBA8(r: 132, g: 130, b: 132)))
+            canvas.draw(text: String(result), font: heading, x: x + 470, y: y - 10, align: .right, style: value)
+            canvas.draw(text: texts[20] ?? "", font: small, x: x, y: y + 10, style: ink(RGBA8(r: 41, g: 255, b: 0), RGBA8(r: 24, g: 130, b: 24)))
+            canvas.draw(text: String(kills), font: small, x: x + 150, y: y + 10, align: .right, style: value)
+            canvas.draw(text: texts[21] ?? "", font: small, x: x + 160, y: y + 10, style: ink(RGBA8(r: 255, g: 40, b: 0), RGBA8(r: 132, g: 28, b: 0)))
+            canvas.draw(text: String(losses), font: small, x: x + 310, y: y + 10, align: .right, style: value)
         }
-        block(180, title: texts[30] ?? "", kills: report.kills, losses: report.losses, result: report.result)
-        block(246, title: texts[31] ?? "", kills: record.kills, losses: record.losses, result: record.result)
-        rule(300)
-        canvas.draw(text: texts[43] ?? "", font: small, x: 320, y: 312, align: .center, style: .bright)
+        block(195, title: texts[30] ?? "", kills: report.kills, losses: report.losses, result: report.result)
+        block(260, title: texts[31] ?? "", kills: record.kills, losses: record.losses, result: record.result)
+        canvas.draw(text: texts[43] ?? "", font: small, x: 320, y: 310, align: .center, style: value)
         for (row, soldier) in report.best.enumerated() {   // three at most, 12 pixels apart (`0x45ebf7`...`0x45ed0b`: `ebx += 0xc`, three records)
-            canvas.draw(text: "\"\(soldier.name)\" - \(soldier.kills)", font: small, x: 320, y: 327 + row * 12, align: .center, style: .normal)
+            canvas.draw(text: "\"\(soldier.name)\" - \(soldier.kills)", font: small, x: 320, y: 325 + row * 12, align: .center,
+                        style: ink(RGBA8(r: 165, g: 162, b: 165), RGBA8(r: 82, g: 81, b: 82)))
         }
     }
 

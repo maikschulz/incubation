@@ -38,14 +38,14 @@ extension Canvas {
 
     /// Draws one line with its baseline at `y + font ascent`; returns its width.
     @discardableResult
-    func draw(text: String, font: SpriteLibrary, x: Int, y: Int, align: Align = .left, style: TextStyle = .normal) -> Int {
+    func draw(text: String, font: SpriteLibrary, x: Int, y: Int, align: Align = .left, style: TextStyle = .normal, clipBottom: Int = Canvas.height) -> Int {
         let width = Self.width(of: text, font: font)
         var cursor = switch align { case .left: x; case .center: x - width / 2; case .right: x - width }
         for scalar in text.unicodeScalars {
             let code = Int(scalar.value)
             if code > 0x20, code - 0x20 < font.sprites.count {
                 let glyph = font.sprites[code - 0x20]
-                draw(glyph: glyph, x: cursor, y: y + 10 - Int(glyph.anchorY), main: style.main, edge: style.edge)
+                draw(glyph: glyph, x: cursor, y: y + 10 - Int(glyph.anchorY), main: style.main, edge: style.edge, clipBottom: clipBottom)
             }
             cursor += Self.advance(of: scalar, font: font)
         }

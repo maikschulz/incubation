@@ -40,6 +40,12 @@ class MenuScreen {
     /// True when a click at (x, y) is on something that answers (a button, or for the main map a place): it clicks.
     func hitsControl(x: Int, y: Int) -> Bool { buttonID(atX: x, y: y) != nil }
 
+    /// The sound of a click at (x, y): PlayGUIClickSound(1) = `click_2.wav` on a control.
+    func clickSound(atX x: Int, y: Int) -> String? { hitsControl(x: x, y: y) ? "click_2" : nil }
+
+    /// True while the left button is down.
+    var pointerHeld = false
+
     func background(_ plate: String, on canvas: Canvas) {
         if let image = assets.image("Graphics/GUI/\(plate).bmp") { canvas.draw(image) } else { canvas.clear() }
     }
@@ -171,9 +177,12 @@ final class ArenaScreen: MenuScreen {
 
 // MARK: Instant action: level options
 
-/// "Level Options" (`Leveloptions`): the list of maps ("Found Maps": ten rows, scroll arrows), the selected map's name, and the numbers: mercenary mode,
-/// solitaire mode, equipment points, skill points, technical level, time limit and cooperative mode. Continue starts the game on the map; Infos shows the map's
+/// "Level Options" (`Leveloptions`): the list of maps ("Found Maps": ten rows, scroll arrows) and the selected map's name. Continue starts the game on the map; Infos shows the map's
 /// information text from its briefing file.
+///
+/// The script also has the game's numbers and switches (mercenary and solitaire mode, equipment and skill points, technical level, time limit, cooperative mode), but with **one human player**
+/// outside a network game the executable hides all of them and their labels (`0x44d98d`...`0x44da2d`, `0x44db74`, run as the window is built and after a choice): the map's values are what is
+/// played. This project has one human player, so they are never shown.
 @MainActor
 final class LevelOptionsScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Leveloptions", "a") }
@@ -191,7 +200,7 @@ final class LevelOptionsScreen: MenuScreen {
         if let index = maps.firstIndex(of: options.map) { offset = max(0, min(index, maps.count - 10)) }
     }
 
-    /// `0x44d740`, run when a map is chosen and after the mercenary and solitaire buttons: the chosen map's header is read and, for one human player outside the mail game, its equipment points (the first player's), technical level and
+    /// `0x44d740`, run when a map is chosen: the chosen map's header is read and, for one human player outside a network game, its equipment points (the first player's), technical level and
     /// skill points become the options (the level struct holds them: `LevelMap.equipmentPoints`, `techLevel`, `skillPoints`; `0x44d7d4`...`0x44d81b`).
     private func applyMapValues() {
         guard !options.map.isEmpty, let level = (try? assets.data.data(for: "Missions/\(options.map).lev")).flatMap({ try? LevelMap(data: $0) }) else { return }
@@ -200,22 +209,19 @@ final class LevelOptionsScreen: MenuScreen {
         options.skillPoints = level.skillPoints
     }
 
+    /// The options' buttons (mercenary, solitaire, cooperative), number fields and labels (`0x43aaf0`, `0x43c720`).
+    override var hiddenButtons: Set<Int> { [14, 16, 18] }
+    private static let hiddenFields: Set<Int> = [3000 + 12, 3000 + 13, 3000 + 15, 3000 + 17]
+    private static let hiddenLabels: Set<Int> = Set((3...9).map { 4000 + $0 })
+
     private func title(of map: String) -> String { "\(map.dropFirst(1))  \(names.name(of: map))" }
 
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_1", on: canvas)
         let texts = assets.textModule("a")
-        let on = texts[130] ?? "ON", off = texts[131] ?? "OFF"
-        let overrides: [Int: String] = [
-            2: options.map.isEmpty ? texts[134] ?? "" : "\(texts[126] ?? "") \(title(of: options.map))",
-            1000 + 14: options.mercenaryMode ? on : off, 1000 + 16: options.solitaireMode ? on : off, 1000 + 18: options.cooperative ? on : off,
-            3000 + 12: String(options.equipmentPoints), 3000 + 13: String(options.skillPoints),
-            3000 + 15: String(options.techLevel), 3000 + 17: options.timeLimit == 0 ? "-" : String(options.timeLimit),
-        ]
+        let overrides = [2: options.map.isEmpty ? texts[134] ?? "" : "\(texts[126] ?? "") \(title(of: options.map))"]
         // The list rows are drawn here (the generic painter leaves them out), then the rest.
-        // With mercenary mode off the skill points and the technical level are not offered: the handler of button 14 (`0x44f0e1`...) removes the fields 13 and 15 and the labels 4 and 7 (`0x43ab30`, `0x43c6e0`).
-        let hidden: Set<Int> = options.mercenaryMode ? [] : [3000 + 13, 3000 + 15, 4000 + 4, 4000 + 7]
-        painter.draw(screen: "Leveloptions", script: "a", texts: "a", on: canvas, overrides: overrides, hiding: hidden)
+        painter.draw(screen: "Leveloptions", script: "a", texts: "a", on: canvas, overrides: overrides, hiding: hiddenButtons.union(Self.hiddenFields).union(Self.hiddenLabels))
         for element in assets.script("a")["Leveloptions"] {
             guard case .listbox(let id, let font, _, let style, let x, let y, let width) = element else { continue }
             let index = offset + id
@@ -250,42 +256,15 @@ final class LevelOptionsScreen: MenuScreen {
                 return .none
             }
         }
-        if let id = field(in: "Leveloptions", script: "a", x: x, y: y), !(options.mercenaryMode == false && (id == 13 || id == 15)) {
-            step(field: id)
-            return .none
-        }
-        switch button(in: "Leveloptions", script: "a", x: x, y: y) {
+        switch button(in: "Leveloptions", script: "a", x: x, y: y, skipping: hiddenButtons) {
         case 20: return .back
         case 21:
             if options.map.isEmpty { notice = assets.textModule("a")[134] ?? "No map selected"; return .none }
             return .ok
         case 22: showingInfo = !options.map.isEmpty
-        case 14:
-            options.mercenaryMode.toggle()
-            // `0x44f12a`...: switching it on puts the equipment points on one of 1,000, 2,000 and 3,000; then `0x44d740` takes the map's values again (as it does after the solitaire button).
-            if options.mercenaryMode { options.equipmentPoints = options.equipmentPoints < 1500 ? 1000 : (options.equipmentPoints < 2500 ? 2000 : 3000) }
-            applyMapValues()
-        case 16:
-            options.solitaireMode.toggle()
-            applyMapValues()
-        case 18: options.cooperative.toggle()
         default: break
         }
         return .none
-    }
-
-    /// The click on a number field steps it round (`0x44ef0e`, `0x44efda`, `0x44f32a`, `0x44f3bf`): there is no typing. **Equipment points** with mercenary mode on go 1,000, 2,000, 3,000 and round (below 1,500 to 2,000, below 2,500 to 3,000,
-    /// else 1,000), with it off up by 100 and from 3,000 back to 0; **skill points** up by 2 and from 12 to 0; the **technical level** up by 1 and from 4 to 0; the **time limit** up by 10 and from 40 to 0.
-    private func step(field: Int) {
-        switch field {
-        case 12:
-            if options.mercenaryMode { options.equipmentPoints = options.equipmentPoints < 1500 ? 2000 : (options.equipmentPoints < 2500 ? 3000 : 1000) }
-            else { options.equipmentPoints = options.equipmentPoints >= 3000 ? 0 : options.equipmentPoints + 100 }
-        case 13: options.skillPoints = options.skillPoints >= 12 ? 0 : options.skillPoints + 2
-        case 15: options.techLevel = options.techLevel >= 4 ? 0 : options.techLevel + 1
-        case 17: options.timeLimit = options.timeLimit >= 40 ? 0 : options.timeLimit + 10
-        default: break
-        }
     }
 
     override func key(_ characters: String, code: UInt16) -> MenuAction { code == 53 ? .back : .none }
@@ -293,13 +272,21 @@ final class LevelOptionsScreen: MenuScreen {
 
 // MARK: Credits
 
-/// The credits (`Menu_a.lcl` `Credits` on `credits.bmp`): the names of `Txtmod_a` 161-248 and, after them, 249-330 (the wilderness missions), scrolling up the right
-/// of the picture. The first character of a line is its kind: 0 the title, 1 a heading, 2 a name that ends a block, 4 a name that continues one.
+/// The credits (`Menu_a.lcl` `Credits` on `credits.bmp`): the lines of `Txtmod_a` 161 to 338 (339 is "END"), those of the wilderness missions among them, scrolling up
+/// the right of the picture. The draw (`0x44bd90`) runs 20 times a second (`0x44bdb0`) and moves them up a pixel (`[0x50fe1c]`, from 410), clipped to the 640 x 400
+/// above the buttons (`0x447b20`). Nothing ends the scroll or starts it again: the screen stays until a button is pressed.
+///
+/// The first character of a line is its kind: 0 a title (font 1, white, underlined twice), 1 a heading (font 1, grey, underlined), 2 and 4 names (font 0, white),
+/// 3 nothing. A line ends at x = 600 on its baseline; the next one is 30 pixels down after a line of kind 2, 15 after any other.
 @MainActor
 final class CreditsScreen: MenuScreen {
     override var buttonScript: (screen: String, script: String)? { ("Credits", "a") }
     private var lines: [(kind: Character, text: String)] = []
     private let started: Double
+    static let drawsPerSecond = 20.0
+    /// The executable's text colours as 16-bit pairs (letter, edge): 0xffff on 0x632c and 0x94b2 on 0x3186.
+    private static let white = TextStyle(main: RGBA8(r: 255, g: 255, b: 255), edge: RGBA8(r: 99, g: 101, b: 99))
+    private static let grey = TextStyle(main: RGBA8(r: 148, g: 150, b: 148), edge: RGBA8(r: 49, g: 49, b: 49))
 
     init(assets: GameAssets, now: Double) {
         started = now
@@ -313,30 +300,20 @@ final class CreditsScreen: MenuScreen {
 
     override func draw(on canvas: Canvas, now: Double) {
         if let image = assets.image("Graphics/Credits.bmp") { canvas.draw(image) } else { canvas.clear() }
-        guard let body = assets.font(0), let heading = assets.font(1), let large = assets.font(2) else { return }
-        var y = 470 - Int((now - started) * 30)
+        guard let body = assets.font(0), let heading = assets.font(1) else { return }
+        var baseline = 410 - Int(max(now - started, 0) * Self.drawsPerSecond)
         for line in lines {
-            let spacing: Int
-            switch line.kind {
-            case "0": spacing = 34
-            case "1": spacing = 22
-            case "2": spacing = 30
-            default: spacing = 16
+            if baseline > -20, baseline < 420, line.kind != "3" {
+                let font = line.kind == "0" || line.kind == "1" ? heading : body
+                // `draw(text:)` puts the baseline 10 below its y.
+                let width = canvas.draw(text: line.text, font: font, x: 600, y: baseline - 10, align: .right, style: line.kind == "1" ? Self.grey : Self.white, clipBottom: 400)
+                let rules: [(Int, RGBA8)] = line.kind == "0" ? [(1, Self.grey.main), (3, Self.grey.main)] : line.kind == "1" ? [(1, Self.white.edge)] : []
+                for (below, color) in rules where (0..<400).contains(baseline + below) { canvas.fill(x: 600 - width, y: baseline + below, width: width, height: 1, color) }
             }
-            if y > -20 && y < 400 && !line.text.isEmpty {
-                switch line.kind {
-                case "0": canvas.draw(text: line.text, font: large, x: 420, y: y, align: .center, style: .bright)
-                case "1": canvas.draw(text: line.text, font: heading, x: 420, y: y, align: .center, style: .amber)
-                default: canvas.draw(text: line.text, font: body, x: 420, y: y, align: .center, style: .normal)
-                }
-            }
-            y += spacing
+            baseline += line.kind == "2" ? 30 : 15
         }
         painter.draw(screen: "Credits", script: "a", texts: "a", on: canvas)
     }
-
-    /// Credits end when the last line has gone by.
-    func isFinished(now: Double) -> Bool { now - started > 30 + Double(lines.count) * 1.0 }
 
     override func click(x: Int, y: Int) -> MenuAction {
         switch button(in: "Credits", script: "a", x: x, y: y) {

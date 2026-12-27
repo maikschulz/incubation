@@ -23,9 +23,7 @@ When an item is settled, delete it here and write the result into the topic's re
 * The aliens' **claws are see-through** in the real game's cut-scene, but their polygons are kind 16, which the Glide driver draws with no key (only kind 20 is keyed, [`rendering.md`](rendering.md)); the project's key on figure atlases is a stand-in. Whether the character models (`.cho`) take another draw path in `Eng3d.dll` is unread: the engine's joint-data API is resolved but has no caller, while its sub-object and hide APIs are called by a C++ object wrapper (`0x4a6114` / `0x4a6180` / `0x4a61ec`, see [`rendering.md`](rendering.md)) whose users were not read. [exe]
 
 **Data**
-* **Scenery on the maps without a prop table** (`_C_180`, `_I_001` and the two campaign-map levels): the project picks models by each cell's object number (byte 1 of the obstacle height). About 25% of all cells hold numbers beyond their world's catalogue (up to 182) that select nothing, and whether the executable draws anything from that word is not read.
-* Unit record bytes +59, +60, +80, +84, +86; the level struct fields not named in [`data-formats.md`](data-formats.md).
-* `addons` and `addons2` (whole pictures, over 100 colours) have **no palette** (the viewer shows them in false colour): which one the game draws them with.
+* **The report of instant action and network games** (`0x45deb1`...`0x45e203`: one block a player, under the player's name): its layout is not read through; the port shows the campaign's report. [exe]
 
 **Rules**
 * **Multiplayer, hot seat, network, play by mail** are not implemented (only player 1 plays); the 3/4 damage reduction under more than one human player is not copied.
@@ -36,19 +34,15 @@ When an item is settled, delete it here and write the result into the topic's re
 **Screens and flow**
 * **The camera at the first script and at a turn start** (see [`battle-view.md`](battle-view.md)). The project starts the first turn's platform glide from an eye over the first placement cell, which agrees with the user's screenshots; where the executable takes that eye from is not read. At a turn start the start-up first sets a fixed camera (`0x41a71b`) and then the view mode's: whether the original is seen to glide in from that fixed camera is not checked (the project glides from where the last picture left it). [exe, owner]
 * **The battle's start camera over the deployment cells** is taken from screenshots. The marks `0x452420` searches for are set by `0x4310f0` (the cells whose points byte is 1); the project puts the free view (eye 24,000 high, aim 3,200 further) over the first such cell in cell order, which real screenshots of Advance to the Fort and of Way to the Fort A agree with. In the executable `0x452420` leaves eye and aim on one point (the cell object's height is 0 there) and the view setter after it (`0x453150`) finds no soldier: where the 24,000 comes from is not found. [exe]
-* The **Recruit row** is not fully drawn: the weapon block `0x474220` and the badge `0x474af0` are missing, their origin inside the row being unclear (the battle's frame stands at (206, 417), the documented call origin is (205, 395)). Of a mercenary hired there, neither the voice nor the value he is sold back for is traced (the project computes the value from what he carries; the byte `+0x5a` of the window's records is not read).
-* **Load/save window**: the row code (15-pixel spacing was measured on a screenshot), slots beyond the ten shown (40 exist), the original's save format; whether the original keeps a battle in a save.
-* **Level Options**: the co-op button, the network game's start, the saved window values before the first click.
-* **Options bar**: the animation level's effect creators (level 1 skips them; the project always draws them), the animation resolution (`0x4604f0`), sprite 26's "disabled" states (`0x437540`, `0x461e80`, `0x42e8a0`: all answer here).
-* **The second campaign's map camera** (`_C_YYY`) is a guess.
-* The credits' scroll speed; the real tips page stops after "...to the heat" (the file continues "diagrams.").
-* The briefing voice numbering for place 90 and up (`MB139` does not exist; the files are one higher).
-* **Elevators** (`_C_115`): the rides, the floors and the models were checked headlessly, not against the real game; how long a draw of the ride lasts (the project takes 20 a second, as for the platforms) and whether `elevator2.wav` is heard at all
-  (the executable releases it as soon as it has started) are not known.
+* **The original's save files**: their byte layout is not read, so they cannot be loaded (the parts they hold are in [`screens.md`](screens.md)). [exe]
+* A screenshot of the real tips page stops after "...to the heat", without the last word "diagrams."; the layout does not cut it ([`screens.md`](screens.md)): whether the original shows the word once the typing is done is not checked. [owner]
+* **Elevators** (`_C_115`): the rides, the floors and the models were checked headlessly, not against the real game. [owner]
 
 ## C. Things the project does that the executable does not (decisions, not unknowns)
 
 * **The other one-sided effect cards are drawn from both sides** (`A_FUNKE`, `A_HIT1`, `A_PLSMA1`, `A_SKULL` and the other flat `A_*` models). Every polygon of the `A_*` models has a plane, so the engine draws them only from their front; the project does that for the blood and explosion cards alone ([`effects.md`](effects.md)).
+* **`elevator2.wav` plays out.** The original starts it at the end of a ride and releases its buffer with only the sight rebuild between (`0x4128d4`...`0x412969`), so at most its onset is heard ([`audio.md`](audio.md)).
+* **Escape closes the load and save window** when no name is being typed; the original's window does not answer it ([`screens.md`](screens.md)).
 * **The mouse wheel** raises and lowers the eye in the user view; the original takes no wheel ([`battle-view.md`](battle-view.md)).
 * **Save files** are the project's own JSON, not the original's `Work/Saves/_n_.sav` ([`screens.md`](screens.md)).
 * **An emptied soldier name is not kept.** The original stores it and shows a blank; the project's empty name means the type's, so Return on an empty field leaves the old name.

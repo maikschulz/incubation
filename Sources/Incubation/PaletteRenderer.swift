@@ -245,19 +245,6 @@ enum Snapshot {
         let built = try SceneLoader.battlefield(path, from: data)
         let stats = built.statistics
         var mesh = built.mesh
-        if ProcessInfo.processInfo.environment["INCUBATION_STANDINS"] != nil {
-            for (name, count) in stats.missingNames.sorted(by: { $0.key < $1.key }) { print("missing \(built.map.id) \(name) x\(count)") }
-            for (name, count) in stats.tooLargeNames.sorted(by: { $0.key < $1.key }) { print("toolarge \(built.map.id) \(name) x\(count)") }
-        }
-        if let row = ProcessInfo.processInfo.environment["INCUBATION_ROW"].flatMap({ Int($0) }) {
-            let objects = try? data.loadObjectLibrary(worldSet: built.map.worldSet)
-            for x in 0..<built.map.width {
-                let cell = built.map.cell(x: x, y: row)
-                let name = Battlefield.resolveObjectName(number: cell.objectNumber, worldSet: built.map.worldSet, catalogue: try? data.loadCatalogue(worldSet: built.map.worldSet), objects: objects)
-                let prototype = name.flatMap { try? objects?.prototype(named: $0) }
-                print("(\(x),\(row)) word \(String(cell.objectWord, radix: 16)) class \(cell.terrainClass) object \(cell.objectNumber) \(name ?? "-") bounds \(prototype.map { "\($0.boundsMin) .. \($0.boundsMax)" } ?? "-")")
-            }
-        }
         if ProcessInfo.processInfo.environment["INCUBATION_MARK"] != nil {
             // Debug: a thin plate over every cell whose terrain class blocks (red) or is not open floor (blue).
             let size = Battlefield.cellSize
@@ -270,7 +257,7 @@ enum Snapshot {
                 }
             }
         }
-        try render(mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): scenery \(stats.sceneryPlaced) placed/\(stats.sceneryTooLarge) too large/\(stats.sceneryMissing) missing/\(stats.sceneryAsHeights) as heights, units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars, ground \(stats.groundFromScene ? "scene" : "cells")",
+        try render(mesh, textures: built.textures, to: output, label: "\(built.map.id) \(built.map.width)x\(built.map.height): units \(stats.unitsWithModels) models/\(stats.unitsAsPillars) pillars, ground \(stats.groundFromScene ? "scene" : "cells")",
                    grid: (built.map.width, built.map.height))
     }
 

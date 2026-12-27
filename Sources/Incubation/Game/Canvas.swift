@@ -110,10 +110,10 @@ final class Canvas {
     }
 
     /// Draws 2-colour glyph sprites (pixel 1 in `main`, pixel 2 in `edge`).
-    func draw(glyph: Sprite, x: Int, y: Int, main: RGBA8, edge: RGBA8) {
+    func draw(glyph: Sprite, x: Int, y: Int, main: RGBA8, edge: RGBA8, clipBottom: Int = Canvas.height) {
         for row in 0..<glyph.height {
             let yy = y + row
-            guard (0..<Self.height).contains(yy) else { continue }
+            guard (0..<min(clipBottom, Self.height)).contains(yy) else { continue }
             for column in 0..<glyph.width {
                 let xx = x + column
                 guard (0..<Self.width).contains(xx) else { continue }

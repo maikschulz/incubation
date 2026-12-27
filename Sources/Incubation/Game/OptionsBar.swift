@@ -5,7 +5,10 @@ import IncubationKit
 /// x from 11, 35 pixels a button). The icons are `options.LIB`; button i stands at x = 10 + 35 i, y = 450, and its sprite follows its setting. The settings are the executable's globals: the speaker position
 /// (`[0x5129d8]` 1 or -1: sprites 6 and 7), the music volume (`[0x5129dc]`: 0, 10000, 25000, 50000: sprites 2...5), the effects volume (`[0x5129e4]`: -10000, -1024, -512, 0: 8...11), the speech volume
 /// (`[0x5129ec]`, the same: 19...22), the cursor and animation level (`[0x5129f8]` 1...3: 12...14), "Enemy Move" (`[0x5129f4]`: 15 on, 16 off), the animation resolution (`[0x5129fc]` 1 or 2: 17, 18) and the difficulty
-/// (`[0x5129f0]` 0...2: the skulls 23...25). The tooltips are `Txtmod_h` 50, 51, 52, 57, 55, 54, 56 and 58 in that order of buttons.
+/// (`[0x5129f0]` 0...2: the skulls 23...25).
+/// Sprite 26 over a button greys it, and its handler returns at once: the cursor level and the animation resolution under the 3dfx driver (graphics mode `0x461e80` = 3: `0x460820`, `0x460900`), the one this project
+/// reproduces, so both stay at their defaults; the difficulty in a battle (game state `0x42e8a0` = 3: `0x460780`). The music, effects and speech buttons are greyed only without a sound device (`0x437540`).
+/// The tooltips are `Txtmod_h` 50, 51, 52, 57, 55, 54, 56 and 58 in that order of buttons.
 @MainActor
 final class OptionsBar {
     static let top = 450, buttons = 8
@@ -16,7 +19,7 @@ final class OptionsBar {
     /// 0...3 for the three volumes. The executable's own defaults (`0x460179`, no options file): the music 25000 (step 2), the effects -512 (step 2), the speech -512 (step 2), the cursor and animation level 2,
     /// the animation resolution 2, Enemy Move on, the difficulty 0. **Speech starts off here**, as asked.
     var music = 2, effects = 2, speech = 0
-    var cursor = 2, resolution = 2
+    let cursor = 2, resolution = 2
     var enemyMove = true
     /// 0, 1 or 2 (the damage roll's widening, see `GameState.difficulty`).
     var difficulty = 0
@@ -34,6 +37,9 @@ final class OptionsBar {
     /// Whether the bar is on show for a pointer at y.
     static func isShown(pointerY y: Int) -> Bool { y >= top }
 
+    /// Whether the button is greyed and takes no click.
+    static func isDisabled(_ button: Int, inBattle: Bool) -> Bool { button == 4 || button == 6 || (button == 7 && inBattle) }
+
     func sprite(of button: Int) -> Int {
         switch button {
         case 0: speaker == 1 ? 6 : 7
@@ -48,9 +54,9 @@ final class OptionsBar {
     }
 
     /// A click on a button steps its setting on; the right button steps it back (the executable's two handler sets: `0x4605e6` for the left button, `0x460549` for the right, each passing 0 or 1 on to the handlers
-    /// `0x460a10`...`0x460c30`, which cycle the volumes 0 -> -10000 -> -1024 -> -512 -> 0 with the left and the other way round with the right; the music 0 -> 10000 -> 25000 -> 50000; the cursor level 1 -> 2 -> 3;
-    /// the difficulty 0 -> 1 -> 2 -> 0). The difficulty answers only outside the battle (`0x460780` returns at once in game state 3).
+    /// `0x460a10`...`0x460c30`, which cycle the volumes 0 -> -10000 -> -1024 -> -512 -> 0 with the left and the other way round with the right; the music 0 -> 10000 -> 25000 -> 50000; the difficulty 0 -> 1 -> 2 -> 0).
     func click(_ button: Int, reverse: Bool = false, inBattle: Bool = false) {
+        guard !Self.isDisabled(button, inBattle: inBattle) else { return }
         let step = reverse ? -1 : 1
         func wrap(_ value: Int, _ count: Int) -> Int { ((value + step) % count + count) % count }
         switch button {
@@ -58,20 +64,19 @@ final class OptionsBar {
         case 1: music = wrap(music, 4)
         case 2: effects = wrap(effects, 4)
         case 3: speech = wrap(speech, 4)
-        case 4: cursor = wrap(cursor - 1, 3) + 1
         case 5: enemyMove.toggle()
-        case 6: resolution = resolution == 1 ? 2 : 1
-        default: if !inBattle { difficulty = wrap(difficulty, 3) }
+        default: difficulty = wrap(difficulty, 3)
         }
         onChange?()
     }
 
-    func draw(on canvas: Canvas, assets: GameAssets, pointer: (x: Int, y: Int)) {
+    func draw(on canvas: Canvas, assets: GameAssets, pointer: (x: Int, y: Int), inBattle: Bool) {
         guard Self.isShown(pointerY: pointer.y), let (library, palette) = assets.library("options") else { return }
         for button in 0..<Self.buttons {
             let index = sprite(of: button)
             guard index < library.sprites.count else { continue }
             canvas.draw(library.sprites[index], palette: palette, x: 10 + 35 * button, y: Self.top)
+            if Self.isDisabled(button, inBattle: inBattle), library.sprites.indices.contains(26) { canvas.draw(library.sprites[26], palette: palette, x: 10 + 35 * button, y: Self.top) }
         }
         if let hovered = Self.button(atX: pointer.x, y: pointer.y), let font = assets.font(0), let text = assets.textModule("h")[Self.tooltips[hovered]] {
             // The text of the button under the pointer stands above it, at the button's left edge, moved left if it would leave the screen (`0x460e1c`).

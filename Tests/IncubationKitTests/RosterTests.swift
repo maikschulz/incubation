@@ -138,6 +138,19 @@ import Testing
         #expect(roster.points == 550 && roster.names == ["Soldier 2"] && roster.types.count == 1 && roster.loadouts.count == 1 && roster.skillPoints == [0] && roster.experienceList?.count == 1)
     }
 
+    /// A hired mercenary's record holds his price in tens (`0x45bb6d`); a purchase writes the value of what he carries over it (`0x45abd4`).
+    @Test func aHiredMercenaryFetchesHisPriceUntilSomethingIsBoughtForHim() throws {
+        var roster = Roster(squad: [], points: 2000)
+        roster.techRange = 0...9
+        let candidate = try #require(roster.candidates(kind: 0, rules: rules).first)
+        let hired = roster.hire(candidate, name: "x", places: 3)
+        #expect(hired && roster.saleValue(of: 0, rules: rules) == candidate.cost)
+        roster.skillPoints[0] = 10
+        let bought = roster.buyEquipment(Loadout.Item.lightStimulant, slot: 0, rules: rules)
+        let carried = (rules.weapons[candidate.weapon]?.cost ?? 0) + roster.loadouts[0].equipment.reduce(0) { $0 + (rules.equipment[$1]?.cost ?? 0) }
+        #expect(bought && roster.saleValue(of: 0, rules: rules) == (carried + 50) / 10 * 10 && roster.saleValue(of: 0, rules: rules) != candidate.cost)
+    }
+
     @Test func theInstantActionDefaultsAreTheExecutables() {
         let options = InstantAction(map: "")
         #expect(options.equipmentPoints == 2000 && options.skillPoints == 6 && options.techLevel == 4 && options.mercenaryMode && !options.solitaireMode && !options.cooperative && options.timeLimit == 0)
@@ -234,6 +247,25 @@ import Testing
         #expect(after(59, from: 9) == 11 && after(60, from: 9) == 12, "the two ways")
         #expect(after(61, from: 11) == 13 && after(62, from: 12) == 13, "In Front of the Fort")
         #expect(after(56, from: 6) == 7, "no follow-up in the table: the next step")
+    }
+
+    /// A mission's level carries its campaign step (file offset `0x223`), and every follow-up the scripts name is reached: the step after a won battle is the named mission's own.
+    @Test func theStepAfterAWinIsTheFollowUpMissionsOwnStep() throws {
+        let data = try GameData(root: GameData.defaultRoot)
+        let table = CampaignTable.standard
+        func step(of mission: String) throws -> Int { try LevelMap(data: Data(contentsOf: data.root.appendingPathComponent("Missions/\(mission).lev"))).campaignStep }
+        var checked = 0
+        for place in Array(51...87) + Array(90...129) {
+            // Places 85-87 name missions that are not on the disc.
+            guard let mission = table.mission(of: place), FileManager.default.fileExists(atPath: data.root.appendingPathComponent("Missions/\(mission).lev").path) else { continue }
+            let own = try step(of: mission)
+            #expect(table.steps[own]?.contains(place) == true, "\(mission): its own step offers its place")
+            guard let name = try data.loadMissionScript(forMap: "Missions/\(mission).lev").nextMission, table.steps.values.joined().contains(where: { table.mission(of: $0) == name }) else { continue }
+            let next = try step(of: name)
+            #expect(table.stepAfterWin(at: place, step: own, nextMission: { _ in name }) == next, "\(mission) -> \(name)")
+            checked += 1
+        }
+        #expect(checked > 60)
     }
 }
 

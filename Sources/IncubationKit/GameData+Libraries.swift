@@ -11,12 +11,14 @@ extension GameData {
     }
 
     /// The palette a library's sprites are drawn with, or nil when it has none of its own (the
-    /// font libraries and `addons*`, whose colours come from whatever screen they are drawn on).
+    /// font libraries, whose colours the caller gives).
     ///
     /// Palettes are `Graphics/<name>.pal`, named after the library, with these exceptions:
     ///   * `Items/item_e<N>.LIB` share `items_e.pal`
     ///   * `Items/item_w<N>.LIB` share `items_w.pal`, except 13–16, which have `itm_w_<N>.pal`
     ///   * `uicons2.LIB` shares `UIcons.pal`
+    ///   * `addons2.LIB` is drawn with the palette of the screen's background picture (`0x45e690` selects it, `0x43c630`, before the blit); `GUI/plate_2.bmp` is the report's
+    ///   * `addons.LIB`, which the game loads but never draws, has the colours of `buttons.pal`, the interface's other table
     public func palette(forLibrary relativePath: String) throws -> Palette? {
         guard let name = Self.paletteName(forLibrary: relativePath),
               let url = try? url(for: "Graphics/\(name)")
@@ -34,6 +36,8 @@ extension GameData {
             return "items_w.pal"
         }
         if stem == "uicons2" { return "UIcons.pal" }
+        if stem == "addons2" { return "GUI/plate_2.bmp" }
+        if stem == "addons" { return "buttons.pal" }
         return "\(stem).pal"
     }
 }

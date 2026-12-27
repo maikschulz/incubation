@@ -24,9 +24,9 @@ public struct SaveGame: Sendable, Equatable, Codable {
     }
 }
 
-/// Ten slots in a folder: `_<n>_.json`.
+/// The slots of the load and save window in a folder: `_<n>_.json`. The window shows ten and scrolls to the first thirty (`0x449420`); the executable's table has forty (`0x448a30`).
 public struct SaveStore: Sendable {
-    public static let slots = 10
+    public static let slots = 30
     public let directory: URL
 
     public init(directory: URL) { self.directory = directory }
