@@ -30,9 +30,9 @@ final class LoadSaveScreen: MenuScreen {
         super.init(assets: assets)
     }
 
-    /// The first slot shown (`[0x50c760]`) and the thumb's offset (`[0x50c768]`); both start at 0 (`0x4494a0`).
-    private var firstSlot = 0, thumb = 0
-    private static let rows = 10
+    /// The first slot shown and the thumb's offset.
+    private var list = SlotScroll()
+    private static let rows = SlotScroll.rows
 
     override func draw(on canvas: Canvas, now: Double) {
         if let backdrop { canvas.restore(backdrop) } else { background("plate_4", on: canvas) }
@@ -43,7 +43,7 @@ final class LoadSaveScreen: MenuScreen {
         guard let font = assets.font(0) else { return }
         drawThumb(on: canvas)
         for row in 0..<Self.rows {
-            let slot = firstSlot + row, y = 127 + row * 15
+            let slot = list.first + row, y = 127 + row * 15
             // While a name is typed the row shows it with the caret `|` appended (`0x449225`, the string at `0x4c4104`).
             let label = editing == slot ? "\(slot)_\(entry)|" : "\(slot)_\(games[slot]?.title ?? texts[1] ?? "-- Empty --")"
             let selected = slot == hoveredSlot
@@ -74,7 +74,7 @@ final class LoadSaveScreen: MenuScreen {
         for line in 0..<50 {
             let step = line < 25 ? 1 : -1
             red += 6 * step; green += 5 * step; blue += 3 * step
-            let y = thumb + 95 + line
+            let y = list.thumb + 95 + line
             guard y > 120, y < 280 else { continue }
             let word = ((((red & 0xf8) << 5) + green) * 8 + (blue >> 3)) & 0xffff
             let r = word >> 11, g = (word >> 5) & 0x3f, b = word & 0x1f
@@ -82,13 +82,19 @@ final class LoadSaveScreen: MenuScreen {
         }
     }
 
-    /// The pointer on the scroll bar with the button down (`0x449420`): x in 411...439, y in 119...281. The thumb follows it, and the first slot is 21/160 of the thumb's offset, 20 at most.
-    private func scroll(x: Int, y: Int) -> Bool {
+    /// The pointer on the scroll bar with the button down (`0x449420`): x in 411...439, y in 119...281.
+    private func drag(x: Int, y: Int) -> Bool {
         guard x > 410, x < 440, y > 118, y < 282 else { return false }
-        thumb = y - 120
-        let first = 21 * thumb / 160
-        firstSlot = first + Self.rows < SaveStore.slots ? first : SaveStore.slots - Self.rows
+        list.drag(toY: y)
         return true
+    }
+
+    /// The mouse wheel or a two-finger scroll. The list stands still while a name is typed, so the row being typed in stays in view; the row under the pointer stays selected.
+    func wheel(_ delta: Float, precise: Bool) {
+        guard editing == nil else { return }
+        let row = hoveredSlot.map { $0 - list.first }
+        list.wheel(delta, precise: precise)
+        hoveredSlot = row.map { list.first + $0 }
     }
 
     /// The row under (x, y) as `0x448780` counts them: x in 221...409, y in 126...339, the row (y - 129) / 15 rounded towards zero. Rows 0...9 are slots, 10 is Exit.
@@ -100,16 +106,16 @@ final class LoadSaveScreen: MenuScreen {
     override func hover(x: Int, y: Int) -> Bool {
         // The pointer is not followed while a name is typed (`0x448681`).
         guard editing == nil else { return false }
-        if pointerHeld { _ = scroll(x: x, y: y) }
+        if pointerHeld { _ = drag(x: x, y: y) }
         let row = row(atX: x, y: y)
-        hoveredSlot = row.flatMap { $0 < Self.rows ? firstSlot + $0 : nil }
+        hoveredSlot = row.flatMap { $0 < Self.rows ? list.first + $0 : nil }
         // Exit lights up on the row below it too (row 11 is taken for 10), but only row 10 answers a click.
         overExit = row == Self.rows || row == Self.rows + 1
         return hoveredSlot != nil || overExit
     }
 
     /// The row the pointer is on, for the tick of `click_3.wav` as it changes (`0x448858`, `[0x50c23c]`).
-    var hoveredRow: Int? { overExit ? Self.rows : hoveredSlot.map { $0 - firstSlot } }
+    var hoveredRow: Int? { overExit ? Self.rows : hoveredSlot.map { $0 - list.first } }
 
     override func hitsControl(x: Int, y: Int) -> Bool { row(atX: x, y: y).map { $0 <= Self.rows } ?? false }
 
@@ -120,14 +126,14 @@ final class LoadSaveScreen: MenuScreen {
         // Clicks are not taken while a name is typed (`0x4486fa`).
         guard editing == nil else { return .none }
         notice = ""
-        if scroll(x: x, y: y) { return .none }
+        if drag(x: x, y: y) { return .none }
         guard let row = row(atX: x, y: y), row <= Self.rows else { return .none }
         return choose(row: row)
     }
 
     private func choose(row: Int) -> MenuAction {
         if row == Self.rows { return .back }
-        let slot = firstSlot + row
+        let slot = list.first + row
         switch mode {
         case .load:
             // An empty slot does not answer (`0x44925e`).

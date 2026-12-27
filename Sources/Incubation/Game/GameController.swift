@@ -10,8 +10,10 @@ final class GameView: NSView {
     var onRightRelease: (@MainActor (Int, Int) -> Void)?
     private var rightMoved = false
     var onKey: (@MainActor (NSEvent) -> Void)?
-    var onScroll: (@MainActor (Float) -> Void)?
+    var onScroll: (@MainActor (_ amount: Float, _ precise: Bool) -> Void)?
     var onDrag: (@MainActor (Float, Float) -> Void)?
+    var onSwipe: (@MainActor (_ left: Bool) -> Void)?
+    private var gesture = TrackpadGesture()
     /// A right-button drag: the pointer's canvas position, its movement in canvas pixels (down is positive), then the raw movement for turning (up is positive).
     var onPan: (@MainActor (Int, Int, Float, Float, Float, Float, Bool) -> Void)?
     /// Called as the mouse moves; returns whether the pointer should be a hand.
@@ -104,7 +106,21 @@ final class GameView: NSView {
         if let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onRelease?(x, y) }
     }
 
-    @MainActor override func scrollWheel(with event: NSEvent) { onScroll?(Float(event.scrollingDeltaY)) }
+    /// A trackpad's scroll is in points and goes on in canvas pixels; a wheel's is in lines and goes on as it is. A trackpad's gesture (the events with a phase) is a scroll or a sideways swipe.
+    @MainActor override func scrollWheel(with event: NSEvent) {
+        if event.phase != [] || event.momentumPhase != [] {
+            if event.phase.contains(.mayBegin) || event.phase.contains(.began) { gesture = TrackpadGesture() }
+            // With natural scrolling the delta goes the way the fingers do, without it the other way.
+            let fingers = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+            switch gesture.move(x: Float(fingers), y: Float(event.scrollingDeltaY)) {
+            case .none: return
+            case .swipe(let left): onSwipe?(left); return
+            case .scroll: break
+            }
+        }
+        let precise = event.hasPreciseScrollingDeltas, scale = min(bounds.width / CGFloat(Canvas.width), bounds.height / CGFloat(Canvas.height))
+        onScroll?(Float(precise ? event.scrollingDeltaY / max(scale, 0.01) : event.scrollingDeltaY), precise)
+    }
     /// Holding the right button drags the map: the pointer's canvas position now and how far it moved, in canvas pixels (the raw point deltas go to `onDrag` when the pointer is off the picture).
     @MainActor override func rightMouseUp(with event: NSEvent) {
         if !rightMoved, let (x, y) = canvasPoint(convert(event.locationInWindow, from: nil)) { onRightRelease?(x, y) }
@@ -235,7 +251,7 @@ final class GameFlow {
 
     // MARK: Scripted run (for checking the flow without hands)
 
-    /// One step of `INCUBATION_SCRIPT` / `--game-script`: `click x,y`, `key c`, `tick n`, `shot file.png`, `quit`.
+    /// One step of `INCUBATION_SCRIPT` / `--game-script`: `click x,y`, `key c`, `tick n`, `scroll lines` (a wheel), `swipe left|right`, `shot file.png`, `quit`.
     func run(step: String) {
         let parts = step.split(separator: " ", maxSplits: 1).map(String.init)
         switch parts.first {
@@ -256,6 +272,8 @@ final class GameFlow {
         case "move":
             let xy = (parts.count > 1 ? parts[1] : "0,0").split(separator: ",").compactMap { Int($0) }
             if xy.count == 2 { _ = hover(x: xy[0], y: xy[1]) }
+        case "scroll": if let lines = parts.dropFirst().first.flatMap(Float.init) { scroll(lines, precise: false) }
+        case "swipe": if let side = parts.dropFirst().first { swipe(left: side == "left") }
         case "quit": onQuit?()
         case "sequence":
             // sequence <folder> [seconds into it]: start a cut-scene, optionally jumping ahead (for pictures of later shots).
@@ -994,7 +1012,14 @@ final class GameFlow {
         if case .battle(let screen, _) = phase { screen.release(x: x, y: y); dirty = true }
     }
 
-    func scroll(_ amount: Float) { if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true } }
+    func scroll(_ amount: Float, precise: Bool) {
+        if case .screen(let screen, _, _) = phase, let window = screen as? LoadSaveScreen { window.wheel(amount, precise: precise); dirty = true; return }
+        if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true }
+    }
+    /// A sideways swipe turns the battle's view as a right click on that half of the screen does.
+    func swipe(left: Bool) {
+        if case .battle(let screen, _) = phase { screen.rightClickTurn(x: left ? 0 : Canvas.width - 1, y: 0, now: CACurrentMediaTime()); dirty = true }
+    }
     func drag(dx: Float, dy: Float) { if case .battle(let screen, _) = phase { screen.drag(dx: dx, dy: dy); dirty = true } }
     func pan(x: Int, y: Int, pixelsX: Float, pixelsY: Float, turnX: Float, turnY: Float, both: Bool = false) {
         if case .screen(let screen, _, _) = phase, let map = screen as? MainMapScreen { map.rightDrag(dx: pixelsX, dy: pixelsY); dirty = true; return }
@@ -1051,8 +1076,9 @@ final class GameController: NSObject, NSWindowDelegate {
         view.pointerMode = { [weak self] in self?.flow.pointerMode ?? .hand }
         view.onMove = { [weak self] x, y in self?.flow.hover(x: x, y: y) ?? false }
         view.onRelease = { [weak self] x, y in self?.flow.release(x: x, y: y) }
-        view.onScroll = { [weak self] amount in self?.flow.scroll(amount) }
+        view.onScroll = { [weak self] amount, precise in self?.flow.scroll(amount, precise: precise) }
         view.onDrag = { [weak self] dx, dy in self?.flow.drag(dx: dx, dy: dy) }
+        view.onSwipe = { [weak self] left in self?.flow.swipe(left: left) }
         view.onPan = { [weak self] x, y, px, py, tx, ty, both in self?.flow.pan(x: x, y: y, pixelsX: px, pixelsY: py, turnX: tx, turnY: ty, both: both) }
         view.onCommand = { [weak self] keys in self?.flow.command(keys) ?? false }
         view.onKey = { [weak self] event in self?.flow.key(event.charactersIgnoringModifiers ?? "", code: event.keyCode) }
