@@ -131,13 +131,13 @@ final class ItemListScreen: MenuScreen {
     private let rules: GameRules
     private let roster: Roster
     private let tech: ClosedRange<Int>
-    private let backdrop: [UInt8]?
+    private let backdrop: BriefingBackdrop.Picture?
     private var weapons: Bool
     private let slot: Int
     private var offset = 0
 
     /// `weapons` is the list the window opens with (Select Weapon or Select Equipment); the button toggles.
-    init(assets: GameAssets, rules: GameRules, roster: Roster, tech: ClosedRange<Int> = 0...98, weapons: Bool = false, slot: Int = 0, backdrop: [UInt8]? = nil) {
+    init(assets: GameAssets, rules: GameRules, roster: Roster, tech: ClosedRange<Int> = 0...98, weapons: Bool = false, slot: Int = 0, backdrop: BriefingBackdrop.Picture? = nil) {
         self.weapons = weapons
         self.slot = slot
         self.rules = rules
@@ -154,7 +154,7 @@ final class ItemListScreen: MenuScreen {
 
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
-        if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
+        backdrop?.draw(on: canvas)
         painter.draw(screen: "ItemList", script: "b", texts: "b", on: canvas, overrides: [3: String(roster.points), 4: String(roster.skillPoints.indices.contains(slot) ? roster.skillPoints[slot] : 0), 1003: "Toggle List"])
         guard let small = assets.font(0) else { return }
         let list = items
@@ -213,7 +213,7 @@ final class UnitMenuScreen: MenuScreen {
     private let canSell: Bool
     private let rules: GameRules
     private(set) var roster: Roster
-    private let backdrop: [UInt8]?
+    private let backdrop: BriefingBackdrop.Picture?
     private(set) var selected: Int
     private var offset = 0
     /// The soldier the pointer is over: his name is white, the others' green (the screenshot of the real menu, the pointer on Bratt).
@@ -221,7 +221,7 @@ final class UnitMenuScreen: MenuScreen {
     private static let rows = 9, top = 70, pitch = 30, left = 130, width = 240
 
     /// `canRecruit` overrides the campaign's rule: the button is destroyed in a campaign unless the place allows it (`0x459bb1`), and in any game when the pool has no free record (`0x4788c0`) or, outside a campaign, when the squad fills the grid positions (`0x459b90`).
-    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: [UInt8]? = nil, canRecruit: Bool? = nil, canSell: Bool = false) {
+    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: BriefingBackdrop.Picture? = nil, canRecruit: Bool? = nil, canSell: Bool = false) {
         self.canRecruit = canRecruit ?? roster.recruitAllowed
         self.canSell = canSell
         self.rules = rules
@@ -236,7 +236,7 @@ final class UnitMenuScreen: MenuScreen {
 
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
-        if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
+        backdrop?.draw(on: canvas)
         var overrides = [3: String(roster.points), 6: "?", 8: String(roster.types.count)]
         for id in 0...8 { overrides[2000 + id] = "" }   // the row boxes hold only placeholders in the text file; the rows are drawn below
         painter.draw(screen: "SelectUnits", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiddenButtons)

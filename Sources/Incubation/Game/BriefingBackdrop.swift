@@ -22,17 +22,31 @@ enum BriefingBackdrop {
     }
 
     /// BGRA bytes ready to draw, or nil if the level cannot be built: the last frame of the flight, at a quarter of the brightness. Takes a moment (it loads the level's scene and textures).
-    static func make(mission: String, data: GameData, renderer: SceneRenderer) -> [UInt8]? {
-        guard let scene = BackdropScene(mission: mission, data: data, renderer: renderer), let bytes = scene.render(draw: scene.frameCount - 1) else { return nil }
-        return dimmed(bytes)
+    static func make(mission: String, data: GameData, renderer: SceneRenderer, size: (width: Int, height: Int) = surface) -> Picture? {
+        guard let scene = BackdropScene(mission: mission, data: data, renderer: renderer), let picture = scene.render(draw: scene.frameCount - 1, size: size) else { return nil }
+        return dimmed(picture)
+    }
+
+    /// A picture for the window: BGRA bytes at the size they were rendered at.
+    struct Picture {
+        var bytes: [UInt8]
+        let width, height: Int
+
+        /// What stands for a level that could not be built.
+        static let missing = Picture(bytes: [], width: 0, height: 0)
+
+        /// Draws it into the window.
+        @MainActor func draw(on canvas: Canvas) {
+            canvas.draw(bgra: bytes, width: width, height: height, x: BriefingBackdrop.x, y: BriefingBackdrop.y, as: (BriefingBackdrop.width, BriefingBackdrop.height))
+        }
     }
 
     /// The picture at a quarter of the brightness (halved twice, `0x463f00`): what the menus show behind them.
-    static func dimmed(_ picture: [UInt8]) -> [UInt8] {
+    static func dimmed(_ picture: Picture) -> Picture {
         guard ProcessInfo.processInfo.environment["BACKDROP_RAW"] == nil else { return picture }
-        var bytes = picture
-        for index in 0..<(width * height) { for channel in 0..<3 { bytes[index * 4 + channel] /= 4 } }
-        return bytes
+        var dim = picture
+        for index in 0..<(picture.width * picture.height) { for channel in 0..<3 { dim.bytes[index * 4 + channel] /= 4 } }
+        return dim
     }
 }
 
@@ -106,8 +120,8 @@ final class BackdropScene {
         self.camera = camera
     }
 
-    /// The picture of draw `draw` (0 is the first), bright, BGRA and opaque, in the window's own size.
-    func render(draw: Int) -> [UInt8]? {
+    /// The picture of draw `draw` (0 is the first), bright, BGRA and opaque, `size` pixels large.
+    func render(draw: Int, size: (width: Int, height: Int) = BriefingBackdrop.surface) -> BriefingBackdrop.Picture? {
         let index = min(max(draw, 0), frameCount - 1)
         var camera = camera
         if flight.indices.contains(index) {
@@ -123,8 +137,8 @@ final class BackdropScene {
             let mesh = piece.model.mesh(objects: objects, animation: piece.animation, frame: frame, placement: piece.placement, showsBanner: false)
             return try? renderer.upload(mesh, sharing: field.textures)
         }
-        guard var bytes = try? renderer.renderToBytes(meshes, camera: camera, width: BriefingBackdrop.surface.width, height: BriefingBackdrop.surface.height) else { return nil }
-        for pixel in 0..<(BriefingBackdrop.width * BriefingBackdrop.height) { bytes[pixel * 4 + 3] = 255 }
-        return bytes
+        guard var bytes = try? renderer.renderToBytes(meshes, camera: camera, width: size.width, height: size.height) else { return nil }
+        for pixel in 0..<(size.width * size.height) { bytes[pixel * 4 + 3] = 255 }
+        return BriefingBackdrop.Picture(bytes: bytes, width: size.width, height: size.height)
     }
 }

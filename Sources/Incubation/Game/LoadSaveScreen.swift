@@ -13,7 +13,7 @@ final class LoadSaveScreen: MenuScreen {
     private var games: [SaveGame?]
     private let current: SaveGame?
     /// The screen the window opened over.
-    var backdrop: [UInt8]?
+    var backdrop: Canvas.Snapshot?
     /// The slot under the pointer (`[0x50c764]`), drawn as the selected one.
     private(set) var hoveredSlot: Int?
     private var overExit = false

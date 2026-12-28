@@ -17,6 +17,9 @@ You need an Apple Silicon Mac with macOS 14 or later, and **your own copy of the
 2. Unpack the GOG installer as described next.
 3. Start Incubation. The first time it asks for the folder that holds `Incubation.exe` (the `app` folder from step 2); it remembers the choice. **Settings…** in the app menu (Cmd+,) changes it.
 
+### Graphics
+The game is drawn as the original draws it, 640 x 480 stretched to the window. Tick **Full resolution** under **Graphics** in **Settings…** (Cmd+,; off by default) and the 3D views are drawn at the window's own resolution; the interface keeps its pixels, enlarged. The switch takes effect at once.
+
 ### Updates
 **Incubation > About Incubation** shows the version. The app contacts nothing until you ask: **Check for Updates…** asks `api.github.com` (the public releases list of this project; no key, nothing about you in the request) whether a newer release exists and always answers. If you tick **Check for updates at launch** in **Settings…** (Cmd+,; off by default), it asks at every start and tells you only when one does. Nothing is installed by the app: the dialog's **Visit Downloads** button opens the release page, which offers the disk image, in your browser, and you drag **Incubation** to **Applications** again.
 

@@ -10,7 +10,10 @@ import simd
 final class MapOverview {
     static let window = (x: 65, y: 57, width: 518, height: 306)
 
-    private let picture: [UInt8]
+    /// The picture and the size it was rendered at (again when the screen's picture changes its size).
+    private var picture: (bytes: [UInt8], width: Int, height: Int)
+    private let renderer: SceneRenderer
+    private let field: GPUMesh
     private let state: GameState
     private let groundHeights: [Float?]?
     private let view: OrbitCamera
@@ -31,7 +34,9 @@ final class MapOverview {
         view.distance = 146000
         self.view = view
         guard let bytes = try? renderer.renderToBytes([field], camera: view, width: Self.window.width, height: Self.window.height) else { return nil }
-        picture = bytes
+        picture = (bytes, Self.window.width, Self.window.height)
+        self.renderer = renderer
+        self.field = field
     }
 
     private func screenPoint(_ cell: GridPoint) -> (x: Int, y: Int)? {
@@ -44,7 +49,9 @@ final class MapOverview {
 
     func draw(on canvas: Canvas, assets: GameAssets) {
         let w = Self.window
-        canvas.draw(bgra: picture, width: w.width, height: w.height, x: w.x, y: w.y)
+        let size = canvas.pictureSize(x: w.x, y: w.y, width: w.width, height: w.height)
+        if (picture.width, picture.height) != size, let bytes = try? renderer.renderToBytes([field], camera: view, width: size.width, height: size.height) { picture = (bytes, size.width, size.height) }
+        canvas.draw(bgra: picture.bytes, width: picture.width, height: picture.height, x: w.x, y: w.y, as: (w.width, w.height))
         func icon(_ library: String, _ index: Int, at cell: GridPoint) {
             guard let (lib, palette) = assets.library(library), lib.sprites.indices.contains(index), let p = screenPoint(cell) else { return }
             let sprite = lib.sprites[index]

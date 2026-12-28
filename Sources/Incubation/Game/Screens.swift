@@ -109,9 +109,9 @@ struct ScreenPainter {
 
     /// `words`: the text is *typed*: the briefing window of the executable (`0x43eab0` with its typing flag, `0x456d96`) shows one more word each draw, 30 draws a second at most (`0x47f2e0(10, 30)` in the loop `0x454d12`; the
     /// text box's word limit `[0x50b4c8]` starts at 1 and counts up once a draw, `0x43f0c8`) with `textbeep.wav` for each new word (`0x43e3b8`). nil shows it all.
-    func briefing(on canvas: Canvas, mission: String, page: BriefingPage = .full, pressed: Set<Int> = [], backdrop: [UInt8]? = nil, words: Int? = nil) {
+    func briefing(on canvas: Canvas, mission: String, page: BriefingPage = .full, pressed: Set<Int> = [], backdrop: BriefingBackdrop.Picture? = nil, words: Int? = nil) {
         if let image = assets.image("Graphics/GUI/plate_3.bmp") { canvas.draw(image) } else { canvas.clear() }
-        if let backdrop { canvas.draw(bgra: backdrop, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
+        backdrop?.draw(on: canvas)
         let texts = assets.textModule("b")
         guard let briefing = try? assets.data.loadBriefing(forMission: mission), let body = assets.font(0), let heading = assets.font(1) else { return }
         let elements = assets.script("b")["Briefing"]

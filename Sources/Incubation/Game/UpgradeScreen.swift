@@ -150,7 +150,8 @@ final class UpgradeScreen {
             figure = FigureView(weapon: weapon, family: family, banner: banner, data: data, renderer: renderer)
             figureKey = key
         }
-        if let bytes = figure?.render(now: now, width: 250, height: 127) { canvas.draw(bgra: bytes, width: 250, height: 127, x: 62, y: 132) }
+        let window = canvas.pictureSize(x: 62, y: 132, width: 250, height: 127)
+        if let bytes = figure?.render(now: now, width: window.width, height: window.height) { canvas.draw(bgra: bytes, width: window.width, height: window.height, x: 62, y: 132, as: (250, 127)) }
 
         // Portrait: his plate with the soldier on it, fire points and hit points.
         if let (icons, palette) = assets.library("uicons2") {

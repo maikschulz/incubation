@@ -697,9 +697,9 @@ enum GameShots {
             let scene = try SceneRenderer(device: renderer.device, colorFormat: PaletteRenderer.pixelFormat)
             if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) }
             let started = CFAbsoluteTimeGetCurrent()
-            if let player = BackdropScene(mission: place, data: data, renderer: scene), let bytes = player.render(draw: draw) {
+            if let player = BackdropScene(mission: place, data: data, renderer: scene), let picture = player.render(draw: draw) {
                 print("flight \(place): \(player.frameCount) draws, picture \(draw) in \(Int((CFAbsoluteTimeGetCurrent() - started) * 1000)) ms with the loading")
-                canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y)
+                picture.draw(on: canvas)
             }
         case "commendation":
             // commendation[:<seconds>] shows the screen that long after it opened (the medal turns).
@@ -730,7 +730,7 @@ enum GameShots {
             painter.mainMenu(on: canvas)
             let store = SaveStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("incubation-empty-saves", isDirectory: true))
             let window = LoadSaveScreen(assets: assets, mode: parts.contains("save") ? .save : .load, store: store, current: nil)
-            window.backdrop = canvas.pixels
+            window.backdrop = canvas.snapshot
             if let h = parts.first(where: { $0.hasPrefix("hover=") }).flatMap({ Int($0.dropFirst(6)) }) { _ = window.hover(x: 320, y: 129 + h * 15 + 4) }
             window.draw(on: canvas, now: 0)
         case "texture":
@@ -1256,7 +1256,7 @@ enum GameShots {
             canvas.draw(bgra: browser.frameBytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
         default: throw UsageError(description: "unknown screen \(name): title, menu, briefing:<mission>[:short|tips], battle:<mission>")
         }
-        try Snapshot.writePNG(bgra: canvas.pixels, width: Canvas.width, height: Canvas.height, to: URL(fileURLWithPath: output))
+        try Snapshot.writePNG(bgra: canvas.pixels, width: canvas.pixelWidth, height: canvas.pixelHeight, to: URL(fileURLWithPath: output))
         print("\(name) -> \(output)")
     }
 }

@@ -846,13 +846,14 @@ final class BattleScreen {
     private func drawBlobs(on canvas: Canvas) {
         guard !overview, let sheet = assets.effectSheet(worldSet: session.worldSet) else { return }
         let v = Self.viewport
+        let picture = canvas.scale.rect(x: v.x, y: v.y, width: v.width, height: v.height)
         for blob in session.spriteBlobs {
             guard let placed = camera.screenPoint(of: blob.position, size: blob.size, width: v.width, height: v.height, sceneRadius: session.field.radius) else { continue }
             // A sprite is in the engine's transparent list (`0x4040a0` -> `ENG3DFX` `0x40c940`), drawn after the solid polygons with the depth test on; `0x40a6cf` gives all four corners of its quad the depth of the centre less
             // a quarter of the width (size x 160, times 0.25 at `ENG3DFX` `0x41104c`). So a wall or lid hides it only where it is nearer than that.
             let behind: ((Int, Int) -> Bool)? = sceneDepth.map { scene in
                 let value = scene.value(atViewDepth: camera.viewDepth(of: blob.position) - blob.size / 4)
-                return { (x: Int, y: Int) -> Bool in scene.hides(value, x: x - v.x, y: y - v.y) }
+                return { (x: Int, y: Int) -> Bool in scene.hides(value, x: x - picture.x, y: y - picture.y) }
             }
             canvas.addCell(of: sheet.rgba, sheetWidth: sheet.width, cellX: min(max(blob.frame, 0), 7) * 32, cellY: blob.row * 32, cellSize: 32,
                            centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v, skipping: behind)
@@ -901,6 +902,7 @@ final class BattleScreen {
     private func drawSpots(on canvas: Canvas, now: Double) {
         guard isDeploying, !overview, let (library, palette) = assets.library("mp1"), library.sprites.count > 18, let (arrowLibrary, arrowPalette) = assets.library("mp"), arrowLibrary.sprites.count > 48 else { return }
         let v = Self.viewport
+        let picture = canvas.scale.rect(x: v.x, y: v.y, width: v.width, height: v.height)
         // The executable's cell overlay (`0x417f93`...): a placement field (cell type 70-73) is `mp1.LIB` sprite 18 (`0x4182c5`), drawn whoever stands on it. For the cell under the pointer the four converging yellow arrows (`mp.LIB`
         // 48, `0x418334`) are always drawn and the spot itself only while bit 0 of `[0x523068]` is clear: that counter goes up whenever more than 100 ms have passed (`0x47f1da`), so the spot is on for 100 ms and off for 100 ms.
         for spot in session.state.deploymentCells {
@@ -911,9 +913,9 @@ final class BattleScreen {
                 let mask = figureMask
                 canvas.draw(dot, palette: palette, x: p.x - dot.width / 2, y: p.y - dot.height / 2, skipping: mask.map { bytes in
                     { (x: Int, y: Int) -> Bool in
-                        let (mx, my) = (x - v.x, y - v.y)
-                        guard mx >= 0, my >= 0, mx < v.width, my < v.height else { return false }
-                        let i = (my * v.width + mx) * 4
+                        let (mx, my) = (x - picture.x, y - picture.y)
+                        guard mx >= 0, my >= 0, mx < picture.width, my < picture.height, bytes.count == picture.width * picture.height * 4 else { return false }
+                        let i = (my * picture.width + mx) * 4
                         return !(bytes[i] == 255 && bytes[i + 1] == 0 && bytes[i + 2] == 255)   // not the key colour: a figure is there
                     }
                 })
@@ -952,7 +954,8 @@ final class BattleScreen {
         let state = session.state, v = Self.viewport, left = v.x, top = v.y
         let view = overviewCamera
         // The whole picture window is the scene seen from there (user's screenshot of `_C_105`: the level fills the window, with its surroundings; the earlier 224-pixel square was fitted to one screenshot of the 20 x 20 map `_C_100`).
-        if let bytes = try? renderer.renderToBytes(session.meshes, camera: view, width: v.width, height: v.height) { canvas.draw(bgra: bytes, width: v.width, height: v.height, x: left, y: top) }
+        let size = canvas.pictureSize(x: left, y: top, width: v.width, height: v.height)
+        if let bytes = try? renderer.renderToBytes(session.meshes, camera: view, width: size.width, height: size.height) { canvas.draw(bgra: bytes, width: size.width, height: size.height, x: left, y: top, as: (v.width, v.height)) }
         // The overview's icons are the 10 x 10 pictures of `map.LIB`: 0 a red dot for a soldier, 6 the green alien emblem for a detected alien (state 1), 4 the same emblem in a yellow ring for one in sight (state 0; the first mission's
         // single alien in sight is the awake one at (6, 12)).
         guard let (library, palette) = assets.library("map"), library.sprites.count > 6 else { return }
@@ -1013,11 +1016,10 @@ final class BattleScreen {
     /// The depth buffer of the 3D picture, kept while there are sprite blobs to test against it.
     private var sceneDepth: SceneDepth?
 
-    private func renderView() -> [UInt8]? {
-        let v = Self.viewport
+    private func renderView(_ size: (width: Int, height: Int)) -> [UInt8]? {
         sceneDepth = nil
-        if session.spriteBlobs.isEmpty { return try? renderer.renderToBytes(session.meshes, camera: camera, width: v.width, height: v.height) }
-        guard let picture = try? renderer.renderWithDepth(session.meshes, camera: camera, width: v.width, height: v.height) else { return nil }
+        if session.spriteBlobs.isEmpty { return try? renderer.renderToBytes(session.meshes, camera: camera, width: size.width, height: size.height) }
+        guard let picture = try? renderer.renderWithDepth(session.meshes, camera: camera, width: size.width, height: size.height) else { return nil }
         sceneDepth = picture.depth
         return picture.bytes
     }
@@ -1025,17 +1027,18 @@ final class BattleScreen {
     func draw(on canvas: Canvas, now: Double) {
         syncPhase()
         let v = Self.viewport
+        let size = canvas.pictureSize(x: v.x, y: v.y, width: v.width, height: v.height)
         if let won = verdict { drawVerdict(won: won, on: canvas); return }
         if overview {
             canvas.fill(x: v.x, y: v.y, width: v.width, height: v.height, RGBA8(r: 0, g: 0, b: 0))
             drawOverview(on: canvas, now: now)
-        } else if let bytes = renderView() {
+        } else if let bytes = renderView(size) {
             // The placement spots are 2D pictures that go under the soldiers standing on them: where the figures cover the picture is found by drawing them alone against a key colour (magenta).
             figureMask = nil
             if isDeploying, let figures = session.figureMesh {
-                figureMask = try? renderer.renderToBytes([session.field, figures], camera: camera, width: v.width, height: v.height, firstDrawn: 1, clear: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1))
+                figureMask = try? renderer.renderToBytes([session.field, figures], camera: camera, width: size.width, height: size.height, firstDrawn: 1, clear: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1))
             }
-            canvas.draw(bgra: bytes, width: v.width, height: v.height, x: v.x, y: v.y)
+            canvas.draw(bgra: bytes, width: size.width, height: size.height, x: v.x, y: v.y, as: (v.width, v.height))
         }
         if let frame = assets.image("Graphics/GUI/plate_5.bmp") {
             // The frame is drawn over the picture; its window (nearly black) is cut out by drawing the 3D view first and keeping

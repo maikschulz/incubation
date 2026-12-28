@@ -77,6 +77,12 @@ final class GameView: NSView {
         updateCursor()
     }
 
+    /// How large the screen's picture is on this display, in the display's own pixels.
+    var pictureScale: CanvasScale {
+        let size = convertToBacking(bounds.size)
+        return CanvasScale.fitting(width: size.width, height: size.height)
+    }
+
     /// The canvas position under a point of the view (nil outside the picture).
     private func canvasPoint(_ point: CGPoint) -> (Int, Int)? {
         let scale = min(bounds.width / CGFloat(Canvas.width), bounds.height / CGFloat(Canvas.height))
@@ -201,6 +207,19 @@ final class GameFlow {
     private let assets: GameAssets
     private let painter: ScreenPainter
     private let canvas = Canvas()
+    /// How large the picture is composed (`Canvas`): the window's size with "Full resolution", else the screen's own 640 x 480.
+    var pictureScale = CanvasScale() {
+        didSet {
+            guard canvas.setScale(pictureScale) else { return }
+            backdrops = [:]   // rendered for the old size
+            dirty = true
+        }
+    }
+    /// The size a picture for this window of the screen is rendered at.
+    private func pictureSize(_ window: (x: Int, y: Int, width: Int, height: Int)) -> (width: Int, height: Int) {
+        canvas.pictureSize(x: window.x, y: window.y, width: window.width, height: window.height)
+    }
+    private var backdropWindow: (x: Int, y: Int, width: Int, height: Int) { (BriefingBackdrop.x, BriefingBackdrop.y, BriefingBackdrop.width, BriefingBackdrop.height) }
     private let sounds: GameSounds
     private let renderer: SceneRenderer
     private(set) var phase = Phase.title
@@ -222,7 +241,7 @@ final class GameFlow {
     private var campaign = 1
     /// The place of the main map being played (a battle's number, for `finish`).
     private var currentLocation: Int?
-    private var backdrops: [String: [UInt8]] = [:]
+    private var backdrops: [String: BriefingBackdrop.Picture] = [:]
     private let saves = SaveStore.standard
 
     /// How long the Blue Byte logo stays: the executable shows it and sleeps 1500 ms (`Sleep(0x5dc)` at `0x44bcf1`) before it puts up the title.
@@ -251,7 +270,7 @@ final class GameFlow {
 
     // MARK: Scripted run (for checking the flow without hands)
 
-    /// One step of `INCUBATION_SCRIPT` / `--game-script`: `click x,y`, `key c`, `tick n`, `scroll lines` (a wheel), `swipe left|right`, `shot file.png`, `quit`.
+    /// One step of `INCUBATION_SCRIPT` / `--game-script`: `click x,y`, `key c`, `tick n`, `scroll lines` (a wheel), `swipe left|right`, `scale n` (the picture composed n times as large, "Full resolution"), `shot file.png`, `quit`.
     func run(step: String) {
         let parts = step.split(separator: " ", maxSplits: 1).map(String.init)
         switch parts.first {
@@ -265,7 +284,7 @@ final class GameFlow {
         case "shot":
             render(now: CACurrentMediaTime())
             if let path = parts.dropFirst().first {
-                try? Snapshot.writePNG(bgra: canvas.pixels, width: Canvas.width, height: Canvas.height, to: URL(fileURLWithPath: path))
+                try? Snapshot.writePNG(bgra: canvas.pixels, width: canvas.pixelWidth, height: canvas.pixelHeight, to: URL(fileURLWithPath: path))
             }
         case "tick":
             for _ in 0..<(parts.dropFirst().first.flatMap(Int.init) ?? 1) { tick() }
@@ -274,6 +293,7 @@ final class GameFlow {
             if xy.count == 2 { _ = hover(x: xy[0], y: xy[1]) }
         case "scroll": if let lines = parts.dropFirst().first.flatMap(Float.init) { scroll(lines, precise: false) }
         case "swipe": if let side = parts.dropFirst().first { swipe(left: side == "left") }
+        case "scale": if let factor = parts.dropFirst().first.flatMap(Double.init) { pictureScale = CanvasScale(factor) }
         case "quit": onQuit?()
         case "sequence":
             // sequence <folder> [seconds into it]: start a cut-scene, optionally jumping ahead (for pictures of later shots).
@@ -393,8 +413,8 @@ final class GameFlow {
             painter.mainMenu(on: canvas)
             if let font = assets.font(0), !notice.isEmpty { canvas.draw(text: notice, font: font, x: 320, y: 420, align: .center, style: .amber) }
         case .briefing(let mission, let page):
-            if backdrops[mission] == nil { backdrops[mission] = BriefingBackdrop.make(mission: mission, data: data, renderer: renderer) ?? [] }
-            painter.briefing(on: canvas, mission: mission, page: page, backdrop: backdrops[mission].flatMap { $0.isEmpty ? nil : $0 }, words: briefingWords(now: now))
+            if backdrops[mission] == nil { backdrops[mission] = BriefingBackdrop.make(mission: mission, data: data, renderer: renderer, size: pictureSize(backdropWindow)) ?? .missing }
+            painter.briefing(on: canvas, mission: mission, page: page, backdrop: backdrops[mission].flatMap { $0.bytes.isEmpty ? nil : $0 }, words: briefingWords(now: now))
         case .control(let mission, let note):
             let map = try? data.loadLevelMap("Missions/\(mission).lev")
             painter.missionControl(on: canvas, mission: mission, player: instant?.playerName ?? assets.textModule("h")[60] ?? "Bratt", placeFields: map?.deploymentCells.count ?? 0,
@@ -403,7 +423,7 @@ final class GameFlow {
         case .upgrade(let screen, _): screen.draw(on: canvas, now: now, painter: painter)
         case .supplyFlight(let scene, _, let started):
             if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) } else { canvas.clear() }   // `0x417510` loads plate_7 (0x417580) and draws it on both buffers before the flight
-            if let bytes = flightFrame(scene, started: started, now: now).bytes { canvas.draw(bgra: bytes, width: BriefingBackdrop.width, height: BriefingBackdrop.height, x: BriefingBackdrop.x, y: BriefingBackdrop.y) }
+            flightFrame(scene, started: started, now: now).picture?.draw(on: canvas)
         case .screen(let screen, _, _): screen.draw(on: canvas, now: now)
         case .loading: break   // no screen of its own (the user's report: a screen flashed between the briefing and the deployment that is not there in the original): the picture before stays up while the mission loads
         case .battle(let screen, _): screen.draw(on: canvas, now: now)
@@ -411,9 +431,10 @@ final class GameFlow {
         case .sequence(let player, let started, _):
             if !CutScene.isFullScreen(folder: player.scene.name) {
                 if let image = assets.image("Graphics/GUI/plate_7.bmp") { canvas.draw(image) }
-                if let bytes = player.render(at: now - started, width: 518, height: 306) { canvas.draw(bgra: bytes, width: 518, height: 306, x: 65, y: 57) }
-            } else if let bytes = player.render(at: now - started, width: Canvas.width, height: Canvas.height) {
-                canvas.draw(bgra: bytes, width: Canvas.width, height: Canvas.height, x: 0, y: 0)
+                let size = canvas.pictureSize(x: 65, y: 57, width: 518, height: 306)
+                if let bytes = player.render(at: now - started, width: size.width, height: size.height) { canvas.draw(bgra: bytes, width: size.width, height: size.height, x: 65, y: 57, as: (518, 306)) }
+            } else if let bytes = player.render(at: now - started, width: canvas.pixelWidth, height: canvas.pixelHeight) {
+                canvas.draw(bgra: bytes, width: canvas.pixelWidth, height: canvas.pixelHeight, x: 0, y: 0, as: (Canvas.width, Canvas.height))
             }
         }
     }
@@ -749,13 +770,14 @@ final class GameFlow {
     }
 
     /// The picture of the supply flight that is on the screen (what stays behind the menus when it ends or is broken off).
-    private var flightPicture: [UInt8]?
+    private var flightPicture: BriefingBackdrop.Picture?
     private var flightDraw = -1
 
     /// The flight's picture for the draw that `now` falls in (20 draws a second, `0x40b6f0`'s limiter), rendered when it changes.
-    private func flightFrame(_ scene: BackdropScene, started: Double, now: Double) -> (bytes: [UInt8]?, finished: Bool) {
+    private func flightFrame(_ scene: BackdropScene, started: Double, now: Double) -> (picture: BriefingBackdrop.Picture?, finished: Bool) {
         let draw = min(max(Int((now - started) * FigureStage.drawsPerSecond), 0), scene.frameCount - 1)
-        if draw != flightDraw || flightPicture == nil { flightPicture = scene.render(draw: draw); flightDraw = draw }
+        let size = pictureSize(backdropWindow)
+        if draw != flightDraw || flightPicture?.width != size.width || flightPicture?.height != size.height { flightPicture = scene.render(draw: draw, size: size); flightDraw = draw }
         return (flightPicture, draw >= scene.frameCount - 1)
     }
 
@@ -786,10 +808,10 @@ final class GameFlow {
     private var upgradePlace = 1
 
     /// The dim picture of the upgrade place behind the item list and the Unit Menu.
-    private func itemBackdrop() -> [UInt8]? {
+    private func itemBackdrop() -> BriefingBackdrop.Picture? {
         let map = "upgrade_\(upgradePlace)"
-        if backdrops[map] == nil { backdrops[map] = BriefingBackdrop.make(mission: map, data: data, renderer: renderer) ?? [] }
-        return backdrops[map].flatMap { $0.isEmpty ? nil : $0 }
+        if backdrops[map] == nil { backdrops[map] = BriefingBackdrop.make(mission: map, data: data, renderer: renderer, size: pictureSize(backdropWindow)) ?? .missing }
+        return backdrops[map].flatMap { $0.bytes.isEmpty ? nil : $0 }
     }
 
     private func nextBattle() -> String? {
@@ -818,7 +840,7 @@ final class GameFlow {
             }
         }
         let window = LoadSaveScreen(assets: assets, mode: mode, store: saves, current: current)
-        window.backdrop = canvas.pixels   // the window is drawn over the screen that was there
+        window.backdrop = canvas.snapshot   // the window is drawn over the screen that was there
         phase = .screen(window, role: .loadSave, back: back)
     }
 
@@ -1085,7 +1107,11 @@ final class GameController: NSObject, NSWindowDelegate {
         flow.onFrame = { [weak self] image in self?.view.show(image) }
         flow.onQuit = { NSApp.terminate(nil) }
         window.makeFirstResponder(view)
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.flow.tick() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
+            guard let self else { return }
+            self.flow.pictureScale = GraphicsSettings.fullResolution ? self.view.pictureScale : CanvasScale()
+            self.flow.tick()
+        } }
     }
 
     /// Full screen (Cmd+F, the View menu or the green button): the screen is rarely 4:3, so the fixed window ratio is lifted meanwhile; `GameView` draws the 640 x 480 picture as large as fits, centred on black, and

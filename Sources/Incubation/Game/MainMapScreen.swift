@@ -24,6 +24,7 @@ final class MainMapScreen: MenuScreen {
     /// The place under the mouse: its marker and name show while the pointer is on it (and the pointer becomes a hand).
     private(set) var hovered: Int?
     private var picture: [UInt8]?
+    private var pictureSize = (width: 0, height: 0)
     private var camera: OrbitCamera
     private let renderer: SceneRenderer
     private var gpu: GPUMesh?
@@ -67,8 +68,6 @@ final class MainMapScreen: MenuScreen {
         let gpu = try renderer.upload(built.mesh, textures: built.textures)
         self.gpu = gpu
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
-        let v = Self.viewport
-        picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
         flames.tickLength = 1.0 / 25
         for fire in Self.fireScripts[campaign] ?? [] { flames.addFire(x: fire.x, y: fire.y, z: fire.z, live: fire.live, random: fire.random) }
         updateDepths()
@@ -151,8 +150,7 @@ final class MainMapScreen: MenuScreen {
         let eye = orbit.eye(base: MainMapCamera.eye(step: step))
         camera.fixed = (eye: eye, target: MainMapCamera.target)
         camera.fitClipping(center: gpu.center, radius: gpu.radius)
-        let v = Self.viewport
-        picture = try? renderer.renderToBytes(gpu, camera: camera, width: v.width, height: v.height)
+        picture = nil
         updateDepths()
     }
 
@@ -160,13 +158,19 @@ final class MainMapScreen: MenuScreen {
         stepCamera(now: now)
         background("plate_3", on: canvas)
         let v = Self.viewport
-        if let picture { canvas.draw(bgra: picture, width: v.width, height: v.height, x: v.x, y: v.y) }
+        // The city is drawn again when the eye has moved or the picture has changed its size.
+        let size = canvas.pictureSize(x: v.x, y: v.y, width: v.width, height: v.height)
+        if let gpu, picture == nil || pictureSize != size {
+            picture = try? renderer.renderToBytes(gpu, camera: camera, width: size.width, height: size.height)
+            pictureSize = size
+        }
+        if let picture { canvas.draw(bgra: picture, width: pictureSize.width, height: pictureSize.height, x: v.x, y: v.y, as: (v.width, v.height)) }
         painter.draw(screen: "MainMap", script: "b", texts: "b", on: canvas, hiding: selected == nil ? [1] : [])
         guard let (library, palette) = assets.library("map") else { return }
         drawFires(on: canvas, now: now)
         // The rings, frames and names belong to the picture: they are painted only inside the camera's window, never over the plate's decoration around it (the picture turns, and a place can leave the window).
         let inWindow: (Int, Int) -> Bool = { x, y in x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height }
-        let outside: (Int, Int) -> Bool = { x, y in !inWindow(x, y) }
+        let outside: (Int, Int) -> Bool = { x, y in !inWindow(canvas.scale.logical(x), canvas.scale.logical(y)) }
         for location in openLocations {
             guard let at = screenPoint(of: location) else { continue }
             let kind = table.kind(of: location)
@@ -200,7 +204,7 @@ final class MainMapScreen: MenuScreen {
             guard let placed = camera.screenPoint(of: blob.position, size: blob.size, width: v.width, height: v.height, sceneRadius: 1) else { continue }
             let depth = camera.viewDepth(of: blob.position) - blob.size / 4   // `0x40a6cf`
             canvas.addCell(of: sheet.rgba, sheetWidth: sheet.width, cellX: min(max(blob.frame, 0), 7) * 32, cellY: blob.row * 32, cellSize: 32,
-                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v, skipping: { depths.hides(depth: depth, x: $0 - v.x, y: $1 - v.y) })
+                           centreX: v.x + Int(placed.point.x), centreY: v.y + Int(placed.point.y), pixels: Int(placed.pixels), clip: v, skipping: { depths.hides(depth: depth, x: canvas.scale.logical($0) - v.x, y: canvas.scale.logical($1) - v.y) })
         }
     }
 
