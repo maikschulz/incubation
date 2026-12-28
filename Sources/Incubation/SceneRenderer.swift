@@ -643,7 +643,7 @@ extension SceneLoader {
     static let battlefieldCeiling: Float = ProcessInfo.processInfo.environment["INCUBATION_CEILING"].flatMap { Float($0) } ?? .infinity
 
     /// The schematic 3D battlefield of a mission map (`Missions/_C_117.lev`).
-    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false, forceScene: Bool = false, movable: Set<GridPoint> = []) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?) {
+    static func battlefield(_ mapPath: String, from data: GameData, staticOnly: Bool = false, keepingSky: Bool = false, forceScene: Bool = false, movable: Set<GridPoint> = []) throws -> (mesh: RenderMesh, statistics: Battlefield.Statistics, map: LevelMap, textures: [DecodedTexture], groundHeights: [Float?]?, sceneVertices: Range<Int>) {
         let map = try data.loadLevelMap(mapPath)
         let rules = try data.loadRules()
         let objects = try? data.loadObjectLibrary(worldSet: map.worldSet)
@@ -691,10 +691,13 @@ extension SceneLoader {
         if fromProps, let objects {
             built.mesh.append(propGround ?? scenery ?? Battlefield.propScenery(map: map, objects: objects, ground: { _ in 0 }, ceiling: battlefieldCeiling, excluding: movable))
         }
+        // The vertices of the level's `.3DW` scene, last in the mesh: what `MoveWorld` slides (the engine's scene objects, apart from the map's props).
+        let sceneStart = built.mesh.vertices.count
         if let scene { built.mesh.append(scene.mesh) }
         else if fromProps, let distantScene { built.mesh.append(distantScene) }
+        let sceneVertices = sceneStart..<built.mesh.vertices.count
         built.statistics.groundFromScene = scene != nil || propGround != nil
         if ProcessInfo.processInfo.environment["INCUBATION_MESHINFO"] != nil { print("mesh", built.mesh.vertices.count, "min", built.mesh.boundsMin, "max", built.mesh.boundsMax) }
-        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights)
+        return (built.mesh, built.statistics, map, textures(worldSet: map.worldSet, from: data, using: built.mesh), heights, sceneVertices)
     }
 }

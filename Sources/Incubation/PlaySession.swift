@@ -27,7 +27,11 @@ final class PlaySession {
 
     /// Stands a unit on a cell without any rules (headless pictures of a situation: `battle:<mission>:pull=<alien>`).
     func placeForPicture(_ id: Int, at cell: GridPoint) { state.place(id, at: cell, facing: .west) }
-    let field: GPUMesh
+    private(set) var field: GPUMesh
+    /// The field as it stands, which `MoveWorld` leaves and comes back to; the vertices of `sceneryMesh` that are the level's `.3DW` scene, and how far they have slid.
+    private var fieldAtRest: GPUMesh
+    private let sceneVertices: Range<Int>
+    private var sceneOffset = SIMD3<Float>.zero
     private(set) var overlay: GPUMesh?
     private(set) var selected: Int?
     /// The soldiers still to be placed during the deployment (`DeploymentPool`).
@@ -364,6 +368,7 @@ final class PlaySession {
         self.baseGroundHeights = floors
         self.floorBox.heights = floors
         self.sceneryMesh = built.mesh
+        self.sceneVertices = built.sceneVertices
         var standing = built.mesh
         standing.append(Battlefield.crushWallMesh(walls, draws: [:], gone: []))
         self.scene = RayScene(standing)
@@ -440,6 +445,7 @@ final class PlaySession {
         var scenery = try renderer.upload(built.mesh, textures: SceneLoader.textures(worldSet: built.map.worldSet, from: data, using: pooled))
         scenery.culls = ProcessInfo.processInfo.environment["INCUBATION_NOCULL"] == nil
         self.field = scenery
+        self.fieldAtRest = scenery
         // The first soldier still to be placed (a map's own soldier, like the lone one of `_C_101`, already stands where he is: selecting him first made the first click move *him* onto the red cell).
         pool = DeploymentPool(state.squad.filter { $0.position == nil }.map(\.id))
         selected = pool.current ?? state.squad.first?.id
@@ -604,8 +610,23 @@ final class PlaySession {
     /// The platform models, one-sided like the scenery they were cut from.
     private var platformsDraw: GPUMesh?
 
+    /// `MoveWorld` slides the level's scene and nothing else: the props (the deck the squad rides), the units and the effects stay where they are.
+    private func slideScene() {
+        let offset = stage?.worldSlide?.scene ?? .zero
+        guard offset != sceneOffset else { return }
+        sceneOffset = offset
+        guard offset != .zero else { field = fieldAtRest; return }
+        var mesh = sceneryMesh
+        for index in sceneVertices { mesh.vertices[index].position += offset }
+        guard let slid = try? renderer.upload(mesh, sharing: fieldAtRest.textures) else { return }
+        // The clipping range stays that of the field at rest.
+        field = GPUMesh(vertices: slid.vertices, indices: slid.indices, indexCount: slid.indexCount, center: fieldAtRest.center, radius: fieldAtRest.radius,
+                        textures: slid.textures, culls: fieldAtRest.culls, additiveStart: slid.additiveStart, subtractiveStart: slid.subtractiveStart)
+    }
+
     private func redrawFigures(now: Double) {
         guard let stage else { return }
+        slideScene()
         let mesh = stage.mesh(now: now)
         figures = mesh.vertices.isEmpty ? nil : try? renderer.upload(mesh, sharing: field.textures)
     }

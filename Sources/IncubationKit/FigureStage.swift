@@ -110,7 +110,7 @@ public final class FigureStage {
         case heal(unit: Int, amount: Int)
         /// A soldier stood on poison when the battle began (`0x40f8f0`): the message, the ring of skulls and the camera round him, like the heal's.
         case poison(unit: Int)
-        /// `MoveWorld` (`0x40f230`): the scenery slides under a still camera.
+        /// `MoveWorld` (`0x40f230`): the level's scene slides past the props and units, the camera's eye going with it.
         case moveWorld(eye: SIMD3<Float>, target: SIMD3<Float>, frames: Int, step: SIMD3<Float>)
         /// A box was opened (`0x410780`): its message window shows while the lid lifts, 5 + 20 + 15 frames, then closes.
         case found(unit: Int, message: Int, cell: GridPoint)
@@ -670,7 +670,7 @@ public final class FigureStage {
             return Active(step: step, started: now, last: now)
         case .moveWorld(let eye, let target, _, _):
             // The sounds `platform.wav` and `platform2.wav` start it (`0x40f259`, `0x40f29f`); the scenery's offset is 0 at the first draw.
-            worldSlide = WorldSlide(eye: eye, target: target, shift: .zero)
+            worldSlide = WorldSlide(eye: eye, target: target, scene: .zero)
             onSound?("platform-loop")
             platformEnded = false
             return Active(step: step, started: now, last: now)
@@ -917,11 +917,11 @@ public final class FigureStage {
     }
     public private(set) var cinematic: Cinematic?
 
-    /// While the script's `MoveWorld` plays: the camera (in the scenery's own places) and how far the units and effects are from where they stand, which is the way the scenery has gone, reversed (x, height, depth).
+    /// While the script's `MoveWorld` plays: the camera, and how far the level's scene (the engine's scene objects, the `.3DW`) has slid (x, height, depth). The props, the units and the effects stay where they are.
     public struct WorldSlide: Equatable {
         public var eye: SIMD3<Float>
         public var target: SIMD3<Float>
-        public var shift: SIMD3<Float>
+        public var scene: SIMD3<Float>
     }
     public private(set) var worldSlide: WorldSlide?
     private var platformEnded = true
@@ -1277,10 +1277,10 @@ public final class FigureStage {
             blobs.advance(to: now)
             return !blobs.isEmpty
         case .moveWorld(let eye, let target, let frames, let slide):
-            // Every draw (20 a second) moves the scenery one step and the eye with it, so in the scenery's own places the eye stays and the target and the units go the other way; then 30 draws more with the scenery still (`0x40f3d8`).
+            // Every draw (20 a second) moves the scene objects one step (`0x407e30`) and the eye with them (`0x40f36b`); the target stays. Then 30 draws more with everything still (`0x40f3d8`).
             let draw = Int(((now - active.started) * Self.drawsPerSecond).rounded(.down))
-            let moved = Float(min(draw, frames))
-            worldSlide = WorldSlide(eye: eye, target: target + slide * moved, shift: slide * moved)
+            let moved = slide * Float(min(draw, frames))
+            worldSlide = WorldSlide(eye: eye - moved, target: target, scene: -moved)
             // The loop is stopped when the slide ends and `platform2.wav` plays once for the 30 draws that follow (`0x40f381`...).
             if draw >= frames, !platformEnded { platformEnded = true; onSound?("platform-stop"); onSound?("platform2") }
             return draw < frames + 30
@@ -2393,7 +2393,6 @@ public final class FigureStage {
             guard let prototype = model(thing.model) else { continue }
             Battlefield.place(prototype, atCell: SIMD2(thing.position.x, thing.position.z), ground: thing.position.y, in: &mesh)
         }
-        if let shift = worldSlide?.shift, shift != .zero { for i in mesh.vertices.indices { mesh.vertices[i].position += shift } }
         appendHiddenMarkers(to: &mesh, now: now)
         return mesh
     }

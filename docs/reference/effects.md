@@ -92,7 +92,7 @@ A hit that leaves the unit alive (`0x40e01d`; every species but 2) is a spray of
 
 ## Reading status
 
-*Drawn:* every creator above, and `MoveWorld` (drawn as `FigureStage.WorldSlide`: the scenery slides with the camera 84 draws at 20 a second, then 30 more, `platform.wav` looped and `platform2.wav`). Sprite pictures are filtered bilinearly and clamped, like every texture of the Glide driver (see [`rendering.md`](rendering.md)); a picture's corners are its cell's first texel and 31 on (`0x4040a0`, the constant at `0x4b1018`).
+*Drawn:* every creator above, and `MoveWorld` (`FigureStage.WorldSlide`: the level's scene slides past the props and units, the eye going with it, 84 draws at 20 a second, then 30 more, `platform.wav` looped and `platform2.wav`). Sprite pictures are filtered bilinearly and clamped, like every texture of the Glide driver (see [`rendering.md`](rendering.md)); a picture's corners are its cell's first texel and 31 on (`0x4040a0`, the constant at `0x4b1018`).
 
 **The cards' angles.** A model blob is drawn with the three angle words of its record (`0x41e3fc` checks the record in through `0x403cc0` as it stands); no creator or tick takes them from the camera (`0x403aa0` is given two points of the world). The creators of the blood cards (`A_BLUT1`...`4`) and explosion cards (`A_EXPL03`/`04`) give all three 0 (run in the emulator), as does the hit card's. The one tick that changes them is type 18's (`0x41ff28`: +140 to each word, after the draw), so the blood and body pieces tumble.
 
