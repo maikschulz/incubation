@@ -201,7 +201,7 @@ final class ItemListScreen: MenuScreen {
 }
 
 /// "Unit Menu" (`Menu_b.lcl` `SelectUnits`, `Txtmod_b` 70 and 83-90), after a screenshot of the real one: the squad's soldiers one to a row, the most experienced first (the user's report) (his weapon's picture, his name, the skill points he has to spend and his experience), the squad's lead (Bratt) with a star after his
-/// name, the one under the pointer in white and the others in green, over the dim picture of the upgrade place; the equipment points, the grid positions (a `?` here) and the squad size at the bottom right. A click on a soldier goes to the upgrade menu for him (reported from the real game); Back returns to it with the one that was last chosen.
+/// name, the one under the pointer in white and the others in green, over the dim picture of the upgrade place; the equipment points, the grid positions (`?` in a campaign) and the squad size at the bottom right. A click on a soldier goes to the upgrade menu for him (reported from the real game); Back returns to it with the one that was last chosen.
 /// The experience is the roster's (17 for Bratt and 12 for the others at the start, a report from the real game).
 @MainActor
 final class UnitMenuScreen: MenuScreen {
@@ -211,6 +211,8 @@ final class UnitMenuScreen: MenuScreen {
     var canRecruit: Bool
     /// The rows' sell icons are there outside a campaign only (`0x459c29`).
     private let canSell: Bool
+    /// The map's grid positions; nil in a campaign, where the field holds a `?` (`0x459a6b`...`0x459ac9`: any other game prints the count of `0x42fe30`).
+    private let gridPositions: Int?
     private let rules: GameRules
     private(set) var roster: Roster
     private let backdrop: BriefingBackdrop.Picture?
@@ -221,7 +223,8 @@ final class UnitMenuScreen: MenuScreen {
     private static let rows = 9, top = 70, pitch = 30, left = 130, width = 240
 
     /// `canRecruit` overrides the campaign's rule: the button is destroyed in a campaign unless the place allows it (`0x459bb1`), and in any game when the pool has no free record (`0x4788c0`) or, outside a campaign, when the squad fills the grid positions (`0x459b90`).
-    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: BriefingBackdrop.Picture? = nil, canRecruit: Bool? = nil, canSell: Bool = false) {
+    init(assets: GameAssets, rules: GameRules, roster: Roster, selected: Int, backdrop: BriefingBackdrop.Picture? = nil, canRecruit: Bool? = nil, canSell: Bool = false, gridPositions: Int? = nil) {
+        self.gridPositions = gridPositions
         self.canRecruit = canRecruit ?? roster.recruitAllowed
         self.canSell = canSell
         self.rules = rules
@@ -237,7 +240,7 @@ final class UnitMenuScreen: MenuScreen {
     override func draw(on canvas: Canvas, now: Double) {
         background("plate_3", on: canvas)
         backdrop?.draw(on: canvas)
-        var overrides = [3: String(roster.points), 6: "?", 8: String(roster.types.count)]
+        var overrides = [3: String(roster.points), 6: gridPositions.map(String.init) ?? "?", 8: String(roster.types.count)]
         for id in 0...8 { overrides[2000 + id] = "" }   // the row boxes hold only placeholders in the text file; the rows are drawn below
         painter.draw(screen: "SelectUnits", script: "b", texts: "b", on: canvas, overrides: overrides, hiding: hiddenButtons)
         drawIcon(on: canvas, sprite: 30, x: 425, y: 65)

@@ -109,15 +109,18 @@ final class LoadSaveScreen: MenuScreen {
         if pointerHeld { _ = drag(x: x, y: y) }
         let row = row(atX: x, y: y)
         hoveredSlot = row.flatMap { $0 < Self.rows ? list.first + $0 : nil }
-        // Exit lights up on the row below it too (row 11 is taken for 10), but only row 10 answers a click.
-        overExit = row == Self.rows || row == Self.rows + 1
+        // The word "Exit" reaches into the row below its own: it lights up and answers there too (row 11 is taken for 10, `0x448828`).
+        overExit = row.map(isExit) ?? false
         return hoveredSlot != nil || overExit
     }
 
     /// The row the pointer is on, for the tick of `click_3.wav` as it changes (`0x448858`, `[0x50c23c]`).
     var hoveredRow: Int? { overExit ? Self.rows : hoveredSlot.map { $0 - list.first } }
 
-    override func hitsControl(x: Int, y: Int) -> Bool { row(atX: x, y: y).map { $0 <= Self.rows } ?? false }
+    override func hitsControl(x: Int, y: Int) -> Bool { row(atX: x, y: y).map { $0 < Self.rows || isExit($0) } ?? false }
+
+    /// The executable lights Exit on row 11 but takes a click on row 10 only (`0x4490fc`: the slot is -1 there), so most of the word does not answer; the port takes both rows (asked for by the user).
+    private func isExit(_ row: Int) -> Bool { row == Self.rows || row == Self.rows + 1 }
 
     /// A click on a slot or on Exit sounds `click_4.wav` (`0x449106`, `[0x50c238]`).
     override func clickSound(atX x: Int, y: Int) -> String? { editing == nil && hitsControl(x: x, y: y) ? "click_4" : nil }
@@ -127,8 +130,8 @@ final class LoadSaveScreen: MenuScreen {
         guard editing == nil else { return .none }
         notice = ""
         if drag(x: x, y: y) { return .none }
-        guard let row = row(atX: x, y: y), row <= Self.rows else { return .none }
-        return choose(row: row)
+        guard hitsControl(x: x, y: y), let row = row(atX: x, y: y) else { return .none }
+        return choose(row: min(row, Self.rows))
     }
 
     private func choose(row: Int) -> MenuAction {
