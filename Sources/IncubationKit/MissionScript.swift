@@ -152,7 +152,8 @@ public struct MissionScript: Sendable, Equatable {
         Set(allActions.compactMap { command in
             switch command.name {
             case "InsertUnit", "InsertUnitWithGroup": command.number(at: 1)
-            case "GroundUnit", "RoofUnit": command.number(at: 4)
+            case "GroundUnit": command.number(at: 4)   // (x1, y1, x2, y2, type)
+            case "RoofUnit": command.number(at: 3)   // 0x442030 (x, y, height, type)
             case "Spores": command.number(at: 2)
             default: nil
             }

@@ -790,10 +790,11 @@ private func game(units: [LevelMap.Unit] = [alien(x: 23, y: 1)]) throws -> GameS
             InsertUnit (255,50,"",2,0,9,11,2);
             InsertUnitWithGroup (0,21,"Dr.Reich",0,0,16,37,5);
             GroundUnit (1,1,2,2,55);
+            RoofUnit (19,25,20,58);
             <
             [END]
             """)
-        #expect(script.createdUnitTypes == [50, 21, 55])
+        #expect(script.createdUnitTypes == [50, 21, 55, 58])
     }
 }
 
