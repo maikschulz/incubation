@@ -366,8 +366,9 @@ extension CharacterModel {
                     mesh.vertices[i].clampsEdges = 3
                 } else if mesh.vertices[i].clampsEdges == 0 || mesh.vertices[i].clampsEdges == 7 {
                     mesh.vertices[i].clampsEdges = mesh.vertices[i].clampsEdges == 7 ? 4 : 5
-                } else if mesh.vertices[i].clampsEdges == 6, mesh.vertices[i].texture >= 0, name.uppercased().hasPrefix("P") {
-                    mesh.vertices[i].clampsEdges = 9   // a battle figure's glowing polygons (the Ee'Ther), from the front only
+                } else if mesh.vertices[i].clampsEdges == 6, mesh.vertices[i].texture >= 0 {
+                    // Glowing polygons (the Ee'Ther, a cut-scene's lamps and exhausts) from the front only: a lamp is a pair of polygons back to back, and both at once would add its picture twice.
+                    mesh.vertices[i].clampsEdges = 9
                 }
             }
         }

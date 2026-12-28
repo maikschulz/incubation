@@ -56,6 +56,9 @@ Each part sets its own music program (below; `Seq_5` has none). The end of the w
 * **The alien's black is solid**, like the soldiers': the gaps between its claws are painted black on polygons of type 16, which both renderers fill whole ([`characters.md`](characters.md), "Black in a character's picture").
 * The alien of shot 5 is a coarse model (21 parts of 5-15 vertices, open sleeves), not broken. Everything in the cut-scene objects is untinted (colour word 0 on 5,253 of 5,334 polygons), and **the engine lights none of them**: the Glide driver draws a textured polygon as its picture and a flat one as its colour word (see [`rendering.md`](rendering.md)); the objects are kind 0, 16, 20 and 28 only, no Gouraud kind. The project draws cut-scenes unlit at the battle's exposure 1.0.
 * The planet (`MODEL_*_PLANET`: one picture on a 167-vertex ball, colour words 0) is drawn unlit.
+* **Added polygons** (type 28: lamps, engine flames) show one side like the rest (mode 9). A blinking lamp of `Extro`'s last shot (`Blinklicht`) is a square of two polygons back to back, one facing each way; both at once would add its
+  picture twice. The lamp's picture (`anex0000`) is not black round the glow but dark red (24,0,0 at its corners, 57,8,0 in the middle of its edges), and the driver adds it as it is (`grAlphaBlendFunction(ONE, ONE, ...)`, `ENG3DFX.DLL`
+  `0x402938`, no chroma key), so a faint square shows round a near lamp. An engine flame is a one-sided cone: looking into its nozzle from behind shows a dark centre.
 
 ## The opening screens
 

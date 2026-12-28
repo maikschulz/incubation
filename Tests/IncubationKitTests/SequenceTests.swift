@@ -114,6 +114,15 @@ struct CutSceneTests {
         #expect(rest.vertices.filter { $0.clampsEdges == 3 }.count == planet.vertices.count)
     }
 
+    @Test func aCutScenesGlowingPolygonsShowOneSide() throws {
+        // Extro's last shot: a blinking light is two polygons back to back (type 28, added to what lies behind); drawing both adds the picture twice.
+        let scene = try data.loadCutScene("Extro")
+        let shot = scene.shots[7]
+        let lamp = shot.model.mesh(objects: scene.objects, animation: shot.animation, frame: 68, showsBanner: true, only: Set(shot.model.parts.map(\.name).filter { $0.contains("Blinklicht") }))
+        #expect(!lamp.vertices.isEmpty)
+        #expect(lamp.vertices.allSatisfy { $0.clampsEdges == 9 })
+    }
+
     @Test func anAliensBlackIsDrawnLikeTheTunnels() throws {
         // Shot 5: the alien's picture is an atlas on black (the gaps between its claws), but its polygons are type 16, which both original renderers fill black included: solid and one-sided (mode 5), like the tunnel around it.
         let scene = try data.loadCutScene("Seq_1")
