@@ -15,6 +15,13 @@ public enum UserView {
     /// third corner) puts the cost markers of the cells round the soldier within a few pixels of this project's at 8 and 7, so the executable's numbers are right and used.
     public static let level: Float = 8
     public static let heightLevel: Float = 7
+    /// The mouse wheel and the trackpad, which the executable does not have, move the eye's height as a drag with both buttons does (`0x452710`); this is that drag's vertical movement in pixels for a
+    /// scroll of `amount`, positive upward scrolls taking the eye up. A wheel's event is a step of 20 pixels whatever its size; a trackpad (`precise`) reports canvas pixels, and the eye follows the fingers pixel for pixel.
+    public static func heightDrag(scroll amount: Float, precise: Bool) -> Float {
+        if precise { return -amount }
+        return amount == 0 ? 0 : amount > 0 ? -20 : 20
+    }
+
     /// The limits of `0x453320`: the lowest the eye may be on any axis, and the highest (`[0x4fd0f4]`, read from the level file: `GameState.cameraHeight`; 19,200 is what the struct holds before a file is read).
     public static let lowest: Float = 800
     public static let highest: Float = 19200

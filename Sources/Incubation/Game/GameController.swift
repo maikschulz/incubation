@@ -1014,7 +1014,7 @@ final class GameFlow {
 
     func scroll(_ amount: Float, precise: Bool) {
         if case .screen(let screen, _, _) = phase, let window = screen as? LoadSaveScreen { window.wheel(amount, precise: precise); dirty = true; return }
-        if case .battle(let screen, _) = phase { screen.scroll(amount); dirty = true }
+        if case .battle(let screen, _) = phase { screen.scroll(amount, precise: precise); dirty = true }
     }
     /// A sideways swipe turns the battle's view as a right click on that half of the screen does.
     func swipe(left: Bool) {

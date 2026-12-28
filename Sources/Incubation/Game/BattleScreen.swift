@@ -327,10 +327,11 @@ final class BattleScreen {
     /// There is no wheel, no zoom and no pitch key in the executable (the mouse messages it takes are 0x201...0x206 and the keys of the battle are the arrows left and right, which step the view direction).
     static let cameraMinimum: Float = 800
 
-    /// The mouse wheel is not in the executable; here it is the user view's eye height, a step as 20 pixels of the left-and-right drag. Unlike the drag it stops at the floor (the eye never goes under the floor of the point looked at).
-    func scroll(_ amount: Float) {
-        guard amount != 0, viewMode == .follow, !overview, !session.isAnimating else { return }
-        moveEyeHeight(by: amount > 0 ? -20 : 20, aboveFloor: true)
+    /// The mouse wheel and the trackpad are not in the executable; here they are the user view's eye height (`UserView.heightDrag`). Unlike the drag they stop at the floor (the eye never goes under the floor of the point looked at).
+    func scroll(_ amount: Float, precise: Bool) {
+        let dy = UserView.heightDrag(scroll: amount, precise: precise)
+        guard dy != 0, viewMode == .follow, !overview, !session.isAnimating else { return }
+        moveEyeHeight(by: dy, aboveFloor: true)
     }
     /// How far above the floor the wheel lets the eye down to.
     static let wheelEyeClearance: Float = 800
